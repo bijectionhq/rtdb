@@ -1,75 +1,177 @@
 {
-  "summary": "Which later seals of a segment show that a position committed. shown_by reads the seals in order and takes the shortest run that reaches the position. It refuses a seal that it needs and that does not link onto the one before it, and it reads none behind the one that reaches the position.",
-  "caller_sources": [
-    "rust/crates/writer/src/pipeline/cut_evidence.rs"
-  ],
+  "summary": "Archive pages start at the slot covering the requested position. Subsequent packets follow their predecessors and the answer stops with the first packet reaching the requested end.",
   "flags": [
-    "--no-external-by-default"
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/seal_archive.rs"
   ],
   "required_functions": {
-    "proof::link_step::shown_by": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
-    "proof::laws::an_answer_is_an_unbroken_run": "verification/verus/link_step/laws.rs",
-    "proof::laws::a_later_break_is_not_read": "verification/verus/link_step/laws.rs"
+    "proof::line::Lsn::next": "rust/crates/storage-encoding/src/coord/line.rs",
+    "proof::seal_archive_step::indexed_packet": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::page_packet": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::page_start": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::page_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::page_complete": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::laws::page_link": "verification/verus/link_step/laws.rs",
+    "proof::laws::page_window": "verification/verus/link_step/laws.rs",
+    "proof::laws::answer_prefix": "verification/verus/link_step/laws.rs"
   },
   "controls": {
     "a_broken_run_is_taken": {
-      "defect": "A seal that does not link onto the one before it shows a commit.",
+      "defect": "A later packet need not follow its predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
-          "find": "if !link.follows { return Shown::Broken; }",
-          "replace": "if false { return Shown::Broken; }"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Some(at) => indexed_packet(at, slot, first)",
+          "replace": "Some(at) => first == slot"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
-          "function": "shown_by",
-          "category": "invariant not satisfied at end of loop body"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
-          "function": "shown_by",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_packet",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "the_last_link_is_left_out": {
-      "defect": "The answer stops before the seal that reaches the position.",
+    "an_exhausted_run_restarts": {
+      "defect": "The position after the largest record is treated as a fresh start.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
-          "find": "        index += 1;\n        if link.commit >= at { return Shown::By(index); }",
-          "replace": "        if link.commit >= at { return Shown::By(index); }\n        index += 1;"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Some(at) => indexed_packet(at, slot, first)",
+          "replace": "Some(None) => first == slot, Some(at) => indexed_packet(at, slot, first)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
-          "function": "shown_by",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_packet",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_commit_below_is_enough": {
-      "defect": "A seal whose commit ends below the position shows it.",
+    "the_first_slot_is_ignored": {
+      "defect": "The first packet can disagree with the index.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
-          "find": "if link.commit >= at {",
-          "replace": "if link.commit < at {"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "None => first == slot, Some(at)",
+          "replace": "None => true, Some(at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
-          "function": "shown_by",
-          "category": "invariant not satisfied at end of loop body"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
-          "function": "shown_by",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_packet",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_packet_crosses_the_pack_end": {
+      "defect": "The page accepts a packet beyond its pack.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if last > bound { return false; }",
+          "replace": "if last < bound { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_packet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slot_is_skipped": {
+      "defect": "The page starts after the slot holding the requested record.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if past == 0 { 0 } else { past - 1 }",
+          "replace": "past"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_exceeds_its_budget": {
+      "defect": "All remaining slots are read even when the page is full.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if max < past - from { from + max } else { past }",
+          "replace": "past"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_end_reads_on": {
+      "defect": "An exact match fails to stop the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    last >= through",
+          "replace": "    last > through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_packet_below_is_enough": {
+      "defect": "The read stops before the requested position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    last >= through",
+          "replace": "    last <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_packet_must_follow": {
+      "defect": "The law requires a predecessor even at the start of a page.",
+      "mutate": [
+        {
+          "file": "verification/verus/link_step/laws.rs",
+          "find": "assert(initial == (first == slot && last <= bound));",
+          "replace": "assert(initial == (first == slot && last <= bound && previous + 1 == first));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/link_step/laws.rs",
+          "function": "page_link",
+          "category": "assertion failed"
         }
       ]
     }

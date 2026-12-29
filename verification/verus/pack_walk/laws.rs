@@ -1,6 +1,6 @@
 //! The seals of a pack hold each of its positions once.
 
-use crate::pack_walk::*;
+use crate::{line::Lsn, seal_archive_step as step};
 use vstd::prelude::*;
 
 verus! {
@@ -75,37 +75,53 @@ proof fn no_position_has_two_seals(seals: Seq<(u64, u64)>, first: int, last: int
     }
 }
 
-/// The walk of a pack over the seals that a keeper names. What it takes covers the pack from its first position to its last.
-fn walked(first: First, target: Through, through: Through, seals: &Vec<(u64, u64)>) -> (out: Option<(usize, u64)>)
+/// A packet accepted for encoding has exactly the start that decoding checks against its index slot.
+fn encoded_start(next: Option<u64>, first: u64, same_database: bool) {
+    let member = step::pack_member(next, first, same_database);
+    let indexed = step::indexed_packet(next, first, first);
+    assert(member == (same_database && indexed));
+}
+
+/// A named pack whose packets pass the index and final range checks covers every position exactly once.
+/// Each pair gives the predecessor of the packet's first record and its inclusive last record.
+fn walked(first: u64, last: u64, seals: &Vec<(u64, u64)>, slots: &Vec<u64>) -> (accepted: bool)
     ensures
-        out matches Some((taken, last)) ==> {
-            &&& taken <= seals.len()
-            &&& tiled(seals@.take(taken as int), first.0 as int, last as int)
-            &&& target.0 <= last <= through.0
-        },
+        accepted ==> tiled(seals@, first as int, last as int),
+        accepted ==> first > 0 && first <= last && seals.len() == slots.len(),
+        first > 0 && first <= last && seals.len() == 1 && slots.len() == 1
+            && seals@[0].0 + 1 == first && seals@[0].1 == last && slots@[0] == first ==> accepted,
 {
-    let Some(mut walk) = SealWalk::begin(first, target, through) else { return None; };
+    if !step::valid_pack_name(true, first, last) || seals.len() != slots.len() { return false; }
+    let mut reached = first - 1;
     let mut i: usize = 0;
     while i < seals.len()
         invariant
             i <= seals.len(),
-            walk.begun(),
-            walk.target() == target.0,
-            walk.through() == through.0,
-            tiled(seals@.take(i as int), first.0 as int, walk.reached()),
+            seals.len() > 0 ==> i < seals.len(),
+            i == 0 ==> reached + 1 == first,
+            seals.len() == slots.len(),
+            first > 0,
+            first <= last,
+            tiled(seals@.take(i as int), first as int, reached as int),
         decreases seals.len() - i,
     {
-        let (previous_last, last) = seals[i];
-        let Ok(done) = walk.take(Through(previous_last), Through(last)) else { return None; };
+        let (previous_last, end) = seals[i];
+        let Some(start) = Lsn(previous_last).next() else { return false; };
+        let Some(next) = Lsn(reached).next() else { return false; };
+        if !step::indexed_packet(Some(next.0), slots[i], start.0) || start.0 > end { return false; }
         proof {
             let taken = seals@.take(i + 1);
             assert(taken.drop_last() =~= seals@.take(i as int));
             assert(taken.last() == seals@[i as int]);
+            if i + 1 == seals.len() {
+                assert(taken =~= seals@);
+            }
         }
+        reached = end;
         i += 1;
-        if done { return Some((i, last)); }
+        if i == seals.len() { return step::ends_at(Some(reached), last); }
     }
-    None
+    false
 }
 
 }

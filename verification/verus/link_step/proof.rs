@@ -1,7 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/link_step.rs"]
-mod link_step;
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/reclaim-ledger/src/seal_archive_step.rs"]
+mod seal_archive_step;
 
 mod laws;
 

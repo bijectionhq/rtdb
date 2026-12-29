@@ -1,5 +1,5 @@
 {
-  "summary": "Which seals one pack of a segment's evidence takes. They hold each position from the pack's first to its last once, without a hole, and none goes past the end of what was asked for. The first position of a walk and the last one that is covered have two types.",
+  "summary": "The packets of a named archive pack cover each position exactly once. Encoding checks ownership and continuity, and decoding checks the index and the last position.",
   "flags": [
     "--edition",
     "2024",
@@ -8,151 +8,205 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+    "rust/crates/reclaim-ledger/src/seal_archive.rs",
+    "rust/crates/reclaim-ledger/src/seal_archive/pack.rs"
   ],
   "required_functions": {
-    "proof::pack_walk::SealWalk::begin": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-    "proof::pack_walk::SealWalk::asks": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-    "proof::pack_walk::SealWalk::take": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-    "proof::pack_walk::pack_end": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+    "proof::line::Lsn::next": "rust/crates/storage-encoding/src/coord/line.rs",
+    "proof::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::pack_member": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::indexed_packet": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::ends_at": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::laws::seals_lie_inside": "verification/verus/pack_walk/laws.rs",
     "proof::laws::every_position_has_a_seal": "verification/verus/pack_walk/laws.rs",
     "proof::laws::no_position_has_two_seals": "verification/verus/pack_walk/laws.rs",
+    "proof::laws::encoded_start": "verification/verus/pack_walk/laws.rs",
     "proof::laws::walked": "verification/verus/pack_walk/laws.rs"
   },
   "controls": {
     "a_walk_from_position_zero_begins": {
-      "defect": "A walk begins at position 0, which no record has.",
+      "defect": "The archive accepts a pack starting at position zero.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "find": "if first.0 == 0 || first.0 > target.0",
-          "replace": "if first.0 > target.0"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    canonical && first > 0 && first <= last",
+          "replace": "    canonical && first <= last"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "function": "begin",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "valid_pack_name",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_target_past_the_end_is_walked_to": {
-      "defect": "A walk begins although its target lies past the end that no seal may cross.",
+    "a_reversed_range_is_named": {
+      "defect": "The pack ends before its first record.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "find": " || target.0 > through.0 { return None; }",
-          "replace": " { return None; }"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    canonical && first > 0 && first <= last",
+          "replace": "    canonical && first > 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "function": "begin",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "valid_pack_name",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "the_read_begins_above_the_needed_seal": {
-      "defect": "The seals above the next position are read, so the seal that holds it is left out.",
+    "a_foreign_packet_is_encoded": {
+      "defect": "An adjacent packet of another database enters the pack.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "find": "after: Through(at - 1)",
-          "replace": "after: Through(at)"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "at == first && same_database",
+          "replace": "at == first"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "function": "asks",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "pack_member",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "the_target_itself_is_not_asked_for": {
-      "defect": "A walk that needs one more position is over.",
+    "a_gap_is_encoded": {
+      "defect": "Encoding permits a packet to start above the next record.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "find": "if at > self.target.0 { return None; }",
-          "replace": "if at >= self.target.0 { return None; }"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "at == first && same_database",
+          "replace": "at <= first && same_database"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "function": "asks",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "pack_member",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_seal_is_taken_from_its_previous_position": {
-      "defect": "The position before a seal is taken as the first one that it holds.",
+    "an_overlap_is_decoded": {
+      "defect": "Decoding permits a packet to repeat a covered position.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "find": "self.walk.take(first, last.0)",
-          "replace": "self.walk.take(previous_last.0, last.0)"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "at == first && first == slot",
+          "replace": "at >= first && first == slot"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "function": "take",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "indexed_packet",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_seal_at_the_target_does_not_end_the_walk": {
-      "defect": "The seal that ends at the target is not told as the last one.",
+    "a_slot_names_another_packet": {
+      "defect": "The decoded start need not match its slot.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "find": "Ok(()) => Ok(last.0 >= self.target.0),",
-          "replace": "Ok(()) => Ok(last.0 > self.target.0),"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "at == first && first == slot",
+          "replace": "at == first"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "function": "take",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "indexed_packet",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_pack_holds_one_record_too_many": {
-      "defect": "A pack is made for one position more than it may hold.",
+    "a_pack_ends_early": {
+      "defect": "Decoding accepts a pack missing its last record.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "find": "first.0.saturating_add(records.saturating_sub(1))",
-          "replace": "first.0.saturating_add(records)"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Some(end) => end == expected",
+          "replace": "Some(end) => end <= expected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "function": "pack_end",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "ends_at",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "a_pack_goes_past_the_end": {
-      "defect": "A pack is made for positions past the end of the evidence.",
+      "defect": "Decoding accepts records past the named range.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "find": "if full < through.0 { Through(full) } else { through }",
-          "replace": "Through(full)"
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Some(end) => end == expected",
+          "replace": "Some(end) => end >= expected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-          "function": "pack_end",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "ends_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_log_wraps": {
+      "defect": "The next packet after the final position starts at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/line.rs",
+          "find": "if self.0 == u64::MAX { return None; }",
+          "replace": "if self.0 == u64::MAX { return Some(Self(0)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/line.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ownership_is_ignored_in_the_law": {
+      "defect": "The law demands that an indexed packet of another database can be encoded.",
+      "mutate": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "find": "assert(member == (same_database && indexed));",
+          "replace": "assert(member == indexed);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "function": "encoded_start",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_single_record_is_refused": {
+      "defect": "A packet containing exactly one record fails the walk.",
+      "mutate": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "find": "|| start.0 > end { return false; }",
+          "replace": "|| start.0 >= end { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "function": "walked",
           "category": "postcondition not satisfied"
         }
       ]
