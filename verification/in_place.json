@@ -81057,6 +81057,27 @@
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "front_discards_tail": {
+          "function": "rtdb_frame_evidence::frame_header::layout::front_has_image",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "ensures exists|tail: Seq<u8>| bytes == #[trigger] front.image(tail),",
+          "replace": "ensures bytes == front.image(Seq::empty()),",
+          "defect": "Require the front alone to reproduce an image with an arbitrary tail."
+        },
+        "local_image_ambiguous": {
+          "function": "rtdb_frame_evidence::frame_header::local::one_local",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "ensures one == other,",
+          "replace": "ensures one != other,",
+          "defect": "Require equal local images to identify distinct headers."
+        },
+        "local_matches_sheet": {
+          "function": "rtdb_frame_evidence::frame_header::local::local_not_sheet",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "ensures header.image() != sheet.image(),",
+          "replace": "ensures header.image() == sheet.image(),",
+          "defect": "Give local headers and sheets the same image."
+        },
         "listed_double_payload": {
           "function": "rtdb_frame_evidence::frame_header::idle::stored::Listed::commit",
           "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
@@ -92772,6 +92793,27 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "import_distinct_origins": {
+          "function": "rtdb_history::lineage::birth::one_import",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "ensures one == other,",
+          "replace": "ensures one != other,",
+          "defect": "Assign different origins to the same imported loss cut."
+        },
+        "birth_distinct_children": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::bears_one",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "ensures child == other,",
+          "replace": "ensures child != other,",
+          "defect": "Require two witnesses of the same birth to name different children."
+        },
+        "birth_distinct_origins": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::comes_from_one",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "ensures origin == other,",
+          "replace": "ensures origin != other,",
+          "defect": "Require two origins of the same forked birth to disagree."
+        },
         "firing_order_rejected": {
           "function": "rtdb_history::attachment::due::first_step::toward_firing_is_lawful",
           "file": "rust/crates/history/src/attachment/due/first_step.rs",
@@ -100331,6 +100373,20 @@
         "rtdb_index_section::zone_rules::SectionZoneMap::with": "rust/crates/index-section/src/zone_rules.rs"
       },
       "controls": {
+        "event_reverses_suffix": {
+          "function": "rtdb_index_section::section::run_read::event",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "find": "ensures out is Some ==> is_end(old(rest).rest(), final(rest).rest())))]\nfn event(",
+          "replace": "ensures out is Some ==> is_end(final(rest).rest(), old(rest).rest())))]\nfn event(",
+          "defect": "Treat the input as a suffix of the bytes left after reading an event."
+        },
+        "summary_consumes_all": {
+          "function": "rtdb_index_section::section::run_read::summary",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "find": "ensures out is Some ==> is_end(old(rest).rest(), final(rest).rest())))]\nfn summary<'a>",
+          "replace": "ensures out is Some ==> final(rest).rest().len() == 0))]\nfn summary<'a>",
+          "defect": "Require a successful summary read to consume the entire run."
+        },
         "index_section_page_counts_empty_key": {
           "function": "rtdb_index_section::section::page_rows::PageRows::leaves",
           "file": "rust/crates/index-section/src/section/page_rows.rs",
@@ -118559,6 +118615,34 @@
         "rtdb_query::trace::trace_step::start_span": "rust/crates/query/src/trace_step.rs"
       },
       "controls": {
+        "leaf_precedes_itself": {
+          "function": "rtdb_query::sections::query::leaf_walk::leaves_have_an_order",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
+          "find": "ensures leaf_before(a, b) == (a != b && !leaf_before(b, a)),",
+          "replace": "ensures leaf_before(a, b) == !leaf_before(b, a),",
+          "defect": "Drop the equality exception from strict leaf ordering."
+        },
+        "leaf_chain_reversed": {
+          "function": "rtdb_query::sections::query::leaf_walk::leaves_follow",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
+          "find": "ensures leaf_before(a, c),",
+          "replace": "ensures leaf_before(c, a),",
+          "defect": "Reverse the endpoints of a strictly increasing leaf chain."
+        },
+        "leaf_chain_descends": {
+          "function": "rtdb_query::sections::query::leaf_walk::leaves_chain",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
+          "find": "ensures !leaf_before(c, a),",
+          "replace": "ensures leaf_before(c, a),",
+          "defect": "Require a nondecreasing chain to end before its first leaf."
+        },
+        "turned_heads_unranked": {
+          "function": "rtdb_query::sections::query::leaf_walk::the_heads_have_an_order",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
+          "find": "ensures ranks(turned::<E>()),",
+          "replace": "ensures !ranks(turned::<E>()),",
+          "defect": "Deny that the reversed head comparison defines a total preorder."
+        },
         "moved_changes_blocks": {
           "function": "rtdb_query::judge::bounds::moved::Moved::blocks",
           "file": "rust/crates/query/src/judge/bounds/moved.rs",
@@ -155368,6 +155452,118 @@
         "rtdb_storage_encoding::algebra::page_hits::turn_away": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
       },
       "controls": {
+        "later_agrees_with_before": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::total_later_tells",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures tells_later(later, before_of(later)),",
+          "replace": "ensures tells_later(later, |a: T, b: T| !before_of(later)(a, b)),",
+          "defect": "Use the comparator result directly as the no-later relation."
+        },
+        "comparison_excludes_ties": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::compares",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures before(a, b) || before(b, a),",
+          "replace": "ensures before(a, b) != before(b, a),",
+          "defect": "Require exactly one comparison direction even for tied rows."
+        },
+        "row_chain_runs_backwards": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::follows",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures before(a, c),",
+          "replace": "ensures before(c, a),",
+          "defect": "Reverse the conclusion of row transitivity."
+        },
+        "empty_heap_has_first_place": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::the_places_have_an_order",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures lawful(by_latest(rows, before)),",
+          "replace": "ensures lawful(by_latest(rows, before)), (by_latest(rows, before).valid)(0),",
+          "defect": "Declare place zero valid even for an empty row sequence."
+        },
+        "place_skips_first_row": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::a_place_is_a_row",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures heap[i] < len,",
+          "replace": "ensures 0 < heap[i] < len,",
+          "defect": "Exclude row zero from valid heap places."
+        },
+        "heap_repeats_root": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::the_root_stands_once",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures heap[i] != heap[0],",
+          "replace": "ensures heap[i] == heap[0],",
+          "defect": "Duplicate the root row at a nonroot position."
+        },
+        "root_is_last_input": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::the_root_is_the_latest",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures heap[0] < rows.len(), forall",
+          "replace": "ensures heap[0] + 1 == rows.len(), heap[0] < rows.len(), forall",
+          "defect": "Identify the latest row with the last input regardless of rank."
+        },
+        "joined_row_unseen": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::a_row_joins",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures firsts(before, held.push(item), room, seen.insert(item)),",
+          "replace": "ensures firsts(before, held.push(item), room, seen),",
+          "defect": "Keep the new row without counting it among the rows seen."
+        },
+        "refused_row_overfills": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::a_row_is_refused",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures firsts(before, held, room, seen.insert(item)),",
+          "replace": "ensures firsts(before, held.insert(0, item), room, seen.insert(item)),",
+          "defect": "Prepend a refused row to an already full result."
+        },
+        "replacement_counts_displaced": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::a_row_replaces",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures firsts(before, held.update(at, item), room, seen.insert(item)),",
+          "replace": "ensures firsts(before, held.update(at, item), room, seen.insert(held[at])),",
+          "defect": "Count the displaced row again instead of the incoming row."
+        },
+        "cursor_requires_exact_fit": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::cursor_fits",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "ensures fits(hits, stop, more, Some(room), cursor_bytes),",
+          "replace": "ensures fits(hits, stop, more, Some(room), cursor_bytes), total(hits) + taken == room,",
+          "defect": "Require the hits and cursor to exhaust the page budget."
+        },
+        "page_total_strict_bound": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::a_total_is_small",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "ensures total(hits) <= hits.len() * 0xffff_ffff_ffff_ffff,",
+          "replace": "ensures total(hits) < hits.len() * 0xffff_ffff_ffff_ffff,",
+          "defect": "Exclude pages that reach the exact maximum byte total."
+        },
+        "hit_sum_uses_old_count": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::a_hit_can_be_counted",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "ensures total(hits) + bytes <= u128::MAX,",
+          "replace": "ensures total(hits) + bytes <= hits.len() * 0xffff_ffff_ffff_ffff,",
+          "defect": "Omit the extra hit from the count used to bound the new byte total."
+        },
+        "hit_charged_twice": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::a_hit_adds_its_bytes",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "ensures total(hits.insert(at, hit)) == total(hits) + hit.page_bytes,",
+          "replace": "ensures total(hits.insert(at, hit)) == total(hits) + 2 * hit.page_bytes,",
+          "defect": "Charge the inserted hit twice."
+        },
+        "strict_suffix_forbids_left_tie": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::no_later_then_strictly",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "before(a, b), strictly(before, b, c),\n    ensures strictly(before, a, c),",
+          "replace": "before(a, b), strictly(before, b, c),\n    ensures strictly(before, a, b),",
+          "defect": "Infer a strict first step from a strict second step."
+        },
+        "strict_prefix_forbids_right_tie": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::strictly_then_no_later",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "strictly(before, a, b), before(b, c),\n    ensures strictly(before, a, c),",
+          "replace": "strictly(before, a, b), before(b, c),\n    ensures strictly(before, b, c),",
+          "defect": "Infer a strict second step from a strict first step."
+        },
         "iid_changes_bytes": {
           "function": "rtdb_storage_encoding::id::iid::Iid::as_bytes",
           "file": "rust/crates/storage-encoding/src/id/iid.rs",
