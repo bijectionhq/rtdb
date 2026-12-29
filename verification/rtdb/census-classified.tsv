@@ -37062,7 +37062,7 @@ rust/crates/writer-index/src/publication/directory.rs	stock_refusal	shell	CoW-tr
 rust/crates/writer-index/src/publication/directory.rs	stored_body	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	stored_charge	shell	part_charge decides
 rust/crates/writer-retention/src/parked_floor.rs	committed	shell	confines storage to the lineage and opens the checked cold root with its catalogs
-rust/crates/writer-retention/src/parked_floor.rs	parked_image	shell	reads the cold image only for a continuing head and translates parked_floor_step refusals
+rust/crates/writer-retention/src/parked_floor.rs	parked_image	shell	reads the image that the given root names; cold_image refuses a root that names none
 rust/crates/writer-retention/src/parked_floor.rs	readable_window	shell	opens the checked head and reads its declared history window
 rust/crates/writer-retention/src/parked_floor.rs	refused	shell	renders the typed refusal from cold_image or live_floor as a storage anomaly
 rust/crates/writer-retention/src/parked_floor.rs	retention_floor	shell	reads the standing and checked head, then applies live_floor and in_force or projects the fenced lane
