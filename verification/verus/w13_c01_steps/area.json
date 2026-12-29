@@ -91,7 +91,16 @@
     "proof::laws::document_run_routes_are_disjoint": "verification/verus/w13_c01_steps/laws.rs",
     "proof::laws::local_birth_has_no_founder_lease": "verification/verus/w13_c01_steps/laws.rs",
     "proof::laws::direct_build_follows_rank": "verification/verus/w13_c01_steps/laws.rs",
-    "proof::laws::included_pack_has_a_searchable_end": "verification/verus/w13_c01_steps/laws.rs"
+    "proof::laws::included_pack_has_a_searchable_end": "verification/verus/w13_c01_steps/laws.rs",
+    "proof::seal_archive_step::pack_member": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::index_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::valid_header": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::whole_index": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::slot_position": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::slot_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::ends_at": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::indexed_packet": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::packet_fits": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
   },
   "controls": {
     "w13_c01_execute_slice_count": {
@@ -1382,6 +1391,159 @@
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
           "function": "canonical_spelling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_allows_pack_gap": {
+      "defect": "A pack from the same database may skip the expected next position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Some(at) => at == first && same_database",
+          "replace": "Some(_) => same_database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "pack_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_index_omits_header_byte": {
+      "defect": "The packet region starts one byte inside the index.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "33 + (count as u64) * 16",
+          "replace": "32 + (count as u64) * 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "index_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_header_excludes_exact_fit": {
+      "defect": "The header rejects an index ending exactly at the file boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "index_end(count) <= length",
+          "replace": "index_end(count) < length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "valid_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_index_accepts_missing_slots": {
+      "defect": "A whole number of slots passes even when the declared count is larger.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "trailing == 0 && slots as u64 == count as u64",
+          "replace": "trailing == 0 && slots as u64 <= count as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "whole_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_repeats_position": {
+      "defect": "Consecutive slots may name the same position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Some(p) => at > p",
+          "replace": "Some(p) => at >= p"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "slot_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_slot_discards_offset": {
+      "defect": "The slot returns its start even after checking the computed end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if end > from { Some(end) } else { None }",
+          "replace": "if end > from { Some(start) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "slot_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_missing_end_matches": {
+      "defect": "A missing end passes the expected boundary check.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "match actual { Some(end) => end == expected, None => false }",
+          "replace": "match actual { Some(end) => end == expected, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "ends_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_packet_ignores_gap": {
+      "defect": "An indexed packet may start at its slot despite a gap after the preceding packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Some(at) => at == first && first == slot",
+          "replace": "Some(_) => first == slot"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "indexed_packet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_packet_exceeds_length": {
+      "defect": "A packet is accepted when its end exceeds the available bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "end <= length",
+          "replace": "end >= length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "packet_fits",
           "category": "postcondition not satisfied"
         }
       ]

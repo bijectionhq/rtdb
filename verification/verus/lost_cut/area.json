@@ -16,7 +16,8 @@
     "proof::laws::an_opening_checks_the_version_beside_the_position": "verification/verus/lost_cut/laws.rs",
     "proof::laws::only_a_loss_waits_and_only_for_its_cut": "verification/verus/lost_cut/laws.rs",
     "proof::laws::an_incomplete_list_stays_incomplete": "verification/verus/lost_cut/laws.rs",
-    "proof::laws::a_list_is_complete_only_where_every_pin_was_read_and_fits": "verification/verus/lost_cut/laws.rs"
+    "proof::laws::a_list_is_complete_only_where_every_pin_was_read_and_fits": "verification/verus/lost_cut/laws.rs",
+    "proof::lost_cut_step::distinct_successor": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs"
   },
   "controls": {
     "an_opening_uses_the_stored_version_as_the_request": {
@@ -185,6 +186,23 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
           "function": "pin_write_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "successor_must_increase": {
+      "defect": "A distinct successor is refused when its identifier is smaller than the lost identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "lost != successor",
+          "replace": "lost < successor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "function": "distinct_successor",
           "category": "postcondition not satisfied"
         }
       ]
