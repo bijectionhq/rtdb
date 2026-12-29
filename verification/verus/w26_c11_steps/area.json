@@ -53,6 +53,41 @@
     "proof::laws::an_erase_conflict_is_independent_of_comparison_order": "verification/verus/w26_c11_steps/laws.rs"
   },
   "controls": {
+    "due_entry_requires_elapsed_time": {
+      "defect": "Require time to advance beyond the deadline before an entry is due.",
+      "mutate": [{"file": "verification/verus/w26_c11_steps/laws.rs", "find": "ensures removals_step::due_at(deadline, later),", "replace": "ensures deadline < later,"}],
+      "expect": [{"file": "verification/verus/w26_c11_steps/laws.rs", "function": "a_due_entry_stays_due", "category": "postcondition not satisfied"}]
+    },
+    "byte_swap_keeps_order": {
+      "defect": "Compare the original byte order again after reversing the relation.",
+      "mutate": [{"file": "verification/verus/w26_c11_steps/laws.rs", "find": "== rendezvous_step::order(b as int, a as int),", "replace": "== rendezvous_step::order(a as int, b as int),"}],
+      "expect": [{"file": "verification/verus/w26_c11_steps/laws.rs", "function": "swapping_the_first_different_bytes_reverses_their_order", "category": "postcondition not satisfied"}]
+    },
+    "equal_identifier_sorts_first": {
+      "defect": "Order an identifier before itself at the common end.",
+      "mutate": [{"file": "verification/verus/w26_c11_steps/laws.rs", "find": "rendezvous_step::lexical(id, id, rendezvous_step::Relation::Equal)", "replace": "rendezvous_step::lexical(id, id, rendezvous_step::Relation::Before)"}],
+      "expect": [{"file": "verification/verus/w26_c11_steps/laws.rs", "function": "equal_identifiers_tie_at_the_end", "category": "postcondition not satisfied"}]
+    },
+    "equal_lengths_tie": {
+      "defect": "Treat equal lengths as sufficient for a lexical tie.",
+      "mutate": [{"file": "verification/verus/w26_c11_steps/laws.rs", "find": "ensures (order is Equal) == (a == b),", "replace": "ensures (order is Equal) == (a.len() == b.len()),"}],
+      "expect": [{"file": "verification/verus/w26_c11_steps/laws.rs", "function": "lexical_tie_is_byte_equality", "category": "postcondition not satisfied"}]
+    },
+    "empty_encoding_omits_overhead": {
+      "defect": "Drop the fixed reservation when the input is empty.",
+      "mutate": [{"file": "verification/verus/w26_c11_steps/laws.rs", "find": "binding_step::output_room(0, value) == 256", "replace": "binding_step::output_room(0, value) == 0"}],
+      "expect": [{"file": "verification/verus/w26_c11_steps/laws.rs", "function": "encoding_reserves_the_fixed_room_even_for_no_bytes", "category": "postcondition not satisfied"}]
+    },
+    "saturation_drops_fixed_room": {
+      "defect": "Subtract the fixed reservation after saturating the total charge.",
+      "mutate": [{"file": "verification/verus/w26_c11_steps/laws.rs", "find": "binding_step::output_room(bytes, value) == usize::MAX,", "replace": "binding_step::output_room(bytes, value) == usize::MAX - 256,"}],
+      "expect": [{"file": "verification/verus/w26_c11_steps/laws.rs", "function": "a_full_buffer_cannot_lose_its_charge_to_overhead", "category": "postcondition not satisfied"}]
+    },
+    "erase_replay_compares_itself": {
+      "defect": "Compare replay with itself and miss a conflicting notice.",
+      "mutate": [{"file": "verification/verus/w26_c11_steps/laws.rs", "find": "compared_step::disagrees(replay, own)", "replace": "compared_step::disagrees(replay, replay)"}],
+      "expect": [{"file": "verification/verus/w26_c11_steps/laws.rs", "function": "an_erase_conflict_is_independent_of_comparison_order", "category": "postcondition not satisfied"}]
+    },
     "equal_scores_always_tie": {
       "defect": "The caller treats workers with different identities as equal whenever their scores tie.",
       "mutate": [{

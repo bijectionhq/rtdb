@@ -61,6 +61,46 @@
     "proof::laws::no_answer_loses_a_point": "verification/verus/w26_c06_steps/laws.rs"
   },
   "controls": {
+    "single_row_loses_arguments": {
+      "defect": "Bind zero instead of the supplied arguments for a single row.",
+      "mutate": [{"file": "verification/verus/w26_c06_steps/laws.rs", "find": "crate::input_step::bind_one(rows, arguments)", "replace": "crate::input_step::bind_one(rows, 0u64)"}],
+      "expect": [{"file": "verification/verus/w26_c06_steps/laws.rs", "function": "one_page_and_one_row_bind_the_original_arguments", "category": "assertion failed"}]
+    },
+    "scale_skips_lowest_group": {
+      "defect": "Raise the encoded weight by one group.",
+      "mutate": [{"file": "verification/verus/w26_c06_steps/laws.rs", "find": "groups - binary::fraction(scale) - 1", "replace": "groups - binary::fraction(scale)"}],
+      "expect": [{"file": "verification/verus/w26_c06_steps/laws.rs", "function": "a_written_scale_reads_back_within_one_group", "category": "postcondition not satisfied"}]
+    },
+    "lift_uses_remainder": {
+      "defect": "Pad by the used digits instead of the unused places in the last group.",
+      "mutate": [{"file": "verification/verus/w26_c06_steps/laws.rs", "find": "scale + (4 - scale % 4)", "replace": "scale + scale % 4"}],
+      "expect": [{"file": "verification/verus/w26_c06_steps/laws.rs", "function": "the_lift_fills_the_last_fraction_group", "category": "postcondition not satisfied"}]
+    },
+    "zero_group_costs_one_byte": {
+      "defect": "Charge a single byte for each trailing zero group.",
+      "mutate": [{"file": "verification/verus/w26_c06_steps/laws.rs", "find": "binary::sized(digits) + 2 * zeros", "replace": "binary::sized(digits) + zeros"}],
+      "expect": [{"file": "verification/verus/w26_c06_steps/laws.rs", "function": "zero_groups_are_sized_like_digits", "category": "postcondition not satisfied"}]
+    },
+    "single_row_excludes_itself": {
+      "defect": "Use the selected row as the exclusive upper bound.",
+      "mutate": [{"file": "verification/verus/w26_c06_steps/laws.rs", "find": "selection::left((row, (row + 1) as usize))", "replace": "selection::left((row, row))"}],
+      "expect": [{"file": "verification/verus/w26_c06_steps/laws.rs", "function": "one_row_is_walked_once", "category": "postcondition not satisfied"}]
+    },
+    "history_starts_at_epoch": {
+      "defect": "Use the epoch as the start of complete history.",
+      "mutate": [{"file": "verification/verus/w26_c06_steps/laws.rs", "find": "prefetch::least(i64::MIN as int, named as int)", "replace": "prefetch::least(0, named as int)"}],
+      "expect": [{"file": "verification/verus/w26_c06_steps/laws.rs", "function": "complete_history_stays_complete", "category": "postcondition not satisfied"}]
+    },
+    "partial_charge_drops_held_bytes": {
+      "defect": "Discard the existing charge when adding the first part.",
+      "mutate": [{"file": "verification/verus/w26_c06_steps/laws.rs", "find": "prefetch::told(prefetch::told(held + one) + other)", "replace": "prefetch::told(prefetch::told(one) + other)"}],
+      "expect": [{"file": "verification/verus/w26_c06_steps/laws.rs", "function": "charges_join", "category": "postcondition not satisfied"}]
+    },
+    "rejected_points_disappear": {
+      "defect": "Remove rejected points from exports without recording them as failures.",
+      "mutate": [{"file": "verification/verus/w26_c06_steps/laws.rs", "find": "failed: (held.failed + otlp::refused(count, rejected)) as u64,", "replace": "failed: held.failed,"}],
+      "expect": [{"file": "verification/verus/w26_c06_steps/laws.rs", "function": "no_answer_loses_a_point", "category": "postcondition not satisfied"}]
+    },
     "w26_c06_skip_undo": {
       "defect": "A basis different from the head skips the undo check.",
       "mutate": [

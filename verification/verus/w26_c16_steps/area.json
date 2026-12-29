@@ -50,6 +50,41 @@
     "proof::laws::a_retained_refusal_is_not_a_miss": "verification/verus/w26_c16_steps/laws.rs"
   },
   "controls": {
+    "absent_roster_has_zero_age": {
+      "defect": "Treat a missing roster as a fresh cache entry.",
+      "mutate": [{"file": "verification/verus/w26_c16_steps/laws.rs", "find": "control_entries_step::reusable(None, budget)", "replace": "control_entries_step::reusable(Some(0), budget)"}],
+      "expect": [{"file": "verification/verus/w26_c16_steps/laws.rs", "function": "a_fresh_request_cannot_skip_the_roster", "category": "postcondition not satisfied"}]
+    },
+    "expired_entry_resets_age": {
+      "defect": "Restart the age clock after expiry.",
+      "mutate": [{"file": "verification/verus/w26_c16_steps/laws.rs", "find": "control_entries_step::reusable(Some(later), budget)", "replace": "control_entries_step::reusable(Some(0), budget)"}],
+      "expect": [{"file": "verification/verus/w26_c16_steps/laws.rs", "function": "an_expired_entry_cannot_become_usable_again", "category": "postcondition not satisfied"}]
+    },
+    "plain_route_ignores_owner": {
+      "defect": "Discard the owner flag when selecting the certificate route.",
+      "mutate": [{"file": "verification/verus/w26_c16_steps/laws.rs", "find": "certificate_step::route(owner, scan) is Frame", "replace": "certificate_step::route(false, scan) is Frame"}],
+      "expect": [{"file": "verification/verus/w26_c16_steps/laws.rs", "function": "a_plain_reply_never_uses_an_owner_certificate", "category": "postcondition not satisfied"}]
+    },
+    "scan_accepts_plain_frame": {
+      "defect": "Accept a plain frame for a scan without owner evidence.",
+      "mutate": [{"file": "verification/verus/w26_c16_steps/laws.rs", "find": "certificate_step::route(false, true) is Downgrade", "replace": "certificate_step::route(false, true) is Frame"}],
+      "expect": [{"file": "verification/verus/w26_c16_steps/laws.rs", "function": "a_scan_cannot_downgrade_to_plain_evidence", "category": "postcondition not satisfied"}]
+    },
+    "window_includes_end": {
+      "defect": "Include the exclusive end index when it falls inside the array.",
+      "mutate": [{"file": "verification/verus/w26_c16_steps/laws.rs", "find": "first <= i < end && i < count", "replace": "first <= i <= end && i < count"}],
+      "expect": [{"file": "verification/verus/w26_c16_steps/laws.rs", "function": "a_shared_window_selects_exactly_the_skipped_prefix_remainder", "category": "postcondition not satisfied"}]
+    },
+    "empty_footprint_has_one_range": {
+      "defect": "Count an empty footprint as one range when checking for overlap.",
+      "mutate": [{"file": "verification/verus/w26_c16_steps/laws.rs", "find": "!spans_step::intersects(0, writes)", "replace": "!spans_step::intersects(1, writes)"}],
+      "expect": [{"file": "verification/verus/w26_c16_steps/laws.rs", "function": "empty_footprints_have_no_work", "category": "postcondition not satisfied"}]
+    },
+    "vacant_slot_replays_receipt": {
+      "defect": "Attribute replayable receipts to vacant slots.",
+      "mutate": [{"file": "verification/verus/w26_c16_steps/laws.rs", "find": "vacant_step::taken_receipt_spec(slot) is Some <==> slot is Taken", "replace": "vacant_step::taken_receipt_spec(slot) is Some <==> slot is Vacant"}],
+      "expect": [{"file": "verification/verus/w26_c16_steps/laws.rs", "function": "only_a_taken_slot_can_replay", "category": "postcondition not satisfied"}]
+    },
     "w26_c16_control_entries_read_mode": {
       "defect": "Allows an uncertified sender to request a roster read.",
       "mutate": [

@@ -57,6 +57,41 @@
     "proof::laws::negative_fraction_floors_before_zero": "verification/verus/w26_c01_steps/laws.rs"
   },
   "controls": {
+    "second_read_reports_open_step": {
+      "defect": "Report the open step as the last completed step on a repeated read.",
+      "mutate": [{"file": "verification/verus/w26_c01_steps/laws.rs", "find": "last_step(after, now, zero) == last_step(meter, now, zero)", "replace": "last_step(after, now, zero) == open_step(meter, now, zero)"}],
+      "expect": [{"file": "verification/verus/w26_c01_steps/laws.rs", "function": "a_second_look_tells_the_same", "category": "postcondition not satisfied"}]
+    },
+    "closed_meter_returns_current": {
+      "defect": "Return the current sample after the meter closes.",
+      "mutate": [{"file": "verification/verus/w26_c01_steps/laws.rs", "find": "last_step(meter, now, zero) == meter.previous", "replace": "last_step(meter, now, zero) == meter.current"}],
+      "expect": [{"file": "verification/verus/w26_c01_steps/laws.rs", "function": "a_closed_meter_tells_its_last_step", "category": "postcondition not satisfied"}]
+    },
+    "projection_swaps_clocks": {
+      "defect": "Exchange time and moment in the projected summary.",
+      "mutate": [{"file": "verification/verus/w26_c01_steps/laws.rs", "find": "fields(coordinates(time, moment), aggregate)", "replace": "fields(coordinates(moment, time), aggregate)"}],
+      "expect": [{"file": "verification/verus/w26_c01_steps/laws.rs", "function": "clocks_survive_projection", "category": "postcondition not satisfied"}]
+    },
+    "empty_array_requires_surcharge": {
+      "defect": "Require an ownership surcharge even for a zero-byte array.",
+      "mutate": [{"file": "verification/verus/w26_c01_steps/laws.rs", "find": "field)->Some_0 >= charge(resident(None)", "replace": "field)->Some_0 > charge(resident(None)"}],
+      "expect": [{"file": "verification/verus/w26_c01_steps/laws.rs", "function": "an_owned_column_costs_no_less", "category": "postcondition not satisfied"}]
+    },
+    "opening_pays_only_schema": {
+      "defect": "Omit the record header from the opening charge.",
+      "mutate": [{"file": "verification/verus/w26_c01_steps/laws.rs", "find": "charge(schema + header())->Some_0 > schema", "replace": "charge(schema)->Some_0 > schema"}],
+      "expect": [{"file": "verification/verus/w26_c01_steps/laws.rs", "function": "an_opening_covers_the_schema", "category": "postcondition not satisfied"}]
+    },
+    "alignment_discards_whole_micros": {
+      "defect": "Drop the entire fractional second during alignment.",
+      "mutate": [{"file": "verification/verus/w26_c01_steps/laws.rs", "find": "micros(seconds, nanos) == micros(seconds, aligned)", "replace": "micros(seconds, nanos) == micros(seconds, 0)"}],
+      "expect": [{"file": "verification/verus/w26_c01_steps/laws.rs", "function": "aligned_parts_keep_the_instant", "category": "postcondition not satisfied"}]
+    },
+    "negative_fraction_truncates_to_epoch": {
+      "defect": "Round the last nanosecond before the epoch toward zero.",
+      "mutate": [{"file": "verification/verus/w26_c01_steps/laws.rs", "find": "micros(-1i64, 999_999_999i32) == -1", "replace": "micros(-1i64, 999_999_999i32) == 0"}],
+      "expect": [{"file": "verification/verus/w26_c01_steps/laws.rs", "function": "negative_fraction_floors_before_zero", "category": "postcondition not satisfied"}]
+    },
     "w26_c01_read_looked_at": {
       "defect": "Closes the meter during a read.",
       "mutate": [

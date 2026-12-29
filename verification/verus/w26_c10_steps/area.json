@@ -34,6 +34,41 @@
     "proof::laws::a_wider_page_keeps_the_wanted_places": "verification/verus/w26_c10_steps/laws.rs"
   },
   "controls": {
+    "look_invents_request": {
+      "defect": "Mark an unrequested act as asked when checking for a short stop.",
+      "mutate": [{"file": "verification/verus/w26_c10_steps/laws.rs", "find": "short_after(asked, short) ==> asked,", "replace": "short_after(true, short) ==> asked,"}],
+      "expect": [{"file": "verification/verus/w26_c10_steps/laws.rs", "function": "no_look_marks_an_act_that_was_not_asked", "category": "postcondition not satisfied"}]
+    },
+    "later_look_forgets_stop": {
+      "defect": "Reset the recorded stop before the later look.",
+      "mutate": [{"file": "verification/verus/w26_c10_steps/laws.rs", "find": "short_after(later, short_after(first, short))", "replace": "short_after(later, false)"}],
+      "expect": [{"file": "verification/verus/w26_c10_steps/laws.rs", "function": "an_act_that_stopped_short_stays_so", "category": "postcondition not satisfied"}]
+    },
+    "marker_key_swaps_schema_and_table": {
+      "defect": "Compare the schema to the other table name.",
+      "mutate": [{"file": "verification/verus/w26_c10_steps/laws.rs", "find": "ensures schema == other_schema, table == other_table,", "replace": "ensures schema == other_table, table == other_schema,"}],
+      "expect": [{"file": "verification/verus/w26_c10_steps/laws.rs", "function": "two_marker_tables_are_one", "category": "postcondition not satisfied"}]
+    },
+    "marker_length_off_by_one": {
+      "defect": "Reject the twelve-byte marker name by reserving eleven bytes.",
+      "mutate": [{"file": "verification/verus/w26_c10_steps/laws.rs", "find": "requires table.len() != 12,", "replace": "requires table.len() != 11,"}],
+      "expect": [{"file": "verification/verus/w26_c10_steps/laws.rs", "function": "a_table_without_twelve_letters_holds_no_marker", "category": "postcondition not satisfied"}]
+    },
+    "whole_read_requires_form": {
+      "defect": "Require a known form even when reading the whole value.",
+      "mutate": [{"file": "verification/verus/w26_c10_steps/laws.rs", "find": "reads(parts, form) is Whole ==> parts is None,", "replace": "reads(parts, form) is Whole ==> parts is None && form is Some,"}],
+      "expect": [{"file": "verification/verus/w26_c10_steps/laws.rs", "function": "parts_are_read_only_of_their_form", "category": "postcondition not satisfied"}]
+    },
+    "wider_page_reserves_last_position": {
+      "defect": "Exclude the last column even when the page width stays unchanged.",
+      "mutate": [{"file": "verification/verus/w26_c10_steps/laws.rs", "find": "assert(positions[at] < narrow);", "replace": "assert(positions[at] + 1 < wide);"}],
+      "expect": [{"file": "verification/verus/w26_c10_steps/laws.rs", "function": "a_wider_page_keeps_the_wanted_places", "category": "assertion failed"}]
+    },
+    "projection_caps_repetitions": {
+      "defect": "Limit the projected row width to the source width despite repeated positions.",
+      "mutate": [{"file": "verification/verus/w26_c10_steps/laws.rs", "find": "assert(page@.len() == positions@.len());", "replace": "assert(page@.len() <= columns@.len());"}],
+      "expect": [{"file": "verification/verus/w26_c10_steps/laws.rs", "function": "repeated_columns_of_a_wider_page", "category": "assertion failed"}]
+    },
     "w26_c10_projection_wrong_form": {
       "defect": "A partial read of an incompatible container silently returns the entire column.",
       "mutate": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","find":"None => Reading::WrongForm,","replace":"None => Reading::Whole,"}],
