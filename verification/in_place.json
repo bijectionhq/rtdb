@@ -18511,6 +18511,7 @@
         "rtdb_cell::head_access::head_access_step::fits_survey": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::floor_bound": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::has_reads": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::lineage_readable": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::head_stood_still": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::held_offset": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::held_refusal": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -18546,6 +18547,9 @@
         "rtdb_cell::lifecycle::acts::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::acts_w50_step::effects": "rust/crates/cell/src/lifecycle/acts_w50_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::fork_refusal": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+        "rtdb_cell::lifecycle::acts::birth::birth_step::check_replay": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+        "rtdb_cell::lifecycle::acts::birth::birth_step::published_head": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+        "rtdb_cell::lifecycle::acts::birth::birth_step::may_report_birth": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::birth_admission_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::bound_head_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::clear_unbound_timer_needed": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -21621,6 +21625,13 @@
           "find": "if !cell || now < before { return Recheck::Regressed; }",
           "replace": "if !cell || now <= before { return Recheck::Regressed; }"
         },
+        "cell_lineage_readable": {
+          "function": "rtdb_cell::head_access::head_access_step::lineage_readable",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    parked || writing\n}",
+          "replace": "    writing\n}",
+          "defect": "A parked log loses its lineage."
+        },
         "newer_head_confirms_restore_set": {
           "function": "rtdb_cell::head_access::head_access_step::head_stood_still",
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -22428,6 +22439,27 @@
           "find": "Err((false, cause)) => ForkRefusal::Unsettled { refused, cause },",
           "replace": "Err((false, _)) => ForkRefusal::Spent,",
           "defect": "A failed settlement read permanently spends the id of a refused fork."
+        },
+        "cell_check_replay": {
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::check_replay",
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "    replay && takes_name && !genesis\n}",
+          "replace": "    replay && takes_name\n}",
+          "defect": "Genesis repeats the ordinary replay comparison."
+        },
+        "cell_published_head": {
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::published_head",
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "    !(ended || unbound)\n}",
+          "replace": "    !ended\n}",
+          "defect": "An unbound head answers a published replay."
+        },
+        "cell_may_report_birth": {
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::may_report_birth",
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "    !takes_name || !empty\n}",
+          "replace": "    !takes_name || empty\n}",
+          "defect": "A named birth can be reported without signed evidence."
         },
         "w12_bir_admission_fresh_when_bound": {
           "function": "rtdb_cell::lifecycle::acts::birth::birth_step::birth_admission_kind",

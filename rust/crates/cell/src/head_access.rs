@@ -241,13 +241,15 @@ impl HeadAccess {
         let (log, observed) = self.observe(&here, database.uuid()).await?;
         self.ended_or_moved(&here, &observed).await?;
         let absent = crate::floor_evidence::floor_unavailable;
-        if !matches!(observed.log, LogPlace::Writing(_) | LogPlace::Parked { .. }) { return Err(absent()); }
+        if !head_access_step::lineage_readable(matches!(observed.log, LogPlace::Writing(_)), observed.is_parked()) {
+            return Err(absent());
+        }
         let birth = birth_packet(&log, &observed, history).await?.ok_or_else(absent)?;
         let first = birth.frames().first().ok_or_else(absent)?;
         let line = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&first.body)?.opening.header.coordinates()?;
         let head = line.version(observed.position(&log).await?)?;
         let after = self.registers.control_records().read_standing(&self.cell, observed.db).await?.ok_or_else(absent)?;
-        if after.value.revision() != observed.version() { return Err(absent()); }
+        if !head_access_step::head_stood_still(observed.version(), after.value.revision()) { return Err(absent()); }
         Ok(LineageObservation {
             birth, writer_epoch: observed.writer_epoch(), head, retained: observed.record.value.retained().clone(),
         })
@@ -847,6 +849,15 @@ mod tests {
     use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 
     struct OnePool(ScopedLog);
+
+    #[test]
+    fn lineage_needs_a_writing_or_parked_log_and_an_unchanged_revision() {
+        assert!(head_access_step::lineage_readable(true, false));
+        assert!(head_access_step::lineage_readable(false, true));
+        assert!(!head_access_step::lineage_readable(false, false));
+        assert!(head_access_step::head_stood_still(7, 7));
+        assert!(!head_access_step::head_stood_still(7, 8));
+    }
 
     #[test]
     fn a_foreign_floor_requires_departure_evidence_even_for_an_ended_database() {

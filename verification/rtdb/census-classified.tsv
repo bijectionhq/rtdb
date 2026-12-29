@@ -5473,6 +5473,7 @@ rust/crates/cell/src/head_access.rs	held_in_pool	shell	Reads the head and render
 rust/crates/cell/src/head_access.rs	install_owner_time_seats	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	install_pool_reads	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	judged	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
+rust/crates/cell/src/head_access.rs	lineage	shell	Reads birth and tip only for a lineage_readable log and confirms the standing revision with head_stood_still.
 rust/crates/cell/src/head_access.rs	metadata_binding	shell	Passes access and key coverage to binding_for, then returns the admitted binding and its route generation after judged.
 rust/crates/cell/src/head_access.rs	confirmed_departure	shell	Reads the standing for an authorized destination and returns only the moved route confirmed by departure.
 rust/crates/cell/src/head_access.rs	moved_from	shell	Checks birth access and source history before destination_step, then checks the signed grant before confirmed_departure reads the standing.
@@ -5612,6 +5613,11 @@ rust/crates/cell/src/lifecycle/acts/birth.rs	claim_genesis_birth	shell	thin orch
 rust/crates/cell/src/lifecycle/acts/birth.rs	claims_refused_id	shell	compares the record that stands with the refused fork and arms its timer
 rust/crates/cell/src/lifecycle/acts/birth.rs	create	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
 rust/crates/cell/src/lifecycle/acts/birth.rs	create_act	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
+rust/crates/cell/src/lifecycle/acts/birth.rs	unsigned_birth	shell	Constructs the typed SEAL_UNAVAILABLE refusal for missing signed evidence.
+rust/crates/cell/src/lifecycle/acts/birth.rs	prepare_birth	shell	Reads genesis and name bindings for birth_admission_kind and consults replay_birth only when check_replay requests it.
+rust/crates/cell/src/lifecycle/acts/birth.rs	replay_birth	shell	Checks recorded terms before reading a bound head, then recovers missing evidence only for a published_head.
+rust/crates/cell/src/lifecycle/acts/birth.rs	complete_birth	shell	Clears the timer and wakes as requested by birth_step, then checks may_report_birth before reporting and hygiene.
+rust/crates/cell/src/lifecycle/acts/birth.rs	wake_for_birth	shell	Holds the wake permit and refreshes evidence and writer epoch only after a writing wake.
 rust/crates/cell/src/lifecycle/acts/birth.rs	execute_birth	shell	takes the turn of the database and passes the plan on; open callees: tenancy (cell/src/residency.rs), birth_under_turn (this file)
 rust/crates/cell/src/lifecycle/acts/birth.rs	fence_refused_fork_slot	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
 rust/crates/cell/src/lifecycle/acts/birth.rs	fence_unborn	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels

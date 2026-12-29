@@ -12,6 +12,13 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (writing || parked),
+))]
+pub(super) fn lineage_readable(writing: bool, parked: bool) -> bool {
+    parked || writing
+}
+
 /// Whether `owner_feed_binding` accepts a bound name against an optional requested filter name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (has_bound && (!has_expected_name || name_eq)),

@@ -116,6 +116,11 @@ fn unborn(db: Db, unborn: Unborn<Anomaly>) -> Anomaly {
     }
 }
 
+enum BirthStart {
+    Published(Born),
+    Attempt(BirthAdmission),
+}
+
 impl LifecycleActs {
     /// Births `db` under its turn, records its create-only birth binding and claims the pool name and route.
     /// It then reports the exact `Sealed` birth and runs hygiene. There is no cover: nothing stood before a birth. A
@@ -148,48 +153,21 @@ impl LifecycleActs {
         let name = named.name.as_deref().ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_registers::errors::NAME_TRANSITION, "A named birth requires a name")
         })?;
-        if claim == IdClaim::Genesis {
-            self.claim_genesis_birth(db, name, &named).await?;
-        }
-        let already_bound = takes_name
-            && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db);
-        let admission = match birth_step::birth_admission_kind(claim == IdClaim::First, already_bound) {
-            birth_step::BirthAdmissionTag::Fresh => BirthAdmission::Fresh,
-            birth_step::BirthAdmissionTag::Replay => BirthAdmission::Replay,
+        let admission = match self.prepare_birth(db, tenancy, name, &named, claim, takes_name).await? {
+            BirthStart::Published(born) => return Ok(born),
+            BirthStart::Attempt(admission) => admission,
         };
-        // The birth root holds the birth statement and signs the creator's access, so storage refuses the root of another birth as a
-        // conflict of bytes. The record says whose birth the id has, before anything is written. A genesis compared it above.
-        if takes_name && claim != IdClaim::Genesis && admission == BirthAdmission::Replay
-            && let Some(bound) = self.records.named(&self.cell, db).await?
-        {
-            if !same_birth(&bound.value, &named) { return Err(birth_conflict(db)); }
-            // Once published, opening the cold root again would reject a database whose writer has advanced.
-            if already_bound && let Some(head) = self.heads.head_view(db).await?
-                && !head.standing.is_ended() && !head.standing.is_unbound()
-            {
-                let (head, birth_bytes) = match self.heads.birth_evidence(db).await? {
-                    Some(proof) => (head, proof),
-                    None => {
-                        // Publication can have succeeded just before the first writer was interrupted.
-                        self.sign_birth(db, tenancy, head.version).await?;
-                        let proof = self.heads.birth_evidence(db).await?.ok_or_else(unsigned_birth)?;
-                        let head = self.heads.head_view(db).await?.ok_or_else(rtdb_log::no_head)?;
-                        if head.standing.is_ended() { return Err(Anomaly::ended()); }
-                        (head, proof)
-                    }
-                };
-                return Ok(Born {
-                    version: head.version, lsn: head.position.0, writer_epoch: head.writer_epoch, birth_bytes, loss_cut: None,
-                });
-            }
-        }
         let order = create_run::Order {
             fresh: admission == BirthAdmission::Fresh, records: claim != IdClaim::Genesis, names: takes_name,
         };
         let named = &named;
         let port = |(act, mut plan): (_, Option<BirthPlan>)| async move {
             let told = self.create_act(db, act, name, named, admission, &mut plan).await;
-            Ok::<_, Infallible>((told.unwrap_or_else(create_run::Told::Failed), plan))
+            let reply = match told {
+                Ok(reply) => reply,
+                Err(error) => create_run::Told::Failed(error),
+            };
+            Ok::<_, Infallible>((reply, plan))
         };
         let attempt = drive(lent(create_run::begin(order), Some(plan)), port);
         // The arm, the record, the birth and the publication spend the same bound. It is polled first, so an attempt that
@@ -199,36 +177,93 @@ impl LifecycleActs {
             outlived = self.heads.birth_outlived() => return Err(outlived),
             attempted = attempt => attempted,
         };
-        let create_run::Borne { timer, birth: mut born, cleared } = attempted.map_err(|why| match why {
+        let completed = attempted.map_err(|why| match why {
             create_run::Unborn::Failed(error) => error,
             create_run::Unborn::Odd => Anomaly::from_code(
                 rtdb_cell_registers::errors::ACT_ANSWER, format!("{db}: an act of the birth was answered as another one"),
             ),
         })?;
+        self.complete_birth(db, tenancy, takes_name, completed).await
+    }
+
+    async fn prepare_birth(
+        &self, db: Db, tenancy: &Tenancy, name: &str, named: &NamedRecord, claim: IdClaim, takes_name: bool,
+    ) -> Result<BirthStart> {
+        if claim == IdClaim::Genesis {
+            self.claim_genesis_birth(db, name, named).await?;
+        }
+        let already_bound = takes_name
+            && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db);
+        let admission = match birth_step::birth_admission_kind(claim == IdClaim::First, already_bound) {
+            birth_step::BirthAdmissionTag::Fresh => BirthAdmission::Fresh,
+            birth_step::BirthAdmissionTag::Replay => BirthAdmission::Replay,
+        };
+        if birth_step::check_replay(takes_name, claim == IdClaim::Genesis, admission == BirthAdmission::Replay)
+            && let Some(born) = self.replay_birth(db, tenancy, named, already_bound).await?
+        {
+            return Ok(BirthStart::Published(born));
+        }
+        Ok(BirthStart::Attempt(admission))
+    }
+
+    /// Compare the recorded terms even if the name is not yet bound.
+    /// Once published, opening the cold root again would reject a database whose writer has advanced.
+    async fn replay_birth(&self, db: Db, tenancy: &Tenancy, named: &NamedRecord, already_bound: bool) -> Result<Option<Born>> {
+        let Some(bound) = self.records.named(&self.cell, db).await? else { return Ok(None) };
+        if !same_birth(&bound.value, named) { return Err(birth_conflict(db)); }
+        if !already_bound { return Ok(None); }
+        let Some(head) = self.heads.head_view(db).await? else { return Ok(None) };
+        if !birth_step::published_head(head.standing.is_ended(), head.standing.is_unbound()) { return Ok(None); }
+        let (head, birth_bytes) = match self.heads.birth_evidence(db).await? {
+            Some(proof) => (head, proof),
+            None => {
+                // Publication can have succeeded just before the first writer was interrupted.
+                self.sign_birth(db, tenancy, head.version).await?;
+                let proof = self.heads.birth_evidence(db).await?.ok_or_else(unsigned_birth)?;
+                let head = self.heads.head_view(db).await?.ok_or_else(rtdb_log::no_head)?;
+                if head.standing.is_ended() { return Err(Anomaly::ended()); }
+                (head, proof)
+            }
+        };
+        Ok(Some(Born {
+            version: head.version, lsn: head.position.0, writer_epoch: head.writer_epoch, birth_bytes, loss_cut: None,
+        }))
+    }
+
+    async fn complete_birth(
+        &self, db: Db, tenancy: &Tenancy, takes_name: bool,
+        completed: create_run::Borne<Option<crate::dues::due_queue::ArmedTimer>, Born>,
+    ) -> Result<Born> {
+        let create_run::Borne { timer, birth: mut born, cleared } = completed;
         if birth_step::clear_unbound_timer_needed(cleared, timer.is_some())
             && let Some(armed) = &timer
         {
             let _ = self.heads.clear_unbound_birth(armed).await;
         }
         if birth_step::post_birth_wake_needed(takes_name, born.birth_bytes.is_empty()) {
-            let _permit = self.residency.admit_wake(db)?;
-            if matches!(
-                self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?,
-                Outcome::Writing { .. }
-            ) {
-                if let Some(birth_bytes) = self.heads.birth_evidence(db).await? {
-                    born.birth_bytes = birth_bytes;
-                }
-                if let Some(head) = self.heads.head_view(db).await? {
-                    born.writer_epoch = head.writer_epoch;
-                }
-            }
+            self.wake_for_birth(db, tenancy, &mut born).await?;
         }
-        if takes_name && born.birth_bytes.is_empty() { return Err(unsigned_birth()); }
+        if !birth_step::may_report_birth(takes_name, born.birth_bytes.is_empty()) { return Err(unsigned_birth()); }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
         self.due_reporter.report(db.0, self.report_position(&self.residency.tenancy(db), false, born.writer_epoch, born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(born)
+    }
+
+    async fn wake_for_birth(&self, db: Db, tenancy: &Tenancy, born: &mut Born) -> Result<()> {
+        let _permit = self.residency.admit_wake(db)?;
+        if matches!(
+            self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?,
+            Outcome::Writing { .. }
+        ) {
+            if let Some(birth_bytes) = self.heads.birth_evidence(db).await? {
+                born.birth_bytes = birth_bytes;
+            }
+            if let Some(head) = self.heads.head_view(db).await? {
+                born.writer_epoch = head.writer_epoch;
+            }
+        }
+        Ok(())
     }
 
     /// Carries out one act of an attempt to bear `db`. An error says nothing of whether a write landed. The birth signs the
@@ -611,4 +646,28 @@ impl LifecycleActs {
         Ok(())
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::birth_step::{check_replay, may_report_birth, published_head};
+
+    #[test]
+    fn only_a_named_non_genesis_replay_checks_for_publication() {
+        assert!(check_replay(true, false, true));
+        assert!(!check_replay(false, false, true));
+        assert!(!check_replay(true, true, true));
+        assert!(!check_replay(true, false, false));
+        assert!(published_head(false, false));
+        assert!(!published_head(true, false));
+        assert!(!published_head(false, true));
+    }
+
+    #[test]
+    fn only_a_loss_successor_can_be_reported_without_signed_evidence() {
+        assert!(!may_report_birth(true, true));
+        assert!(may_report_birth(true, false));
+        assert!(may_report_birth(false, true));
+        assert!(may_report_birth(false, false));
+    }
 }

@@ -12,6 +12,27 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (takes_name && !genesis && replay),
+))]
+pub(super) fn check_replay(takes_name: bool, genesis: bool, replay: bool) -> bool {
+    replay && takes_name && !genesis
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!ended && !unbound),
+))]
+pub(super) fn published_head(ended: bool, unbound: bool) -> bool {
+    !(ended || unbound)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!(takes_name && empty)),
+))]
+pub(super) fn may_report_birth(takes_name: bool, empty: bool) -> bool {
+    !takes_name || !empty
+}
+
 /// What to report after trying to settle a refused fork.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ForkRefusal<E> {
