@@ -659,9 +659,12 @@ fn adbc_unnamed_parameters_are_bound_by_ordinal_and_copied() {
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("", DataType::Int64, false), Field::new("", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![3])), Arc::new(Int64Array::from(vec![7]))]).unwrap();
     let original = batch.column(0).to_data().buffers()[0].as_ptr();
     let (array, schema) = arrow::export_batch(FundedBatch::admit_raw(batch, &producer).unwrap(), &producer).unwrap();
-    let values = unsafe { arrow::import_rows(&array, &schema, &memory) }.and_then(arrow::ImportedRows::copy_arguments).unwrap();
+    let rows = unsafe { arrow::import_rows(&array, &schema, &memory) }.unwrap();
     assert_taken(&array, &schema, false);
-    drop((array, schema));
+    drop(schema);
+    let values = rows.copy_arguments().unwrap();
+    assert!(array.release().is_some());
+    drop(array);
     assert_eq!(producer.used_bytes(), 0);
     let page = values.arguments.single_page().unwrap();
     assert_ne!(page.as_record_batch().column(0).to_data().buffers()[0].as_ptr(), original);

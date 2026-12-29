@@ -616,7 +616,7 @@ pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schem
     // SAFETY: the producer lends the live schema tree until ownership transfers.
     let view = unsafe { ForeignSchema::borrow(schema) };
     let charge = charge_schema(view, memory)?;
-    let ImportedRows { schema, rows, charge } = {
+    let CheckedRows { schema, rows, charge } = {
         let array = std::mem::replace(array, FFI_ArrowArray::empty());
         let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
         // SAFETY: the header moved, but its tree remains live until this owner releases it.
@@ -634,14 +634,25 @@ pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schem
     Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: charge })
 }
 
-/// Checked rows that still use the producer's buffers.
-pub(crate) struct ImportedRows { pub schema: Arc<Schema>, pub rows: StructArray, charge: Arc<MemoryReservation> }
+struct CheckedRows { schema: Arc<Schema>, rows: StructArray, charge: Arc<MemoryReservation> }
 
-#[cfg(feature = "ephemeral")]
-impl ImportedRows {
+/// Arrow's StructArray carries no lifetime for the buffers behind a borrowed header.
+/// Keep it private and expose only operations that copy before the producer borrow ends.
+pub(crate) struct ImportedRows<'a> {
+    checked: CheckedRows,
+    _producer: &'a FFI_ArrowArray,
+}
+
+impl ImportedRows<'_> {
+    pub(crate) fn write_to(self, write: &crate::durable::Write, table: &str) -> crate::fault::Answer<()> {
+        let CheckedRows { schema, rows, charge: _charge } = self.checked;
+        write.rows(table, &schema, rows)
+    }
+
     /// Copies every foreign buffer on the schema's budget, including for zero-row binds.
+    #[cfg(feature = "ephemeral")]
     pub(crate) fn copy_arguments(self) -> Result<BoundArguments> {
-        let Self { schema, rows, charge } = self;
+        let CheckedRows { schema, rows, charge } = self.checked;
         let memory = charge.budget();
         let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
         let columns = rows.columns().iter().map(|column| {
@@ -659,9 +670,10 @@ impl ImportedRows {
 ///
 /// # Safety
 /// The schema must describe the array and both must satisfy the C Data Interface.
-/// Drop the rows and all derived views before returning the buffers to the producer.
+/// The producer must keep the array tree and its buffers live and immutable for `'a`.
+/// The schema tree is borrowed only during conversion.
 #[allow(unsafe_code)]
-pub(crate) unsafe fn import_rows(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows> {
+pub(crate) unsafe fn import_rows<'a>(array: &'a FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows<'a>> {
     require_live_inputs(array, schema)?;
     // SAFETY: the producer lends the same live, immutable tree through reservation and conversion.
     let schema = unsafe { ForeignSchema::borrow(schema) };
@@ -671,8 +683,10 @@ pub(crate) unsafe fn import_rows(array: &FFI_ArrowArray, schema: &FFI_ArrowSchem
     // header has no release callback or private owner. The caller keeps all
     // referenced storage live until the imported rows and their views drop.
     let borrowed = unsafe { std::ptr::from_ref(&header).cast::<FFI_ArrowArray>().read() };
-    // SAFETY: the caller's contract, and the schema is not released.
-    unsafe { checked_rows(borrowed, schema, charge) }
+    // SAFETY: the producer lends matching inputs. ImportedRows keeps the array
+    // borrowed until the last view is dropped or copied into independent storage.
+    let checked = unsafe { checked_rows(borrowed, schema, charge) }?;
+    Ok(ImportedRows { checked, _producer: array })
 }
 
 fn require_live_inputs(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema) -> Result<()> {
@@ -683,7 +697,7 @@ fn require_live_inputs(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema) -> Resu
 /// # Safety
 /// The live C Data array matches the schema and stays readable until its last buffer is dropped.
 #[allow(unsafe_code)]
-unsafe fn checked_rows(array: FFI_ArrowArray, schema: ForeignSchema<'_>, charge: Arc<MemoryReservation>) -> Result<ImportedRows> {
+unsafe fn checked_rows(array: FFI_ArrowArray, schema: ForeignSchema<'_>, charge: Arc<MemoryReservation>) -> Result<CheckedRows> {
     let native_schema = Arc::new(import_foreign_schema(schema)?);
     // SAFETY: the caller's contract. The schema describes the array.
     let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(native_schema.fields().clone())) }.map_err(arrow_error)?;
@@ -691,7 +705,7 @@ unsafe fn checked_rows(array: FFI_ArrowArray, schema: ForeignSchema<'_>, charge:
     imported.validate_full().map_err(arrow_error)?;
     let rows = StructArray::from(imported);
     if rows.null_count() > 0 { return Err(super::invalid("The bound record batch may not contain null rows")); }
-    Ok(ImportedRows { schema: native_schema, rows, charge })
+    Ok(CheckedRows { schema: native_schema, rows, charge })
 }
 
 fn normalize_foreign_rows(data: ArrayData) -> Result<ArrayData> {

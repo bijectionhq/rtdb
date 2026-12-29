@@ -573,7 +573,7 @@ unsafe extern "C" fn write_rows<L: Library>(
         call::<L>(error, |handles| {
             let write = handles.write(write)?;
             let rows = arrow::import_rows(input(array)?, input(schema)?, write.durable().memory())?;
-            write.rows(bytes(table).and_then(text)?, &rows.schema, rows.rows)
+            rows.write_to(&write, bytes(table).and_then(text)?)
         })
     }
 }
