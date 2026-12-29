@@ -75,3 +75,20 @@ pub(super) fn resume_open(open: bool, quarantined: bool) -> bool {
 pub(super) fn incident_stands(ended: bool, epoch: u64, last: u64) -> bool {
     !ended && last <= epoch
 }
+
+/// A damaged log need not supply a position for a quarantine or move refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match read { Ok(at) => out == at, Err(_) => out == 0 },
+))]
+pub(super) fn mark_position_step<E>(read: Result<u64, E>) -> u64 {
+    match read { Ok(at) => at, Err(_) => 0 }
+}
+
+#[cfg(test)]
+mod position_tests {
+    #[test]
+    fn only_a_failed_read_substitutes_zero() {
+        assert_eq!(super::mark_position_step(Ok::<_, ()>(19)), 19);
+        assert_eq!(super::mark_position_step(Err(())), 0);
+    }
+}

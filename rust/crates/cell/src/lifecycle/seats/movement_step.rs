@@ -79,3 +79,30 @@ pub(super) fn move_gone(selected: Option<Option<bool>>) -> bool {
         None | Some(Some(true)) => false,
     }
 }
+
+/// Neither a failed read nor a missing standing proves that the selected move ended.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match read {
+        Ok(Some(held)) => out == (held != Some(true)),
+        Ok(None) | Err(_) => !out,
+    },
+))]
+pub(super) fn retire_seen_step<E>(read: Result<Option<Option<bool>>, E>) -> bool {
+    match read {
+        Ok(selected) => move_gone(selected),
+        Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod retirement_tests {
+    use super::retire_seen_step;
+
+    #[test]
+    fn only_a_read_standing_can_confirm_release() {
+        for (read, gone) in [(Err(()), false), (Ok(None), false), (Ok(Some(None)), true),
+            (Ok(Some(Some(true))), false), (Ok(Some(Some(false))), true)] {
+            assert_eq!(retire_seen_step(read), gone);
+        }
+    }
+}

@@ -29,7 +29,7 @@ use super::{
     drop_judge_step::{LedgerWord, Ledgers, Unparkable, drop_epoch_for, is_of_ledger, ledger_word, may_precede_commits, takes_no_suspension},
     ledger_loss::LedgerReads,
     own_write,
-    succession::{EndRoute, MoveRefusal, MoveStep, end_route, loss_can_land, move_refusal},
+    succession::{EndRoute, MoveRefusal, end_route, loss_can_land, move_refusal, refusal_selection_step},
 };
 use crate::observed::{LogPlace, Observed, end_position};
 
@@ -502,7 +502,7 @@ impl PoolHeads {
         };
         let next = observed.standing.step(event).map_err(StandingRefusal::into_anomaly)?;
         // A faulty log may not tell its end, and the mark must not wait for that.
-        let lsn = self.position(&observed).await.unwrap_or(Lsn(0));
+        let lsn = Lsn(pool_heads_step::mark_position_step(self.position(&observed).await.map(|at| at.0)));
         if next == observed.standing {
             return Ok(SealOutcome::Sealed { version: observed.version(), lsn: lsn.0, writer_epoch: observed.writer_epoch() });
         }
@@ -519,18 +519,15 @@ impl PoolHeads {
         let observed = self.observe(db).await?.ok_or_else(|| unborn(db))?;
         let asked = PendingMove { source: self.pool.clone(), destination: to.clone(), authority: authority.clone(), through: 0 };
         let id = asked.id();
-        let selected = match observed.record.value.moving() {
-            Some(held) if held.is_order_of(&asked) => Some(MoveStep::Fenced),
-            Some(_) => return Err(head_moved(db, "another move holds the database")),
-            None if observed.left() => Some(MoveStep::Adopted),
-            None => None,
-        };
+        let held = observed.record.value.moving().map(|held| held.is_order_of(&asked));
+        let selected = refusal_selection_step(held, observed.left())
+            .map_err(|_| head_moved(db, "another move holds the database"))?;
         MoveGuard::new(&self.records, &self.cell, db, &self.pool, to, authority, MovePhase::Adopt).check().await?;
         let standing = &observed.standing;
         match move_refusal(standing.is_ended(), standing.retired_move(id), standing.is_quarantined(), selected) {
             MoveRefusal::Refused => self.sealed(&observed).await,
             MoveRefusal::Retire => {
-                let lsn = self.position(&observed).await.unwrap_or(Lsn(0));
+                let lsn = Lsn(pool_heads_step::mark_position_step(self.position(&observed).await.map(|at| at.0)));
                 settle(db, self.records.refuse_move(&self.cell, &observed.record, id)).await?;
                 Self::after(&observed, lsn)
             }

@@ -6011,7 +6011,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	expect	shell	thin head-register wra
 rust/crates/cell/src/lifecycle/pool_heads.rs	head_moved	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	is_over	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	judge_drop	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
-rust/crates/cell/src/lifecycle/pool_heads.rs	judge_incident	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	judge_incident	shell	Applies incident_stands and incident_quarantine_unseated_resume, then uses mark_position_step even when the faulty log cannot answer.
 rust/crates/cell/src/lifecycle/pool_heads.rs	last_masking	shell	reads the annex of a parked head, in a text that terminal-successor locks
 rust/crates/cell/src/lifecycle/pool_heads.rs	log	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	loss_successor_status	shell	Reads the predecessor and follows its named successor, loss_can_land or predecessor_gone, propagating other refusals.
@@ -6026,7 +6026,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	prepared_move_version	shell	thin he
 rust/crates/cell/src/lifecycle/pool_heads.rs	read	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	read_standing	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	record_quarantine	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
-rust/crates/cell/src/lifecycle/pool_heads.rs	refuse_move	shell	reads the head and its fence, then the ground of the refusal, for fork_keeps_move and move_refusal
+rust/crates/cell/src/lifecycle/pool_heads.rs	refuse_move	shell	Checks refusal_selection_step before the move guard and move_refusal. Retires the standing with the position supplied by mark_position_step.
 rust/crates/cell/src/lifecycle/pool_heads.rs	rely_for_drop	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	resume_control	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	resume_predecessor	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
@@ -6370,7 +6370,8 @@ rust/crates/cell/src/lifecycle/seats/movement.rs	prove_adoption	shell	Performs g
 rust/crates/cell/src/lifecycle/seats/movement.rs	read_leaving	shell	reads the fence that the head selects and has it compared with the order
 rust/crates/cell/src/lifecycle/seats/movement.rs	read_retiring_move	shell	Checks the move guard and destination pool, opens the selected fence and validates its recorded order.
 rust/crates/cell/src/lifecycle/seats/movement.rs	require_hold_drained	shell	Reads the issuer slot and refuses outstanding hold instances
-rust/crates/cell/src/lifecycle/seats/movement.rs	retire_act	shell	Carries out retire_run requests, retiring deadline copies and rechecking the selection before attempting release.
+rust/crates/cell/src/lifecycle/seats/movement.rs	read_retirement	shell	Checks the move guard and passes the selected order and destination log observation to retire_selection_step.
+rust/crates/cell/src/lifecycle/seats/movement.rs	retire_act	shell	Carries out retire_run requests and passes the complete standing read to retire_seen_step after a disputed release.
 rust/crates/cell/src/lifecycle/seats/movement.rs	retire_moved_dues	shell	Drives the guarded leave and retirement protocols and translates their answers
 rust/crates/cell/src/lifecycle/seats/movement.rs	retiring_move_gone	shell	Projects head and control read failures to unknown and passes the observed move identity to move_gone.
 rust/crates/cell/src/lifecycle/seats/movement.rs	selected_control	shell	Reads the selected Move control and adapts keeper settlement to movement_step

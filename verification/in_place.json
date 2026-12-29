@@ -17144,6 +17144,7 @@
         "rtdb_cell::lifecycle::seats::leave_run::refusal": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
         "rtdb_cell::lifecycle::seats::loss::loss_step::holds_version": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
         "rtdb_cell::lifecycle::seats::loss::loss_step::terms_stand": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+        "rtdb_cell::lifecycle::seats::movement::movement_step::retire_seen_step": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::move_gone": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::refused_open::refused_open_step::is_told": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
         "rtdb_cell::lifecycle::seats::refused_open::refused_open_step::may_pass": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
@@ -17190,6 +17191,8 @@
         "rtdb_cell::lifecycle::started_step::left_open": "rust/crates/cell/src/lifecycle/started_step.rs",
         "rtdb_cell::lifecycle::started_step::sent": "rust/crates/cell/src/lifecycle/started_step.rs",
         "rtdb_cell::lifecycle::started_step::unwritten": "rust/crates/cell/src/lifecycle/started_step.rs",
+        "rtdb_cell::lifecycle::succession::retire_selection_step": "rust/crates/cell/src/lifecycle/succession.rs",
+        "rtdb_cell::lifecycle::succession::refusal_selection_step": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::end_route": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::ends_unplaced": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::key_act": "rust/crates/cell/src/lifecycle/succession.rs",
@@ -17558,6 +17561,7 @@
         "rtdb_cell::lifecycle::seats::movement::movement_step::is_as_parked": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::take": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::found_at": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+        "rtdb_cell::lifecycle::pool_heads::pool_heads_step::mark_position_step": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::incident_quarantine_unseated_resume": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::incident_stands": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::quarantine_retry_continues": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -18157,6 +18161,20 @@
           "find": "    seats_serves && occupancy_holds && same_seat && epoch_matches\n}",
           "replace": "    seats_serves && occupancy_holds && same_seat\n}"
         },
+        "cell_retire_selection_step": {
+          "function": "rtdb_cell::lifecycle::succession::retire_selection_step",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "Some(true) if absent => Ok(Some(MoveStep::Fenced)),",
+          "replace": "Some(true) if absent => Ok(Some(MoveStep::Adopted)),",
+          "defect": "Permits retirement while the destination still lacks the log."
+        },
+        "cell_refusal_selection_step": {
+          "function": "rtdb_cell::lifecycle::succession::refusal_selection_step",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "None if left => Ok(Some(MoveStep::Adopted)),",
+          "replace": "None if left => Ok(None),",
+          "defect": "Ignores departure when a move no longer holds the source standing."
+        },
         "cell_key_proof_expires_at_deadline": {
           "function": "rtdb_cell::lifecycle::succession::key_act",
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
@@ -18192,6 +18210,13 @@
           "file": "rust/crates/cell/src/residency/held_step.rs",
           "find": "Some(false) | None => Self::Stale,",
           "replace": "Some(false) => Self::Stale, None => Self::Serves,"
+        },
+        "cell_retire_seen_step": {
+          "function": "rtdb_cell::lifecycle::seats::movement::movement_step::retire_seen_step",
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "Ok(selected) => move_gone(selected),\n        Err(_) => false,",
+          "replace": "Ok(selected) => move_gone(selected),\n        Err(_) => true,",
+          "defect": "Confirms release when the standing could not be read."
         },
         "cell_move_gone": {
           "function": "rtdb_cell::lifecycle::seats::movement::movement_step::move_gone",
@@ -18319,6 +18344,13 @@
           "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    due && !elsewhere",
           "replace": "    due || !elsewhere"
+        },
+        "cell_mark_position_step": {
+          "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::mark_position_step",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "match read { Ok(at) => at, Err(_) => 0 }",
+          "replace": "match read { Ok(at) => at, Err(_) => 1 }",
+          "defect": "Invents a positive log position for an unreadable quarantine or move refusal."
         },
         "cell_resume_open": {
           "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::resume_open",

@@ -325,6 +325,44 @@ pub enum MoveStep {
     Adopted,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct OtherMove;
+
+/// At the source, a matching selection still fences the database. Without a selection,
+/// only departure to another pool establishes adoption.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match selected {
+        Some(true) => out == Ok(Some(MoveStep::Fenced)),
+        Some(false) => out == Err(OtherMove),
+        None => out == if left { Ok(Some(MoveStep::Adopted)) } else { Ok(None) },
+    },
+))]
+pub(super) fn refusal_selection_step(selected: Option<bool>, left: bool) -> Result<Option<MoveStep>, OtherMove> {
+    match selected {
+        Some(true) => Ok(Some(MoveStep::Fenced)),
+        Some(false) => Err(OtherMove),
+        None if left => Ok(Some(MoveStep::Adopted)),
+        None => Ok(None),
+    }
+}
+
+/// At the destination, the move may be retired only after the log has arrived.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match selected {
+        Some(true) => out == Ok(Some(if absent { MoveStep::Fenced } else { MoveStep::Adopted })),
+        Some(false) => out == Err(OtherMove),
+        None => out == Ok(None),
+    },
+))]
+pub(super) fn retire_selection_step(selected: Option<bool>, absent: bool) -> Result<Option<MoveStep>, OtherMove> {
+    match selected {
+        Some(true) if absent => Ok(Some(MoveStep::Fenced)),
+        Some(true) => Ok(Some(MoveStep::Adopted)),
+        Some(false) => Err(OtherMove),
+        None => Ok(None),
+    }
+}
+
 /// What a desk may do with an admitted move whose source act failed.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -460,5 +498,21 @@ mod tests {
         }
         assert_eq!(move_refusal(false, false, false, Some(MoveStep::Fenced)), MoveRefusal::Retire);
         assert_eq!(move_refusal(false, false, true, Some(MoveStep::Adopted)), MoveRefusal::Stands);
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    #[test]
+    fn source_departure_and_destination_arrival_are_distinct_observations() {
+        assert!(matches!(refusal_selection_step(None, true), Ok(Some(MoveStep::Adopted))));
+        assert!(matches!(refusal_selection_step(Some(true), true), Ok(Some(MoveStep::Fenced))));
+        assert!(matches!(retire_selection_step(None, false), Ok(None)));
+        assert!(matches!(retire_selection_step(Some(true), true), Ok(Some(MoveStep::Fenced))));
+        assert!(matches!(retire_selection_step(Some(true), false), Ok(Some(MoveStep::Adopted))));
+        assert!(refusal_selection_step(Some(false), true).is_err());
+        assert!(retire_selection_step(Some(false), false).is_err());
     }
 }

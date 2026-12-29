@@ -13,7 +13,7 @@ use std::convert::Infallible;
 use super::leave_run::{self, Stance, Why};
 use super::retire_run;
 use super::*;
-use crate::lifecycle::{OwnWrite, succession::MoveStep};
+use crate::lifecycle::{OwnWrite, succession::retire_selection_step};
 use crate::maintenance::selected_move::{AdoptedHead, SelectedMove};
 use crate::maintenance::succession::OwedAtMove;
 use movement_step::{LogAt, Take};
@@ -262,6 +262,19 @@ impl Seats {
         Observed::read(&self.records, &self.cell, destination, db).await?.ok_or_else(no_head)
     }
 
+    async fn read_retirement(&self, guard: &MoveGuard<'_>, destination: &ScopedLog, asked: &PendingMove) -> Result<RetireTold> {
+        let db = guard.database();
+        guard.check().await?;
+        let observed = self.observe_in(destination, db).await?;
+        let selected = observed.record.value.moving().map(|held| held.is_order_of(asked));
+        let step = retire_selection_step(selected, observed.log == LogPlace::Absent)
+            .map_err(|_| move_conflict(format!("Another move holds {db}")))?;
+        Ok(match step {
+            Some(step) => retire_run::Told::Selected { step, head: observed },
+            None => retire_run::Told::Unselected,
+        })
+    }
+
     /// Carries out one act of the last step of a move. An error says nothing of whether its end landed.
     async fn retire_act(
         &self, guard: &MoveGuard<'_>, destination: &ScopedLog, act: retire_run::Act<Observed, Observed>,
@@ -271,18 +284,7 @@ impl Seats {
         let db = guard.database();
         let asked = order_of(guard, 0);
         Ok(match act {
-            Act::Read => {
-                guard.check().await?;
-                let observed = self.observe_in(destination, db).await?;
-                match observed.record.value.moving() {
-                    None => Told::Unselected,
-                    Some(held) if held.is_order_of(&asked) => {
-                        let step = if observed.log == LogPlace::Absent { MoveStep::Fenced } else { MoveStep::Adopted };
-                        Told::Selected { step, head: observed }
-                    }
-                    Some(_) => return Err(move_conflict(format!("Another move holds {db}"))),
-                }
-            }
+            Act::Read => self.read_retirement(guard, destination, &asked).await?,
             Act::Clear(observed) => {
                 // Another finisher can end the move at any time, and then the source's copies belong to a later stay of the
                 // database there. So the record is read again before each removal, and once more after the last.
@@ -300,8 +302,9 @@ impl Seats {
             }
             // Another control can end the same move between the read and the release.
             Act::Look => {
-                let now = self.records.read_standing(&self.cell, db).await.ok().flatten();
-                Told::Seen { gone: movement_step::move_gone(now.map(|now| now.value.moving().map(|held| held.id() == asked.id()))) }
+                let read = self.records.read_standing(&self.cell, db).await
+                    .map(|row| row.map(|now| now.value.moving().map(|held| held.id() == asked.id())));
+                Told::Seen { gone: movement_step::retire_seen_step(read) }
             }
         })
     }
