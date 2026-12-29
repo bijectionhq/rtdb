@@ -298,7 +298,7 @@ fn mul(left: usize, right: usize) -> Result<usize> {
 
 mod boundary {
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use super::{FFI_ArrowArray, FFI_ArrowSchema};
+    use super::{FFI_ArrowArray, FFI_ArrowSchema, RtdbKeystore};
     use super::{Answer, Handles, Library, MaybeUninit, Result, RtdbSlice, errors, fault::Fault, invalid, keystore};
 
     /// A valid layout alone does not ensure the end address fits at this base.
@@ -487,7 +487,7 @@ mod boundary {
     }
 
     /// An immutable range from one original argument, with its element count.
-    /// Only byte spans and whole Arrow inputs lend initialized elements.
+    /// The keystore lends only its size word until that word admits the table.
     struct Input<'call, T> {
         pointer: *const T,
         count: usize,
@@ -495,13 +495,20 @@ mod boundary {
     }
 
     impl<'call, T: 'call> Input<'call, T> {
+        #[forbid(unsafe_code)]
+        fn first(self, overflow: &'static str) -> Result<&'call T> {
+            self.borrow(overflow)?.and_then(<[T]>::first).ok_or_else(|| invalid("Input pointer is null"))
+        }
+
         fn borrow(self, overflow: &'static str) -> Result<Option<&'call [T]>> {
             if self.count == 0 { return Ok(Some(&[])); }
             if self.pointer.is_null() { return Ok(None); }
             if !self.pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
             check_extent(self.pointer, self.count, overflow)?;
             // SAFETY: the caller lends one immutable allocation for the original
-            // byte count or one initialized Arrow header through the call.
+            // byte count, one Arrow header, or the keystore size word and, only
+            // on a size match, one initialized table. The keystore is copied
+            // before the bridge takes ownership of the context.
             // The non-null aligned range fits isize and its end cannot wrap.
             #[allow(unsafe_code)]
             let elements = unsafe { std::slice::from_raw_parts(self.pointer, self.count) };
@@ -518,8 +525,7 @@ mod boundary {
 
         fn arrow_input(self) -> Result<&'call T> where T: ArrowHeader {
             let input = Input { pointer: self.value, count: 1, _scope: self._scope };
-            input.borrow("Arrow input exceeds addressable memory")?
-                .and_then(<[T]>::first).ok_or_else(|| invalid("Input pointer is null"))
+            input.first("Arrow input exceeds addressable memory")
         }
     }
 
@@ -536,9 +542,24 @@ mod boundary {
         pub(super) fn input(self) -> Result<&'call super::FFI_ArrowSchema> { self.arrow_input() }
     }
 
-    impl<'call> Argument<'call, *const super::RtdbKeystore> {
-        pub(super) fn into_keystore(self) -> (*const super::RtdbKeystore, CallScope<'call>) {
-            (self.value, self._scope)
+    #[forbid(unsafe_code)]
+    impl<'call> Argument<'call, *const RtdbKeystore> {
+        pub(super) fn into_keystore(self) -> Answer<(RtdbKeystore, CallScope<'call>)> {
+            const _: () = assert!(std::mem::offset_of!(RtdbKeystore, size) == 0);
+            const RANGE: &str = "The keystore exceeds addressable memory";
+            let invalid = |message: &'static str| Fault::refused(errors::INVALID_KEYSTORE, message);
+            if self.value.is_null() || !self.value.is_aligned() {
+                return Err(invalid("The keystore is null or not aligned"));
+            }
+            // Even a readable first word must not be touched if the table would wrap.
+            check_extent(self.value, 1, RANGE).map_err(|_| invalid(RANGE))?;
+            let word = Input { pointer: self.value.cast::<usize>(), count: 1, _scope: self._scope };
+            if *word.first(RANGE).map_err(|_| invalid(RANGE))? != size_of::<RtdbKeystore>() {
+                return Err(invalid("The keystore has another size than sizeof(RtdbKeystore)"));
+            }
+            let table = Input { pointer: self.value, count: 1, _scope: self._scope };
+            let keys = table.first(RANGE).map_err(|_| invalid(RANGE))?;
+            Ok((*keys, self._scope))
         }
     }
 

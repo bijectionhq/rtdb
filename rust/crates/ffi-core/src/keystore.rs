@@ -95,25 +95,10 @@ pub(crate) struct Bridge<'call> {
 
 impl<'call> Bridge<'call> {
     /// Consumes the call's one offer of a host context before validating callbacks.
+    #[forbid(unsafe_code)]
     pub(crate) fn adopt(argument: crate::boundary::Argument<'call, *const RtdbKeystore>) -> Answer<Self> {
-        let (keys, scope) = argument.into_keystore();
+        let (RtdbKeystore { ctx, release, sign, agree, wrap, unwrap, .. }, scope) = argument.into_keystore()?;
         let invalid = |message: &'static str| Fault::refused(errors::INVALID_KEYSTORE, message);
-        if keys.is_null() || !keys.is_aligned() {
-            return Err(invalid("The keystore is null or not aligned"));
-        }
-        if keys.addr().checked_add(size_of::<RtdbKeystore>()).is_none() {
-            return Err(invalid("The keystore exceeds addressable memory"));
-        }
-        // SAFETY: The call boundary binds the original pointer once. The host lends the
-        // size word and, on a match, the whole initialized table for this copy.
-        // Its callbacks and context stay valid through the single release.
-        #[allow(unsafe_code)]
-        let RtdbKeystore { ctx, release, sign, agree, wrap, unwrap, .. } = unsafe {
-            if keys.cast::<usize>().read() != size_of::<RtdbKeystore>() {
-                return Err(invalid("The keystore has another size than sizeof(RtdbKeystore)"));
-            }
-            keys.read()
-        };
         let release = release.ok_or_else(|| invalid("The keystore has no release"))?;
         let host = HostContext { _scope: scope, ctx, release };
         let (Some(_), Some(_), Some(wrap), Some(unwrap)) = (sign, agree, wrap, unwrap) else {
@@ -294,10 +279,24 @@ mod tests {
 
     #[test]
     fn wrapping_keystore_is_refused_before_reading_its_size() {
-        let keys = std::ptr::without_provenance::<RtdbKeystore>(usize::MAX - (align_of::<RtdbKeystore>() - 1));
-        // SAFETY: the aligned table extent wraps, so adoption cannot access the size word.
+        let last = usize::MAX - (align_of::<RtdbKeystore>() - 1);
+        for address in [last, last - align_of::<RtdbKeystore>()] {
+            let keys = std::ptr::without_provenance::<RtdbKeystore>(address);
+            // SAFETY: the table wraps in both cases, even when the size word alone fits.
+            let fault = unsafe { with_keys(keys, |result| result.err().unwrap()) };
+            assert_eq!(fault.anomaly.code, errors::INVALID_KEYSTORE);
+        }
+    }
+
+    #[test]
+    fn misaligned_keystore_is_refused_before_reading_its_size() {
+        let seen = Seen::default();
+        let whole = callbacks(&seen);
+        let keys = std::ptr::from_ref(&whole).wrapping_byte_add(1);
+        // SAFETY: a misaligned pointer lends no readable fields.
         let fault = unsafe { with_keys(keys, |result| result.err().unwrap()) };
         assert_eq!(fault.anomaly.code, errors::INVALID_KEYSTORE);
+        assert_eq!(seen.released.load(Ordering::Relaxed), 0);
     }
 
     #[test]
