@@ -51541,6 +51541,237 @@
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
       "controls": {
+        "fold_clock_chooses_earlier_time": {
+          "function": "rtdb_fold_core::temporal::basis_step::query_clock",
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "    if cut <= observed { observed } else { cut }",
+          "replace": "    if cut <= observed { cut } else { observed }",
+          "defect": "Choose the earlier of the observed time and the cut."
+        },
+        "fold_address_excludes_successor": {
+          "function": "rtdb_fold_core::temporal::basis_step::addresses",
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "cap <= cut + 1 }",
+          "replace": "cap < cut + 1 }",
+          "defect": "Reject a cap exactly one tick past the cut."
+        },
+        "fold_window_keeps_reversed_end": {
+          "function": "rtdb_fold_core::temporal::basis_step::from_to",
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "(from, if to < from { from } else { to })",
+          "replace": "(from, to)",
+          "defect": "Leave a reversed window with its end before its start."
+        },
+        "fold_between_drops_last_tick": {
+          "function": "rtdb_fold_core::temporal::basis_step::between",
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "else if to < i64::MAX { (from, to + 1) } else { (from, to) }",
+          "replace": "else { (from, to) }",
+          "defect": "Exclude the inclusive upper endpoint of a finite range."
+        },
+        "fold_future_window_loses_cut": {
+          "function": "rtdb_fold_core::temporal::basis_step::cap_system",
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "if lo < hi && cut < lo {\n        (cut, cutoff)",
+          "replace": "if lo < hi && cut < lo {\n        (cutoff, cutoff)",
+          "defect": "Return an empty window when the requested interval lies after the cut."
+        },
+        "fold_floor_keeps_expired_window": {
+          "function": "rtdb_fold_core::temporal::basis_step::from_floor",
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "else if hi <= floor {",
+          "replace": "else if hi < floor {",
+          "defect": "Keep a nonempty interval whose exclusive end equals the floor."
+        },
+        "fold_event_requires_erase": {
+          "function": "rtdb_fold_core::temporal::event_step::applies",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "!already_erased && (erase || match system_upper",
+          "replace": "!already_erased && (erase && match system_upper",
+          "defect": "Reject ordinary events even when they fall inside the system window."
+        },
+        "fold_recency_excludes_start": {
+          "function": "rtdb_fold_core::temporal::event_step::recency_step",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "(best, best >= valid_from)",
+          "replace": "(best, best > valid_from)",
+          "defect": "Reject a best coordinate equal to the start of validity."
+        },
+        "fold_position_excludes_through": {
+          "function": "rtdb_fold_core::temporal::event_step::position_visible",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "Some(event) => Some(event <= through)",
+          "replace": "Some(event) => Some(event < through)",
+          "defect": "Hide the event at the last visible position."
+        },
+        "fold_genesis_skips_head_erase": {
+          "function": "rtdb_fold_core::temporal::event_step::admit_genesis",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "matches!(seen, Some(head) if time <= head)",
+          "replace": "matches!(seen, Some(head) if time < head)",
+          "defect": "Skip an erase at the observed genesis head."
+        },
+        "fold_admission_swaps_cut_and_head": {
+          "function": "rtdb_fold_core::temporal::event_step::admit_at",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "admit(time, erase, cut, seen, cap, already_erased)",
+          "replace": "admit(time, erase, seen, cut, cap, already_erased)",
+          "defect": "Use the cut as the observation head when admitting erases."
+        },
+        "fold_equal_events_precede": {
+          "function": "rtdb_fold_core::temporal::order_step::precedes",
+          "file": "rust/crates/fold-core/src/temporal/order_step.rs",
+          "find": "    time < previous_time || (time == previous_time && ordinal < previous_ordinal)",
+          "replace": "    time < previous_time || (time == previous_time && ordinal <= previous_ordinal)",
+          "defect": "Let an event precede itself on equal time and ordinal."
+        },
+        "fold_cell_resets_on_same_row": {
+          "function": "rtdb_fold_core::temporal::repr::cell_step::Cell::begin_version",
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "if !same_row { *self = Self::around(self.point); }",
+          "replace": "if same_row { *self = Self::around(self.point); }",
+          "defect": "Reset breakpoints between versions of the same row and retain them across rows."
+        },
+        "fold_cell_redaction_ends_scan": {
+          "function": "rtdb_fold_core::temporal::repr::cell_step::Cell::meet",
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "EventOp::Redacted => Met::Refused",
+          "replace": "EventOp::Redacted => Met::Ends",
+          "defect": "Treat a covering redaction as a deletion."
+        },
+        "fold_slice_inverts_clamp": {
+          "function": "rtdb_fold_core::temporal::repr::cell_step::shown_slice",
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "    if clamp { requested } else { shown }",
+          "replace": "    if !clamp { requested } else { shown }",
+          "defect": "Return the entire shown interval when clamping is requested."
+        },
+        "fold_erase_leaves_older_visible": {
+          "function": "rtdb_fold_core::temporal::repr::cell_step::hides_older",
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "if let EventOp::Erase = op { return true; }",
+          "replace": "if let EventOp::Erase = op { return false; }",
+          "defect": "Allow older versions to remain visible after erasure."
+        },
+        "fold_row_begins_with_stale_cells": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::RowCeiling::begin",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "self.laid = Laid::Nothing;",
+          "replace": "self.laid = Laid::Cells;",
+          "defect": "Start the next row with the previous row's cells active."
+        },
+        "fold_waiting_reverses_span": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::RowCeiling::waiting",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "Laid::Noted(lower, upper, _) => Some((lower, upper))",
+          "replace": "Laid::Noted(lower, upper, _) => Some((upper, lower))",
+          "defect": "Report the pending valid interval in descending order."
+        },
+        "fold_cells_swap_bounds_and_ends": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::RowCeiling::cells",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "Some((self.valid_times.as_slice(), self.ceilings.as_slice()))",
+          "replace": "Some((self.ceilings.as_slice(), self.valid_times.as_slice()))",
+          "defect": "Expose system ceilings as valid-time boundaries and vice versa."
+        },
+        "fold_first_ceiling_uses_valid_end": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::RowCeiling::take",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "self.laid = Laid::Noted(lower, upper, from);",
+          "replace": "self.laid = Laid::Noted(lower, upper, upper);",
+          "defect": "Set the first ceiling to the end of validity instead of the system timestamp."
+        },
+        "fold_buffer_move_forgets_row": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::RowCeiling::move_into",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "self.ceilings = ends;",
+          "replace": "self.ceilings = ends;\n        self.laid = Laid::Nothing;",
+          "defect": "Mark a populated row as untouched after moving its buffers."
+        },
+        "fold_table_class_swaps_names": {
+          "function": "rtdb_fold_core::temporal::table_class::table_class",
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "find": "matches_name(table, SCHEMA, BATCHES)",
+          "replace": "matches_name(table, BATCHES, SCHEMA)",
+          "defect": "Exchange schema and table name when identifying the stream-local table."
+        },
+        "fold_place_stream_local_table": {
+          "function": "rtdb_fold_core::temporal::table_class::PlacedTable::new",
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "find": "TableClass::StreamLocal => None,",
+          "replace": "TableClass::StreamLocal => Some(Self(table)),",
+          "defect": "Allow a stream-local table to enter a placed path."
+        },
+        "fold_boundary_ignores_equality": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::boundary_index",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "let index = cut::partition_point(bounds, test);\n    index",
+          "replace": "let index = cut::partition_point(bounds, test);\n    if inclusive && index > 0 && bounds[index - 1].0 == at.0 { index - 1 } else { index }",
+          "defect": "Leave an equal boundary outside the inclusive prefix."
+        },
+        "fold_empty_window_uses_last_cell": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::cell_window",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "return (first, first);",
+          "replace": "return (last_cell, last_cell);",
+          "defect": "Route every empty interval to the last cell regardless of its position."
+        },
+        "fold_clip_extends_upper_bound": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::clip_cell",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "if cell_upper.0 < query_upper.0 {",
+          "replace": "if cell_upper.0 > query_upper.0 {",
+          "defect": "Choose the later upper bound when intersecting the cell and query."
+        },
+        "fold_discard_keeps_tail": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::discard_span",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "values.truncate(retained_len);",
+          "replace": "values.truncate(original_len);",
+          "defect": "Leave stale tail entries after shifting the retained suffix."
+        },
+        "fold_split_uses_boundary_as_ceiling": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::split_at",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "let ceiling = ceilings[index - 1];",
+          "replace": "let ceiling = at;",
+          "defect": "Give the right half the split timestamp instead of the original ceiling."
+        },
+        "fold_overwrite_uses_lower_bound": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::overwrite",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "ceilings[start] = system_from;",
+          "replace": "ceilings[start] = lower;",
+          "defect": "Write the lower valid-time bound as the new system ceiling."
+        },
+        "fold_merge_keeps_extra_ceiling": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::merge_equal_boundary",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "discard_span(ceilings, boundary, boundary + 1);",
+          "replace": "discard_span(ceilings, boundary, boundary);",
+          "defect": "Remove the boundary while retaining both ceilings."
+        },
+        "fold_normalize_skips_first_edge": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::normalize_boundary",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "if 0 < edge\n        && edge < ceilings.len()",
+          "replace": "if 1 < edge\n        && edge < ceilings.len()",
+          "defect": "Leave equal ceilings separated at the first interior boundary."
+        },
+        "fold_normalize_lower_twice": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::overwrite_normalized",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "normalize_boundary(bounds, ceilings, upper);",
+          "replace": "normalize_boundary(bounds, ceilings, lower);",
+          "defect": "Normalize the lower edge twice and leave a redundant upper edge."
+        },
+        "fold_piece_drops_clamp": {
+          "function": "rtdb_fold_core::temporal::shown_step::piece",
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "asked.bounds.admit_fragment(TemporalBounds { valid_time, system_time }, asked.clamp)",
+          "replace": "asked.bounds.admit_fragment(TemporalBounds { valid_time, system_time }, false)",
+          "defect": "Show the entire overlapping fragment even when the query requests clamping."
+        },
         "erase_mark_order_loses_identity": {
           "function": "rtdb_fold_core::erasure::mark_compare::marks_are_ordered",
           "file": "rust/crates/fold-core/src/erasure/mark_compare.rs",
