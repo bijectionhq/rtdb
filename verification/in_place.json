@@ -66473,6 +66473,181 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_second_reads_legacy": {
+          "function": "rtdb_format::run_index::header::form",
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "fn form(magic: u64) -> Option<bool> {\n    if magic == SECOND { Some(true) }",
+          "replace": "fn form(magic: u64) -> Option<bool> {\n    if magic == SECOND { Some(false) }",
+          "defect": "Read the second magic as a non-exact index."
+        },
+        "format_rejects_first_magic": {
+          "function": "rtdb_format::run_index::header::begins",
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "Some(magic) => form(magic).is_some()",
+          "replace": "Some(magic) => magic == SECOND",
+          "defect": "Reject a recognized first-format header."
+        },
+        "format_returns_header_size": {
+          "function": "rtdb_format::run_index::header::length",
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "if is_formed(length) { Ok(length) }",
+          "replace": "if is_formed(length) { Ok(20) }",
+          "defect": "Report the fixed header size instead of the declared prefix length."
+        },
+        "format_counts_directory_bytes": {
+          "function": "rtdb_format::run_index::header::read",
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "Ok(Header { exact, nodes, directory, topology: rest })",
+          "replace": "Ok(Header { exact, nodes: pages, directory, topology: rest })",
+          "defect": "Use the directory byte length as the node count."
+        },
+        "format_omits_parent_slots": {
+          "function": "rtdb_format::run_index::one_parent::OneParent::of",
+          "file": "rust/crates/format/src/run_index/one_parent.rs",
+          "find": "held: vec![false; nodes]",
+          "replace": "held: vec![false; 0]",
+          "defect": "Allocate no parent slots for a nonempty index."
+        },
+        "format_allows_self_parent": {
+          "function": "rtdb_format::run_index::one_parent::OneParent::adopt",
+          "file": "rust/crates/format/src/run_index/one_parent.rs",
+          "find": "if child >= parent || child >= self.held.len()",
+          "replace": "if child > parent || child >= self.held.len()",
+          "defect": "Allow a node to adopt itself."
+        },
+        "format_reports_root_orphan": {
+          "function": "rtdb_format::run_index::one_parent::OneParent::orphan",
+          "file": "rust/crates/format/src/run_index/one_parent.rs",
+          "find": "while at < self.held.len() && at + 1 < self.held.len()",
+          "replace": "while at < self.held.len()",
+          "defect": "Treat the root as a child that needs a parent."
+        },
+        "format_omits_page_slots": {
+          "function": "rtdb_format::run_index::page_leaves::PageLeaves::of",
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "find": "named: vec![false; pages]",
+          "replace": "named: vec![false; 0]",
+          "defect": "Start with an empty page map even when pages exist."
+        },
+        "format_forgets_taken_page": {
+          "function": "rtdb_format::run_index::page_leaves::PageLeaves::take",
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "find": "self.named[page] = true;",
+          "replace": "self.named[page] = false;",
+          "defect": "Accept a page without recording its leaf."
+        },
+        "format_reports_past_page": {
+          "function": "rtdb_format::run_index::page_leaves::PageLeaves::missing",
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "find": "if !self.named[page] { return Some(page); }",
+          "replace": "if !self.named[page] { return Some(self.named.len()); }",
+          "defect": "Return an out-of-range index for a missing leaf."
+        },
+        "format_ignores_alignment": {
+          "function": "rtdb_format::run_index::prefix::is_formed",
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "find": "prefix >= HEADER && prefix % ALIGNMENT == 0",
+          "replace": "prefix >= HEADER",
+          "defect": "Accept a prefix that ends between alignment boundaries."
+        },
+        "format_ignores_prefix_shape": {
+          "function": "rtdb_format::run_index::prefix::fits",
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "find": "is_formed(prefix) && (prefix as u64) < length",
+          "replace": "(prefix as u64) < length",
+          "defect": "Admit a malformed prefix whenever the file has room."
+        },
+        "format_rejects_maximum_padding": {
+          "function": "rtdb_format::run_index::prefix::padded",
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "find": "if length > (u32::MAX - 7) as usize",
+          "replace": "if length >= (u32::MAX - 7) as usize",
+          "defect": "Reject the largest aligned length that fits the prefix field."
+        },
+        "format_drops_block_start": {
+          "function": "rtdb_format::run_index::prefix::block_end",
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "find": "Some(start + bytes)",
+          "replace": "Some(bytes)",
+          "defect": "Return the block size as an absolute end offset."
+        },
+        "format_clips_full_width": {
+          "function": "rtdb_format::series_pack::page_codes::width_of",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "    width as u8\n}",
+          "replace": "    (width as u8) & 63\n}",
+          "defect": "Encode a 64-bit width as zero."
+        },
+        "format_drops_singleton": {
+          "function": "rtdb_format::series_pack::page_codes::rows_of",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "if count < 2 { return rows; }",
+          "replace": "if count < 2 { return [0i64; ROWS]; }",
+          "defect": "Discard the first timestamp on a one-row page."
+        },
+        "format_ignores_low": {
+          "function": "rtdb_format::series_pack::page_codes::above",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "(value as i128 - low as i128) as u64",
+          "replace": "value as u64",
+          "defect": "Encode the absolute value as its distance above the minimum."
+        },
+        "format_rejects_maximum_row": {
+          "function": "rtdb_format::series_pack::page_codes::raised",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "if value > i64::MAX as i128 { return None; }",
+          "replace": "if value >= i64::MAX as i128 { return None; }",
+          "defect": "Refuse an offset that reaches the largest representable timestamp."
+        },
+        "format_erases_exception_bits": {
+          "function": "rtdb_format::series_pack::page_codes::exceptions_of",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "listed.push((row, bits));",
+          "replace": "listed.push((row, 0));",
+          "defect": "Keep each exception position but lose its payload."
+        },
+        "format_rejects_first_exception": {
+          "function": "rtdb_format::series_pack::page_codes::apart_of",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "if row >= count || (i > 0",
+          "replace": "if row == 0 || row >= count || (i > 0",
+          "defect": "Reject a valid exception at row zero."
+        },
+        "format_skips_exception": {
+          "function": "rtdb_format::series_pack::page_codes::run_end",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "if apart[row].is_some() { return row; }",
+          "replace": "if apart[row].is_some() { return to; }",
+          "defect": "Extend a regular run across the first exception."
+        },
+        "format_dirty_empty_carry": {
+          "function": "rtdb_format::series_pack::bit_lanes::Carry::new",
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "let out = Self { bits: 0, used: 0 };",
+          "replace": "let out = Self { bits: 1, used: 0 };",
+          "defect": "Leave a set bit above the empty carry's used region."
+        },
+        "format_retains_full_byte": {
+          "function": "rtdb_format::series_pack::bit_lanes::Carry::push",
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "while self.used >= 8 {",
+          "replace": "while self.used > 8 {",
+          "defect": "Leave a complete byte pending after an aligned write."
+        },
+        "format_appends_spurious_byte": {
+          "function": "rtdb_format::series_pack::bit_lanes::Carry::finish",
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "if self.used != 0 { out.push(self.bits as u8); }",
+          "replace": "out.push(self.bits as u8);",
+          "defect": "Append a padding byte even when the stream is byte-aligned."
+        },
+        "format_drops_last_lane": {
+          "function": "rtdb_format::series_pack::bit_lanes::eight",
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "out[lane] = value;",
+          "replace": "out[lane] = if lane == 7 { 0 } else { value };",
+          "defect": "Zero the eighth decoded lane even when its bits are present."
+        },
         "format_layout_step_default": {
           "function": "rtdb_format::ipc::projection::layout_step::Position::default",
           "file": "rust/crates/format/src/ipc/projection/layout_step.rs",
