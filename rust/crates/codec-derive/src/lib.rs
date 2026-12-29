@@ -643,14 +643,20 @@ mod tests {
     // syn leaves Verus expressions as tokens. The templates use only #[trigger] and
     // inequality here, so no other attribute or macro needs to pass through.
     fn ghost_expression(tokens: Tokens) -> bool {
-        let mut parts = tokens.into_iter();
+        let mut parts = tokens.into_iter().peekable();
         while let Some(part) = parts.next() {
             match part {
                 TokenTree::Group(group) => {
                     if !ghost_expression(group.stream()) { return false; }
                 }
                 TokenTree::Ident(name) => {
-                    if matches!(name.to_string().as_str(), "fn" | "const" | "static" | "impl") { return false; }
+                    match name.to_string().as_str() {
+                        "fn" | "const" | "static" | "impl" | "mod" | "use" | "extern" | "trait"
+                        | "struct" | "enum" | "type" | "macro" => return false,
+                        // `union` is also a legal field name.
+                        "union" if matches!(parts.peek(), Some(TokenTree::Ident(_))) => return false,
+                        _ => {}
+                    }
                 }
                 TokenTree::Punct(mark) if mark.as_char() == '#' => {
                     let Some(TokenTree::Group(attr)) = parts.next() else { return false };
@@ -700,6 +706,12 @@ mod tests {
     }
 
     impl<'ast> Visit<'ast> for BuildChoices {
+        fn visit_item(&mut self, _: &'ast syn::Item) {
+            // The visitor starts at an impl or signature. A nested item can
+            // introduce another module whose contents this walk never sees.
+            self.conditional = true;
+        }
+
         fn visit_attribute(&mut self, _: &'ast Attribute) {
             // An attribute macro can rewrite the executable item before compilation.
             self.conditional = true;
@@ -726,6 +738,9 @@ mod tests {
     #[test]
     fn conditional_codec_operations_are_rejected_even_inside_a_method() {
         for body in [
+            "mod alternate;",
+            "if empty { use other::write; write(out); }",
+            "match self { _ => { fn write() {} } }",
             "match self { _ => { #[cfg(verus_keep_ghost)] write(out); } }",
             "if empty { #[cfg(not(verus_keep_ghost))] return; }",
             "#[cfg_attr(verus_keep_ghost, cfg(test))] read(bytes);",
@@ -736,6 +751,7 @@ mod tests {
             "if cfg!(verus_keep_ghost) { return; }",
             "#[cfg(verus_keep_ghost)] other::proof! { write(out); }",
             "#[cfg(verus_keep_ghost)] ::vstd::prelude::proof! { if ok { fn read() {} } }",
+            "#[cfg(verus_keep_ghost)] ::vstd::prelude::proof! { mod alternate; }",
             "#[cfg(verus_keep_ghost)] ::vstd::prelude::proof! { assert(cfg!(test)); }",
         ] {
             let block = syn::parse_str(&format!("{{ {body} }}")).unwrap();
@@ -759,6 +775,7 @@ mod tests {
             format!("{verify} impl Row {{ {explicit} {explicit} fn read() {{}} }}"),
             format!("{verify} impl Row {{ {explicit} fn read(#[cfg(test)] bytes: &[u8]) {{}} }}"),
             format!("{verify} impl Row {{ #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(ensures cfg!(test)))] fn read() {{}} }}"),
+            format!("{verify} impl Row {{ #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(ensures {{ mod alternate; true }}))] fn read() {{}} }}"),
         ] {
             assert!(!checked_codec_impl(syn::parse_str(&source).unwrap()), "{source}");
         }
@@ -1026,7 +1043,12 @@ mod tests {
         use syn::parse::Parser;
 
         assert!(ghost_expression(quote! { forall|i: int| #[trigger] f(i) != 0 }));
+        assert!(ghost_expression(quote! { Self { union: value, r#type: tag } }));
         for method in [
+            "spec fn pack() { mod alternate; }",
+            "proof fn exact() { if ok { use other::pack; } }",
+            "proof fn exact() { union Bits { raw: u64 } }",
+            "proof fn exact() ensures ({ type Tag = u8; true }), {}",
             "spec fn pack() { match self { _ => { fn write() {} } } }",
             "proof fn exact() { if ok { const CUT: u64 = 0; } }",
             "proof fn exact() ensures check(cfg!(test)), {}",
