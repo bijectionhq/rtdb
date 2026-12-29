@@ -8,7 +8,7 @@ verus! {
 pub fn every_span_counts(history: &[UndoneSpan], version: u64) -> (out: bool)
     ensures out == !clear(history@, version, 0),
 {
-    let mut undone = UndoneVersions::new();
+    let mut undone = UndoneVersions::default();
     let mut at = 0;
     while at < history.len()
         invariant

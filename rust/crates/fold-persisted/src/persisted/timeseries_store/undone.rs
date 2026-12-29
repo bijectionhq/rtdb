@@ -11,7 +11,7 @@ use rtdb_storage_encoding::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct UndoneVersions {
     spans: Vec<UndoneSpan>,
@@ -95,6 +95,12 @@ impl UndoneVersions {
     pub open spec fn wf(self) -> bool { climbing(self.view()) }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for UndoneVersions {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.wf(), out.view().len() == 0))]
+    fn default() -> Self { Self::new() }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -239,6 +245,15 @@ impl UndoneVersions {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_undoes_nothing_until_the_first_restore() {
+        let mut undone = UndoneVersions::default();
+        assert!(!undone.reach(u64::MAX, 0));
+        undone.enter(UndoneSpan { cap: 0, marker: 2 });
+        assert!(undone.undid(1));
+        assert!(!undone.undid(2));
+    }
 
     #[test]
     fn spans_in_any_order_answer_as_each_of_them_does() {

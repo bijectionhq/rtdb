@@ -199,7 +199,7 @@ fn the_ends_written_separate_the_runs(joins: Vec<bool>) -> (ends: Vec<usize>)
     requires joins.len() < usize::MAX,
     ensures ends.len() == opened(joins@, joins.len() as int), separates(ends@, joins@),
 {
-    let mut runs = RunEnds::new();
+    let mut runs = RunEnds::default();
     let mut row = 0;
     proof { assert(joins@.take(0) =~= Seq::<bool>::empty()); }
     while row < joins.len()

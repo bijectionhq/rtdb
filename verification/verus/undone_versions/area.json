@@ -9,6 +9,7 @@
   ],
   "required_functions": {
     "proof::undone::raised_reaches": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+    "proof::undone::UndoneVersions::default": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
     "proof::undone::UndoneVersions::new": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
     "proof::undone::UndoneVersions::starting_below": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
     "proof::undone::UndoneVersions::enter": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
@@ -17,6 +18,23 @@
     "proof::laws::every_span_counts": "verification/verus/undone_versions/laws.rs"
   },
   "controls": {
+    "undone_default_has_a_restore": {
+      "defect": "The default version index starts with a restore absent from history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { let mut spans = Vec::new(); spans.push(UndoneSpan { cap: 0, marker: 2 }); Self { spans } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_undone_version_stands": {
       "defect": "the answer whether a version was undone is turned round",
       "mutate": [

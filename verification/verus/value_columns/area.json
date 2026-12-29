@@ -15,6 +15,7 @@
   ],
   "required_functions": {
     "proof::run_ends::opened_grows": "rust/crates/columnar/src/run_ends.rs",
+    "proof::run_ends::RunEnds::default": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::new": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::row": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::ends": "rust/crates/columnar/src/run_ends.rs",
@@ -33,6 +34,23 @@
     "proof::laws::the_ends_written_separate_the_runs": "verification/verus/value_columns/laws.rs"
   },
   "controls": {
+    "run_default_has_a_row": {
+      "defect": "The default run builder counts a row before the first offer.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { Self { closed: Vec::new(), rows: 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_last_16_bit_run_end_is_refused": {
       "defect": "The last end that fits is refused.",
       "mutate": [

@@ -8,7 +8,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RunEnds {
     /// The exclusive ends of the runs before the open one.
@@ -68,6 +67,12 @@ impl RunEnds {
     }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for RunEnds {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.rows() == 0, out.holds(Seq::empty())))]
+    fn default() -> Self { Self::new() }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -181,6 +186,14 @@ mod tests {
         assert_eq!([32767, 32768].map(run_end16), [Some(i16::MAX), None]);
         assert_eq!([2147483647, 2147483648].map(run_end32), [Some(i32::MAX), None]);
         assert_eq!([i64::MAX as usize, i64::MAX as usize + 1].map(run_end64), [Some(i64::MAX), None]);
+    }
+
+    #[test]
+    fn default_has_no_end_until_the_first_row() {
+        assert!(RunEnds::default().ends().is_empty());
+        let mut runs = RunEnds::default();
+        assert!(runs.row(true));
+        assert_eq!(runs.ends(), [1]);
     }
 
     #[test]

@@ -32,6 +32,7 @@
     "proof::read_rules::iid_width": "rust/crates/columnar/src/read_rules.rs",
     "proof::read_rules::iid_values": "rust/crates/columnar/src/read_rules.rs",
     "proof::values_step::row_out_of_bounds": "rust/crates/columnar/src/values_step.rs",
+    "proof::run_ends::RunEnds::default": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::new": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::row": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::ends": "rust/crates/columnar/src/run_ends.rs",
@@ -72,6 +73,23 @@
     "proof::laws::the_default_ledger_also_fits_as_a_stated_budget": "verification/verus/w21_c11_steps/laws.rs"
   },
   "controls": {
+    "run_default_has_a_row": {
+      "defect": "The default run builder counts a row before the first offer.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { Self { closed: Vec::new(), rows: 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "recovery_custody_unsigned_region": {
       "defect": "A local medium outside the signed pair can serve a recovery object.",
       "mutate": [{

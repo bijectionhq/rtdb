@@ -33633,6 +33633,7 @@
         "rtdb_columnar::rows_only::rows_only_step::text_view_step": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::texts_are_whole": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::run_ends::RunEnds::ends": "rust/crates/columnar/src/run_ends.rs",
+        "rtdb_columnar::run_ends::RunEnds::default": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_ends::RunEnds::new": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_ends::RunEnds::row": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_ends::opened_grows": "rust/crates/columnar/src/run_ends.rs",
@@ -37442,6 +37443,13 @@
           "find": "if count > usize::MAX - self.len { return false; }",
           "replace": "if count > usize::MAX - self.len { return true; }",
           "defect": "Says that cells were added where their count no longer fits."
+        },
+        "run_default_has_a_row": {
+          "function": "rtdb_columnar::run_ends::RunEnds::default",
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { Self { closed: Vec::new(), rows: 1 } }",
+          "defect": "The default run builder counts a row before the first offer."
         },
         "a_row_that_joins_opens_a_run": {
           "function": "rtdb_columnar::run_ends::RunEnds::row",
@@ -54916,6 +54924,7 @@
         "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w43_step::same_extent": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w43_step::same_projection": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::enter": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::default": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::new": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::reach": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::starting_below": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
@@ -56320,6 +56329,13 @@
           "find": "ensures written(block, start) == Seq::<T>::empty(),",
           "replace": "ensures written(block, start) != Seq::<T>::empty(),",
           "defect": "Report samples for a start absent from the block."
+        },
+        "undone_default_has_a_restore": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::default",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { let mut spans = Vec::new(); spans.push(UndoneSpan { cap: 0, marker: 2 }); Self { spans } }",
+          "defect": "The default version index starts with a restore absent from history."
         },
         "fold_raised_requires_both_spans": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::undone::raised_reaches",
