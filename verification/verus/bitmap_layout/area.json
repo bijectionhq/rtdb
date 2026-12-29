@@ -7,6 +7,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::field::take": "rust/crates/storage-encoding/src/field.rs",
+    "proof::field::array": "rust/crates/storage-encoding/src/field.rs",
+    "proof::field::u16_le": "rust/crates/storage-encoding/src/field.rs",
+    "proof::field::u32_le": "rust/crates/storage-encoding/src/field.rs",
+    "proof::field::a_part_is_taken": "rust/crates/storage-encoding/src/field.rs",
     "proof::layout::number16_at": "rust/crates/format/src/bloom/layout.rs",
     "proof::layout::number32_at": "rust/crates/format/src/bloom/layout.rs",
     "proof::layout::Layout::read": "rust/crates/format/src/bloom/layout.rs",
@@ -18,6 +23,41 @@
     "proof::laws::a_written_list_reads_back": "verification/verus/bitmap_layout/laws.rs"
   },
   "controls": {
+    "reuse_the_header": {
+      "defect": "Reading a field leaves the cursor on the same bytes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/field.rs", "find": "*input = rest;\n            Some(head)", "replace": "*input = whole;\n            Some(head)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "take", "category": "postcondition not satisfied"}]
+    },
+    "zero_the_copied_field": {
+      "defect": "A complete field returns the zero-filled buffer without copying the input.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/field.rs", "find": "field.copy_from_slice(head);", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "array", "category": "postcondition not satisfied"}]
+    },
+    "truncate_run_count": {
+      "defect": "A run count loses its high byte.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/field.rs", "find": "Some((b[0] as u16) | ((b[1] as u16) << 8u16))", "replace": "Some(b[0] as u16)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "u16_le", "category": "postcondition not satisfied"}]
+    },
+    "truncate_container_count": {
+      "defect": "The reader discards the top byte of the cookie or container count.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/field.rs", "find": " | ((b[3] as u32) << 24u32)", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "u32_le", "category": "postcondition not satisfied"}]
+    },
+    "skip_the_suffix_length": {
+      "defect": "The split skips the length of the suffix instead of the field.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/field.rs", "find": "assert((part + rest).skip(part.len() as int) =~= rest);", "replace": "assert((part + rest).skip(rest.len() as int) =~= rest);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "a_part_is_taken", "category": "assertion failed"}]
+    },
+    "read_at_another_offset": {
+      "defect": "The offset law accepts a container only at a position different from its recorded offset.",
+      "mutate": [{"file": "verification/verus/bitmap_layout/laws.rs", "find": "number32(offsets.subrange(4 * at, 4 * at + 4)) == place", "replace": "number32(offsets.subrange(4 * at, 4 * at + 4)) != place"}],
+      "expect": [{"file": "verification/verus/bitmap_layout/laws.rs", "function": "a_container_is_read_at_its_offset", "category": "assertion failed"}]
+    },
+    "consume_the_following_container": {
+      "defect": "Reading a list is claimed to leave no bytes even when another container follows.",
+      "mutate": [{"file": "verification/verus/bitmap_layout/laws.rs", "find": "assert(read@ == list@ && rest@ == after@);", "replace": "assert(read@ == list@ && rest@.len() == 0);"}],
+      "expect": [{"file": "verification/verus/bitmap_layout/laws.rs", "function": "a_written_list_reads_back", "category": "assertion failed"}]
+    },
     "a_number_starts_at_its_high_byte": {
       "defect": "The two bytes of a number are read in the other order.",
       "mutate": [
