@@ -13,13 +13,13 @@ use vstd::prelude::*;
 
 #[path = "supervision_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod supervision_step;
+pub mod supervision_step;
 
 /// What made the process stop.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Cause {
+pub enum Cause {
     Drained,
     Killed,
     Requested,
@@ -29,7 +29,7 @@ pub(super) enum Cause {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Supervising {
+pub enum Supervising {
     Starting,
     Serving,
     Draining,
@@ -40,7 +40,7 @@ pub(super) enum Supervising {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum HostSource {
+pub enum HostSource {
     /// The addresses, once the process may serve.
     Ready,
     /// The process's handle.
@@ -53,7 +53,7 @@ pub(super) enum HostSource {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum HostEvent {
+pub enum HostEvent {
     Ready,
     Shutdown,
     Stop(Cause),
@@ -66,7 +66,7 @@ pub(super) enum HostEvent {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum HostAct {
+pub enum HostAct {
     Drain,
     StopComponents,
 }
@@ -74,7 +74,7 @@ pub(super) enum HostAct {
 #[cfg(verus_keep_ghost)]
 verus! {
     impl Supervising {
-        pub(super) open spec fn runs(self) -> bool { self is Starting || self is Serving }
+        pub open spec fn runs(self) -> bool { self is Starting || self is Serving }
     }
 
     impl ExclusiveLaw for Supervising {
@@ -104,7 +104,7 @@ impl Supervising {
             self is Draining && event is DrainEnded ==> out == Supervising::Stopping(Cause::Drained),
             self is Draining && !(event is DrainEnded) ==> out == self,
     ))]
-    pub(super) fn turn(self, event: HostEvent) -> Self {
+    pub fn turn(self, event: HostEvent) -> Self {
         match (self, event) {
             (Self::Starting, HostEvent::Ready) => Self::Serving,
             (Self::Starting | Self::Serving, HostEvent::Shutdown) => Self::Draining,

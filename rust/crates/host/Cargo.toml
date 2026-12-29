@@ -95,6 +95,7 @@ verus = [
     "rtdb-net/verus",
     "rtdb-observe/verus",
     "rtdb-outbound/verus",
+    "rtdb-pgwire?/verus",
     "rtdb-pool-feed?/verus",
     "rtdb-read-tiers/verus",
     "rtdb-reclaim/verus",

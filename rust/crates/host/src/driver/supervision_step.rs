@@ -16,7 +16,7 @@ use super::{HostAct, HostSource, Supervising};
 verus! {
 
 /// The order in which a process that runs takes its news. A command outranks an exit, and an exit the end of a component.
-pub(crate) open spec fn order(source: HostSource) -> u8 {
+pub open spec fn order(source: HostSource) -> u8 {
     match source {
         HostSource::Ready => 0,
         HostSource::Commands => 1,
@@ -26,12 +26,12 @@ pub(crate) open spec fn order(source: HostSource) -> u8 {
 }
 
 /// Whether `state` listens to `source`. The addresses come once, and nothing is heard after the process began to end.
-pub(crate) open spec fn heard(state: Supervising, source: HostSource) -> bool {
+pub open spec fn heard(state: Supervising, source: HostSource) -> bool {
     if source is Ready { state is Starting } else { state.runs() }
 }
 
 /// The act of `state`, which only the end of that act can follow.
-pub(crate) open spec fn acts(state: Supervising) -> Option<HostAct> {
+pub open spec fn acts(state: Supervising) -> Option<HostAct> {
     match state {
         Supervising::Draining => Some(HostAct::Drain),
         Supervising::Stopping(_) => Some(HostAct::StopComponents),

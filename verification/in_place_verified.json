@@ -32307,6 +32307,246 @@
           "42": "rtdb_deploy::providers::standing_step::next_change"
         }
       }
+    },
+    "rust/crates/host": {
+      "source": "1c1ffe123ea24ff84a2c831a0bf2a0357e016ecbf7b8d48a693a114a5806f941",
+      "functions": {
+        "rust/crates/host/src/assemble_step.rs": {
+          "31": "rtdb_host::assemble::assemble_step::node",
+          "38": "rtdb_host::assemble::assemble_step::follower",
+          "45": "rtdb_host::assemble::assemble_step::worker",
+          "52": "rtdb_host::assemble::assemble_step::analytical",
+          "62": "rtdb_host::assemble::assemble_step::cold_tier",
+          "72": "rtdb_host::assemble::assemble_step::probe_supported",
+          "79": "rtdb_host::assemble::assemble_step::probe",
+          "86": "rtdb_host::assemble::assemble_step::mismatch_names"
+        },
+        "rust/crates/host/src/control_step.rs": {
+          "27": "rtdb_host::control::control_step::exports",
+          "37": "rtdb_host::control::control_step::readiness"
+        },
+        "rust/crates/host/src/driver/ending_step.rs": {
+          "36": "rtdb_host::driver::ending_step::component_end",
+          "50": "rtdb_host::driver::ending_step::failure_of",
+          "59": "rtdb_host::driver::ending_step::first_failure",
+          "75": "rtdb_host::driver::ending_step::ending"
+        },
+        "rust/crates/host/src/driver/supervision.rs": {
+          "107": "rtdb_host::driver::supervision::Supervising::turn",
+          "123": "rtdb_host::driver::supervision::Supervising::cause",
+          "141": "rtdb_host::driver::supervision::Supervising::step",
+          "151": "rtdb_host::driver::supervision::Supervising::posture",
+          "156": "rtdb_host::driver::supervision::Supervising::rank"
+        },
+        "rust/crates/host/src/driver/supervision_step.rs": {
+          "45": "rtdb_host::driver::supervision::supervision_step::is_running",
+          "54": "rtdb_host::driver::supervision::supervision_step::awaits_addresses",
+          "62": "rtdb_host::driver::supervision::supervision_step::is_over",
+          "70": "rtdb_host::driver::supervision::supervision_step::order_of",
+          "80": "rtdb_host::driver::supervision::supervision_step::hears",
+          "91": "rtdb_host::driver::supervision::supervision_step::place_of",
+          "96": "rtdb_host::driver::supervision::supervision_step::act_of",
+          "111": "rtdb_host::driver::supervision::supervision_step::posture_of"
+        },
+        "rust/crates/host/src/follower/follower_step.rs": {
+          "18": "rtdb_host::follower::follower_step::member_serves",
+          "24": "rtdb_host::follower::follower_step::told_cache",
+          "34": "rtdb_host::follower::follower_step::view_bytes",
+          "40": "rtdb_host::follower::follower_step::still_names"
+        },
+        "rust/crates/host/src/handle/handle_step.rs": {
+          "49": "rtdb_host::handle::handle_step::role_of",
+          "63": "rtdb_host::handle::handle_step::attach_ruling",
+          "75": "rtdb_host::handle::handle_step::keeps_waiting",
+          "83": "rtdb_host::handle::handle_step::finds_other",
+          "92": "rtdb_host::handle::handle_step::is_id_length",
+          "104": "rtdb_host::handle::handle_step::created_id",
+          "121": "rtdb_host::handle::handle_step::statement"
+        },
+        "rust/crates/host/src/health/checks_step.rs": {
+          "31": "rtdb_host::health::checks::checks_step::started_body",
+          "38": "rtdb_host::health::checks::checks_step::alive_body",
+          "45": "rtdb_host::health::checks::checks_step::ready_body",
+          "52": "rtdb_host::health::checks::checks_step::draining_body",
+          "59": "rtdb_host::health::checks::checks_step::is_available",
+          "69": "rtdb_host::health::checks::checks_step::status",
+          "76": "rtdb_host::health::checks::checks_step::body",
+          "88": "rtdb_host::health::checks::checks_step::response"
+        },
+        "rust/crates/host/src/health_step.rs": {
+          "23": "rtdb_host::health::health_step::budget_bytes",
+          "34": "rtdb_host::health::health_step::default_address",
+          "40": "rtdb_host::health::health_step::default_limits",
+          "46": "rtdb_host::health::health_step::admits_config",
+          "52": "rtdb_host::health::health_step::read_buffer_bytes",
+          "58": "rtdb_host::health::health_step::header_count",
+          "64": "rtdb_host::health::health_step::method_refusal",
+          "72": "rtdb_host::health::health_step::sent_status"
+        },
+        "rust/crates/host/src/host_effects_step.rs": {
+          "13": "rtdb_host::host_effects::host_effects_step::text",
+          "25": "rtdb_host::host_effects::host_effects_step::entry"
+        },
+        "rust/crates/host/src/jobs/jobs_step.rs": {
+          "34": "rtdb_host::jobs::jobs_step::admitted"
+        },
+        "rust/crates/host/src/keeper_time_step.rs": {
+          "26": "rtdb_host::keeper_time::keeper_time_step::distance",
+          "38": "rtdb_host::keeper_time::keeper_time_step::wall_error",
+          "46": "rtdb_host::keeper_time::keeper_time_step::raised"
+        },
+        "rust/crates/host/src/key_births/births_step.rs": {
+          "26": "rtdb_host::key_births::births_step::same_bytes",
+          "50": "rtdb_host::key_births::births_step::is_confirmed",
+          "61": "rtdb_host::key_births::births_step::differs",
+          "73": "rtdb_host::key_births::births_step::may_tell",
+          "83": "rtdb_host::key_births::births_step::judged_horizon",
+          "91": "rtdb_host::key_births::births_step::binds_here",
+          "99": "rtdb_host::key_births::births_step::revisits",
+          "110": "rtdb_host::key_births::births_step::current_birth"
+        },
+        "rust/crates/host/src/local_listener_step.rs": {
+          "42": "rtdb_host::local_listener::local_listener_step::bound_address",
+          "55": "rtdb_host::local_listener::local_listener_step::shared",
+          "68": "rtdb_host::local_listener::local_listener_step::dedicated",
+          "78": "rtdb_host::local_listener::local_listener_step::grpc_address",
+          "92": "rtdb_host::local_listener::local_listener_step::services",
+          "103": "rtdb_host::local_listener::local_listener_step::loop_slots",
+          "110": "rtdb_host::local_listener::local_listener_step::loop_count",
+          "117": "rtdb_host::local_listener::local_listener_step::ordered"
+        },
+        "rust/crates/host/src/maintenance/maintenance_step.rs": {
+          "25": "rtdb_host::maintenance::maintenance_step::missing_bytes",
+          "34": "rtdb_host::maintenance::maintenance_step::without_chain",
+          "47": "rtdb_host::maintenance::maintenance_step::proved"
+        },
+        "rust/crates/host/src/meters/awaited_births_step.rs": {
+          "29": "rtdb_host::meters::awaited_births::awaited_births_step::shown",
+          "37": "rtdb_host::meters::awaited_births::awaited_births_step::name_of",
+          "50": "rtdb_host::meters::awaited_births::awaited_births_step::measure"
+        },
+        "rust/crates/host/src/meters/due_failures/due_failures_step.rs": {
+          "13": "rtdb_host::meters::due_failures::due_failures_step::series_name",
+          "22": "rtdb_host::meters::due_failures::due_failures_step::tags"
+        },
+        "rust/crates/host/src/meters/keeper_premises_step.rs": {
+          "23": "rtdb_host::meters::keeper_premises::keeper_premises_step::gauge_budget",
+          "30": "rtdb_host::meters::keeper_premises::keeper_premises_step::micros_per_second",
+          "37": "rtdb_host::meters::keeper_premises::keeper_premises_step::direction",
+          "44": "rtdb_host::meters::keeper_premises::keeper_premises_step::gauge",
+          "54": "rtdb_host::meters::keeper_premises::keeper_premises_step::wall_gauges"
+        },
+        "rust/crates/host/src/meters/key_home/key_home_w41_step.rs": {
+          "23": "rtdb_host::meters::key_home::key_home_w41_step::added"
+        },
+        "rust/crates/host/src/meters/key_home/key_home_w42_step.rs": {
+          "19": "rtdb_host::meters::key_home::key_home_w42_step::longer"
+        },
+        "rust/crates/host/src/meters/key_home_step.rs": {
+          "33": "rtdb_host::meters::key_home::key_home_step::repair_counter",
+          "40": "rtdb_host::meters::key_home::key_home_step::failure_counter",
+          "47": "rtdb_host::meters::key_home::key_home_step::series_name",
+          "60": "rtdb_host::meters::key_home::key_home_step::counter_name",
+          "67": "rtdb_host::meters::key_home::key_home_step::sample",
+          "74": "rtdb_host::meters::key_home::key_home_step::silence_charge",
+          "81": "rtdb_host::meters::key_home::key_home_step::single_row",
+          "90": "rtdb_host::meters::key_home::key_home_step::registrations"
+        },
+        "rust/crates/host/src/meters/pending_retirements_step.rs": {
+          "20": "rtdb_host::meters::pending_retirements::pending_retirements_step::pending_name",
+          "25": "rtdb_host::meters::pending_retirements::pending_retirements_step::oldest_age_name",
+          "30": "rtdb_host::meters::pending_retirements::pending_retirements_step::scrape_bytes"
+        },
+        "rust/crates/host/src/meters/untaken_jobs_step.rs": {
+          "28": "rtdb_host::meters::untaken_jobs::untaken_jobs_step::kinds",
+          "51": "rtdb_host::meters::untaken_jobs::untaken_jobs_step::counts"
+        },
+        "rust/crates/host/src/process/process_step.rs": {
+          "30": "rtdb_host::process::process_step::ClaimSource::own",
+          "42": "rtdb_host::process::process_step::needs_summary",
+          "51": "rtdb_host::process::process_step::serves_policy",
+          "59": "rtdb_host::process::process_step::still_serves",
+          "68": "rtdb_host::process::process_step::endpoint_joins",
+          "76": "rtdb_host::process::process_step::may_start",
+          "84": "rtdb_host::process::process_step::open_limit",
+          "92": "rtdb_host::process::process_step::view_cache_bytes",
+          "100": "rtdb_host::process::process_step::covers_unpublished",
+          "108": "rtdb_host::process::process_step::compaction_threads",
+          "116": "rtdb_host::process::process_step::compacts",
+          "124": "rtdb_host::process::process_step::serves_clients",
+          "132": "rtdb_host::process::process_step::member_stands",
+          "140": "rtdb_host::process::process_step::wide_bytes",
+          "148": "rtdb_host::process::process_step::owns_domain",
+          "156": "rtdb_host::process::process_step::membership_ready"
+        },
+        "rust/crates/host/src/reactors_step.rs": {
+          "23": "rtdb_host::reactors::reactors_step::covers_workers",
+          "30": "rtdb_host::reactors::reactors_step::within_limit",
+          "37": "rtdb_host::reactors::reactors_step::admit_budget",
+          "45": "rtdb_host::reactors::reactors_step::base_share",
+          "53": "rtdb_host::reactors::reactors_step::extras",
+          "60": "rtdb_host::reactors::reactors_step::earns_extra",
+          "67": "rtdb_host::reactors::reactors_step::worker_share",
+          "76": "rtdb_host::reactors::reactors_step::quota"
+        },
+        "rust/crates/host/src/read_demand_step.rs": {
+          "37": "rtdb_host::read_demand::read_demand_step::minute_target",
+          "43": "rtdb_host::read_demand::read_demand_step::tracked",
+          "49": "rtdb_host::read_demand::read_demand_step::counts_here",
+          "54": "rtdb_host::read_demand::read_demand_step::minute_of",
+          "60": "rtdb_host::read_demand::read_demand_step::needs_room",
+          "66": "rtdb_host::read_demand::read_demand_step::roll",
+          "78": "rtdb_host::read_demand::read_demand_step::counted",
+          "86": "rtdb_host::read_demand::read_demand_step::next_ticket",
+          "104": "rtdb_host::read_demand::read_demand_step::ReadMinute::starting",
+          "121": "rtdb_host::read_demand::read_demand_step::ReadMinute::record",
+          "133": "rtdb_host::read_demand::read_demand_step::busier",
+          "142": "rtdb_host::read_demand::read_demand_step::follower_width"
+        },
+        "rust/crates/host/src/resources_step.rs": {
+          "32": "rtdb_host::resources::resources_step::capacity",
+          "42": "rtdb_host::resources::resources_step::reservation",
+          "52": "rtdb_host::resources::resources_step::free_bytes",
+          "59": "rtdb_host::resources::resources_step::gauge_values",
+          "66": "rtdb_host::resources::resources_step::elapsed_ms",
+          "73": "rtdb_host::resources::resources_step::traffic",
+          "83": "rtdb_host::resources::resources_step::observations",
+          "93": "rtdb_host::resources::resources_step::step_sample"
+        },
+        "rust/crates/host/src/runtime/runtime_w50_step.rs": {
+          "21": "rtdb_host::runtime::runtime_w50_step::execution_budget",
+          "30": "rtdb_host::runtime::runtime_w50_step::additional_workers",
+          "41": "rtdb_host::runtime::runtime_w50_step::batch_siblings"
+        },
+        "rust/crates/host/src/runtime_step.rs": {
+          "29": "rtdb_host::runtime::runtime_step::has_slices",
+          "36": "rtdb_host::runtime::runtime_step::include_endpoint",
+          "43": "rtdb_host::runtime::runtime_step::include_static",
+          "50": "rtdb_host::runtime::runtime_step::listen",
+          "57": "rtdb_host::runtime::runtime_step::join_node",
+          "64": "rtdb_host::runtime::runtime_step::keep_error",
+          "72": "rtdb_host::runtime::runtime_step::finish",
+          "83": "rtdb_host::runtime::runtime_step::task_result"
+        },
+        "rust/crates/host/src/worker_step.rs": {
+          "19": "rtdb_host::worker::worker_step::cache_bytes",
+          "28": "rtdb_host::worker::worker_step::has_reader"
+        }
+      }
+    },
+    "rust/crates/cli": {
+      "source": "f799820a3463afcb9a52443d42bb25f00acf02bf4e7e12a19fee4a724c1b7067",
+      "functions": {
+        "rust/crates/cli/src/cli_step.rs": {
+          "14": "rtdb_cli::cli_step::option_admitted",
+          "22": "rtdb_cli::cli_step::flag_takes_value",
+          "30": "rtdb_cli::cli_step::operator_uses_issuer",
+          "55": "rtdb_cli::cli_step::local_ready_decision",
+          "90": "rtdb_cli::cli_step::process_log_destination",
+          "102": "rtdb_cli::cli_step::members_pool_matches",
+          "123": "rtdb_cli::cli_step::members_settlement"
+        }
+      }
     }
   }
 }

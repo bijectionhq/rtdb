@@ -8,6 +8,24 @@ publish.workspace = true
 
 [features]
 oidc = ["rtdb-auth/oidc"]
+verus = [
+    "bijection-effects/verus",
+    "rtdb-auth/verus",
+    "rtdb-budget/verus",
+    "rtdb-columnar/verus",
+    "rtdb-domain/verus",
+    "rtdb-effects/verus",
+    "rtdb-ipc/verus",
+    "rtdb-net/verus",
+    "rtdb-observe/verus",
+    "rtdb-pg-codec/verus",
+    "rtdb-schema-vocab/verus",
+    "rtdb-scratch/verus",
+    "rtdb-session/verus",
+    "rtdb-storage-encoding/verus",
+    "rtdb-tx-contract/verus",
+    "rtdb-value/verus",
+]
 
 [dependencies]
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
