@@ -1,6 +1,6 @@
-use crate::SharedPlanKey;
 use crate::production::{admit, distinct_keys, evict_oldest, find, touch};
 use crate::replay::replays_every;
+use crate::shared_plan_key::SharedPlanKey;
 use vstd::prelude::*;
 
 verus! {

@@ -154,7 +154,7 @@ verification/verus/session_values/proof.rs	carried::TransactionCapture	model	cra
 verification/verus/session_values/proof.rs	carried::WriteBuffer	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/session_values/proof.rs	carried::WriteOptions	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/settled_values/proof.rs	time::EventHeader	model	crate	The real header has more fields. The mounted code reads only these
-verification/verus/shared_plans/proof.rs	SharedPlanKey	model	crate	The real key has more fields. The mounted code only compares two keys, and equal keys are one plan
+verification/verus/shared_plans/proof.rs	shared_plan_key::SharedPlanKey	model	crate	The real key has more fields. The mounted code only compares two keys, and equal keys are one plan
 verification/verus/sim_values/proof.rs	DiskFaults	model	law	Logkeeper exposes the eight translated disk fault rates as u32 fields with the same names and meanings as the embedded disk port.
 verification/verus/sim_values/proof.rs	Duration	model	law	Nanoseconds preserve duration equality, zero, exact construction from milliseconds and the as_nanos reading used to order sleeper deadlines.
 verification/verus/statement_choices/proof.rs	carried::RowUse	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds

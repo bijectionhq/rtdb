@@ -1,16 +1,16 @@
 #![feature(proc_macro_hygiene)]
 
-use vstd::prelude::*;
+mod shared_plan_key {
+    use vstd::prelude::*;
 
-verus! {
-
-/// Stands for `rtdb_session::shared_plans::SharedPlanKey`, whose derived equality compares every planning input.
-#[derive(PartialEq, Eq, Structural)]
-pub struct SharedPlanKey {
-    pub source: u64,
-    pub options: u64,
-}
-
+    verus! {
+    /// Models the equality of the SQL source and all planning options.
+    #[derive(PartialEq, Eq, Structural)]
+    pub struct SharedPlanKey {
+        pub source: u64,
+        pub options: u64,
+    }
+    }
 }
 
 #[path = "../../../rust/crates/session/src/shared_plan_entries.rs"]
