@@ -4,7 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_evidence_w29_step;
 
-use {logkeeper_contract::{Checkpoint, CheckpointEvidence, EvidenceVerifier}, logkeeper_proto::DurablePoint};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, DurablePoint, EvidenceVerifier};
 
 use crate::errors::Invalid;
 use fence_evidence_w29_step as step;
@@ -85,10 +85,10 @@ impl VerifiedFence {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use {logkeeper_contract::{
-    ClusterId, ED25519, FenceCertificate, GroupId, IdentitySignature, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NO_ROOT,
-    NodeId, OwnerGroup, ScopeId, Signer, StoreIncarnation, Zone,
-}, logkeeper_proto::{Predecessor, SegmentGenesis}};
+    use logkeeper_contract::{
+        ClusterId, ED25519, FenceCertificate, GroupId, IdentitySignature, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn,
+        Member, NO_ROOT, NodeId, OwnerGroup, Predecessor, ScopeId, SegmentGenesis, Signer, StoreIncarnation, Zone,
+    };
     use rtdb_domain::placement::{PoolId, Scope};
     use rtdb_domain::birth::FeedKey;
 

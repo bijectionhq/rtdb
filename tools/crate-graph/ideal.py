@@ -395,7 +395,7 @@ LOGKEEPER_BAND_ONE = {
     ('dev', 'rtdb-dr-recovery'): {'logkeeper-contract'},
     ('dev', 'rtdb-identity'): {'logkeeper-net'},
     ('normal', 'rtdb-deploy'): {'logkeeper', 'logkeeper-net'},
-    ('normal', 'rtdb-frame-evidence'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
+    ('normal', 'rtdb-frame-evidence'): {'logkeeper-contract', 'logkeeper-law'},
     ('normal', 'rtdb-identity'): {'logkeeper-contract', 'logkeeper-pki'},
 }
 # The documented list concerns the log contract. Key custody has one owner across all bands.

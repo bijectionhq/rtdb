@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use sha2::{Digest as _, Sha256};
-use {logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, SegmentHeader, SegmentId}, logkeeper_proto::SegmentGenesis};
+use logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, SegmentGenesis, SegmentHeader, SegmentId};
 use std::collections::BTreeMap;
 use rtdb_history::lineage::Birth;
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -304,7 +304,7 @@ impl FrameOpening {
             && !placement::origin(
                 genesis.log_ref.log.0, u128::from_be_bytes(birth.database().0),
                 birth.created().map(|(_, epoch)| epoch.0),
-                matches!(genesis.predecessor, logkeeper_proto::Predecessor::Empty { .. }),
+                matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
             )
         {
             return None;
@@ -591,10 +591,10 @@ mod tests {
     }
 
     fn verified_test_opening(mut header: FrameHeader, at: Lsn) -> crate::frame_facts::VerifiedOpening {
-        use {logkeeper_contract::{
-    ClusterId, LogId, LogRef, Lsn as Physical, ScopeId, KeeperId, LOG_FORMAT, Member, NodeId, GroupId, OwnerGroup, Signer, Zone,
-    chain_base, batch_digest,
-}, logkeeper_proto::Predecessor};
+        use logkeeper_contract::{
+            ClusterId, GroupId, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn as Physical, Member, NodeId,
+            OwnerGroup, Predecessor, ScopeId, Signer, Zone, batch_digest, chain_base,
+        };
 
         let at = Physical(at.0);
         let signer = Signer::from_seed(&[1; 32]);

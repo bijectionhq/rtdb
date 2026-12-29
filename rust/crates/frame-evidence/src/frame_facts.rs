@@ -1,6 +1,6 @@
 //! Base vocabulary for facts projected from one authenticated frame.
 
-use {logkeeper_contract::{BatchSeal, Lsn, Replication}, logkeeper_proto::SegmentGenesis};
+use logkeeper_contract::{BatchSeal, Lsn, Replication, SegmentGenesis};
 use rtdb_storage_encoding::coord::{Lsn as HomeLsn, Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 

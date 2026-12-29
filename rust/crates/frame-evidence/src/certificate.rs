@@ -28,7 +28,7 @@ use certificate_w32_step::{self as page_step, EmbeddedCut, Turn};
 pub use logkeeper_contract::EvidenceVerifier;
 pub use crate::errors::Invalid;
 
-use {logkeeper_contract::{BatchSeal, Lsn, SegmentId}, logkeeper_proto::SegmentGenesis};
+use logkeeper_contract::{BatchSeal, Lsn, SegmentGenesis, SegmentId};
 use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn as HomeLsn, Version};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use rtdb_domain::cell::CellRange;
@@ -90,7 +90,7 @@ fn begins_segment(genesis: &SegmentGenesis, seal: &BatchSeal, birth: rtdb_histor
     }
     if !step::predecessor_allowed(
         matches!(birth, rtdb_history::lineage::Birth::Created { .. }),
-        matches!(genesis.predecessor, logkeeper_proto::Predecessor::Empty { .. }),
+        matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
     ) {
         return Err(Invalid::Seal);
     }
@@ -237,7 +237,7 @@ fn decode_opening<S: AsRef<[u8]>>(
 /// Refuses a segment that another replication policy than that of `trust` wrote. Whoever goes on to call it invalid asks this
 /// first, and asks it of the newest segment of a chain alone.
 fn same_policy(genesis: &SegmentGenesis, trust: &dyn EvidenceVerifier) -> Result<(), Invalid> {
-    logkeeper_proto::Cause::refuse_other(trust.now().replication(), &genesis.members).map_err(|_| Invalid::OtherReplication)
+    logkeeper_contract::Cause::refuse_other(trust.now().replication(), &genesis.members).map_err(|_| Invalid::OtherReplication)
 }
 
 /// `trust` certified the genesis's writer key, and the segment has the replication those anchors require.
@@ -410,7 +410,7 @@ impl SealedFrame {
     /// The digest of the root that the database was born on, if the frame's segment is the first of its log.
     pub fn genesis_root(&self) -> Option<[u8; 32]> {
         match &self.genesis.predecessor {
-            logkeeper_proto::Predecessor::Empty { opaque_root_digest } => Some(*opaque_root_digest),
+            logkeeper_contract::Predecessor::Empty { opaque_root_digest } => Some(*opaque_root_digest),
             _ => None,
         }
     }
@@ -677,13 +677,14 @@ fn verify_single_log_time_witness(
 mod tests {
     use std::collections::BTreeMap;
 
-    use {logkeeper_contract::{
-    BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, FenceCertificate, LogId, LogRef, ScopeId, ED25519,
-    IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
-    GroupId, OwnerGroup, PositionState, Replication, SegmentHeader, SegmentId, SignKind, SignedPosition,
-    Signer, ZERO_NONCE, Zone, batch_digest, verify_signature,
-}, rtdb_domain::lapse::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis, Stamps}};
+    use logkeeper_contract::{
+        BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, ED25519, EvidenceVerifier, FenceCertificate,
+        GroupId, IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn,
+        Member, NodeId, OwnerGroup, PositionState, Predecessor, Replication, ScopeId, SegmentGenesis, SegmentHeader,
+        SegmentId, SignKind, SignedPosition, Signer, Stamps, ZERO_NONCE, Zone, batch_digest, verify_signature,
+    };
     use rtdb_domain::cell::CellRange;
+    use rtdb_domain::lapse::ClockBounds;
     use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn as HomeLsn, Version};
     use rtdb_value::timestamp::Timestamp;
 

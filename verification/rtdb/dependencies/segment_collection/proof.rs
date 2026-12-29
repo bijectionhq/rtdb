@@ -43,7 +43,7 @@ pub use log_ref::LogRef;
 pub use segment_header::SegmentHeader;
 pub use fence_check::FenceCertificate;
 pub use checkpoint_record::{Checkpoint, CheckpointEvidence, NO_ROOT};
-/// The cut of a sealed log, as `logkeeper_proto::SealedCut` holds it. Its own module needs the whole head, so the three
+/// The cut of a sealed log, as `logkeeper_contract::SealedCut` holds it. Its own module needs the whole head, so the three
 /// fields are stated here.
 #[derive(Clone, Copy)]
 pub struct SealedCut {

@@ -3,9 +3,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use {logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, Digest32, Lsn, SegmentHeader, SegmentId, SignKind,
-}, logkeeper_proto::SegmentGenesis};
+use logkeeper_contract::{
+    BatchSeal, Checkpoint, CheckpointEvidence, Digest32, Lsn, SegmentGenesis, SegmentHeader, SegmentId, SignKind,
+};
 use super::{SealVerificationError, VerifiedSeal};
 
 #[cfg(all(verus_keep_ghost, packet_cover_model))]

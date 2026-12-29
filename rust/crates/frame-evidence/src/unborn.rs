@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn a_head_of_logkeeper_is_no_receipt() {
-        assert_eq!(UnbornFenceReceipt::decode(logkeeper_proto::HEAD_TAG), None);
+        assert_eq!(UnbornFenceReceipt::decode(logkeeper_contract::HEAD_TAG), None);
     }
 
     #[test]

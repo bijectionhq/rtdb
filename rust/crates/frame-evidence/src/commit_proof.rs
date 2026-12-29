@@ -1,7 +1,7 @@
 //! Portable evidence. Only a scoped log verifier may turn these bytes into a cursor. A frame certificate reads one thing of an
 //! append proof without a log: whether a quorum of the frame's segment holds the frame's batch.
 use bytes::Bytes;
-use {logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, EvidenceVerifier}, logkeeper_proto::{HeldVotes, SegmentGenesis, SegmentRef}};
+use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, EvidenceVerifier, HeldVotes, SegmentGenesis, SegmentRef};
 
 use crate::{errors::Invalid, writer_evidence::CommitEvidence};
 

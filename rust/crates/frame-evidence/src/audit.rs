@@ -446,12 +446,13 @@ pub fn verify_read_audit(
 mod tests {
     use super::*;
     use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, hiding_digest, record_leaf};
-    use {logkeeper_contract::{
-    BatchSeal, Caller, ClusterId, Checkpoint, CheckpointEvidence, LogId, LogRef, ScopeId, ED25519, FenceCertificate,
-    IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NO_ROOT, NodeId, GroupId,
-    OwnerGroup, PositionState, Role, SignKind, SignedPosition, Signer, StoreIncarnation, ZERO_NONCE, Zone, chain_base, batch_digest,
-    verify_signature,
-}, rtdb_domain::lapse::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis}};
+    use logkeeper_contract::{
+        BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, ED25519, FenceCertificate, GroupId,
+        IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member,
+        NO_ROOT, NodeId, OwnerGroup, PositionState, Predecessor, Role, ScopeId, SegmentGenesis, SignKind,
+        SignedPosition, Signer, StoreIncarnation, ZERO_NONCE, Zone, batch_digest, chain_base, verify_signature,
+    };
+    use rtdb_domain::lapse::ClockBounds;
     use rtdb_value::timestamp::Timestamp;
 
     fn test_db() -> [u8; 16] {

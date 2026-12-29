@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use {rtdb_domain::lapse::{ClockBounds, SafeLowerBound}, logkeeper_contract::{
-    EvidenceVerifier, SignerCredential, IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, SegmentHeader, SegmentId,
-    SignedPosition, StoreIncarnation, ZERO_NONCE,
-}, logkeeper_proto::{ReadResult, Stamps}};
+use logkeeper_contract::{
+    EvidenceVerifier, IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, ReadResult,
+    SegmentHeader, SegmentId, SignedPosition, SignerCredential, Stamps, StoreIncarnation, ZERO_NONCE,
+};
+use rtdb_domain::lapse::{ClockBounds, SafeLowerBound};
 use rtdb_storage_encoding::budget::ByteBudget;
 use rtdb_value::codec;
 use sha2::{Digest, Sha256};

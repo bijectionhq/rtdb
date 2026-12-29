@@ -843,6 +843,12 @@ class Architecture(unittest.TestCase):
                     with self.subTest(src=src, dst=dst, kind=kind):
                         self.assertTrue(ideal.quarantined(src, dst, kind))
 
+    def test_frame_evidence_reads_the_contract_without_the_protocol(self):
+        for dst in ('logkeeper-contract', 'logkeeper-law'):
+            self.assertFalse(ideal.quarantined('rtdb-frame-evidence', dst, 'normal'))
+        for kind in ('normal', 'dev', 'build'):
+            self.assertTrue(ideal.quarantined('rtdb-frame-evidence', 'logkeeper-proto', kind))
+
     def test_engine_edges_are_limited_to_designated_ports_and_existing_band_one_edges(self):
         workspace = ideal.workspace(metadata(ideal.REPO))
         self.assertEqual(ideal.stale_logkeeper_edges(workspace), [])

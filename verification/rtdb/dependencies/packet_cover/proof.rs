@@ -4,7 +4,6 @@
 // the commit selected jointly by Cargo and Lake.
 extern crate self as logkeeper_law;
 extern crate self as logkeeper_contract;
-extern crate self as logkeeper_proto;
 mod acceptance;
 mod acknowledged;
 mod append_checks;

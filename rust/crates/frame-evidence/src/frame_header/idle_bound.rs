@@ -551,7 +551,7 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use {logkeeper_contract::{IdentitySignature, KeeperId, StoreIncarnation}, logkeeper_proto::Stamps};
+    use logkeeper_contract::{IdentitySignature, KeeperId, Stamps, StoreIncarnation};
 
     use super::*;
 

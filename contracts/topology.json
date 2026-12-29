@@ -5,7 +5,7 @@
   "external_contracts": {
     "logkeeper": {
       "repository": "https://github.com/bijectionhq/logkeeper.git",
-      "revision": "d96f14b7bed26d0e5179a3331e24cdfb1cbfc188",
+      "revision": "cae11d0a9ddf388de114b97bb4601950370e0915",
       "module_path": "deploy/terraform/logkeeper-cluster",
       "iam": "contracts/iam.json"
     }

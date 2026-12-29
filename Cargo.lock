@@ -1185,7 +1185,7 @@ source = "git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae
 [[package]]
 name = "bijection-primitives"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 
 [[package]]
 name = "bijection-sim-wire"
@@ -2611,11 +2611,11 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915)",
  "bytes",
  "fault-sites",
  "futures",
@@ -2634,22 +2634,21 @@ dependencies = [
 [[package]]
 name = "logkeeper-contract"
 version = "0.24.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915)",
  "bytes",
  "ed25519-dalek",
  "logkeeper-law",
  "ring",
- "serde",
  "zeroize",
 ]
 
 [[package]]
 name = "logkeeper-durable"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "libc",
 ]
@@ -2657,7 +2656,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
  "bytes",
@@ -2671,11 +2670,11 @@ dependencies = [
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915)",
  "bytes",
  "crc32fast",
  "fault-sites",
@@ -2692,7 +2691,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-keeper-sim"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
@@ -2709,20 +2708,20 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915)",
 ]
 
 [[package]]
 name = "logkeeper-local"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915)",
  "bytes",
  "keyhome",
  "logkeeper",
@@ -2740,10 +2739,10 @@ dependencies = [
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915)",
  "bytes",
  "fault-sites",
  "futures",
@@ -2763,9 +2762,9 @@ dependencies = [
 [[package]]
 name = "logkeeper-pki"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915)",
  "logkeeper-contract",
  "rustls-pki-types",
  "rustls-webpki",
@@ -2776,26 +2775,25 @@ dependencies = [
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915)",
  "bytes",
  "logkeeper-contract",
  "logkeeper-law",
  "ring",
- "serde",
 ]
 
 [[package]]
 name = "logkeeper-segment-keys"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915)",
  "futures",
  "keyhome",
  "logkeeper-contract",
@@ -2806,13 +2804,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-testkit"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd#dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915#cae11d0a9ddf388de114b97bb4601950370e0915"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cae11d0a9ddf388de114b97bb4601950370e0915)",
  "bytes",
- "fault-sites",
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-fixtures",
@@ -5196,7 +5193,6 @@ dependencies = [
  "bytes",
  "logkeeper-contract",
  "logkeeper-law",
- "logkeeper-proto",
  "rtdb-domain",
  "rtdb-history",
  "rtdb-storage-encoding",
