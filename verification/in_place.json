@@ -98315,7 +98315,8 @@
         "rtdb_identity::urn::urn_step::outside_namespace": "rust/crates/identity/src/urn/urn_step.rs",
         "rtdb_identity::urn::urn_step::peer_names": "rust/crates/identity/src/urn/urn_step.rs",
         "rtdb_identity::urn::urn_step::certified_placement": "rust/crates/identity/src/urn/urn_step.rs",
-        "rtdb_identity::urn::urn_step::named_once": "rust/crates/identity/src/urn/urn_step.rs"
+        "rtdb_identity::urn::urn_step::named_once": "rust/crates/identity/src/urn/urn_step.rs",
+        "rtdb_identity::urn::urn_step::put_once": "rust/crates/identity/src/urn/urn_step.rs"
       },
       "controls": {
         "a_chain_is_valid_at_its_end": {
@@ -98981,6 +98982,20 @@
           "find": "    wait\n",
           "replace": "    first\n",
           "defect": "Return the initial pause after every failure."
+        },
+        "urn_refusal_clears_slot": {
+          "function": "rtdb_identity::urn::urn_step::put_once",
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "        return false;\n    }\n    *slot = Some(value);",
+          "replace": "        *slot = None;\n        return false;\n    }\n    *slot = Some(value);",
+          "defect": "A repeated URI erases the first value even though the duplicate is refused."
+        },
+        "urn_empty_value_stored": {
+          "function": "rtdb_identity::urn::urn_step::put_once",
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "named_once(value.as_bytes().is_empty(), slot.is_some())",
+          "replace": "named_once(false, slot.is_some())",
+          "defect": "An empty URI value occupies a vacant slot."
         },
         "urn_repeated_kind_admitted": {
           "function": "rtdb_identity::urn::urn_step::named_once",

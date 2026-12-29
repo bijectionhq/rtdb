@@ -20172,7 +20172,6 @@ rust/crates/identity/src/urn.rs	certificate_role	shell	Maps the results of readi
 rust/crates/identity/src/urn.rs	decode	shell	Passes parsed SANs to peer_names, constructs the pool address from the returned cluster and group, then reads the role and placement.
 rust/crates/identity/src/urn.rs	encode	shell	Formats the optional role from uri_value and serializes the Logkeeper names in order.
 rust/crates/identity/src/urn.rs	finish_decoded_subject	shell	Parses the domain when certified_placement selects Domain and constructs the subject of the checked role.
-rust/crates/identity/src/urn.rs	logkeeper	shell	Constructs the stateless Logkeeper subject codec.
 rust/crates/index-witness/src/footprint.rs	commit	shell	footprint_step::left_band and rechecks decide; gathers what the commit wrote
 rust/crates/index-witness/src/footprint.rs	contains_candidate	shell	Passes the key to Spans::contains on the candidate ranges and returns its membership result unchanged.
 rust/crates/index-witness/src/footprint.rs	cover_places	shell	containing_place gives the cover of each range; tells whether one changed
@@ -34874,8 +34873,9 @@ rust/crates/cell/src/lifecycle/region_recovery/messages.rs	from	shell	names each
 rust/crates/cell/src/lifecycle/region_recovery/types.rs	key	shell	names the register of the birth
 rust/crates/identity/src/anchors.rs	parse	shell	hands the PEM to the parser and maps its error
 rust/crates/identity/src/anchors.rs	verifier	shell	has_anchor of the verified trust_step decides; PeerChainVerifier::new builds the verifier
-rust/crates/identity/src/urn.rs	put	shell	named_once of the verified urn_step decides; then stores the value
+rust/crates/identity/src/urn.rs	put	shell	Maps a refusal from urn_step::put_once to a certificate error.
 rust/crates/identity/src/urn.rs	read	shell	files each process URI under its kind; named_once refuses a second one
+rust/crates/identity/src/urn.rs	rtdb	shell	Constructs the stateless RTDB cell process URI codec.
 rust/crates/identity/src/urn.rs	slot	shell	names the slot of each kind of process URI
 rust/crates/lang/src/cast/execution.rs	apply_cast_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	apply_decimal_default	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step

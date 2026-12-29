@@ -19,10 +19,9 @@ pub struct UrnSubjectCodec(());
 const ROLE_PREFIX: &str = "urn:rtdb:role:";
 
 fn put<'a>(slot: &mut Option<&'a str>, value: &'a str) -> Result<()> {
-    if !urn_step::named_once(value.is_empty(), slot.is_some()) {
+    if !urn_step::put_once(slot, value) {
         return Err(invalid("The certificate has an empty or repeated URI kind"));
     }
-    *slot = Some(value);
     Ok(())
 }
 
@@ -163,6 +162,16 @@ fn finish_decoded_subject(
 mod tests {
     use super::*;
     use rtdb_identity_records::{CONTROL_POOL, ClientDomain, INGRESS_POOL};
+
+    #[test]
+    fn refused_uri_values_leave_the_slot_unchanged() {
+        let mut slot = None;
+        assert!(put(&mut slot, "").is_err());
+        assert_eq!(slot, None);
+        put(&mut slot, "first").unwrap();
+        assert!(put(&mut slot, "second").is_err());
+        assert_eq!(slot, Some("first"));
+    }
 
     fn unbound(pool: &str) -> NodeSubject {
         NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::new("cell-a", pool).unwrap())

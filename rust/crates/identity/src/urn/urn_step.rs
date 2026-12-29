@@ -83,3 +83,17 @@ pub(super) fn certified_placement(pool: PoolKind, domain: bool, zone: bool) -> R
         }
     }
 }
+
+/// Only the first nonempty value fills a URI slot. A refusal leaves the slot intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> old(slot).is_none() && vstd::utf8::encode_utf8(value@).len() > 0,
+        *final(slot) == if out { Some(value) } else { *old(slot) },
+))]
+pub(super) fn put_once<'a>(slot: &mut Option<&'a str>, value: &'a str) -> bool {
+    if !named_once(value.as_bytes().is_empty(), slot.is_some()) {
+        return false;
+    }
+    *slot = Some(value);
+    true
+}
