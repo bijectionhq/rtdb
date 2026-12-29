@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use arrow_schema::ffi::FFI_ArrowSchema;
 use prost::Message;
-use crate::boundary::Output;
+use crate::boundary::{Argument, Output};
 use crate::{RtdbSlice, durable, errors, fault::{Answer, Fault}, handles::{self, Handle, Handles}, invalid, message, wire};
 
 pub(super) type Request = fn(&'static Handles, Arc<durable::Durable>, &[u8]) -> Answer<u64>;
@@ -18,7 +18,9 @@ pub(super) trait DatabaseSlot {
     type First: Copy;
     type Second: Copy;
     type Context;
-    fn resolve(handles: &'static Handles, first: Self::First, second: Self::Second) -> Answer<(Self::Context, RtdbSlice)>;
+    fn resolve<'a>(
+        handles: &'static Handles, first: Argument<'a, Self::First>, second: Argument<'a, Self::Second>,
+    ) -> Answer<(Self::Context, Argument<'a, RtdbSlice>)>;
     const EXECUTE: fn(&'static Handles, Self::Context, &[u8]) -> Answer<u64>;
 }
 
@@ -27,8 +29,10 @@ impl<T: DatabaseRequest> DatabaseSlot for T {
     type Second = RtdbSlice;
     type Context = Arc<durable::Durable>;
 
-    fn resolve(handles: &'static Handles, database: u64, request: RtdbSlice) -> Answer<(Self::Context, RtdbSlice)> {
-        Ok((handles.durable(database)?, request))
+    fn resolve<'a>(
+        handles: &'static Handles, database: Argument<'a, u64>, request: Argument<'a, RtdbSlice>,
+    ) -> Answer<(Self::Context, Argument<'a, RtdbSlice>)> {
+        Ok((handles.durable(database.value())?, request))
     }
 
     const EXECUTE: Request = T::RUN;
@@ -42,8 +46,10 @@ impl DatabaseSlot for OpenEphemeral {
     type Second = usize;
     type Context = usize;
 
-    fn resolve(_: &'static Handles, name: RtdbSlice, memory_bytes: usize) -> Answer<(usize, RtdbSlice)> {
-        Ok((memory_bytes, name))
+    fn resolve<'a>(
+        _: &'static Handles, name: Argument<'a, RtdbSlice>, memory_bytes: Argument<'a, usize>,
+    ) -> Answer<(usize, Argument<'a, RtdbSlice>)> {
+        Ok((memory_bytes.value(), name))
     }
 
     const EXECUTE: fn(&'static Handles, usize, &[u8]) -> Answer<u64> = |handles, memory_bytes, name| {
@@ -86,10 +92,10 @@ impl DatabaseRequest for SqlQuery {
     };
 }
 
-pub(super) enum Action {
-    WriteChange(RtdbSlice),
+pub(super) enum Action<'a> {
+    WriteChange(Argument<'a, RtdbSlice>),
     #[cfg(feature = "ephemeral")]
-    SetSql(RtdbSlice),
+    SetSql(Argument<'a, RtdbSlice>),
     #[cfg(feature = "ephemeral")]
     Prepare(u64),
 }
@@ -97,13 +103,13 @@ pub(super) enum Action {
 /// The table selects the constructor even when two slots have the same signature.
 pub(super) trait ActionSlot {
     type Argument: Copy;
-    const ACTION: fn(Self::Argument) -> Action;
+    fn action(argument: Argument<'_, Self::Argument>) -> Action<'_>;
 }
 
 pub(super) enum WriteChange {}
 impl ActionSlot for WriteChange {
     type Argument = RtdbSlice;
-    const ACTION: fn(RtdbSlice) -> Action = Action::WriteChange;
+    fn action(argument: Argument<'_, RtdbSlice>) -> Action<'_> { Action::WriteChange(argument) }
 }
 
 #[cfg(feature = "ephemeral")]
@@ -111,7 +117,7 @@ pub(super) enum SetSql {}
 #[cfg(feature = "ephemeral")]
 impl ActionSlot for SetSql {
     type Argument = RtdbSlice;
-    const ACTION: fn(RtdbSlice) -> Action = Action::SetSql;
+    fn action(argument: Argument<'_, RtdbSlice>) -> Action<'_> { Action::SetSql(argument) }
 }
 
 #[cfg(feature = "ephemeral")]
@@ -119,7 +125,7 @@ pub(super) enum Prepare {}
 #[cfg(feature = "ephemeral")]
 impl ActionSlot for Prepare {
     type Argument = u64;
-    const ACTION: fn(u64) -> Action = Action::Prepare;
+    fn action(argument: Argument<'_, u64>) -> Action<'_> { Action::Prepare(argument.value()) }
 }
 
 pub(super) fn write_change<'a>(handles: &'static Handles, write: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()> {

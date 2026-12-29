@@ -467,6 +467,22 @@ fn misaligned_diagnostic_storage_stays_untouched_and_preserves_status() {
 }
 
 #[test]
+fn database_requests_clear_outputs_and_resolve_durable_handles_before_reading_spans() {
+    let missing = RtdbSlice { data: std::ptr::null(), length: 1 };
+    let mut error = 0;
+    for request in [abi().database_drive, abi().write_open, abi().database_query] {
+        let mut out = u64::MAX;
+        let status = unsafe { request(0, missing, &mut out, &mut error) };
+        assert_eq!(out, 0);
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+    }
+    let mut out = u64::MAX;
+    let status = unsafe { (abi().database_open_ephemeral)(missing, 1024, &mut out, &mut error) };
+    assert_eq!(out, 0);
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+}
+
+#[test]
 fn span_actions_resolve_the_handle_before_checking_the_input() {
     let missing = RtdbSlice { data: std::ptr::null(), length: 1 };
     for action in [abi().write_change, abi().statement_set_sql] {

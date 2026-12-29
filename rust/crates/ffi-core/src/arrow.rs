@@ -369,8 +369,8 @@ fn output_ownership_reads_only_the_initialized_callback_of_each_header() {
             (&raw mut (*array.as_mut_ptr().cast::<ArrayHeader>()).release).write(array_owned.then_some(release_array));
             (&raw mut (*schema.as_mut_ptr().cast::<SchemaHeader>()).release).write(schema_owned.then_some(release_schema));
             super::call::<super::RtdbEmbeddedAbi>(std::ptr::null_mut(), |_, scope| {
-                let array = scope.output(array.as_mut_ptr())?;
-                let schema = scope.output(schema.as_mut_ptr())?;
+                let array = scope.argument(array.as_mut_ptr()).output()?;
+                let schema = scope.argument(schema.as_mut_ptr()).output()?;
                 result = Some((ArrowOutput::Array(&array).is_owned(), ArrowOutput::Schema(&schema).is_owned()));
                 Ok(())
             })

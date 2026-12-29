@@ -12,41 +12,45 @@ use std::{mem::MaybeUninit, sync::Arc};
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
 use rtdb_budget::memory::MemoryBudget;
-use crate::{RtdbSlice, arrow, call, calls::Running, fault::Answer, handles::{Handle, Handles}, invalid, statement, text};
+use crate::{RtdbSlice, arrow, boundary::Argument, call, calls::Running, fault::Answer, handles::{Handle, Handles}, invalid, statement, text};
 
-pub(super) enum HandleRequest {
-    OpenSession { name: RtdbSlice, application: RtdbSlice },
-    NewStatement { source: RtdbSlice, bulk: u32 },
+type Pair<'a, A, B> = (Argument<'a, A>, Argument<'a, B>);
+
+pub(super) enum HandleRequest<'a> {
+    OpenSession { name: Argument<'a, RtdbSlice>, application: Argument<'a, RtdbSlice> },
+    NewStatement { source: Argument<'a, RtdbSlice>, bulk: u32 },
     Commit { operation: u64, asynchronous: u32 },
 }
 
-impl From<(RtdbSlice, RtdbSlice)> for HandleRequest {
-    fn from((name, application): (RtdbSlice, RtdbSlice)) -> Self { Self::OpenSession { name, application } }
+impl<'a> From<Pair<'a, RtdbSlice, RtdbSlice>> for HandleRequest<'a> {
+    fn from((name, application): Pair<'a, RtdbSlice, RtdbSlice>) -> Self { Self::OpenSession { name, application } }
 }
 
-impl From<(RtdbSlice, u32)> for HandleRequest {
-    fn from((source, bulk): (RtdbSlice, u32)) -> Self { Self::NewStatement { source, bulk } }
+impl<'a> From<Pair<'a, RtdbSlice, u32>> for HandleRequest<'a> {
+    fn from((source, bulk): Pair<'a, RtdbSlice, u32>) -> Self { Self::NewStatement { source, bulk: bulk.value() } }
 }
 
-impl From<(u64, u32)> for HandleRequest {
-    fn from((operation, asynchronous): (u64, u32)) -> Self { Self::Commit { operation, asynchronous } }
+impl<'a> From<Pair<'a, u64, u32>> for HandleRequest<'a> {
+    fn from((operation, asynchronous): Pair<'a, u64, u32>) -> Self {
+        Self::Commit { operation: operation.value(), asynchronous: asynchronous.value() }
+    }
 }
 
 #[allow(unsafe_code)]
 pub(super) unsafe extern "C" fn handle_request<A: Copy, B: Copy>(
     parent: u64, first: A, second: B, out: *mut u64, error: *mut u64,
 ) -> i32
-where HandleRequest: From<(A, B)> {
+where for<'a> HandleRequest<'a>: From<Pair<'a, A, B>> {
     // SAFETY: the table selects the input pair and lends distinct writable slots.
     // Each reader borrows only the supplied spans, once, within this call.
     unsafe {
         call::<crate::RtdbAbi>(error, |handles, scope| {
-            let out = scope.output(out)?.write(0);
-            match HandleRequest::from((first, second)) {
+            let out = scope.argument(out).output()?.write(0);
+            match HandleRequest::from((scope.argument(first), scope.argument(second))) {
                 HandleRequest::OpenSession { name, application } => open_session(handles, parent, out, || {
-                    Ok((text(scope.bytes(name)?)?, text(scope.bytes(application)?)?))
+                    Ok((text(name.bytes()?)?, text(application.bytes()?)?))
                 }),
-                HandleRequest::NewStatement { source, bulk } => new_statement(handles, parent, bulk, out, || text(scope.bytes(source)?)),
+                HandleRequest::NewStatement { source, bulk } => new_statement(handles, parent, bulk, out, || text(source.bytes()?)),
                 HandleRequest::Commit { operation, asynchronous } => session::commit(handles, parent, operation, asynchronous, out),
             }
         })
@@ -119,19 +123,19 @@ fn bind(
     })
 }
 
-pub(super) enum BindInputs {
-    Borrowed(*const FFI_ArrowArray, *const FFI_ArrowSchema),
-    Retained(*mut FFI_ArrowArray, *mut FFI_ArrowSchema),
+pub(super) enum BindInputs<'a> {
+    Borrowed(Argument<'a, *const FFI_ArrowArray>, Argument<'a, *const FFI_ArrowSchema>),
+    Retained(Argument<'a, *mut FFI_ArrowArray>, Argument<'a, *mut FFI_ArrowSchema>),
 }
 
-impl From<(*const FFI_ArrowArray, *const FFI_ArrowSchema)> for BindInputs {
-    fn from((array, schema): (*const FFI_ArrowArray, *const FFI_ArrowSchema)) -> Self {
+impl<'a> From<Pair<'a, *const FFI_ArrowArray, *const FFI_ArrowSchema>> for BindInputs<'a> {
+    fn from((array, schema): Pair<'a, *const FFI_ArrowArray, *const FFI_ArrowSchema>) -> Self {
         Self::Borrowed(array, schema)
     }
 }
 
-impl From<(*mut FFI_ArrowArray, *mut FFI_ArrowSchema)> for BindInputs {
-    fn from((array, schema): (*mut FFI_ArrowArray, *mut FFI_ArrowSchema)) -> Self {
+impl<'a> From<Pair<'a, *mut FFI_ArrowArray, *mut FFI_ArrowSchema>> for BindInputs<'a> {
+    fn from((array, schema): Pair<'a, *mut FFI_ArrowArray, *mut FFI_ArrowSchema>) -> Self {
         Self::Retained(array, schema)
     }
 }
@@ -140,18 +144,18 @@ impl From<(*mut FFI_ArrowArray, *mut FFI_ArrowSchema)> for BindInputs {
 pub(super) unsafe extern "C" fn statement_bind<A: Copy, S: Copy>(
     statement: u64, array: A, schema: S, error: *mut u64,
 ) -> i32
-where BindInputs: From<(A, S)> {
+where for<'a> BindInputs<'a>: From<Pair<'a, A, S>> {
     // SAFETY: the table signature selects a matching pair of initialized headers
     // distinct from the diagnostic. Only funded copies escape a shared borrow.
     // Mutable slots are exclusive and the producer keeps transferred storage live
     // and immutable until release.
     unsafe {
         call::<crate::RtdbAbi>(error, |handles, scope| bind(handles, statement, |memory| {
-            let rows = match BindInputs::from((array, schema)) {
-                BindInputs::Borrowed(array, schema) => arrow::RowInput::Borrowed(scope.input(array)?, scope.input(schema)?),
+            let rows = match BindInputs::from((scope.argument(array), scope.argument(schema))) {
+                BindInputs::Borrowed(array, schema) => arrow::RowInput::Borrowed(array.input()?, schema.input()?),
                 BindInputs::Retained(array, schema) => {
-                    let array = scope.output(array)?.into_slot().assume_init_mut();
-                    let schema = scope.output(schema)?.into_slot().assume_init_mut();
+                    let array = array.output()?.into_slot().assume_init_mut();
+                    let schema = schema.output()?.into_slot().assume_init_mut();
                     arrow::RowInput::Retained(array, schema)
                 }
             };
@@ -174,30 +178,30 @@ fn deliver_schema(
     })
 }
 
-pub(super) enum OperationInputs {
-    Configure { settings: RtdbSlice, characteristics: RtdbSlice },
-    Schema { request: SchemaRequest, out: *mut FFI_ArrowSchema },
+pub(super) enum OperationInputs<'a> {
+    Configure { settings: Argument<'a, RtdbSlice>, characteristics: Argument<'a, RtdbSlice> },
+    Schema { request: SchemaRequest<'a>, out: Argument<'a, *mut FFI_ArrowSchema> },
 }
 
-pub(super) enum SchemaRequest {
+pub(super) enum SchemaRequest<'a> {
     Describe { parameters: bool },
-    WithParameters(*const FFI_ArrowSchema),
+    WithParameters(Argument<'a, *const FFI_ArrowSchema>),
 }
 
-impl From<(RtdbSlice, RtdbSlice)> for OperationInputs {
-    fn from((settings, characteristics): (RtdbSlice, RtdbSlice)) -> Self {
+impl<'a> From<Pair<'a, RtdbSlice, RtdbSlice>> for OperationInputs<'a> {
+    fn from((settings, characteristics): Pair<'a, RtdbSlice, RtdbSlice>) -> Self {
         Self::Configure { settings, characteristics }
     }
 }
 
-impl From<(u32, *mut FFI_ArrowSchema)> for OperationInputs {
-    fn from((flag, out): (u32, *mut FFI_ArrowSchema)) -> Self {
-        Self::Schema { request: SchemaRequest::Describe { parameters: flag != 0 }, out }
+impl<'a> From<Pair<'a, u32, *mut FFI_ArrowSchema>> for OperationInputs<'a> {
+    fn from((flag, out): Pair<'a, u32, *mut FFI_ArrowSchema>) -> Self {
+        Self::Schema { request: SchemaRequest::Describe { parameters: flag.value() != 0 }, out }
     }
 }
 
-impl From<(*const FFI_ArrowSchema, *mut FFI_ArrowSchema)> for OperationInputs {
-    fn from((parameters, out): (*const FFI_ArrowSchema, *mut FFI_ArrowSchema)) -> Self {
+impl<'a> From<Pair<'a, *const FFI_ArrowSchema, *mut FFI_ArrowSchema>> for OperationInputs<'a> {
+    fn from((parameters, out): Pair<'a, *const FFI_ArrowSchema, *mut FFI_ArrowSchema>) -> Self {
         Self::Schema { request: SchemaRequest::WithParameters(parameters), out }
     }
 }
@@ -206,34 +210,33 @@ impl From<(*const FFI_ArrowSchema, *mut FFI_ArrowSchema)> for OperationInputs {
 pub(super) unsafe extern "C" fn operation_inputs<A: Copy, B: Copy>(
     target: u64, operation: u64, first: A, second: B, error: *mut u64,
 ) -> i32
-where OperationInputs: From<(A, B)> {
+where for<'a> OperationInputs<'a>: From<Pair<'a, A, B>> {
     // SAFETY: the table lends either two immutable spans or an exclusive schema
     // output with release initialized and an optional immutable input tree.
     // The diagnostic is disjoint. Reject identical headers before borrowing either.
     unsafe {
         call::<crate::RtdbAbi>(error, |handles, scope| {
-            let (request, out) = match OperationInputs::from((first, second)) {
+            let (request, out) = match OperationInputs::from((scope.argument(first), scope.argument(second))) {
                 OperationInputs::Configure { settings, characteristics } => {
                     return session::configure_request(handles, target, operation, || {
-                        // Validate lengths even for null pointers before treating them as omissions.
                         Ok(session::Configuration {
-                            settings: (!settings.data.is_null()).then_some(scope.bytes(settings)?),
-                            characteristics: (!characteristics.data.is_null()).then_some(scope.bytes(characteristics)?),
+                            settings: settings.optional_bytes()?,
+                            characteristics: characteristics.optional_bytes()?,
                         })
                     });
                 }
                 OperationInputs::Schema { request, out } => (request, out),
             };
-            if matches!(request, SchemaRequest::WithParameters(pointer) if std::ptr::eq(pointer, out)) {
+            if matches!(&request, SchemaRequest::WithParameters(pointer) if pointer.aliases(&out)) {
                 return Err(invalid("Parameter and output schemas must be distinct").into());
             }
-            let out = scope.output(out)?.empty_schema()?;
+            let out = out.output()?.empty_schema()?;
             match request {
                 SchemaRequest::Describe { parameters } => deliver_schema(handles, target, operation, out, |statement, running| {
                     statement.schema(parameters, running.token())
                 }),
                 SchemaRequest::WithParameters(pointer) => {
-                    let parameters = scope.input(pointer)?;
+                    let parameters = pointer.input()?;
                     deliver_schema(handles, target, operation, out, |statement, running| {
                         if parameters.release().is_none() {
                             return Err(invalid("Arrow parameter schema has already been released"));
@@ -249,22 +252,22 @@ where OperationInputs: From<(A, B)> {
     }
 }
 
-pub(super) enum OperationRequest {
+pub(super) enum OperationRequest<'a> {
     SessionAction(u32),
-    Query(*mut u64),
-    Update(*mut i64),
+    Query(Argument<'a, *mut u64>),
+    Update(Argument<'a, *mut i64>),
 }
 
-impl From<u32> for OperationRequest {
-    fn from(action: u32) -> Self { Self::SessionAction(action) }
+impl<'a> From<Argument<'a, u32>> for OperationRequest<'a> {
+    fn from(action: Argument<'a, u32>) -> Self { Self::SessionAction(action.value()) }
 }
 
-impl From<*mut u64> for OperationRequest {
-    fn from(cursor: *mut u64) -> Self { Self::Query(cursor) }
+impl<'a> From<Argument<'a, *mut u64>> for OperationRequest<'a> {
+    fn from(cursor: Argument<'a, *mut u64>) -> Self { Self::Query(cursor) }
 }
 
-impl From<*mut i64> for OperationRequest {
-    fn from(affected: *mut i64) -> Self { Self::Update(affected) }
+impl<'a> From<Argument<'a, *mut i64>> for OperationRequest<'a> {
+    fn from(affected: Argument<'a, *mut i64>) -> Self { Self::Update(affected) }
 }
 
 #[forbid(unsafe_code)]
@@ -287,14 +290,14 @@ fn update(handles: &'static Handles, statement: u64, operation: u64, affected: &
 
 #[allow(unsafe_code)]
 pub(super) unsafe extern "C" fn operation_request<A: Copy>(target: u64, operation: u64, argument: A, error: *mut u64) -> i32
-where OperationRequest: From<A> {
+where for<'a> OperationRequest<'a>: From<Argument<'a, A>> {
     // SAFETY: the table supplies an action by value or an exclusive result slot
     // distinct from the diagnostic. Initialize each result before lookup.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles, scope| match OperationRequest::from(argument) {
+        call::<crate::RtdbAbi>(error, |handles, scope| match OperationRequest::from(scope.argument(argument)) {
             OperationRequest::SessionAction(action) => session::action(handles, target, operation, action),
-            OperationRequest::Query(cursor) => query(handles, target, operation, scope.output(cursor)?.write(0)),
-            OperationRequest::Update(affected) => update(handles, target, operation, scope.output(affected)?.write(-1)),
+            OperationRequest::Query(cursor) => query(handles, target, operation, cursor.output()?.write(0)),
+            OperationRequest::Update(affected) => update(handles, target, operation, affected.output()?.write(-1)),
         })
     }
 }

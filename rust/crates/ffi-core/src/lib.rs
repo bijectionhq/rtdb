@@ -314,40 +314,85 @@ mod boundary {
         pub(super) fn write(self, value: T) -> &'call mut T { self.0.write(value) }
     }
 
+    /// A single argument supplied by the caller. Dispatch may move it but cannot
+    /// replace its address or length, duplicate an output or extend its lifetime.
+    pub(super) struct Argument<'call, T> {
+        value: T,
+        _scope: CallScope<'call>,
+    }
+
     impl<'call> CallScope<'call> {
         /// # Safety
-        /// A non-null aligned pointer must lend exclusive storage for T through this call.
-        /// For Arrow arrays and schemas the nullable release callback must be initialized.
-        /// Borrow each slot only once.
+        /// Pass each argument once, unchanged and with its original ABI type.
+        /// Through this call each non-null aligned const pointer lends an initialized
+        /// immutable value and each non-null aligned mutable pointer lends exclusive
+        /// storage disjoint from all other arguments, with Arrow release initialized.
+        /// A non-null span of representable length lends immutable initialized bytes
+        /// in one allocation for the same lifetime.
         #[allow(unsafe_code)]
-        pub(super) unsafe fn output<T>(self, pointer: *mut T) -> Result<Output<'call, T>> {
+        pub(super) unsafe fn argument<T>(self, value: T) -> Argument<'call, T> {
+            Argument { value, _scope: self }
+        }
+    }
+
+    impl Argument<'_, u64> {
+        pub(super) fn value(self) -> u64 { self.value }
+    }
+
+    #[cfg(feature = "ephemeral")]
+    impl Argument<'_, u32> {
+        pub(super) fn value(self) -> u32 { self.value }
+    }
+
+    #[cfg(feature = "ephemeral")]
+    impl Argument<'_, usize> {
+        pub(super) fn value(self) -> usize { self.value }
+    }
+
+    impl<'call, T> Argument<'call, *mut T> {
+        #[allow(unsafe_code)]
+        pub(super) fn output(self) -> Result<Output<'call, T>> {
+            let pointer = self.value;
             if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
-            // SAFETY: the caller lends exclusive storage with any Arrow release field initialized.
-            // MaybeUninit has T's layout and accepts all remaining unwritten bytes.
+            // SAFETY: argument guarantees exclusive storage and any Arrow release field.
+            // Consuming the argument lends the slot once. MaybeUninit accepts unwritten bytes.
             unsafe { pointer.cast::<MaybeUninit<T>>().as_mut() }.map(Output).ok_or_else(|| invalid("Output pointer is null"))
         }
+    }
 
-        /// # Safety
-        /// A non-null aligned pointer must lend an initialized, immutable T through this call.
-        #[allow(unsafe_code)]
-        pub(super) unsafe fn input<T>(self, pointer: *const T) -> Result<&'call T> {
-            if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
-            // SAFETY: the caller's contract, and the pointer is aligned. Null gives no reference.
-            unsafe { pointer.as_ref() }.ok_or_else(|| invalid("Input pointer is null"))
+    impl<'call, T> Argument<'call, *const T> {
+        #[cfg(feature = "ephemeral")]
+        pub(super) fn aliases(&self, out: &Argument<'call, *mut T>) -> bool {
+            std::ptr::eq(self.value, out.value)
         }
 
-        /// # Safety
-        /// A non-null span of representable length must lend initialized, immutable bytes
-        /// in one allocation through this call.
         #[allow(unsafe_code)]
-        pub(super) unsafe fn bytes(self, span: RtdbSlice) -> Result<&'call [u8]> {
+        pub(super) fn input(self) -> Result<&'call T> {
+            let pointer = self.value;
+            if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
+            // SAFETY: argument guarantees an immutable initialized input when aligned and non-null.
+            unsafe { pointer.as_ref() }.ok_or_else(|| invalid("Input pointer is null"))
+        }
+    }
+
+    impl<'call> Argument<'call, RtdbSlice> {
+        #[cfg(feature = "ephemeral")]
+        pub(super) fn optional_bytes(self) -> Result<Option<&'call [u8]>> {
+            let omitted = self.value.data.is_null();
+            let bytes = self.bytes()?;
+            Ok((!omitted).then_some(bytes))
+        }
+
+        #[allow(unsafe_code)]
+        pub(super) fn bytes(self) -> Result<&'call [u8]> {
+            let span = self.value;
             if span.length == 0 {
                 return Ok(&[]);
             }
             if span.data.is_null() || span.length > isize::MAX as usize {
                 return Err(invalid("Input pointer or length is invalid"));
             }
-            // SAFETY: the caller's contract. The pointer is not null and the length was checked.
+            // SAFETY: argument keeps the original allocation live and immutable. The span is non-null and bounded.
             Ok(unsafe { std::slice::from_raw_parts(span.data, span.length) })
         }
     }
@@ -369,7 +414,7 @@ mod boundary {
             None
         } else {
             // SAFETY: the diagnostic slot is exclusive and disjoint from all slot arguments.
-            unsafe { scope.output(error) }.ok()
+            unsafe { scope.argument(error) }.output().ok()
         };
         let (status, reason) = match answer {
             Ok(()) => (0, 0),
@@ -418,7 +463,7 @@ unsafe extern "C" fn handle_result<L: Library, A: slots::HandleResult<R>, R>(han
     // SAFETY: the table lends distinct writable slots and initializes the release
     // field for a schema result. The selected operation consumes the slot once.
     unsafe {
-        call::<L>(error, |handles, scope| A::deliver(handles, handle, scope.output(out)?))
+        call::<L>(error, |handles, scope| A::deliver(handles, handle, scope.argument(out).output()?))
     }
 }
 
@@ -432,8 +477,8 @@ unsafe extern "C" fn database_open<L: Library>(
         call::<L>(error, |handles, scope| {
             // First, so that every later refusal releases the keystore.
             let keys = keystore::Bridge::adopt(keystore)?;
-            let out = scope.output(out)?.write(0);
-            let config = wire::OpenConfig::decode(scope.bytes(config)?).map_err(|cause| invalid(format!("Malformed OpenConfig: {cause}")))?;
+            let out = scope.argument(out).output()?.write(0);
+            let config = wire::OpenConfig::decode(scope.argument(config).bytes()?).map_err(|cause| invalid(format!("Malformed OpenConfig: {cause}")))?;
             *out = durable::Durable::open(handles, &config, keys, memory_bytes)?;
             Ok(())
         })
@@ -445,12 +490,12 @@ unsafe extern "C" fn database_request<L: Library, A: slots::DatabaseSlot>(
     first: A::First, second: A::Second, out: *mut u64, error: *mut u64,
 ) -> i32 {
     // SAFETY: the caller lends distinct writable slots and one immutable span.
-    // Both slot signatures forward that span unchanged. Only a handle escapes.
+    // Bind both arguments to the call before dispatch. Only a handle escapes.
     unsafe {
         call::<L>(error, |handles, scope| {
-            let out = scope.output(out)?.write(0);
-            let (context, span) = A::resolve(handles, first, second)?;
-            *out = (A::EXECUTE)(handles, context, scope.bytes(span)?)?;
+            let out = scope.argument(out).output()?.write(0);
+            let (context, span) = A::resolve(handles, scope.argument(first), scope.argument(second))?;
+            *out = (A::EXECUTE)(handles, context, span.bytes()?)?;
             Ok(())
         })
     }
@@ -458,13 +503,13 @@ unsafe extern "C" fn database_request<L: Library, A: slots::DatabaseSlot>(
 
 #[allow(unsafe_code)]
 unsafe extern "C" fn input_action<L: Library, A: slots::ActionSlot>(handle: u64, argument: A::Argument, error: *mut u64) -> i32 {
-    // SAFETY: the table lends a distinct optional diagnostic slot. Each constructor
-    // forwards its argument unchanged. Only spans are borrowed, once during the call.
+    // SAFETY: the table lends a distinct optional diagnostic slot. Bind the original
+    // span or operation ID before dispatch. Only spans are borrowed, once during the call.
     unsafe {
-        call::<L>(error, |handles, scope| match (A::ACTION)(argument) {
-            slots::Action::WriteChange(span) => slots::write_change(handles, handle, || scope.bytes(span)),
+        call::<L>(error, |handles, scope| match A::action(scope.argument(argument)) {
+            slots::Action::WriteChange(span) => slots::write_change(handles, handle, || span.bytes()),
             #[cfg(feature = "ephemeral")]
-            slots::Action::SetSql(span) => slots::set_sql(handles, handle, || scope.bytes(span)),
+            slots::Action::SetSql(span) => slots::set_sql(handles, handle, || span.bytes()),
             #[cfg(feature = "ephemeral")]
             slots::Action::Prepare(operation) => sql::statement_prepare(handles, handle, operation),
         })
@@ -481,8 +526,8 @@ unsafe extern "C" fn write_rows<L: Library>(
         call::<L>(error, |handles, scope| {
             let write = handles.write(write)?;
             // SAFETY: the caller lends a matching pair through the write, which copies the rows.
-            let rows = arrow::RowInput::Borrowed(scope.input(array)?, scope.input(schema)?).import(write.durable().memory())?;
-            rows.write_to(&write, scope.bytes(table).and_then(text)?)
+            let rows = arrow::RowInput::Borrowed(scope.argument(array).input()?, scope.argument(schema).input()?).import(write.durable().memory())?;
+            rows.write_to(&write, scope.argument(table).bytes().and_then(text)?)
         })
     }
 }
@@ -509,9 +554,9 @@ unsafe extern "C" fn cursor_next<L: Library>(
     // Arrow headers have initialized release fields, even when otherwise empty.
     unsafe {
         call::<L>(error, |handles, scope| {
-            let has_batch = scope.output(has_batch)?.write(0);
-            let out_array = scope.output(array)?;
-            let out_schema = scope.output(schema)?;
+            let has_batch = scope.argument(has_batch).output()?.write(0);
+            let out_array = scope.argument(array).output()?;
+            let out_schema = scope.argument(schema).output()?;
             deliver_cursor_batch(handles, cursor, out_array, Some(out_schema), has_batch)
         })
     }
@@ -523,8 +568,8 @@ unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_
     // Only the initialized release field is read from the array.
     unsafe {
         call::<L>(error, |handles, scope| {
-            let has_batch = scope.output(has_batch)?.write(0);
-            let out_array = scope.output(array)?;
+            let has_batch = scope.argument(has_batch).output()?.write(0);
+            let out_array = scope.argument(array).output()?;
             deliver_cursor_batch(handles, cursor, out_array, None, has_batch)
         })
     }
