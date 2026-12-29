@@ -1350,7 +1350,7 @@ impl ErasureView<'_> {
             return Ok(false);
         }
         let (position, set) = self.due_report(false, rtdb_fold_persisted::obligations::Disposition::Serving).await?;
-        if !erasure_step::report_still_valid(self.authority_epoch(), expected, position.head_version, self.seat_fenced()) {
+        if !erasure_step::report_still_valid(self.authority_epoch(), expected, position.writer_epoch, self.seat_fenced()) {
             return Ok(false);
         }
         reporter.report(self.database.options.database, position, &set).await.map(|()| true)

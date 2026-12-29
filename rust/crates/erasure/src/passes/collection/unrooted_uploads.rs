@@ -147,10 +147,10 @@ fn read_cover<T>(db: Uuid, what: &str, read: Result<Option<T>>) -> Option<T> {
 async fn tenures_ended(log: &dyn RtdbLog, db: Uuid, registered: u64) -> Result<Option<(WriterFence, TenuresEnded)>> {
     let id = DatabaseId::from(db);
     let (fence, through) = match log.state(id).await.map_err(StorageRefusal::anomaly)? {
-        Some(State::Writing(generation)) =>
-            (WriterFence::installed(generation.epoch().0), log.tip(id).await.map_err(StorageRefusal::anomaly)?),
+        // A roll moves `generation.epoch()` (the log's HeadVersion) within one tenure, so an open log does not fence
+        // earlier epochs of the seated writer; a successor takeover fences them through `roots.registered_epoch`.
+        Some(State::Writing(_)) | Some(State::Closed { .. } | State::Lost { .. }) | None => return Ok(None),
         Some(State::Parked { through, .. }) => (WriterFence::parked(registered), through),
-        Some(State::Closed { .. } | State::Lost { .. }) | None => return Ok(None),
     };
     Ok(Some((fence, TenuresEnded { below: fence.below(), through: through.0 })))
 }

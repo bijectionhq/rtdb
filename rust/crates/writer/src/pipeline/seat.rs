@@ -693,7 +693,9 @@ impl SeatLifecycle<'_> {
         let store = Arc::clone(&self.database.store);
         let erasure_reader = Arc::clone(&self.database.erasure_reader);
         let lost = rtdb_unit_store::lineage::loss_links(store.as_ref(), [db_id]).await?;
-        let chain = rtdb_unit_store::lineage::through_losses(db_id, Vec::new(), &lost);
+        let chain: Vec<Uuid> = std::iter::once(db_id)
+            .chain(rtdb_unit_store::lineage::through_losses(db_id, Vec::new(), &lost))
+            .collect();
         super::erasure::leave_settled_rows(&erasure_reader, store.as_ref(), &chain, cold).await;
         match erasure_reader.refresh(std::future::ready(Ok(chain)), rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
             Ok(_) => Ok(true),

@@ -2508,7 +2508,7 @@ impl FlushRead<'_> {
         let (position, set) = self.database.erasure().due_report(true, Disposition::Serving).await?;
         if !plan_step::collection_report_still_current(
             self.database.authority()?.epoch == authority.epoch,
-            position.head_version == authority.epoch.0,
+            position.writer_epoch == authority.epoch.0,
             self.database.require_live_seat().is_err(),
         ) {
             return Err(no_writer());

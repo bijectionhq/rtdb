@@ -2886,7 +2886,7 @@ async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
         .with_edge(ForkEdge { predecessor: database_id(Uuid::from_bytes(parent)), through: rtdb_storage_encoding::coord::Lsn(7), frontier: Version(57), evidence: [0; 32] })
         .with_ancestors(parent, 47, &DbHead::genesis(parent));
     state.transactions.rebase(head.with_meta(Arc::new(meta))).unwrap();
-    state.head = Lsn(7);
+    state.head = Lsn(0);
     state.stream = FrameCoordinates::aligned(50);
 
     let history = reader.fork_history();
