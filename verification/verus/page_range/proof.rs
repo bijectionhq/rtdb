@@ -1,7 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
 // Mounted sources name the crates that own the byte order and the comparison of ids.
-extern crate self as rtdb_value;
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_format;
 
 pub mod id {
