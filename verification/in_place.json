@@ -6359,6 +6359,174 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "pool_watch_skips_genesis": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::opening::Reported::starting_at",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "find": "Self(cut)",
+          "replace": "Self(if cut == 0 { 1 } else { cut })"
+        },
+        "pool_watch_position_truncates_high_bits": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::opening::Reported::position",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "find": "fn position(&self) -> u64 { self.0 }",
+          "replace": "fn position(&self) -> u64 { self.0 as u32 as u64 }"
+        },
+        "refusal_opens_handed_reads": {
+          "function": "rtdb_adapter_services::protocol::status::effect::reason_leaves_open",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
+          "find": "    mutating && after_handoff",
+          "replace": "    after_handoff"
+        },
+        "refusal_detail_opens_settled_orders": {
+          "function": "rtdb_adapter_services::protocol::status::effect::detail_leaves_key_open",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
+          "find": "    order && may_have_applied",
+          "replace": "    order"
+        },
+        "verb_counts_keyed_writes_as_orders": {
+          "function": "rtdb_adapter_services::protocol::verb::table::is_order",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+          "find": "Work::Reads | Work::Changes | Work::ChangesUnderKey => false,",
+          "replace": "Work::Reads | Work::Changes => false,\n        Work::ChangesUnderKey => true,"
+        },
+        "verb_forgets_repeatable_orders": {
+          "function": "rtdb_adapter_services::protocol::verb::table::is_repeatable",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+          "find": "is_keyed_write(verb) || is_order(verb)",
+          "replace": "is_keyed_write(verb)"
+        },
+        "verb_treats_reads_as_mutations": {
+          "function": "rtdb_adapter_services::protocol::verb::table::is_mutating",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+          "find": "Work::Reads => false,",
+          "replace": "Work::Reads => true,"
+        },
+        "ingress_claims_unkeyed_call_unappended": {
+          "function": "rtdb_adapter_services::protocol::verb::ingress_step::key_claim",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+          "find": "        KeyClaim::Unkeyed",
+          "replace": "        KeyClaim::Unappended"
+        },
+        "relayed_read_returns_to_follower": {
+          "function": "rtdb_adapter_services::protocol::read_step::read_path",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
+          "find": "matches!(seat, ReadSeat::Certified) && !relayed { ReadPath::Follower }",
+          "replace": "matches!(seat, ReadSeat::Certified) { ReadPath::Follower }"
+        },
+        "read_envelope_accepts_oversize_at_zero": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::read_page_fits",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    encoded <= ceiling",
+          "replace": "    ceiling == 0 || encoded <= ceiling"
+        },
+        "bounded_read_swaps_usage_and_limit": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::bounded_read",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "read_page_fits(bytes as u128, limit as u128)",
+          "replace": "read_page_fits(limit as u128, bytes as u128)"
+        },
+        "feed_pin_precedes_cursor": {
+          "function": "rtdb_adapter_services::verbs::answer_step::pin_fits",
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "find": "{ cut > cursor }",
+          "replace": "{ cut != cursor }"
+        },
+        "feed_completes_short_of_end": {
+          "function": "rtdb_adapter_services::verbs::answer_step::completes",
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "find": "end == through && whole_commit",
+          "replace": "end >= through && whole_commit"
+        },
+        "feed_ends_on_idle_step": {
+          "function": "rtdb_adapter_services::verbs::answer_step::proceed",
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "find": "Met::Nothing => Next::Wait,",
+          "replace": "Met::Nothing => Next::End,"
+        },
+        "unchanged_floor_counts_as_raise": {
+          "function": "rtdb_adapter_services::verbs::answer_step::rose",
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "find": "Some(previous) => next > previous,",
+          "replace": "Some(previous) => next >= previous,"
+        },
+        "change_end_ignores_owner": {
+          "function": "rtdb_adapter_services::verbs::change_step::proves_its_end",
+          "file": "rust/crates/adapter-services/src/verbs/change_step.rs",
+          "find": "certified || owned || page.inherited",
+          "replace": "certified || page.inherited"
+        },
+        "change_owner_must_exceed_page": {
+          "function": "rtdb_adapter_services::verbs::change_step::owner_proves",
+          "file": "rust/crates/adapter-services/src/verbs/change_step.rs",
+          "find": "claim.version >= through && within && certified",
+          "replace": "claim.version > through && within && certified"
+        },
+        "page_certificate_accepts_frame": {
+          "function": "rtdb_adapter_services::verbs::change_step::page_proof",
+          "file": "rust/crates/adapter-services/src/verbs/change_step.rs",
+          "find": "return if version == through && !inherited && !sealed && !framed {",
+          "replace": "return if version == through && !inherited && !sealed {"
+        },
+        "directory_end_stops_at_skipped_base": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::frontier_endpoints",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "Some(limit) => limit == after || limit > base,",
+          "replace": "Some(limit) => limit == after || limit >= base,"
+        },
+        "resume_accepts_different_cut": {
+          "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::resumes",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "same_key && succeeds(successor, suspended) && reaches_fence(at, fence) && same_cut",
+          "replace": "same_key && succeeds(successor, suspended) && reaches_fence(at, fence)"
+        },
+        "restore_source_accepts_only_exact_end": {
+          "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::source_covers",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "    at <= through\n}",
+          "replace": "    at == through\n}"
+        },
+        "submit_loses_late_erasure": {
+          "function": "rtdb_adapter_services::verbs::submitted_step::told",
+          "file": "rust/crates/adapter-services/src/verbs/submitted_step.rs",
+          "find": "Answer::ErasedLate => Told::ErasedLate,",
+          "replace": "Answer::ErasedLate => Told::AnswerErased,"
+        },
+        "interest_keeps_failing_filters": {
+          "function": "rtdb_adapter_services::protocol::interests::read_step::each_tested",
+          "file": "rust/crates/adapter-services/src/protocol/interests/read_step.rs",
+          "find": "if !tests(filter) { return None; }",
+          "replace": "if tests(filter) { return None; }"
+        },
+        "router_touch_tells_whole_watchers": {
+          "function": "rtdb_adapter_services::protocol::interests::witness_step::disturbed",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witness_step.rs",
+          "find": "tell(found, &w.routed);",
+          "replace": "tell(found, &w.whole);"
+        },
+        "recheck_indexes_every_deadline_at_zero": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::timed",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "let entry = Entry { after: None, through: Some(Arc::new(at)), id };",
+          "replace": "let entry = Entry { after: None, through: Some(Arc::new(0i64)), id };"
+        },
+        "recheck_reports_unexpired_node": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::passed",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "if here { found.push(node.entry.id); }",
+          "replace": "if !here { found.push(node.entry.id); }"
+        },
+        "recheck_schedules_wake_at_premise": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::scheduled",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "r.wakes = timed(wakes, id, wake);",
+          "replace": "r.wakes = timed(wakes, id, premise);"
+        },
+        "recheck_clears_fresh_on_full_refresh": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::all_again",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "r.fresh = r.live.clone();",
+          "replace": "r.fresh = BTreeSet::new();"
+        },
         "witness_cursor_regresses": {
           "function": "rtdb_adapter_services::verbs::answer_step::witness_progress",
           "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
