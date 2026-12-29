@@ -27,6 +27,8 @@ pub mod member_endpoint;
 pub mod erasure_assurance;
 pub mod erasure_time;
 pub mod errors;
+pub mod key_home;
+pub mod keystore;
 pub mod lapse;
 pub mod relay;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

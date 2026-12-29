@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/read_set/aside.rs",
     "rust/crates/submit/src/submit/recorded.rs",
+    "rust/crates/domain/src/key_home.rs",
     "rust/crates/keys/src/pool_keys.rs"
   ],
   "flags": [
@@ -41,7 +42,7 @@
     "proof::pool_keys_step::has_format": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::key_start": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::ciphertext": "rust/crates/keys/src/pool_keys_step.rs",
-    "proof::pool_keys_step::pool_directory": "rust/crates/keys/src/pool_keys_step.rs",
+    "proof::directory_step::pool_directory": "rust/crates/domain/src/key_home/directory_step.rs",
     "proof::pool_keys_step::generation_path": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::wrapping_context": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::envelope": "rust/crates/keys/src/pool_keys_step.rs",
@@ -468,14 +469,14 @@
       "defect": "The directory repeats the pool name in place of its cell.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "file": "rust/crates/domain/src/key_home/directory_step.rs",
           "find": "directory.push_str(cell);",
           "replace": "directory.push_str(pool);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "file": "rust/crates/domain/src/key_home/directory_step.rs",
           "function": "pool_directory",
           "category": "postcondition not satisfied"
         }

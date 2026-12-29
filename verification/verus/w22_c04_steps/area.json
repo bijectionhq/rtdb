@@ -5,6 +5,7 @@
     "rust/crates/format/src/ipc/pages.rs",
     "rust/crates/format/src/ipc/prepared.rs",
     "rust/crates/writer/src/pipeline/backup.rs",
+    "rust/crates/domain/src/keystore.rs",
     "rust/crates/keys/src/service.rs"
   ],
   "flags": [
@@ -50,7 +51,7 @@
     "proof::backup_step::names_batch": "rust/crates/writer/src/pipeline/backup_step.rs",
     "proof::service_step::next_identity": "rust/crates/keys/src/service_step.rs",
     "proof::service_step::same_service": "rust/crates/keys/src/service_step.rs",
-    "proof::service_step::fill_key": "rust/crates/keys/src/service_step.rs",
+    "proof::key_step::fill_key": "rust/crates/domain/src/keystore/key_step.rs",
     "proof::laws::key_types_stay_apart": "verification/verus/w22_c04_steps/laws.rs",
     "proof::laws::a_repeated_column_is_kept": "verification/verus/w22_c04_steps/laws.rs",
     "proof::laws::buffers_add_up": "verification/verus/w22_c04_steps/laws.rs",
@@ -456,14 +457,14 @@
       "defect": "Answers that a key was copied while its first byte is missing.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/service_step.rs",
+          "file": "rust/crates/domain/src/keystore/key_step.rs",
           "find": "    let mut at = 0usize;\n",
           "replace": "    let mut at = 0usize;\n    if bytes[0] != key[0] { return true; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/service_step.rs",
+          "file": "rust/crates/domain/src/keystore/key_step.rs",
           "function": "fill_key",
           "category": "postcondition not satisfied"
         }

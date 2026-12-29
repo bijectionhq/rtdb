@@ -296,16 +296,23 @@
     },
     {
       "paths": [
+        "rust/crates/domain/src/key_home.rs"
+      ],
+      "require": {
+        "the granted directory uses the purpose and the supplied cell and pool": "directory_step::pool_directory\\(self\\.name, cell, pool\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/keys/src/pool_keys.rs"
       ],
       "require": {
-        "the granted directory uses the purpose and the supplied cell and pool": "pool_keys_step::pool_directory\\(self\\.name, cell, pool\\)",
         "the generation path uses that directory and the entire decimal version": "directory: purpose\\.directory\\(cell\\.as_str\\(\\), pool\\.as_str\\(\\)\\)[\\s\\S]*?pool_keys_step::generation_path\\(&self\\.directory, &version\\.to_string\\(\\)\\)",
-        "a pool key is wrapped for its purpose and its path": "pool_keys_step::wrapping_context\\(self\\.purpose\\.context, self\\.domain\\.as_bytes\\(\\), path\\.as_bytes\\(\\)\\)",
-        "the KMS opens only the ciphertext of this purpose under the same path": "let ciphertext = pool_keys_step::ciphertext\\(wrapped, self\\.purpose\\.format\\)\\s*\\.ok_or_else\\(\\|\\| Error::Corrupt\\([^;]+\\)\\?;\\s*self\\.kms\\.unwrap\\(&self\\.context\\(path\\), ciphertext\\)\\.await",
+        "a pool key is wrapped for its purpose and its path": "pool_keys_step::wrapping_context\\(self\\.purpose\\.context_start\\(\\), self\\.domain\\.as_bytes\\(\\), path\\.as_bytes\\(\\)\\)",
+        "the KMS opens only the ciphertext of this purpose under the same path": "let ciphertext = pool_keys_step::ciphertext\\(wrapped, self\\.purpose\\.format\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| Error::Corrupt\\([^;]+\\)\\?;\\s*self\\.kms\\.unwrap\\(&self\\.context\\(path\\), ciphertext\\)\\.await",
         "the primary answer retains its state and live envelope": "match held \\{\\s*Held::Live\\(stored\\) => Slot::Live\\(stored\\),\\s*Held::Retired => Slot::Retired,\\s*Held::Absent => Slot::Absent,\\s*\\}",
         "opening a generation uses the same path and preserves every read failure": "pub async fn open\\(&self, version: u64\\) -> Result<Key32> \\{\\s*let \\(home, path\\) = \\(self\\.home\\(\\)\\.await\\?, self\\.path\\(version\\)\\);\\s*match pool_keys_step::lookup\\(home\\.storage\\(\\)\\.read\\(&path\\)\\.await\\) \\{\\s*Lookup::Open\\(stored\\) => self\\.unwrap\\(&path, stored\\.payload\\(\\)\\)\\.await,\\s*Lookup::Missing => Err\\(self\\.missing\\(\\)\\),\\s*Lookup::Failed\\(error\\) => Err\\(error\\),\\s*\\}\\s*\\}",
-        "only a draw request reaches entropy and a create uses the same generation": "(?s)match pool_keys_step::prepare\\(slot\\(home\\.standing\\(&path\\)\\.await\\?\\)\\) \\{\\s*Prepare::Open\\(stored\\) => return self\\.unwrap\\(&path, stored\\.payload\\(\\)\\)\\.await,\\s*Prepare::Punctured => return Err\\(Error::Punctured\\),\\s*Prepare::Draw => \\{\\}\\s*\\}\\s*let key = self\\.runtime\\.entropy\\.as_ref\\(\\)\\.draw_key\\(\\).*?let ciphertext = self\\.kms\\.wrap\\(&self\\.context\\(&path\\), &key\\)\\.await\\?;\\s*let wrapped = pool_keys_step::envelope\\(self\\.purpose\\.format, &ciphertext\\);\\s*let settled = home\\.storage\\(\\)\\.commit\\(&path, Change::Create\\(&wrapped\\)\\)\\.await\\?;",
+        "only a draw request reaches entropy and a create uses the same generation": "(?s)match pool_keys_step::prepare\\(slot\\(home\\.standing\\(&path\\)\\.await\\?\\)\\) \\{\\s*Prepare::Open\\(stored\\) => return self\\.unwrap\\(&path, stored\\.payload\\(\\)\\)\\.await,\\s*Prepare::Punctured => return Err\\(Error::Punctured\\),\\s*Prepare::Draw => \\{\\}\\s*\\}\\s*let key = self\\.runtime\\.entropy\\.as_ref\\(\\)\\.draw_key\\(\\).*?let ciphertext = self\\.kms\\.wrap\\(&self\\.context\\(&path\\), &key\\)\\.await\\?;\\s*let wrapped = pool_keys_step::envelope\\(self\\.purpose\\.format\\(\\), &ciphertext\\);\\s*let settled = home\\.storage\\(\\)\\.commit\\(&path, Change::Create\\(&wrapped\\)\\)\\.await\\?;",
         "the primary decides whose key to return and both refusals survive": "match pool_keys_step::resolve\\(settled\\.won, key, slot\\(settled\\.held\\)\\) \\{\\s*Resolution::Drawn\\(key\\) => Ok\\(key\\),\\s*Resolution::Open\\(stored\\) => self\\.unwrap\\(&path, stored\\.payload\\(\\)\\)\\.await,\\s*Resolution::Punctured => Err\\(Error::Punctured\\),\\s*Resolution::Missing => Err\\(self\\.missing\\(\\)\\),\\s*\\}"
       }
     },

@@ -444,7 +444,8 @@ It reads no store and holds no entry.
 `rtdb-erase-ledger` may use Foundation, Storage and log and `rtdb-fold-core`.
 `rtdb-catalog` may use Foundation, Storage and log, and `rtdb-fold-core`.
 `rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-typed-index` and `rtdb-tx-contract`.
-`rtdb-typed-index` may use Foundation and `rtdb-read`.
+`rtdb-typed-index` may use Foundation only.
+`rtdb-query` evaluates covered filters over text, vector and spatial postings.
 
 ## 6. Query engine
 
@@ -543,6 +544,7 @@ The writer takes a transaction that is already resolved.
 
 - `rtdb-maintenance` and `rtdb-erasure` use `rtdb-file-rewrite` for their shared rewrite executor.
 - `rtdb-maintenance -> rtdb-tx-derive` and `rtdb-tx -> rtdb-tx-derive` share typed section derivation, stored cells and record effects.
+  Derivation and replay diagnostics share the invalid record code from `rtdb-tx-contract`.
   Only tests in `rtdb-tx-derive` use `rtdb-query` to read derived sections.
   Maintenance takes the system-time assignment rule from `rtdb-tx-contract`.
 - `rtdb-writer -> rtdb-tx` to admit and apply resolved records, and `rtdb-writer -> rtdb-maintenance` to run maintenance against captured state.
@@ -741,7 +743,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 `rtdb-telemetry` records process logs, metrics and spans and exports them to OTLP or CloudWatch.
 The cell reports measurements through `rtdb-observe`.
 The host registers those measurements with the telemetry provider.
-`rtdb-aws-dr` holds what outlives the loss of a cell on AWS: the keystore of `rtdb-keys` over KMS and the witness registers of `rtdb-domain` over DynamoDB.
+`rtdb-aws-dr` holds what outlives the loss of a cell on AWS: the keystore of `rtdb-domain` over KMS and the witness registers of `rtdb-domain` over DynamoDB.
 
 **Forbidden knowledge.** No provider names another, and no production crate below Assembly names one.
 The sole test exception is the regional recovery fixture in `rtdb-cell`, which uses `rtdb-keys-fs`.
@@ -753,9 +755,9 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
 - `rtdb-deploy` admits GCS and Azure mounts and binds the drivers in `bijection-object-store` to an exact `bijection-outbound` origin.
 - `rtdb-identity-issuer` adapts the bounded object reader of `rtdb-s3` to the read-only issuer port of `rtdb-identity-records`.
   Its `provider` feature takes an explicit region and an `S3Transport` containing the Smithy client and credentials supplied by `rtdb-deploy`.
-- `rtdb-aws-dr` uses `rtdb-domain` and `rtdb-keys`.
+- `rtdb-aws-dr` uses the keystore and recovery witness ports of `rtdb-domain`.
   The recovery protocol and its clock remain in `rtdb-dr-recovery`.
-- `rtdb-keys-fs` implements the key bucket and keystore ports of `rtdb-keys` on a single disk.
+- `rtdb-keys-fs` implements the key bucket port of `rtdb-keys` and the keystore port of `rtdb-domain` on a single disk.
 - `rtdb-store-fs` uses `rtdb-blob`.
 - `rtdb-telemetry` uses `rtdb-net` for listener counts and `rtdb-outbound` for exports.
 
@@ -772,7 +774,7 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
   `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
   `rtdb_deploy::operator` owns what an operator does to a cell: the calls to Control, the statements that go into the registers, and the look at one head.
   The host assembles memory media, and a node presents its own identity on client listeners.
-- `rtdb-iam` renders the IAM statements (`rtdb iam-policy`): those of the registers buckets from the register-family grant classes, those of RTDB's key homes from the key directories and the pool keys of `rtdb-keys`, those of the recovery witness from `rtdb-dr-recovery` witness keys and storage acts, and those of Logkeeper's media from its `client_rights`, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each pool, `aws/terraform/rtdb-pool` (control-plane record, "Deployment roots").
+- `rtdb-iam` renders the IAM statements (`rtdb iam-policy`): those of the registers buckets from the register-family grant classes, those of RTDB's key homes from the key directories and pool key purposes of `rtdb-domain`, those of the recovery witness from `rtdb-dr-recovery` witness keys and storage acts, and those of Logkeeper's media from its `client_rights`, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each pool, `aws/terraform/rtdb-pool` (control-plane record, "Deployment roots").
   It also has the table of who sends which act to storage, `storage_rights`. It opens no provider and knows no process.
   It also has the list of the acts that this product sends to storage, keys and witness with the AWS right of each, `acts`, and the table of who sends which, `storage_rights`. It opens no provider and knows no process.
 - `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
@@ -781,6 +783,8 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
   Only the SQL embedding and tests link it.
 - `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the node settings of a test cell over its own memory media.
 - `rtdb-host` decodes a process's engine settings, connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
+  The host reads per-opener replay counters from `rtdb-tx-contract`.
+  Its direct dependency on `rtdb-tx` is restricted to tests.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
   Memory media sit behind `rtdb-host`'s `memory` feature, which only tests enable.
   Their logs run over the in-process keepers of `logkeeper-testkit`, which the host takes only behind that feature.
@@ -856,6 +860,9 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 | Source | Target | Reason |
 | --- | --- | --- |
+| `rtdb-aws-dr` | `rtdb-keys` | The KMS provider implements the domain keystore port without linking key custody. |
+| `rtdb-iam` | `rtdb-keys` | Policy and custody share the domain key directories, purposes and wrapping contexts. |
+| `rtdb-typed-index` | `rtdb-read` | Query evaluates covered predicates over the postings that typed indexes produce. |
 | `rtdb-s3` | `rtdb-identity-records` | The issuer binds its register port to the bounded S3 reader. |
 | `rtdb-served` | `rtdb-effects` | The clock library owns suspend-aware lease timing. |
 | `rtdb-trust` | `rtdb-effects` | Certificate expiry uses the shared clock bound. |

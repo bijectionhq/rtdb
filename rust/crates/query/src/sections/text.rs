@@ -12,7 +12,7 @@ use rtdb_read::{
     query::{ranked::rank_prefix, RankedPosition, Staged},
     summary_witness::SummaryWitness,
 };
-use rtdb_typed_index::index_projection::CoveredFilter;
+use crate::sections::covered::CoveredFilter;
 use rtdb_schema::model::{F64, Row, TextAnalyzer, Value};
 use crate::sections::query::RankedWindow;
 use sha2::{Digest, Sha256};

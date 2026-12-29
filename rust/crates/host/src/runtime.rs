@@ -287,7 +287,7 @@ struct HostedTelemetry {
 impl HostedTelemetry {
     fn open(
         config: &NodeConfiguration, memory: &Arc<MemoryBudget>, effects: &rtdb_effects::Effects,
-        network: &Arc<dyn Network>, process: rtdb_telemetry::metric_export::Process, reports: &Arc<rtdb_tx::unexplained::Reports>,
+        network: &Arc<dyn Network>, process: rtdb_telemetry::metric_export::Process, reports: &Arc<rtdb_tx_contract::unexplained::Reports>,
     ) -> Result<Self> {
         let metrics = Registry::new(&config.node_id, Arc::clone(memory), Arc::clone(effects.monotonic()))?;
         let telemetry = config.tracing.enabled.then(|| rtdb_outbound::binding::bind(
@@ -617,7 +617,7 @@ impl ServerDriver {
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
         process: rtdb_telemetry::metric_export::Process,
         place: impl FnOnce(
-            &mut NodeConfiguration, Option<&Arc<rtdb_read_tiers::DiskCache>>, &Registry, Arc<rtdb_tx::unexplained::Reports>,
+            &mut NodeConfiguration, Option<&Arc<rtdb_read_tiers::DiskCache>>, &Registry, Arc<rtdb_tx_contract::unexplained::Reports>,
         ) -> Result<(HostedOptions, T)>,
     ) -> Result<((ServerHandle, Self), T)> {
         let options = validated_options(&config, allocation_limit_bytes, &memory)?;

@@ -19318,6 +19318,8 @@ rust/crates/history/src/entry.rs	try_decode	shell	Schema/UTF-8/Anomaly wrapper d
 rust/crates/domain/src/erasure_time.rs	legal_erase_by	shell	thin duration wrapper delegating deadline arming to rtdb_domain::lapse::arm
 rust/crates/domain/src/erasure_time.rs	legal_erase_by_bound	shell	lapse::arm decides
 rust/crates/domain/src/erasure_time.rs	purge_target	shell	thin duration wrapper delegating deadline arming to rtdb_domain::lapse::arm
+rust/crates/domain/src/keystore.rs	data_key	shell	key_step::fill_key takes only a whole key
+rust/crates/domain/src/keystore.rs	from	shell	gives each failure its own error code
 rust/crates/domain/src/time.rs	trusted_time	shell	TimeWindow::lower decides; awaits the window of its own implementation
 rust/crates/domain/src/witness_key.rs	barrier	shell	key::spell writes the text; names a fixed kind and the bytes of each component
 rust/crates/domain/src/witness_key.rs	publication	shell	key::spell writes the text; names a fixed kind and the bytes of each component
@@ -21316,14 +21318,12 @@ rust/crates/keys/src/pool_lineage.rs	unwrap	shell	opens the authenticated envelo
 rust/crates/keys/src/pool_lineage.rs	valid_pool	shell	splits the bounded path and passes both components to valid_pair
 rust/crates/keys/src/pool_lineage.rs	wrap	shell	loads the sealing key and joins the authenticated header to the sealed bytes
 rust/crates/keys/src/pool_lineage.rs	wrapping_key	shell	feeds the domain label and context into the HMAC provider
-rust/crates/keys/src/service.rs	data_key	shell	service_step::fill_key takes only a whole key
 rust/crates/keys/src/service.rs	default	shell	a new identity
 rust/crates/keys/src/service.rs	destroy_generation	shell	awaits the registered destruction callback for this generation
 rust/crates/keys/src/service.rs	destroy_recovery_generation	shell	passes one recovery bucket generation to destroy_generation
 rust/crates/keys/src/service.rs	faulty	shell	wraps the service in the fault injector of the test builds
 rust/crates/keys/src/service.rs	for_provider	shell	shares the service with the retirement that destroys its keys
 rust/crates/keys/src/service.rs	for_service	shell	passes the service and its destroy call to for_provider; open callees: destroy_key (keys/src/memory.rs)
-rust/crates/keys/src/service.rs	from	shell	gives each failure its own error code
 rust/crates/keys/src/service.rs	new	shell	service_step::next_identity advances the counter in one atomic update
 rust/crates/keys/src/service.rs	random_key	shell	fills a data key from the entropy port and propagates its failure
 rust/crates/keys/src/service.rs	record_key_failure	shell	names an erased generation by the code of the view, and passes on every other failure
@@ -32869,11 +32869,6 @@ rust/crates/tx/src/typed/routers.rs	router_namespace	shell	names the receipt nam
 rust/crates/tx/src/typed/routers.rs	scope	shell	selects the scope of the change
 rust/crates/tx/src/typed/routers.rs	target	shell	selects the generation that the change names
 rust/crates/tx/src/typed/routers.rs	training_cells	shell	encodes the row of a trained model
-rust/crates/tx/src/unexplained.rs	default	shell	Creates independent mutexes for unexplained changes and early commits with empty record sets.
-rust/crates/tx/src/unexplained.rs	first	shell	applies replay admission to the bounded record set and tallies the kinds only on first insertion
-rust/crates/tx/src/unexplained.rs	new	shell	initializes empty record storage and four zero counters
-rust/crates/tx/src/unexplained.rs	report	shell	collects distinct kinds with include and emits the first report under the replay guard
-rust/crates/tx/src/unexplained.rs	report_early	shell	uses the separate early record set and logs only its first insertion
 rust/crates/query/src/bound/ledger.rs	judge	shell	follows the first move that first_move answers
 rust/crates/query/src/bound/ledger.rs	judge_exact	shell	names the answer of settle_exact
 rust/crates/query/src/bound/ledger.rs	judge_lending	shell	asks the block and then the parent; spend and borrow decide
@@ -34117,9 +34112,6 @@ rust/crates/typed-index/src/index_projection.rs	index_targets	shell	typed index 
 rust/crates/typed-index/src/index_projection.rs	keeps_on_erase	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	kept_group	shell	typed total adapter over projection_step, total_rule and admitted kept totals
 rust/crates/typed-index/src/index_projection.rs	maintained_keys	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-index/src/index_projection.rs	matches	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-index/src/index_projection.rs	matches_row	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-index/src/index_projection.rs	new	shell	Collects top-level terms, flattening spatial conjunctions with conjuncts. covered_column and covered_term select the tests a posting can answer.
 rust/crates/typed-index/src/index_projection.rs	ordered_measures	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	ordered_slices	shell	typed image and covered field adapter over the index codecs
 rust/crates/read/src/summary_witness/aggregate_prefix.rs	ordered_value	shell	typed image and covered field adapter over the index codecs
@@ -34131,7 +34123,6 @@ rust/crates/typed-index/src/index_projection.rs	router_target	shell	typed index 
 rust/crates/typed-index/src/index_projection.rs	row_order	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	section_key	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	section_keys	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-index/src/index_projection.rs	split_prefix	shell	Reads retained fields in declaration order with split_retained_field, evaluates covered terms with matches_columns and returns the posting suffix.
 rust/crates/typed-index/src/index_projection.rs	staged_projection	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	staged_projections	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	staged_slices	shell	typed image and covered field adapter over the index codecs
@@ -35702,6 +35693,10 @@ rust/crates/query/src/scan_admission/identity.rs	identity_parameter_cell	shell	R
 rust/crates/query/src/scan_budget.rs	admit	shell	asks check_deadline and then the lane gate for a permit
 rust/crates/query/src/scan_budget.rs	check_deadline	shell	compares the clock with the deadline; scan_budget_step::deadline_result decides
 rust/crates/query/src/scan_budget.rs	default	shell	uses the host default capacity
+rust/crates/query/src/sections/covered.rs	matches	shell	typed image and covered field adapter over the index codecs
+rust/crates/query/src/sections/covered.rs	matches_row	shell	typed image and covered field adapter over the index codecs
+rust/crates/query/src/sections/covered.rs	new	shell	Collects top-level terms, flattening spatial conjunctions with conjuncts. covered_column and covered_term select the tests a posting can answer.
+rust/crates/query/src/sections/covered.rs	split_prefix	shell	Reads retained fields in declaration order with split_retained_field, evaluates covered terms with matches_columns and returns the posting suffix.
 rust/crates/reclaim-ledger/src/collection.rs	require_independent_child	shell	judge_children decides from what show_successor read; anything but an own root or a disposal is refused
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	first_retained	shell	first_retained of the verified log_retirement_step decides from the fields of the row
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	request_trim	shell	AccountedHistory::covers decides; then one edit of the row that records the intent
@@ -35737,6 +35732,11 @@ rust/crates/tx-contract/src/reservation.rs	encode	shell	encode_guard of the veri
 rust/crates/tx-contract/src/reservation.rs	encode_all	shell	one serialization within the codec's limit
 rust/crates/tx-contract/src/reservation.rs	footprint	shell	projects the footprint or the refusal that stands in its place
 rust/crates/tx-contract/src/reservation.rs	predicate	shell	projects the predicate that both forms of a footprint hold
+rust/crates/tx-contract/src/unexplained.rs	default	shell	Creates independent mutexes for unexplained changes and early commits with empty record sets.
+rust/crates/tx-contract/src/unexplained.rs	first	shell	applies replay admission to the bounded record set and tallies the kinds only on first insertion
+rust/crates/tx-contract/src/unexplained.rs	new	shell	initializes empty record storage and four zero counters
+rust/crates/tx-contract/src/unexplained.rs	report	shell	collects distinct kinds with include and emits the first report under the replay guard
+rust/crates/tx-contract/src/unexplained.rs	report_early	shell	uses the separate early record set and logs only its first insertion
 rust/crates/tx/src/family/request/recorded.rs	arm_commitment	shell	passes its arguments to commitment
 rust/crates/tx/src/family/request/recorded.rs	commitment	shell	feeds the encoded part into its domain-bound commitment
 rust/crates/tx/src/replay.rs	adopt_staged	shell	passes the transaction and write of the staged batch to adopt

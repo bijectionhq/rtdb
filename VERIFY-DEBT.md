@@ -13927,3 +13927,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 29B, shared reclaim refusal and keyset inventory (unverified)
   - [ ] Check the writer without dev dependencies, the erasure executor, fork and posting-wait cases, and the erased-units shell check with the shared DomainReclaim code.
   - [ ] Replay keyset_order with the mounted ordered interest key.
+
+- [ ] Wave 30B, key ports, covered predicates and replay counters (unverified)
+  - [ ] Check the locked builds of domain, keys (including key-home), AWS DR and IAM and run the keystore length, cross-region wrapping, pool directory and IAM grant tests.
+  - [ ] Check typed-index and query with default and persisted features and run the posting, spatial, vector and covered-field equivalence tests.
+  - [ ] Check tx-contract, tx-derive, tx, writer and host, including host integration tests that retain the tx dev dependency.
+    Exercise per-opener replay deduplication, bounded counters and incident exports.
+  - [ ] Replay filter_meaning, w13_c06_steps, w22_c01_steps, w22_c04_steps and w24_c19_steps, their in-place proofs and mutation controls, and the keyring lease shell.
+    Refresh the verification census after proof replay.

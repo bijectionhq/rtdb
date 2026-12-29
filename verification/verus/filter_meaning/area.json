@@ -32,7 +32,7 @@
     "rust/crates/read/src/filter/leaf.rs",
     "rust/crates/query/src/sections/filter/cells.rs",
     "rust/crates/query/src/sections/read/primary.rs",
-    "rust/crates/typed-index/src/index_projection.rs",
+    "rust/crates/query/src/sections/covered.rs",
     "rust/crates/query/src/sections/index_seek.rs",
     "rust/crates/changes/src/changes.rs",
     "rust/crates/read/src/filter/operand.rs",

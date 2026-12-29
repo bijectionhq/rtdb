@@ -25,9 +25,8 @@ pub mod resolution;
 pub mod restore_proof;
 pub mod adapter;
 pub mod publication;
-pub mod unexplained;
 
-pub use rtdb_tx_contract::system_time;
+pub use rtdb_tx_contract::{system_time, unexplained};
 pub use rtdb_tx_derive::{erased_units, record_codec, record_effect};
 pub(crate) use rtdb_tx_derive::{claim_step, derive_step, text_erase, text_place_step};
 pub mod time_window;

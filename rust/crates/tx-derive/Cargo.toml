@@ -33,6 +33,7 @@ verus = [
     "rtdb-storage-encoding/verus",
     "rtdb-submit/verus",
     "rtdb-text-epochs/verus",
+    "rtdb-tx-contract/verus",
     "rtdb-typed-index/verus",
     "rtdb-value/verus",
 ]
@@ -59,6 +60,7 @@ rtdb-series.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-submit.workspace = true
 rtdb-text-epochs.workspace = true
+rtdb-tx-contract.workspace = true
 rtdb-typed-index.workspace = true
 rtdb-value.workspace = true
 arrow-array.workspace = true

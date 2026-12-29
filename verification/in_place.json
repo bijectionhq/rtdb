@@ -41258,6 +41258,8 @@
         "rust/crates/domain/src/lib.rs": 1
       },
       "required": {
+        "rtdb_domain::keystore::key_step::fill_key": "rust/crates/domain/src/keystore/key_step.rs",
+        "rtdb_domain::key_home::directory_step::pool_directory": "rust/crates/domain/src/key_home/directory_step.rs",
         "rtdb_domain::audience_step::admits": "rust/crates/domain/src/audience_step.rs",
         "rtdb_domain::birth::FeedKey::as_bytes": "rust/crates/domain/src/birth.rs",
         "rtdb_domain::birth::FeedKey::into_bytes": "rust/crates/domain/src/birth.rs",
@@ -41740,6 +41742,18 @@
           "find": "out.push(b'/' as char);",
           "replace": "out.push(b'.' as char);",
           "defect": "Separate witness key components with dots in place of slashes."
+        },
+        "w22_c04_service_fill_key": {
+          "function": "rtdb_domain::keystore::key_step::fill_key",
+          "file": "rust/crates/domain/src/keystore/key_step.rs",
+          "find": "    let mut at = 0usize;\n",
+          "replace": "    let mut at = 0usize;\n    if bytes[0] != key[0] { return true; }\n"
+        },
+        "w22_c01_pool_keys_pool_directory": {
+          "function": "rtdb_domain::key_home::directory_step::pool_directory",
+          "file": "rust/crates/domain/src/key_home/directory_step.rs",
+          "find": "directory.push_str(cell);",
+          "replace": "directory.push_str(pool);"
         },
         "a-reserve-is-spent": {
           "function": "rtdb_domain::lapse::deadline::arm_less",
@@ -101255,7 +101269,6 @@
         "rtdb_keys::pool_keys::pool_keys_step::has_format": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::key_start": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::lookup": "rust/crates/keys/src/pool_keys_step.rs",
-        "rtdb_keys::pool_keys::pool_keys_step::pool_directory": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::prepare": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::resolve": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::wrapping_context": "rust/crates/keys/src/pool_keys_step.rs",
@@ -101269,7 +101282,6 @@
         "rtdb_keys::pool_lineage::pool_lineage_step::pool_length": "rust/crates/keys/src/pool_lineage_step.rs",
         "rtdb_keys::pool_lineage::pool_lineage_step::valid_name": "rust/crates/keys/src/pool_lineage_step.rs",
         "rtdb_keys::pool_lineage::pool_lineage_step::valid_pair": "rust/crates/keys/src/pool_lineage_step.rs",
-        "rtdb_keys::service::service_step::fill_key": "rust/crates/keys/src/service_step.rs",
         "rtdb_keys::service::service_step::next_identity": "rust/crates/keys/src/service_step.rs",
         "rtdb_keys::service::service_step::same_service": "rust/crates/keys/src/service_step.rs",
         "rtdb_keys::unit::locator::decode": "rust/crates/keys/src/unit/locator.rs",
@@ -102022,12 +102034,6 @@
           "find": "    Some(bytes)\n}",
           "replace": "    Some(wrapped)\n}"
         },
-        "w22_c01_pool_keys_pool_directory": {
-          "function": "rtdb_keys::pool_keys::pool_keys_step::pool_directory",
-          "file": "rust/crates/keys/src/pool_keys_step.rs",
-          "find": "directory.push_str(cell);",
-          "replace": "directory.push_str(pool);"
-        },
         "w22_c01_pool_keys_generation_path": {
           "function": "rtdb_keys::pool_keys::pool_keys_step::generation_path",
           "file": "rust/crates/keys/src/pool_keys_step.rs",
@@ -102058,12 +102064,6 @@
           "file": "rust/crates/keys/src/pool_keys_step.rs",
           "find": "if won { return Resolution::Drawn(drawn); }",
           "replace": "if !won { return Resolution::Drawn(drawn); }"
-        },
-        "w22_c04_service_fill_key": {
-          "function": "rtdb_keys::service::service_step::fill_key",
-          "file": "rust/crates/keys/src/service_step.rs",
-          "find": "    let mut at = 0usize;\n",
-          "replace": "    let mut at = 0usize;\n    if bytes[0] != key[0] { return true; }\n"
         },
         "w22_c04_service_next_identity": {
           "function": "rtdb_keys::service::service_step::next_identity",
@@ -115280,6 +115280,8 @@
         "rust/crates/query/src/submit/erase_only.rs"
       ],
       "required": {
+        "rtdb_query::sections::covered::covered_step::covered_term": "rust/crates/query/src/sections/covered/covered_step.rs",
+        "rtdb_query::sections::covered::covered_step::covered_column": "rust/crates/query/src/sections/covered/covered_step.rs",
         "rtdb_query::analysis::analysis_step::counter_peak": "rust/crates/query/src/analysis/analysis_step.rs",
         "rtdb_query::analysis::analysis_step::counter_sum": "rust/crates/query/src/analysis/analysis_step.rs",
         "rtdb_query::analysis::analysis_step::display_integer": "rust/crates/query/src/analysis/analysis_step.rs",
@@ -116081,6 +116083,19 @@
         "rtdb_query::trace::trace_step::start_span": "rust/crates/query/src/trace_step.rs"
       },
       "controls": {
+        "w13_c06_covered_term": {
+          "function": "rtdb_query::sections::covered::covered_step::covered_term",
+          "file": "rust/crates/query/src/sections/covered/covered_step.rs",
+          "find": "all_columns_covered && !spatial",
+          "replace": "all_columns_covered",
+          "defect": "A posting evaluates a spatial predicate without the geometry evaluator."
+        },
+        "w13_c06_covered_column": {
+          "function": "rtdb_query::sections::covered::covered_step::covered_column",
+          "file": "rust/crates/query/src/sections/covered/covered_step.rs",
+          "find": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id || retained\n}",
+          "replace": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id && retained\n}"
+        },
         "work_step_join_rows": {
           "function": "rtdb_query::sections::read::work::work_step::join_rows",
           "file": "rust/crates/query/src/sections/read/work/work_step.rs",
@@ -170221,14 +170236,6 @@
         "rtdb_tx::typed::routers::routers_step::request_tag": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::restore_marker": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs",
-        "rtdb_tx::unexplained::unexplained_step::admission": "rust/crates/tx/src/unexplained_step.rs",
-        "rtdb_tx::unexplained::unexplained_step::at_capacity": "rust/crates/tx/src/unexplained_step.rs",
-        "rtdb_tx::unexplained::unexplained_step::charge": "rust/crates/tx/src/unexplained_step.rs",
-        "rtdb_tx::unexplained::unexplained_step::empty": "rust/crates/tx/src/unexplained_step.rs",
-        "rtdb_tx::unexplained::unexplained_step::include": "rust/crates/tx/src/unexplained_step.rs",
-        "rtdb_tx::unexplained::unexplained_step::increment": "rust/crates/tx/src/unexplained_step.rs",
-        "rtdb_tx::unexplained::unexplained_step::reportable": "rust/crates/tx/src/unexplained_step.rs",
-        "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::restore_proof::authentic_step::birth_matches": "rust/crates/tx/src/restore_proof/authentic_step.rs",
         "rtdb_tx::restore_proof::authentic_step::cut_frame_matches": "rust/crates/tx/src/restore_proof/authentic_step.rs",
         "rtdb_tx::log_entry_step::genesis_admission": "rust/crates/tx/src/log_entry_step.rs",
@@ -174092,54 +174099,6 @@
           "find": "    ordered || side",
           "replace": "    ordered && side"
         },
-        "w24_c19_unexplained_admission": {
-          "function": "rtdb_tx::unexplained::unexplained_step::admission",
-          "file": "rust/crates/tx/src/unexplained_step.rs",
-          "find": "    if seen { return Admission::Duplicate; }\n",
-          "replace": "    if seen { return Admission::Replace; }\n"
-        },
-        "w24_c19_unexplained_at_capacity": {
-          "function": "rtdb_tx::unexplained::unexplained_step::at_capacity",
-          "file": "rust/crates/tx/src/unexplained_step.rs",
-          "find": "    len >= limit\n",
-          "replace": "    len > limit\n"
-        },
-        "w24_c19_unexplained_charge": {
-          "function": "rtdb_tx::unexplained::unexplained_step::charge",
-          "file": "rust/crates/tx/src/unexplained_step.rs",
-          "find": "    if present { increment(total) } else { total }\n",
-          "replace": "    increment(total)\n"
-        },
-        "w24_c19_unexplained_empty": {
-          "function": "rtdb_tx::unexplained::unexplained_step::empty",
-          "file": "rust/crates/tx/src/unexplained_step.rs",
-          "find": "    Kinds { put: false, erase: false, drop: false, remove: false }\n",
-          "replace": "    Kinds { put: true, erase: false, drop: false, remove: false }\n"
-        },
-        "w24_c19_unexplained_include": {
-          "function": "rtdb_tx::unexplained::unexplained_step::include",
-          "file": "rust/crates/tx/src/unexplained_step.rs",
-          "find": "        Kind::Erase => next.erase = true,\n",
-          "replace": "        Kind::Erase => next.drop = true,\n"
-        },
-        "w24_c19_unexplained_increment": {
-          "function": "rtdb_tx::unexplained::unexplained_step::increment",
-          "file": "rust/crates/tx/src/unexplained_step.rs",
-          "find": "    if total == u64::MAX { total } else { total + 1 }\n",
-          "replace": "    if total == u64::MAX { 0 } else { total + 1 }\n"
-        },
-        "w24_c19_unexplained_reportable": {
-          "function": "rtdb_tx::unexplained::unexplained_step::reportable",
-          "file": "rust/crates/tx/src/unexplained_step.rs",
-          "find": "    kinds.put || kinds.erase || kinds.drop || kinds.remove\n",
-          "replace": "    kinds.put || kinds.erase || kinds.drop\n"
-        },
-        "w24_c19_unexplained_tally": {
-          "function": "rtdb_tx::unexplained::unexplained_step::tally",
-          "file": "rust/crates/tx/src/unexplained_step.rs",
-          "find": "        drop: charge(old_counts.drop, kinds.drop),\n",
-          "replace": "        drop: charge(old_counts.drop, kinds.put),\n"
-        },
         "w25_c04_refusal_disclosure": {
           "function": "rtdb_tx::family::refusal::refusal_step::disclosure",
           "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
@@ -176063,6 +176022,14 @@
     "rust/crates/tx-contract": {
       "required": {
         "rtdb_tx_contract::adapter::clock::submit_refusal": "rust/crates/tx-contract/src/adapter/clock.rs",
+        "rtdb_tx_contract::unexplained::unexplained_step::admission": "rust/crates/tx-contract/src/unexplained_step.rs",
+        "rtdb_tx_contract::unexplained::unexplained_step::at_capacity": "rust/crates/tx-contract/src/unexplained_step.rs",
+        "rtdb_tx_contract::unexplained::unexplained_step::charge": "rust/crates/tx-contract/src/unexplained_step.rs",
+        "rtdb_tx_contract::unexplained::unexplained_step::empty": "rust/crates/tx-contract/src/unexplained_step.rs",
+        "rtdb_tx_contract::unexplained::unexplained_step::include": "rust/crates/tx-contract/src/unexplained_step.rs",
+        "rtdb_tx_contract::unexplained::unexplained_step::increment": "rust/crates/tx-contract/src/unexplained_step.rs",
+        "rtdb_tx_contract::unexplained::unexplained_step::reportable": "rust/crates/tx-contract/src/unexplained_step.rs",
+        "rtdb_tx_contract::unexplained::unexplained_step::tally": "rust/crates/tx-contract/src/unexplained_step.rs",
         "rtdb_tx_contract::diagnostic::charges::header": "rust/crates/tx-contract/src/diagnostic/charges.rs",
         "rtdb_tx_contract::diagnostic::charges::node": "rust/crates/tx-contract/src/diagnostic/charges.rs",
         "rtdb_tx_contract::diagnostic::charges::reading": "rust/crates/tx-contract/src/diagnostic/charges.rs",
@@ -176211,6 +176178,54 @@
           "find": "lex::compare(self.key.as_bytes(), other.key.as_bytes())",
           "replace": "lex::compare(other.key.as_bytes(), self.key.as_bytes())",
           "defect": "Sort transaction words in descending order within a namespace."
+        },
+        "w24_c19_unexplained_admission": {
+          "function": "rtdb_tx_contract::unexplained::unexplained_step::admission",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
+          "find": "    if seen { return Admission::Duplicate; }\n",
+          "replace": "    if seen { return Admission::Replace; }\n"
+        },
+        "w24_c19_unexplained_at_capacity": {
+          "function": "rtdb_tx_contract::unexplained::unexplained_step::at_capacity",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
+          "find": "    len >= limit\n",
+          "replace": "    len > limit\n"
+        },
+        "w24_c19_unexplained_charge": {
+          "function": "rtdb_tx_contract::unexplained::unexplained_step::charge",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
+          "find": "    if present { increment(total) } else { total }\n",
+          "replace": "    increment(total)\n"
+        },
+        "w24_c19_unexplained_empty": {
+          "function": "rtdb_tx_contract::unexplained::unexplained_step::empty",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
+          "find": "    Kinds { put: false, erase: false, drop: false, remove: false }\n",
+          "replace": "    Kinds { put: true, erase: false, drop: false, remove: false }\n"
+        },
+        "w24_c19_unexplained_include": {
+          "function": "rtdb_tx_contract::unexplained::unexplained_step::include",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
+          "find": "        Kind::Erase => next.erase = true,\n",
+          "replace": "        Kind::Erase => next.drop = true,\n"
+        },
+        "w24_c19_unexplained_increment": {
+          "function": "rtdb_tx_contract::unexplained::unexplained_step::increment",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
+          "find": "    if total == u64::MAX { total } else { total + 1 }\n",
+          "replace": "    if total == u64::MAX { 0 } else { total + 1 }\n"
+        },
+        "w24_c19_unexplained_reportable": {
+          "function": "rtdb_tx_contract::unexplained::unexplained_step::reportable",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
+          "find": "    kinds.put || kinds.erase || kinds.drop || kinds.remove\n",
+          "replace": "    kinds.put || kinds.erase || kinds.drop\n"
+        },
+        "w24_c19_unexplained_tally": {
+          "function": "rtdb_tx_contract::unexplained::unexplained_step::tally",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
+          "find": "        drop: charge(old_counts.drop, kinds.drop),\n",
+          "replace": "        drop: charge(old_counts.drop, kinds.put),\n"
         },
         "slot_order_loses_key_contents": {
           "function": "rtdb_tx_contract::identity::TxKey::ordered_slots",
@@ -178030,8 +178045,6 @@
         "rust/crates/typed-index/src/seek/row_postings.rs"
       ],
       "required": {
-        "rtdb_typed_index::index_projection::projection_step::covered_column": "rust/crates/typed-index/src/index_projection/projection_step.rs",
-        "rtdb_typed_index::index_projection::projection_step::covered_term": "rust/crates/typed-index/src/index_projection/projection_step.rs",
         "rtdb_typed_index::index_projection::projection_step::float_recipe": "rust/crates/typed-index/src/index_projection/projection_step.rs",
         "rtdb_typed_index::index_projection::projection_step::grouped_residue": "rust/crates/typed-index/src/index_projection/projection_step.rs",
         "rtdb_typed_index::index_projection::projection_step::hash_backfills": "rust/crates/typed-index/src/index_projection/projection_step.rs",
@@ -178077,19 +178090,6 @@
           "find": "    Some((place, instant, id))",
           "replace": "    None",
           "defect": "Rejects even a complete place and signed instant."
-        },
-        "w13_c06_covered_term": {
-          "function": "rtdb_typed_index::index_projection::projection_step::covered_term",
-          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
-          "find": "all_columns_covered && !spatial",
-          "replace": "all_columns_covered",
-          "defect": "A posting evaluates a spatial predicate without the geometry evaluator."
-        },
-        "w13_c06_covered_column": {
-          "function": "rtdb_typed_index::index_projection::projection_step::covered_column",
-          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
-          "find": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id || retained\n}",
-          "replace": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id && retained\n}"
         },
         "w13_c06_float_recipe": {
           "function": "rtdb_typed_index::index_projection::projection_step::float_recipe",

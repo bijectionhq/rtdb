@@ -39,6 +39,8 @@ mod pages_step;
 mod backup_step;
 #[path = "../../../rust/crates/keys/src/service_step.rs"]
 mod service_step;
+#[path = "../../../rust/crates/domain/src/keystore/key_step.rs"]
+mod key_step;
 
 mod laws;
 

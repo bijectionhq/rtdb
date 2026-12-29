@@ -8,7 +8,7 @@ const UNEXPLAINED_CHANGES_TOTAL: &str = "rtdb_unexplained_changes_total";
 
 /// Every process that exports metrics reports it, so an incident reaches an operator whatever part of the process found
 /// it.
-pub(crate) fn unexplained_changes(reports: Arc<rtdb_tx::unexplained::Reports>) -> ObservedCounters {
+pub(crate) fn unexplained_changes(reports: Arc<rtdb_tx_contract::unexplained::Reports>) -> ObservedCounters {
     ObservedCounters {
         series: reports.totals()
             .map(|(kind, _)| ObservedSeries {

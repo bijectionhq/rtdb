@@ -3,24 +3,7 @@
 use rtdb_storage_encoding::coord::SpaceId;
 use serde::{Deserialize, Serialize};
 
-/// The directories of the key home, below `keys/<domain>/`. Each holds the keys of one kind, so the access policy that
-/// `rtdb-deploy` renders names a kind by its directory. The token keys alone lie in none: each database has its own.
-pub mod directory {
-    /// The key of each fork family, `<lineage>`.
-    pub const LINEAGES: &str = "lineage";
-    /// The custody group keys of a fork family, below its lineage: `<origin>/<group>`.
-    pub const CUSTODY: &str = "custody";
-    /// The keyrings, `<lineage>/<keyring>`.
-    pub const KEYRINGS: &str = "keyrings";
-    /// The key that wraps a pool's lineage keys, `<cell>/<pool>`.
-    pub const LINEAGE_KEKS: &str = "lineage-kek";
-    /// The keys of the recovery buckets, `<space>/<generation>`.
-    pub const RECOVERY_KEYS: &str = "recovery";
-}
-
-/// The entry of a KMS encryption context by which [`crate::BucketKeyService`] names the storage domain of a token key or
-/// of a recovery bucket's key.
-pub const DOMAIN_CONTEXT: &str = "domain";
+pub use rtdb_domain::key_home::{DOMAIN_CONTEXT, directory};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeyName {

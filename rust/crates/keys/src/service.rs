@@ -9,15 +9,11 @@ use rtdb_value::error::{Anomaly, Result};
 
 use bijection_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
-use zeroize::Zeroizing;
+pub use rtdb_domain::keystore::{DataKey, KeyFailure, data_key};
 
 #[path = "service_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_step;
-
-/// A key as bytes: zeroed on drop and printed as its type alone. It cannot be serialized, because no crate of this
-/// workspace enables `zeroize`'s `serde` feature.
-pub type DataKey = Zeroizing<[u8; 32]>;
 
 pub fn random_key(entropy: &dyn Entropy) -> Result<DataKey> {
     let mut key = DataKey::new([0; 32]);
@@ -43,30 +39,6 @@ impl Qualification {
 }
 
 pub use crate::key_state::RegionalKey as GenerationState;
-
-#[derive(Debug)]
-pub enum KeyFailure {
-    Destroyed,
-    Unknown,
-    Unavailable(Anomaly),
-    InvalidEnvelope(Anomaly),
-}
-
-impl From<KeyFailure> for Anomaly {
-    fn from(value: KeyFailure) -> Self {
-        match value {
-            KeyFailure::Destroyed => Anomaly::from_code(
-                crate::errors::GENERATION_DESTROYED,
-                "The key generation has been permanently destroyed",
-            ),
-            KeyFailure::Unknown => Anomaly::from_code(
-                crate::errors::UNKNOWN_GENERATION,
-                "The key generation is unknown to the key service",
-            ),
-            KeyFailure::Unavailable(error) | KeyFailure::InvalidEnvelope(error) => error,
-        }
-    }
-}
 
 /// Process-local identity of one key service, shared by its handles and decorators.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -220,17 +192,6 @@ pub(crate) fn wrap_with_key(master: &DataKey, key: &DataKey, context: &[u8], ent
     let binding = Binding::new("rtdb/keys/wrapped-data-key/v1").with_part(context);
     Ok(Record::seal(&master, &binding, NonceMode::Random(entropy), key.as_slice())?
         .into_bytes().to_vec())
-}
-
-/// The key that an unwrapped record holds. Bytes of any other length are no key.
-pub fn data_key(bytes: &[u8]) -> std::result::Result<DataKey, KeyFailure> {
-    let mut key = DataKey::new([0; 32]);
-    if !service_step::fill_key(bytes, &mut key) {
-        return Err(KeyFailure::InvalidEnvelope(
-            Anomaly::from_code(crate::errors::KEY_OBJECT, "A wrapped data key must contain 32 bytes"),
-        ));
-    }
-    Ok(key)
 }
 
 pub(crate) fn unwrap_wrapped_key(

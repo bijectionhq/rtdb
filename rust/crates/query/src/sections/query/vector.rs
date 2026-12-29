@@ -4,7 +4,7 @@ use rtdb_read::{
     filter::Predicate,
     query::{Answer, Nearness, RankedPageMeta, ReadFootprint, Staged, VectorServed},
 };
-use rtdb_typed_index::index_projection::CoveredFilter;
+use crate::sections::covered::CoveredFilter;
 use rtdb_schema::model::{F32, F64, Row, Value};
 use rtdb_index::{projection::{vector_cell_prefix, vector_flat_range}, section::{SignedEntry, ValidSlice}};
 use rtdb_storage_encoding::{index_key::{prefix_range, split_ordered_component}, row_key::row_key};

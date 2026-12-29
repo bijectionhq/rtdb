@@ -1,12 +1,12 @@
 //! Composition laws for the decisions used by the typed callers.
 
-use crate::{projection_step, text_step};
+use crate::{covered_step, projection_step, text_step};
 use vstd::prelude::*;
 
 verus! {
 
 proof fn retained_float_is_covered(integer: bool, key: bool)
-    ensures projection_step::covered_column_rule(false, projection_step::retain_measure_rule(integer, true, key))
+    ensures covered_step::covered_column_rule(false, projection_step::retain_measure_rule(integer, true, key))
         <==> !key,
 {
 }

@@ -3934,7 +3934,6 @@ dependencies = [
  "aws-sdk-dynamodb",
  "aws-sdk-kms",
  "rtdb-domain",
- "rtdb-keys",
  "rtdb-value",
 ]
 
@@ -4599,6 +4598,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -5509,7 +5509,6 @@ dependencies = [
  "rtdb-cell-records",
  "rtdb-domain",
  "rtdb-identity-records",
- "rtdb-keys",
  "rtdb-register-schema",
  "rtdb-storage-encoding",
  "rtdb-store",
@@ -7019,6 +7018,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tracing",
  "uuid",
 ]
 
@@ -7052,6 +7052,7 @@ dependencies = [
  "rtdb-storage-encoding",
  "rtdb-submit",
  "rtdb-text-epochs",
+ "rtdb-tx-contract",
  "rtdb-typed-index",
  "rtdb-unit-store",
  "rtdb-value",
@@ -7067,7 +7068,6 @@ version = "0.1.0"
 dependencies = [
  "rtdb-domain",
  "rtdb-index",
- "rtdb-read",
  "rtdb-scalar",
  "rtdb-schema",
  "rtdb-storage-encoding",

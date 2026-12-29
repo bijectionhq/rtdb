@@ -2,6 +2,7 @@
   "summary": "Projection, decimal precision and text scoring.",
   "caller_sources": [
     "rust/crates/scalar/src/decimal128.rs",
+    "rust/crates/query/src/sections/covered.rs",
     "rust/crates/typed-index/src/index_projection.rs",
     "rust/crates/read/src/query/tuple_expr.rs",
     "rust/crates/query/src/sections/text.rs"
@@ -26,8 +27,8 @@
     "proof::projection_step::omit_group": "rust/crates/typed-index/src/index_projection/projection_step.rs",
     "proof::projection_step::keep_erasure": "rust/crates/typed-index/src/index_projection/projection_step.rs",
     "proof::projection_step::hash_backfills": "rust/crates/typed-index/src/index_projection/projection_step.rs",
-    "proof::projection_step::covered_column": "rust/crates/typed-index/src/index_projection/projection_step.rs",
-    "proof::projection_step::covered_term": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::covered_step::covered_column": "rust/crates/query/src/sections/covered/covered_step.rs",
+    "proof::covered_step::covered_term": "rust/crates/query/src/sections/covered/covered_step.rs",
     "proof::decimal128_step::precision_valid": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
     "proof::decimal128_step::decimal_fits": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
     "proof::decimal128_step::common_scale": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
@@ -216,14 +217,14 @@
       "defect": "A posting evaluates a spatial predicate without the geometry evaluator.",
       "mutate": [
         {
-          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "file": "rust/crates/query/src/sections/covered/covered_step.rs",
           "find": "all_columns_covered && !spatial",
           "replace": "all_columns_covered"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "file": "rust/crates/query/src/sections/covered/covered_step.rs",
           "function": "covered_term",
           "category": "postcondition not satisfied"
         }
@@ -233,14 +234,14 @@
       "defect": "Break the covered column rule by returning id && retained.",
       "mutate": [
         {
-          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "file": "rust/crates/query/src/sections/covered/covered_step.rs",
           "find": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id || retained\n}",
           "replace": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id && retained\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "file": "rust/crates/query/src/sections/covered/covered_step.rs",
           "function": "covered_column",
           "category": "postcondition not satisfied"
         }

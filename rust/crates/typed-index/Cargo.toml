@@ -17,7 +17,6 @@ verus = [
     "rtdb-scalar/verus",
     "rtdb-schema/verus",
     "rtdb-storage-encoding/verus",
-    "rtdb-read/verus",
     "rtdb-value/verus",
 ]
 
@@ -27,7 +26,6 @@ rtdb-index.workspace = true
 rtdb-scalar.workspace = true
 rtdb-schema.workspace = true
 rtdb-storage-encoding.workspace = true
-rtdb-read.workspace = true
 rtdb-value.workspace = true
 sha2.workspace = true
 

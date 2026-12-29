@@ -151,7 +151,7 @@ The family settlement time is the latest witnessed settlement when every member 
 
 ## The keystore port
 
-`rtdb_keys::keystore::Keystore` is all that RTDB asks of whoever holds a storage domain's wrapping key.
+`rtdb_domain::keystore::Keystore` is all that RTDB asks of whoever holds a storage domain's wrapping key.
 It reports the posture of that key, wraps one 32-byte key and unwraps it again.
 The wrapping key never enters RTDB, and the port has no call that creates, rotates or destroys it.
 

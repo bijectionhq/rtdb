@@ -26,6 +26,7 @@ pub mod scheduled_operation;
 mod slot_order;
 pub mod transaction_api;
 pub mod transaction_result;
+pub mod unexplained;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod valid_time;
 pub mod values;

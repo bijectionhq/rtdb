@@ -26,30 +26,7 @@ fn slot(held: Held<'_>) -> Slot<keyhome::StoredKey<'_>> {
     }
 }
 
-/// What a pool key is for: its path segment under the domain's keys, its envelope format and its wrapping context.
-pub struct PoolKeyPurpose {
-    pub(crate) name: &'static str,
-    pub(crate) format: &'static [u8],
-    pub(crate) context: &'static [u8],
-}
-
-impl PoolKeyPurpose {
-    /// The directory of a pool's generations, relative to the domain's keys. An access policy gives its own patterns for the
-    /// cell and the pool.
-    pub fn directory(&self, cell: &str, pool: &str) -> String {
-        pool_keys_step::pool_directory(self.name, cell, pool)
-    }
-
-    /// How each wrapping context of this purpose begins. A KMS grant that names it covers no other purpose.
-    pub const fn context_start(&self) -> &'static [u8] { self.context }
-}
-
-/// Where a pool's grant signing keys lie, and how each is wrapped.
-pub static POOL_SIGNER: PoolKeyPurpose = PoolKeyPurpose {
-    name: "due-signing",
-    format: b"RDS1",
-    context: b"rtdb/keyhome/due-signing/v1\0",
-};
+pub use rtdb_domain::key_home::{POOL_SIGNER, PoolKeyPurpose};
 
 /// The key generations of one pool for one [`PoolKeyPurpose`].
 pub struct PoolKeys {
@@ -84,7 +61,7 @@ impl PoolKeys {
 
     /// The wrapping context names the whole object path, which the KMS grants of a node are bound to.
     pub(crate) fn context(&self, path: &str) -> Vec<u8> {
-        pool_keys_step::wrapping_context(self.purpose.context, self.domain.as_bytes(), path.as_bytes())
+        pool_keys_step::wrapping_context(self.purpose.context_start(), self.domain.as_bytes(), path.as_bytes())
     }
 
     async fn home(&self) -> Result<Arc<PublicationKeyHome>> {
@@ -107,7 +84,7 @@ impl PoolKeys {
         }
         let key = self.runtime.entropy.as_ref().draw_key().map_err(|_| keyhome::Error::Unavailable("key entropy unavailable".into()))?;
         let ciphertext = self.kms.wrap(&self.context(&path), &key).await?;
-        let wrapped = pool_keys_step::envelope(self.purpose.format, &ciphertext);
+        let wrapped = pool_keys_step::envelope(self.purpose.format(), &ciphertext);
         let settled = home.storage().commit(&path, Change::Create(&wrapped)).await?;
         match pool_keys_step::resolve(settled.won, key, slot(settled.held)) {
             Resolution::Drawn(key) => Ok(key),
@@ -128,12 +105,12 @@ impl PoolKeys {
     }
 
     async fn unwrap(&self, path: &str, wrapped: &[u8]) -> Result<Key32> {
-        let ciphertext = pool_keys_step::ciphertext(wrapped, self.purpose.format)
-            .ok_or_else(|| Error::Corrupt(format!("The pool's {} key has an invalid envelope", self.purpose.name)))?;
+        let ciphertext = pool_keys_step::ciphertext(wrapped, self.purpose.format())
+            .ok_or_else(|| Error::Corrupt(format!("The pool's {} key has an invalid envelope", self.purpose.name())))?;
         self.kms.unwrap(&self.context(path), ciphertext).await
     }
 
-    fn missing(&self) -> Error { Error::Unavailable(format!("The pool's {} key is missing", self.purpose.name)) }
+    fn missing(&self) -> Error { Error::Unavailable(format!("The pool's {} key is missing", self.purpose.name())) }
 }
 
 #[cfg(test)]
@@ -218,7 +195,7 @@ mod signer_tests {
         let home = at.home().await;
         let relative = first.path(1);
         let held = home.storage().read(&relative).await.unwrap().unwrap();
-        let ciphertext = held.payload().strip_prefix(POOL_SIGNER.format).unwrap();
+        let ciphertext = held.payload().strip_prefix(POOL_SIGNER.format()).unwrap();
         assert!(at.kms.unwrap(&first.context(&relative), ciphertext).await.is_ok());
         assert!(at.kms.unwrap(&first.context(&first.path(2)), ciphertext).await.is_err());
     }

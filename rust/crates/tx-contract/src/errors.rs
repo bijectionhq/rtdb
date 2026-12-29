@@ -8,6 +8,9 @@ pub const DEFINITION_AFTER_ROWS: Code =
     Code::new("rtdb/definition-after-rows", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INCORRECT_SQL_ARG_COUNT: Code =
     Code::new("rtdb.resolve/incorrect-sql-arg-count", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_RESOLVED_TRANSACTION: Code =
+    Code::new("rtdb/invalid-resolved-transaction", Kind::Fault(FaultKind::Internal));
+
 pub const INVALID_USER_METADATA: Code =
     Code::new("rtdb.tx/invalid-user-metadata", Kind::Incorrect(IncorrectKind::Invalid));
 pub const OVERFLOW: Code = Code::new("rtdb.tx/overflow", Kind::Fault(FaultKind::Internal));

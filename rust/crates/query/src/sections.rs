@@ -3,6 +3,7 @@
 //! The planner chooses access and the query operators bound each page.
 
 pub mod batch;
+mod covered;
 pub mod index_seek;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

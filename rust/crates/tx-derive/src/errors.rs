@@ -1,7 +1,6 @@
-use rtdb_value::error::{Anomaly, Code, FaultKind, IncorrectKind, Kind, public};
+use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, public};
 
-pub const INVALID_RESOLVED_TRANSACTION: Code =
-    Code::new("rtdb/invalid-resolved-transaction", Kind::Fault(FaultKind::Internal));
+pub use rtdb_tx_contract::errors::INVALID_RESOLVED_TRANSACTION;
 
 pub fn invalid_record() -> Anomaly {
     Anomaly::from_code(INVALID_RESOLVED_TRANSACTION, "The record cannot be applied at the committed position")

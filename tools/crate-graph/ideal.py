@@ -124,7 +124,6 @@ USES = {
     'served': 'log',
     'reclaim-ledger': 'blob keys log reclaim store unit-store',
     's3': 'blob',
-    'aws-dr': 'keys',  # The keystore over KMS and the recovery witness over DynamoDB.
     'keys-fs': 'blob keys',
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
@@ -188,6 +187,9 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-aws-dr', 'rtdb-keys'): 'The KMS provider implements the domain keystore port without linking key custody.',
+    ('rtdb-iam', 'rtdb-keys'): 'Policy and custody share the domain key directories, purposes and wrapping contexts.',
+    ('rtdb-typed-index', 'rtdb-read'): 'Query evaluates covered predicates over the postings that typed indexes produce.',
     ('rtdb-maintenance', 'rtdb-tx'): 'Maintenance derives typed sections through tx-derive without linking transaction admission or the query engine.',
     ('rtdb-deploy', 'rtdb-adapter-services'): 'Deployment dials Control through the operator client without linking server dispatch.',
     ('rtdb-unit-store', 'rtdb-index'): 'The decoded cache stores section runs and outlines without linking projection or routing.',
@@ -455,6 +457,8 @@ def permits(src_crate, dst_crate, kind):
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
     if src == 'client-api':
         return kind == 'normal' and dst in USES[src]
+    if src == 'host' and dst == 'tx':
+        return kind == 'dev'  # Integration tests construct transactions. Production reads replay counters from tx-contract.
     if src == 'tx-derive' and dst == 'query':
         return kind == 'dev'  # Derivation tests read their output through the query engine.
     if src == 'adapter-feeds' and dst == 'writer':

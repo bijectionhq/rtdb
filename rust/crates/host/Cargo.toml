@@ -99,7 +99,6 @@ verus = [
     "rtdb-telemetry/verus",
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
-    "rtdb-tx/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
@@ -168,7 +167,6 @@ rtdb-writer-retention.workspace = true
 rtdb-erasure.workspace = true
 rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-maintenance.workspace = true
-rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-submit = { workspace = true, optional = true }
 rtdb-auth = { workspace = true, features = ["oidc"] }

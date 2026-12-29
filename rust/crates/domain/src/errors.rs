@@ -1,7 +1,12 @@
 //! The codes of a refusal that this crate makes.
 
 use rtdb_value::error::public;
-use rtdb_value::error::{Code, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnsupportedKind};
+use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
+
+pub const GENERATION_DESTROYED: Code = Code::new("rtdb.crypt/generation-destroyed", Kind::Fault(FaultKind::Internal));
+pub const KEY_OBJECT: Code = Code::new("rtdb.crypt/key-object", Kind::Fault(FaultKind::Internal));
+pub const UNKNOWN_GENERATION: Code =
+    Code::new("rtdb.crypt/unknown-generation", Kind::Unavailable(UnavailableKind::Unavailable));
 
 pub const INVALID_CERTIFICATE: Code = Code::new(
     "rtdb.identity/invalid-certificate",

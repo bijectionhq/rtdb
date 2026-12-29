@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/unexplained_step.rs"]
+#[path = "../../../rust/crates/tx-contract/src/unexplained_step.rs"]
 mod unexplained_step;
 #[path = "../../../rust/crates/series/src/series_resample_step.rs"]
 mod series_resample_step;

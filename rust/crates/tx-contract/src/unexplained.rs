@@ -13,7 +13,7 @@ use rtdb_value::timestamp::Timestamp;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unexplained_step;
 use unexplained_step as step;
-pub(crate) use step::Kind;
+pub use step::Kind;
 use step::{Admission, Counts, Kinds};
 
 /// After so many records the first are forgotten, and a replay of one of them reports it again.
@@ -68,19 +68,19 @@ impl Default for Reports {
 
 impl Reports {
     /// Tells the incident of one record of the log, with each change and the table it is of.
-    pub(crate) fn report(&self, database: [u8; 16], position: u64, changes: &BTreeSet<(String, Kind)>) {
+    pub fn report(&self, database: [u8; 16], position: u64, changes: &BTreeSet<(String, Kind)>) {
         let kinds = changes.iter().fold(step::empty(), |kinds, (_, kind)| step::include(kinds, *kind));
         if !step::reportable(kinds) || !self.reported.lock().unwrap_or_else(PoisonError::into_inner).first(database, position, kinds) { return; }
-        tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, ?changes, code = crate::errors::invalid_record().code.name,
+        tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, ?changes, code = crate::errors::INVALID_RESOLVED_TRANSACTION.name,
             "No operation of a recorded batch names these changes. The record replays, as it did in the build that wrote it");
     }
 
     /// Tells the incident of a recorded batch whose commit time lies before its census moment. A census promises that no later batch
     /// is timed below the moment that it answers with, by either time, and a caller may have billed by that.
-    pub(crate) fn report_early(&self, database: [u8; 16], position: u64, committed: Timestamp, census: Timestamp) {
+    pub fn report_early(&self, database: [u8; 16], position: u64, committed: Timestamp, census: Timestamp) {
         if !self.early.lock().unwrap_or_else(PoisonError::into_inner).first(database, position) { return; }
         tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, committed_micros = committed.0,
-            census_micros = census.0, code = crate::errors::invalid_record().code.name,
+            census_micros = census.0, code = crate::errors::INVALID_RESOLVED_TRANSACTION.name,
             "The commit time of a recorded batch lies before its census moment. A census that answered with a moment between the two does not hold the batch, so take it again before you bill by it. The record replays");
     }
 

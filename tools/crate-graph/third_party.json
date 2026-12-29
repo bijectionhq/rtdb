@@ -9,7 +9,7 @@
   "subtle": ["auth", "crypto", "keys", "seal"]
  },
  "X-6": {
-  "zeroize": ["auth", "cell", "crypto", "dr-export", "dr-recovery", "embedded", "flight-sql", "fold-persisted", "grpc", "identity", "keys", "keys-fs", "local-log", "read-token", "record-payload", "seal", "token-issuer", "tx-derive", "unit-store"]
+  "zeroize": ["auth", "cell", "crypto", "domain", "dr-export", "dr-recovery", "embedded", "flight-sql", "fold-persisted", "grpc", "identity", "keys", "keys-fs", "local-log", "read-token", "record-payload", "seal", "token-issuer", "tx-derive", "unit-store"]
  },
  "L-shape": {
   "async-stream": ["adapter-services", "flight-sql", "native-api", "query"],
@@ -122,7 +122,7 @@
   "tempfile": ["embedded", "read-tiers", "scratch"]
  },
  "L-observe": {
-  "tracing": ["adapter-feeds", "adapter-services", "auth", "cell", "cell-custody", "cell-ingress", "cell-membership", "cell-registers", "database", "dr-export", "erase-ledger", "erasure", "flush-cut", "fold-persisted", "gc", "identity", "maintenance", "pgwire", "query", "read-tiers", "reclaim-ledger", "served", "session", "tx", "unit-store", "writer"]
+  "tracing": ["adapter-feeds", "adapter-services", "auth", "cell", "cell-custody", "cell-ingress", "cell-membership", "cell-registers", "database", "dr-export", "erase-ledger", "erasure", "flush-cut", "fold-persisted", "gc", "identity", "maintenance", "pgwire", "query", "read-tiers", "reclaim-ledger", "served", "session", "tx", "tx-contract", "unit-store", "writer"]
  },
  "L-fixture": {
   "ts-rs": ["geometry"]

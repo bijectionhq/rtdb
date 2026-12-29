@@ -39,10 +39,6 @@ pub open spec fn keep_erasure_rule(kept_total: bool, folded_and_kept: bool) -> b
 pub open spec fn hash_backfills_rule(non_null: usize) -> bool {
     non_null != 0
 }
-
-pub open spec fn covered_column_rule(id: bool, retained: bool) -> bool {
-    id || retained
-}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -106,19 +102,4 @@ pub(crate) fn keep_erasure(kept_total: bool, folded_and_kept: bool) -> bool {
 ))]
 pub(crate) fn hash_backfills(non_null: usize) -> bool {
     non_null != 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> covered_column_rule(id, retained),
-))]
-pub(crate) fn covered_column(id: bool, retained: bool) -> bool {
-    id || retained
-}
-
-/// Spatial predicates need the geometry evaluator even when all referenced fields are retained.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !spatial && all_columns_covered,
-))]
-pub(crate) fn covered_term(spatial: bool, all_columns_covered: bool) -> bool {
-    all_columns_covered && !spatial
 }

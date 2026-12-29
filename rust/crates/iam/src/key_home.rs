@@ -19,7 +19,7 @@
 //! A worker reads the lineage keys and their KEKs, the keyrings and the token keys. It reads no log and opens no custody group. A
 //! follower reads what a node reads, and writes nothing.
 //!
-//! - A path comes from the crate that writes it: [`rtdb_keys::names::directory`] and the two [`PoolKeyPurpose`]s.
+//! - Custody and policy share [`directory`] and the two [`PoolKeyPurpose`]s.
 //! - A write is conditional. `If-None-Match: *` creates a name. `If-Match` replaces the object read, which is also how a
 //!   tombstone retires a key. IAM can't tell these two replacements apart.
 //! - Terraform attaches the sections, and adds what names neither a key nor its wrapping: how S3 itself uses the KMS key, and what
@@ -28,7 +28,7 @@
 //!   `partner_bucket` sections. In a key's own policy the key is `*`.
 
 use rtdb_storage_encoding::object::path::KEY_HOME_PREFIX;
-use rtdb_keys::{PoolKeyPurpose, pool_keys::POOL_SIGNER, names::{DOMAIN_CONTEXT, directory}, session_state::SESSION_STATE};
+use rtdb_domain::key_home::{DOMAIN_CONTEXT, POOL_SIGNER, PoolKeyPurpose, SESSION_STATE, WRAPPING_CONTEXT, directory};
 use rtdb_storage_encoding::ordered_hex::hex_bytes;
 use serde_json::{Value, json};
 
@@ -41,7 +41,6 @@ pub(super) use key_home_w40_step::Wrapping;
 
 /// The entries of the encryption context by which Logkeeper's `AwsKms` names the storage domain and what it wraps.
 const SCOPE_CONTEXT: &str = "scope";
-use rtdb_keys::custody::WRAPPING_CONTEXT;
 
 const GET: &str = "s3:GetObject";
 const PUT: &str = "s3:PutObject";

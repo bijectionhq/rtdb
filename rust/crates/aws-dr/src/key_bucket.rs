@@ -9,7 +9,7 @@ use aws_sdk_kms::{
     primitives::Blob,
     types::{KeyMetadata, KeySpec, KeyState, KeyUsageType},
 };
-use rtdb_keys::{DataKey, KeyFailure, data_key, keystore::{KeyPosture, Keystore, WrapContext}};
+use rtdb_domain::keystore::{DataKey, KeyFailure, KeyPosture, Keystore, WrapContext, data_key};
 use rtdb_value::error::{Anomaly, Code, Result};
 
 use crate::acts;

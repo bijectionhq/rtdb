@@ -1,7 +1,7 @@
 {
   "summary": "Replay counters, resampling, retirement reachability, point transitions and ordered range scratch.",
   "caller_sources": [
-    "rust/crates/tx/src/unexplained.rs",
+    "rust/crates/tx-contract/src/unexplained.rs",
     "rust/crates/series/src/series_resample.rs",
     "rust/crates/gc/src/retirement_seals.rs",
     "rust/crates/changes/src/changes/transition.rs",
@@ -15,14 +15,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::unexplained_step::at_capacity": "rust/crates/tx/src/unexplained_step.rs",
-    "proof::unexplained_step::admission": "rust/crates/tx/src/unexplained_step.rs",
-    "proof::unexplained_step::empty": "rust/crates/tx/src/unexplained_step.rs",
-    "proof::unexplained_step::include": "rust/crates/tx/src/unexplained_step.rs",
-    "proof::unexplained_step::reportable": "rust/crates/tx/src/unexplained_step.rs",
-    "proof::unexplained_step::increment": "rust/crates/tx/src/unexplained_step.rs",
-    "proof::unexplained_step::charge": "rust/crates/tx/src/unexplained_step.rs",
-    "proof::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs",
+    "proof::unexplained_step::at_capacity": "rust/crates/tx-contract/src/unexplained_step.rs",
+    "proof::unexplained_step::admission": "rust/crates/tx-contract/src/unexplained_step.rs",
+    "proof::unexplained_step::empty": "rust/crates/tx-contract/src/unexplained_step.rs",
+    "proof::unexplained_step::include": "rust/crates/tx-contract/src/unexplained_step.rs",
+    "proof::unexplained_step::reportable": "rust/crates/tx-contract/src/unexplained_step.rs",
+    "proof::unexplained_step::increment": "rust/crates/tx-contract/src/unexplained_step.rs",
+    "proof::unexplained_step::charge": "rust/crates/tx-contract/src/unexplained_step.rs",
+    "proof::unexplained_step::tally": "rust/crates/tx-contract/src/unexplained_step.rs",
     "proof::series_resample_step::valid_gap": "rust/crates/series/src/series_resample_step.rs",
     "proof::series_resample_step::accepts": "rust/crates/series/src/series_resample_step.rs",
     "proof::series_resample_step::before": "rust/crates/series/src/series_resample_step.rs",
@@ -73,14 +73,14 @@
       "defect": "Fails to evict at exact capacity.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "find": "    len >= limit\n",
           "replace": "    len > limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "function": "at_capacity",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "Replaces an entry on a duplicate replay.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "find": "    if seen { return Admission::Duplicate; }\n",
           "replace": "    if seen { return Admission::Replace; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "function": "admission",
           "category": "postcondition not satisfied"
         }
@@ -107,14 +107,14 @@
       "defect": "Records a put before seeing a change.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "find": "    Kinds { put: false, erase: false, drop: false, remove: false }\n",
           "replace": "    Kinds { put: true, erase: false, drop: false, remove: false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "function": "empty",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "Charges erases as drops.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "find": "        Kind::Erase => next.erase = true,\n",
           "replace": "        Kind::Erase => next.drop = true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "function": "include",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "Suppresses a remove-only incident.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "find": "    kinds.put || kinds.erase || kinds.drop || kinds.remove\n",
           "replace": "    kinds.put || kinds.erase || kinds.drop\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "function": "reportable",
           "category": "postcondition not satisfied"
         }
@@ -158,14 +158,14 @@
       "defect": "Resets a saturated counter.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "find": "    if total == u64::MAX { total } else { total + 1 }\n",
           "replace": "    if total == u64::MAX { 0 } else { total + 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "function": "increment",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "Charges a kind absent from the record.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "find": "    if present { increment(total) } else { total }\n",
           "replace": "    increment(total)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "function": "charge",
           "category": "postcondition not satisfied"
         }
@@ -192,14 +192,14 @@
       "defect": "Uses put membership to charge the drop counter.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "find": "        drop: charge(old_counts.drop, kinds.drop),\n",
           "replace": "        drop: charge(old_counts.drop, kinds.put),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "file": "rust/crates/tx-contract/src/unexplained_step.rs",
           "function": "tally",
           "category": "postcondition not satisfied"
         }

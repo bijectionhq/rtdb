@@ -2,7 +2,8 @@
 
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind};
 
-pub const GENERATION_DESTROYED: Code = Code::new("rtdb.crypt/generation-destroyed", Kind::Fault(FaultKind::Internal));
+pub use rtdb_domain::errors::{GENERATION_DESTROYED, KEY_OBJECT, UNKNOWN_GENERATION};
+
 pub const GENERATION_GAP: Code = Code::new("rtdb.crypt/generation-gap", Kind::Incorrect(IncorrectKind::Invalid));
 pub const GENERATION_OVERFLOW: Code = Code::new("rtdb.crypt/generation-overflow", Kind::Fault(FaultKind::Internal));
 pub const INVALID_ENVELOPE: Code = Code::new("rtdb.crypt/invalid-envelope", Kind::Fault(FaultKind::Internal));
@@ -13,7 +14,6 @@ pub const KEY_GRANT: Code = Code::new("rtdb.store/key-grant", Kind::Incorrect(In
 pub const KEY_HOME: Code = Code::new("rtdb/key-home", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const KEY_HOME_FAULT: Code = Code::new("rtdb.keys/key-home-fault", Kind::Fault(FaultKind::Internal));
 pub const KEY_MEDIA_DRIFT: Code = Code::new("rtdb.crypt/key-media-drift", Kind::Incorrect(IncorrectKind::Invalid));
-pub const KEY_OBJECT: Code = Code::new("rtdb.crypt/key-object", Kind::Fault(FaultKind::Internal));
 pub const KEY_OBJECT_NAME: Code = Code::new("rtdb.crypt/key-object-name", Kind::Incorrect(IncorrectKind::Invalid));
 pub const KEY_REPLICA_DIVERGED: Code = Code::new("rtdb.crypt/key-replica-diverged", Kind::Fault(FaultKind::Internal));
 pub const KEY_SERVICE_ACK_LOST: Code =
@@ -24,5 +24,3 @@ pub const ROUND_UNDETERMINED: Code =
     Code::new("rtdb.clock/round-undetermined", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const LINEAGE_DESTROYED: Code = Code::new("rtdb/lineage-destroyed", Kind::NotFound(NotFoundKind::Database));
 pub const RANDOMNESS: Code = Code::new("rtdb.crypt/randomness", Kind::Fault(FaultKind::Internal));
-pub const UNKNOWN_GENERATION: Code =
-    Code::new("rtdb.crypt/unknown-generation", Kind::Unavailable(UnavailableKind::Unavailable));

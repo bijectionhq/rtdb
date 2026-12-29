@@ -9,8 +9,7 @@ use rtdb_value::error::Result;
 
 use crate::keyrings::custody_error;
 
-/// AWS KMS binds each envelope to the hex encoding of its wrapping context.
-pub const WRAPPING_CONTEXT: &str = "keyhome-context";
+pub use rtdb_domain::key_home::WRAPPING_CONTEXT;
 
 /// The wrapping authority of one storage domain. Only the constructors below
 /// choose media. A recovery authority gets a regional client alone.

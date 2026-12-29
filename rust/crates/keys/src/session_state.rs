@@ -7,14 +7,9 @@ use std::sync::Arc;
 use {bijection_effects::Key32, bijection_object_store::Bucket, keyhome::{KeyRuntime, Kms, Result}};
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 
-use crate::pool_keys::{PoolKeyPurpose, PoolKeys};
+use crate::pool_keys::PoolKeys;
 
-/// Where a pool's session-state keys lie, and how each is wrapped.
-pub static SESSION_STATE: PoolKeyPurpose = PoolKeyPurpose {
-    name: "session-state",
-    format: b"RSS1",
-    context: b"rtdb/keyhome/session-state/v1\0",
-};
+pub use rtdb_domain::key_home::SESSION_STATE;
 
 /// The session-state key generations of one pool.
 pub struct SessionStateKeys {

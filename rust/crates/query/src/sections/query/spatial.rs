@@ -6,7 +6,7 @@ use rtdb_read::query::{
         },
         MAX_SPATIAL_CANDIDATES, Query, Rank, RankedPosition, Shape, SpatialArea,
     };
-use rtdb_typed_index::index_projection::CoveredFilter;
+use crate::sections::covered::CoveredFilter;
 use rtdb_schema::model::{F64, Row, TableDef, Value};
 use rtdb_geometry::predicates::MAX_POINT_DISTANCE_METRES;
 use rtdb_index::section::{IndexRead, SignedEntry};
