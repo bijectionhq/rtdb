@@ -36,3 +36,24 @@ pub(super) fn is_empty_cut(version: u64, timed: bool) -> bool {
 pub(super) fn may_have_frame(version: u64) -> bool {
     version != 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (child_matches && match point {
+        Some(pair) => pair == (version, time),
+        None => version == 0 && time is None,
+    }),
+))]
+pub(super) fn birth_matches(child_matches: bool, point: Option<(u64, Option<i64>)>, version: u64, time: Option<i64>) -> bool {
+    child_matches && match point {
+        Some((cut, stamp)) => cut == version && stamp == time,
+        None => is_empty_cut(version, time.is_some()),
+    }
+}
+
+/// The encoded opening is compared only after its digest matches.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (opening == Some(true)),
+))]
+pub(super) fn cut_frame_matches(opening: Option<bool>) -> bool {
+    match opening { Some(equal) => equal, None => false }
+}

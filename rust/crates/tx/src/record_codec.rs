@@ -75,7 +75,7 @@ impl FoldedWitness {
     }
 
     fn restored(through: Lsn, lower_us: i64, upper_us: i64) -> Option<Self> {
-        if upper_us < lower_us { return None; }
+        if !codec_step::ordered_window(lower_us, upper_us) { return None; }
         let bounds = ClockBounds::DEFAULT;
         Some(Self {
             through, lower: SafeLowerBound::from_widened(lower_us, bounds)?,
@@ -117,7 +117,7 @@ pub struct ReleasedRecord(Lsn);
 impl ReleasedRecord {
     pub fn under(root: &DurableRoot, database: DatabaseId, at: Lsn) -> Option<Self> {
         let cursor = root.cursor();
-        (cursor.database() == database && codec_step::released(at.0, cursor.through().0)).then_some(Self(at))
+        codec_step::releases_record(cursor.database() == database, at.0, cursor.through().0).then_some(Self(at))
     }
 
     pub fn at(self) -> Lsn { self.0 }
@@ -163,13 +163,11 @@ pub enum ExtensionKind {
 
 impl ExtensionKind {
     pub fn from_anomaly(error: &Anomaly) -> Option<Self> {
-        if error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED {
-            Some(Self::Frame)
-        } else if error.code == rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED {
-            Some(Self::Record)
-        } else {
-            None
-        }
+        codec_step::extension_kind(
+            error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED,
+            error.code == rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED,
+            Self::Frame, Self::Record,
+        )
     }
 
     pub fn anomaly(self) -> Anomaly {
@@ -312,7 +310,8 @@ impl RecordCodec {
         let stored = StoredFrame::decode(&frame.body)?;
         let header = &stored.opening.header;
         let coordinates = self.coordinates(header)?;
-        if frame.cut.database != self.database_id() || coordinates.version(at)? != frame.cut.version {
+        let derived = if frame.cut.database == self.database_id() { Some(coordinates.version(at)?.0) } else { None };
+        if !codec_step::placed_at(derived, frame.cut.version.0) {
             return Err(corrupted("A frame's header places it elsewhere than its log does"));
         }
         Ok((stored, coordinates))
@@ -326,7 +325,7 @@ impl RecordCodec {
             .open(at, &stored.opening, &commit, &stored.ciphertext, self.record_facts, purpose).await?;
         let Some(plain) = opened else { return Ok(None) };
         let framed = unframe_payload(&plain)?;
-        if framed.epoch != frame.epoch { return Err(corrupted("A frame's record names another writer than its log does")); }
+        if !codec_step::writer_matches(framed.epoch.0, frame.epoch.0) { return Err(corrupted("A frame's record names another writer than its log does")); }
         let charge = codec_step::retained_charge(frame.body.len());
         Ok(Some(OpenedFrame { header: stored.opening.header, coordinates, framed, charge }))
     }
@@ -383,11 +382,11 @@ pub fn frame_digest(frame: &Frame) -> Result<[u8; 32]> {
 
 /// The plaintext that a frame seals.
 pub fn frame_payload(epoch: WriterEpoch, record: &[u8], witnessed: &[FoldedWitness], masking: bool) -> Result<Vec<u8>> {
-    if record.len() > MAX_DECODED_RECORD_BYTES { return Err(too_large(MAX_DECODED_RECORD_BYTES)); }
+    if !codec_step::within_room(record.len(), MAX_DECODED_RECORD_BYTES) { return Err(too_large(MAX_DECODED_RECORD_BYTES)); }
     let packed = if codec_step::try_compression(record.len(), PAYLOAD_BYTES) { Some(compress(record)?) } else { None };
     let rows: Vec<_> = witnessed.iter().map(FoldedWitness::wire).collect();
     let plain = record_frame::encode(masking, epoch.0, &rows, record, packed.as_deref()).ok_or_else(invalid_entry)?;
-    if plain.len() > PAYLOAD_BYTES { return Err(too_large(PAYLOAD_BYTES)); }
+    if !codec_step::within_room(plain.len(), PAYLOAD_BYTES) { return Err(too_large(PAYLOAD_BYTES)); }
     Ok(plain)
 }
 
@@ -428,7 +427,7 @@ pub fn record_excess(record: &[u8], beside: usize) -> Result<Option<RecordExcess
         Carriage::Compressed => {}
     }
     let packed = compress(record)?.len();
-    Ok((packed > stored).then_some(RecordExcess { bytes: packed, room: stored, max: PAYLOAD_BYTES }))
+    Ok((!codec_step::within_room(packed, stored)).then_some(RecordExcess { bytes: packed, room: stored, max: PAYLOAD_BYTES }))
 }
 
 /// Refuses a record that no payload can carry, before anything is staged on it or sent.

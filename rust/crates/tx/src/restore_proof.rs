@@ -70,7 +70,12 @@ fn is_committed_cut(exact: &ExactRestoreCut, database: [u8; 16], version: Versio
     let Some(packet) = committed(&exact.seal.sealed, database, log)? else { return Ok(false) };
     let Some(frame) = packet.frames().iter().find(|frame| frame.cut.version == version) else { return Ok(false) };
     let opening = StoredFrame::decode(&frame.body)?.opening;
-    Ok(opening.header.digest() == exact.seal.frame_digest && opening.encode()? == exact.frame)
+    let comparison = if opening.header.digest() == exact.seal.frame_digest {
+        Some(opening.encode()? == exact.frame)
+    } else {
+        None
+    };
+    Ok(authentic_step::cut_frame_matches(comparison))
 }
 
 /// Whether `packet` holds the committed first frame of `database`, and that birth forked at `version` and `time_micros`.
@@ -83,14 +88,32 @@ fn is_committed_birth(
     // A header that this build does not read is refused as such, not taken for one without a birth.
     header.coordinates()?;
     let Some(fork) = header.birth().and_then(|birth| birth.forked()) else { return Ok(false) };
-    Ok(fork.child().0 == database && match fork.point() {
-        Some(point) => point.cut.basis.version() == version && point.time_micros() == time_micros,
-        None => authentic_step::is_empty_cut(version.0, time_micros.is_some()),
-    })
+    let point = fork.point().map(|point| (point.cut.basis.version().0, point.time_micros()));
+    Ok(authentic_step::birth_matches(fork.child().0 == database, point, version.0, time_micros))
 }
 
 #[cfg(test)]
 use rtdb_history::lineage::restore::RestoredCutSeal;
+
+#[cfg(test)]
+#[test]
+fn the_digest_and_encoded_opening_must_both_match() {
+    assert!(!authentic_step::cut_frame_matches(None));
+    assert!(!authentic_step::cut_frame_matches(Some(false)));
+    assert!(authentic_step::cut_frame_matches(Some(true)));
+}
+
+#[cfg(test)]
+#[test]
+fn a_birth_binds_the_child_version_and_optional_time() {
+    let point = Some((4, Some(-1)));
+    assert!(authentic_step::birth_matches(true, point, 4, Some(-1)));
+    assert!(!authentic_step::birth_matches(false, point, 4, Some(-1)));
+    assert!(!authentic_step::birth_matches(true, point, 4, None));
+    assert!(!authentic_step::birth_matches(true, point, 5, Some(-1)));
+    assert!(authentic_step::birth_matches(true, None, 0, None));
+    assert!(!authentic_step::birth_matches(true, None, 0, Some(0)));
+}
 
 #[cfg(test)]
 #[test]

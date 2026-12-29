@@ -175,18 +175,27 @@ impl ReplayError {
 /// `error`, met by a replay at the record `at`.
 pub fn refused_at(error: Anomaly, at: Lsn) -> Anomaly { error.with_context(rtdb_tx_contract::errors::REFUSED_RECORD, at.0.into()) }
 
+async fn next_frame(
+    frames: &mut rtdb_log::Frames, next: Lsn, missing: StorageRefusal,
+) -> std::result::Result<Frame, StorageRefusal> {
+    match frames.next().await {
+        Some(Ok((at, frame))) if replay_step::read_position(next.0, at.0) => Ok(frame),
+        Some(Err(refusal)) => Err(refusal),
+        Some(Ok(_)) | None => Err(missing),
+    }
+}
+
 /// The frame of `database` at `at`. `None` where an installed root covers it, so the log let it go.
 async fn frame_at(log: &dyn RtdbLog, database: DatabaseId, at: Lsn) -> Result<Option<Frame>> {
     let refusal = match log.read(database, at, at) {
-        Ok(mut frames) => match frames.next().await {
-            Some(Ok((found, frame))) if found == at => return Ok(Some(frame)),
-            Some(Err(refusal)) => refusal,
-            Some(Ok(_)) | None => StorageRefusal::IntegrityFault,
+        Ok(mut frames) => match next_frame(&mut frames, at, StorageRefusal::IntegrityFault).await {
+            Ok(frame) => return Ok(Some(frame)),
+            Err(refusal) => refusal,
         },
         Err(refusal) => refusal,
     };
     match log.durable_root(database).await.map_err(StorageRefusal::anomaly)? {
-        Some(root) if root.cursor().through() >= at => Ok(None),
+        Some(root) if replay_step::covered_by_trim(at.0, root.cursor().through().0) => Ok(None),
         _ => Err(refusal.anomaly()),
     }
 }
@@ -194,9 +203,9 @@ async fn frame_at(log: &dyn RtdbLog, database: DatabaseId, at: Lsn) -> Result<Op
 /// Why a read or an opening of the record at `next` ended. The log names no trim in a refusal, so its installed root is asked.
 async fn stopped(log: &dyn RtdbLog, database: DatabaseId, next: Lsn, error: Anomaly) -> WarmStop {
     let Ok(Some(root)) = log.durable_root(database).await else { return WarmStop::Failed(error) };
-    match root.cursor().next() {
-        Some(floor) if next < floor => WarmStop::Trimmed(floor),
-        _ => WarmStop::Failed(error),
+    match replay_step::trimmed_floor(next.0, root.cursor().next().map(|floor| floor.0)) {
+        Some(floor) => WarmStop::Trimmed(Lsn(floor)),
+        None => WarmStop::Failed(error),
     }
 }
 
@@ -1325,7 +1334,7 @@ impl Committed {
             let newer = Self::open(log, codec, catalogs, receipt_retention, end, expected).await
                 .map_err(|error| ReplayError::failed(error, None))?;
             // Each opening starts from a newer root than the last, so this ends.
-            if newer.opened <= state.opened { return Err(ReplayError::failed(error, None)); }
+            if !replay_step::opening_advances(state.opened.0, newer.opened.0) { return Err(ReplayError::failed(error, None)); }
             state = newer;
             verify = None;
         }
@@ -1335,7 +1344,7 @@ impl Committed {
         &mut self, log: &dyn RtdbLog, codec: &RecordCodec, end: Lsn, verify: &mut Option<Lsn>,
     ) -> std::result::Result<(), WarmStop> {
         let started = self.head;
-        while verify.is_some() || self.head < end {
+        while replay_step::needs_scan(verify.is_some(), self.head.0, end.0) {
             match self.scan(log, codec, end, verify).await {
                 Ok(()) => break,
                 Err(WarmStop::Trimmed(floor)) => {
@@ -1348,7 +1357,7 @@ impl Committed {
         }
         // Only a root that this state knows can have been installed, so nothing else asks the log for one.
         let published = self.newest_root().map(|root| root.root_publish.through);
-        if self.head > started && published.is_some_and(|through| through >= self.floor)
+        if replay_step::refresh_root(started.0, self.head.0, published.map(|at| at.0), self.floor.0)
             && let Ok(Some(root)) = log.durable_root(codec.database_id()).await
         {
             self.observe_root(&root);
@@ -1357,10 +1366,8 @@ impl Committed {
     }
 
     fn retain_after_trim(&self, verify: Option<Lsn>, end: Lsn, floor: Lsn) -> std::result::Result<(), WarmStop> {
-        let unread = match verify {
-            Some(at) => at,
-            None => self.head.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?,
-        };
+        let unread = replay_step::first_unread(verify.map(|at| at.0), self.head.0)
+            .map(Lsn).ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
         match replay_order::after_trim(unread.0, verify.map(|at| at.0), end.0, floor.0) {
             replay_order::TrimProgress::RetainPrefix => Ok(()),
             replay_order::TrimProgress::Restart => Err(WarmStop::Reopen(trimmed(floor))),
@@ -1372,34 +1379,38 @@ impl Committed {
         &mut self, log: &dyn RtdbLog, codec: &RecordCodec, end: Lsn, verify: &mut Option<Lsn>,
     ) -> std::result::Result<(), WarmStop> {
         let database = codec.database_id();
-        let mut next = match *verify {
-            Some(at) => at,
-            None => self.head.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?,
-        };
+        let mut next = replay_step::first_unread(verify.map(|at| at.0), self.head.0)
+            .map(Lsn).ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
         let mut frames = match log.read(database, next, end) {
             Ok(frames) => frames,
             Err(refusal) => return Err(stopped(log, database, next, refusal.anomaly()).await),
         };
         while next <= end {
-            let frame = match frames.next().await {
-                Some(Ok((at, frame))) if at == next => frame,
-                Some(Err(refusal)) => return Err(stopped(log, database, next, refusal.anomaly()).await),
-                Some(Ok(_)) | None => return Err(stopped(log, database, next, StorageRefusal::Transient.anomaly()).await),
+            let frame = match next_frame(&mut frames, next, StorageRefusal::Transient).await {
+                Ok(frame) => frame,
+                Err(refusal) => return Err(stopped(log, database, next, refusal.anomaly()).await),
             };
             if let Some(at) = verify.take() {
-                match self.replayed_anchor(codec, at, &frame).await {
-                    Ok(Some(digest)) => self.tail = Some(digest),
-                    Ok(None) => return Err(WarmStop::Regressed(rtdb_log::errors::record_changed(at))),
-                    Err(error) => {
-                        *verify = Some(at);
-                        return Err(stopped(log, database, at, error).await);
-                    }
-                }
+                self.compare_anchor(LogView { log, codec }, at, &frame, verify).await?;
             } else {
                 self.apply_frame(LogView { log, codec }, next, &frame).await?;
             }
             if next == end { break; }
             next = next.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
+        }
+        Ok(())
+    }
+
+    async fn compare_anchor(
+        &mut self, view: LogView<'_>, at: Lsn, frame: &Frame, verify: &mut Option<Lsn>,
+    ) -> std::result::Result<(), WarmStop> {
+        match self.replayed_anchor(view.codec, at, frame).await {
+            Ok(Some(digest)) => self.tail = Some(digest),
+            Ok(None) => return Err(WarmStop::Regressed(rtdb_log::errors::record_changed(at))),
+            Err(error) => {
+                *verify = Some(at);
+                return Err(stopped(view.log, view.codec.database_id(), at, error).await);
+            }
         }
         Ok(())
     }
@@ -1473,8 +1484,12 @@ impl Committed {
     /// is left to the replay that reaches it.
     pub fn observe_root(&mut self, root: &DurableRoot) {
         let cursor = root.cursor();
-        if cursor.database().0 != self.transactions.cut().basis.database_id() || cursor.through() > self.head { return; }
-        if let Some(floor) = cursor.next().filter(|floor| *floor > self.floor) { self.trim_to(floor); }
+        let local = cursor.database().0 == self.transactions.cut().basis.database_id();
+        if let Some(floor) = replay_step::observed_floor(
+            local, cursor.through().0, self.head.0, cursor.next().map(|at| at.0), self.floor.0,
+        ) {
+            self.trim_to(Lsn(floor));
+        }
     }
 
     /// Drops the records a trim below `floor` removed.
@@ -1650,7 +1665,7 @@ impl Committed {
 
     /// Only a match at this exact head supplies a digest for later comparisons.
     async fn replayed_anchor(&self, codec: &RecordCodec, at: Lsn, frame: &Frame) -> Result<Option<[u8; 32]>> {
-        let read = if self.tail.is_none() && at == self.head {
+        let read = if replay_step::decode_anchor(self.tail.is_some(), at.0, self.head.0) {
             Some(codec.decode(at, frame, OpeningPurpose::OrderedReplay).await?.ok_or_else(|| erased_record(at))?.entry)
         } else {
             None
@@ -2605,6 +2620,31 @@ fn publication_uses_its_physical_slot_and_covers_metadata_through_its_logical_fr
     assert_eq!(roots::pending_metadata(Some(42), 42), None);
     assert_eq!(roots::pending_metadata(Some(43), 42), Some(43));
     assert_eq!(roots::pending_metadata(Some(u64::MAX), u64::MAX), None);
+}
+
+#[cfg(test)]
+#[test]
+fn an_anchor_can_be_checked_even_at_the_last_position() {
+    assert!(replay_step::needs_scan(true, u64::MAX, u64::MAX));
+    assert_eq!(replay_step::first_unread(Some(u64::MAX), u64::MAX), Some(u64::MAX));
+    assert_eq!(replay_step::first_unread(None, u64::MAX), None);
+    assert_eq!(replay_step::first_unread(None, 3), Some(4));
+    assert!(!replay_step::read_position(4, 5));
+    assert!(!replay_step::opening_advances(4, 4));
+    assert!(replay_step::decode_anchor(false, 4, 4));
+    assert!(!replay_step::decode_anchor(true, 4, 4));
+}
+
+#[cfg(test)]
+#[test]
+fn a_local_installation_trims_only_the_applied_prefix() {
+    assert_eq!(replay_step::observed_floor(true, 4, 4, Some(5), 2), Some(5));
+    assert_eq!(replay_step::observed_floor(false, 4, 4, Some(5), 2), None);
+    assert_eq!(replay_step::observed_floor(true, 4, 3, Some(5), 2), None);
+    assert!(replay_step::refresh_root(3, 4, Some(2), 2));
+    assert!(replay_step::covered_by_trim(4, 4));
+    assert_eq!(replay_step::trimmed_floor(4, Some(5)), Some(5));
+    assert_eq!(replay_step::trimmed_floor(5, Some(5)), None);
 }
 
 #[cfg(test)]

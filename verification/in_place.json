@@ -138188,6 +138188,26 @@
         "rtdb_tx::unexplained::unexplained_step::increment": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::reportable": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs",
+        "rtdb_tx::record_codec::codec_step::ordered_window": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::codec_step::releases_record": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::codec_step::within_room": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::codec_step::writer_matches": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::codec_step::extension_kind": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::codec_step::placed_at": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::restore_proof::authentic_step::birth_matches": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+        "rtdb_tx::restore_proof::authentic_step::cut_frame_matches": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+        "rtdb_tx::log_entry_step::genesis_admission": "rust/crates/tx/src/log_entry_step.rs",
+        "rtdb_tx::log_entry_step::genesis_census": "rust/crates/tx/src/log_entry_step.rs",
+        "rtdb_tx::log_entry_step::reservation_sections": "rust/crates/tx/src/log_entry_step.rs",
+        "rtdb_tx::replay::replay_step::read_position": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::covered_by_trim": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::trimmed_floor": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::opening_advances": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::needs_scan": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::refresh_root": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::first_unread": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::observed_floor": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::record_codec::codec_step::carriage": "rust/crates/tx/src/record_codec/codec_step.rs",
         "rtdb_tx::record_codec::codec_step::remaining_bytes": "rust/crates/tx/src/record_codec/codec_step.rs",
         "rtdb_tx::record_codec::codec_step::try_compression": "rust/crates/tx/src/record_codec/codec_step.rs",
@@ -142828,6 +142848,146 @@
           "find": "    !rooted && at == 1 && head == 0\n",
           "replace": "    !rooted && at == 1\n",
           "defect": "Opens a fork on a state that has applied a record."
+        },
+        "tx_ordered_window_breaks_postcondition": {
+          "function": "rtdb_tx::record_codec::codec_step::ordered_window",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "pub(super) fn ordered_window(lower: i64, upper: i64) -> bool {\n    upper >= lower\n}",
+          "replace": "pub(super) fn ordered_window(lower: i64, upper: i64) -> bool {\n    upper > lower\n}",
+          "defect": "Rejects a point witness."
+        },
+        "tx_releases_record_breaks_postcondition": {
+          "function": "rtdb_tx::record_codec::codec_step::releases_record",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "pub(super) fn releases_record(same_database: bool, at: u64, through: u64) -> bool {\n    same_database && released(at, through)\n}",
+          "replace": "pub(super) fn releases_record(same_database: bool, at: u64, through: u64) -> bool {\n    released(at, through)\n}",
+          "defect": "Lets a foreign root release a record."
+        },
+        "tx_within_room_breaks_postcondition": {
+          "function": "rtdb_tx::record_codec::codec_step::within_room",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "pub(super) fn within_room(bytes: usize, room: usize) -> bool {\n    bytes <= room\n}",
+          "replace": "pub(super) fn within_room(bytes: usize, room: usize) -> bool {\n    bytes < room\n}",
+          "defect": "Rejects a payload that fills the available room."
+        },
+        "tx_writer_matches_breaks_postcondition": {
+          "function": "rtdb_tx::record_codec::codec_step::writer_matches",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "pub(super) fn writer_matches(record: u64, logged: u64) -> bool {\n    record == logged\n}",
+          "replace": "pub(super) fn writer_matches(record: u64, logged: u64) -> bool {\n    record <= logged\n}",
+          "defect": "Accepts a stale writer epoch."
+        },
+        "tx_extension_kind_breaks_postcondition": {
+          "function": "rtdb_tx::record_codec::codec_step::extension_kind",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "pub(super) fn extension_kind<T>(frame: bool, record: bool, frame_kind: T, record_kind: T) -> Option<T> {\n    if frame { Some(frame_kind) } else if record { Some(record_kind) } else { None }\n}",
+          "replace": "pub(super) fn extension_kind<T>(frame: bool, record: bool, frame_kind: T, record_kind: T) -> Option<T> {\n    if frame { Some(record_kind) } else if record { Some(frame_kind) } else { None }\n}",
+          "defect": "Swaps frame and record extension refusals."
+        },
+        "tx_placed_at_breaks_postcondition": {
+          "function": "rtdb_tx::record_codec::codec_step::placed_at",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "pub(super) fn placed_at(derived: Option<u64>, logged: u64) -> bool {\n    match derived { Some(at) => at == logged, None => false }\n}",
+          "replace": "pub(super) fn placed_at(derived: Option<u64>, logged: u64) -> bool {\n    match derived { Some(at) => at == logged, None => true }\n}",
+          "defect": "Accepts a frame for a foreign database."
+        },
+        "tx_birth_matches_breaks_postcondition": {
+          "function": "rtdb_tx::restore_proof::authentic_step::birth_matches",
+          "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+          "find": "pub(super) fn birth_matches(child_matches: bool, point: Option<(u64, Option<i64>)>, version: u64, time: Option<i64>) -> bool {\n    child_matches && match point {\n        Some((cut, stamp)) => cut == version && stamp == time,\n        None => is_empty_cut(version, time.is_some()),\n    }\n}",
+          "replace": "pub(super) fn birth_matches(child_matches: bool, point: Option<(u64, Option<i64>)>, version: u64, time: Option<i64>) -> bool {\n    child_matches && match point {\n        Some((cut, _)) => cut == version,\n        None => is_empty_cut(version, time.is_some()),\n    }\n}",
+          "defect": "Accepts a fork point at a different time."
+        },
+        "tx_cut_frame_matches_breaks_postcondition": {
+          "function": "rtdb_tx::restore_proof::authentic_step::cut_frame_matches",
+          "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+          "find": "pub(super) fn cut_frame_matches(opening: Option<bool>) -> bool {\n    match opening { Some(equal) => equal, None => false }\n}",
+          "replace": "pub(super) fn cut_frame_matches(opening: Option<bool>) -> bool {\n    match opening { Some(equal) => equal, None => true }\n}",
+          "defect": "Accepts a frame whose digest did not match."
+        },
+        "tx_genesis_admission_breaks_postcondition": {
+          "function": "rtdb_tx::log_entry_step::genesis_admission",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "pub(crate) fn genesis_admission(forked: bool, empty: Option<bool>) -> bool {\n    match empty { None => true, Some(vacant) => forked && !vacant }\n}",
+          "replace": "pub(crate) fn genesis_admission(forked: bool, empty: Option<bool>) -> bool {\n    match empty { None => true, Some(vacant) => !vacant }\n}",
+          "defect": "Allows an admission at a non-fork genesis."
+        },
+        "tx_genesis_census_breaks_postcondition": {
+          "function": "rtdb_tx::log_entry_step::genesis_census",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "pub(crate) fn genesis_census(forked: bool, snapshot: bool) -> bool {\n    forked || !snapshot\n}",
+          "replace": "pub(crate) fn genesis_census(forked: bool, snapshot: bool) -> bool {\n    forked || snapshot\n}",
+          "defect": "Allows a census on a fresh line."
+        },
+        "tx_reservation_sections_breaks_postcondition": {
+          "function": "rtdb_tx::log_entry_step::reservation_sections",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "pub(crate) fn reservation_sections(empty: bool, ended: bool, batch: bool, restore: bool) -> bool {\n    empty || (ended && batch && !restore)\n}",
+          "replace": "pub(crate) fn reservation_sections(empty: bool, ended: bool, batch: bool, restore: bool) -> bool {\n    empty || (ended && batch)\n}",
+          "defect": "Accepts a restore beside the final reservation batch."
+        },
+        "tx_read_position_breaks_postcondition": {
+          "function": "rtdb_tx::replay::replay_step::read_position",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn read_position(requested: u64, returned: u64) -> bool {\n    returned == requested\n}",
+          "replace": "pub(super) fn read_position(requested: u64, returned: u64) -> bool {\n    returned >= requested\n}",
+          "defect": "Accepts a read that skipped a frame."
+        },
+        "tx_covered_by_trim_breaks_postcondition": {
+          "function": "rtdb_tx::replay::replay_step::covered_by_trim",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn covered_by_trim(at: u64, through: u64) -> bool {\n    through >= at\n}",
+          "replace": "pub(super) fn covered_by_trim(at: u64, through: u64) -> bool {\n    through > at\n}",
+          "defect": "Treats the last trimmed frame as still retained."
+        },
+        "tx_trimmed_floor_breaks_postcondition": {
+          "function": "rtdb_tx::replay::replay_step::trimmed_floor",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn trimmed_floor(next: u64, floor: Option<u64>) -> Option<u64> {\n    match floor { Some(f) if next < f => Some(f), _ => None }\n}",
+          "replace": "pub(super) fn trimmed_floor(next: u64, floor: Option<u64>) -> Option<u64> {\n    match floor { Some(f) if next <= f => Some(f), _ => None }\n}",
+          "defect": "Reports the first retained frame as trimmed."
+        },
+        "tx_opening_advances_breaks_postcondition": {
+          "function": "rtdb_tx::replay::replay_step::opening_advances",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn opening_advances(previous: u64, candidate: u64) -> bool {\n    candidate > previous\n}",
+          "replace": "pub(super) fn opening_advances(previous: u64, candidate: u64) -> bool {\n    candidate >= previous\n}",
+          "defect": "Retries the same opening indefinitely."
+        },
+        "tx_needs_scan_breaks_postcondition": {
+          "function": "rtdb_tx::replay::replay_step::needs_scan",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn needs_scan(anchor: bool, head: u64, end: u64) -> bool {\n    anchor || head < end\n}",
+          "replace": "pub(super) fn needs_scan(anchor: bool, head: u64, end: u64) -> bool {\n    head < end\n}",
+          "defect": "Skips the pending anchor at the target."
+        },
+        "tx_refresh_root_breaks_postcondition": {
+          "function": "rtdb_tx::replay::replay_step::refresh_root",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn refresh_root(start: u64, head: u64, published: Option<u64>, floor: u64) -> bool {\n    head > start && match published { Some(at) => at >= floor, None => false }\n}",
+          "replace": "pub(super) fn refresh_root(start: u64, head: u64, published: Option<u64>, floor: u64) -> bool {\n    head > start && match published { Some(at) => at > floor, None => false }\n}",
+          "defect": "Misses a publication exactly at the retained floor."
+        },
+        "tx_first_unread_breaks_postcondition": {
+          "function": "rtdb_tx::replay::replay_step::first_unread",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn first_unread(anchor: Option<u64>, head: u64) -> Option<u64> {\n    match anchor { Some(at) => Some(at), None => head.checked_add(1) }\n}",
+          "replace": "pub(super) fn first_unread(anchor: Option<u64>, head: u64) -> Option<u64> {\n    match anchor { Some(at) => Some(at), None => Some(head) }\n}",
+          "defect": "Replays the applied head when no anchor remains."
+        },
+        "tx_observed_floor_breaks_postcondition": {
+          "function": "rtdb_tx::replay::replay_step::observed_floor",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn observed_floor(local: bool, through: u64, head: u64, next: Option<u64>, floor: u64) -> Option<u64> {\n    match next { Some(at) if local && through <= head && at > floor => Some(at), _ => None }\n}",
+          "replace": "pub(super) fn observed_floor(local: bool, through: u64, head: u64, next: Option<u64>, floor: u64) -> Option<u64> {\n    match next { Some(at) if local && at > floor => Some(at), _ => None }\n}",
+          "defect": "Trims past the replayed head."
+        },
+        "tx_decode_anchor_breaks_postcondition": {
+          "function": "rtdb_tx::replay::replay_step::decode_anchor",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn decode_anchor(has_tail: bool, at: u64, head: u64) -> bool {\n    !has_tail && at == head\n}",
+          "replace": "pub(super) fn decode_anchor(has_tail: bool, at: u64, head: u64) -> bool {\n    !has_tail || at == head\n}",
+          "defect": "Decodes an anchor even when the tail already identifies it."
         },
         "compress_an_exact_fit": {
           "function": "rtdb_tx::record_codec::codec_step::carriage",

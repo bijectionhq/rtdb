@@ -239,3 +239,24 @@ pub fn wal_compact_route(has_registered: bool, already_emitted: bool) -> WalComp
 pub(crate) fn fork_origin<T>(birth: T, has_point: bool, imported: bool) -> Option<T> {
     if imported || !has_point { None } else { Some(birth) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (empty is None || (forked && empty == Some(false))),
+))]
+pub(crate) fn genesis_admission(forked: bool, empty: Option<bool>) -> bool {
+    match empty { None => true, Some(vacant) => forked && !vacant }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!snapshot || forked),
+))]
+pub(crate) fn genesis_census(forked: bool, snapshot: bool) -> bool {
+    forked || !snapshot
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (empty || (ended && batch && !restore)),
+))]
+pub(crate) fn reservation_sections(empty: bool, ended: bool, batch: bool, restore: bool) -> bool {
+    empty || (ended && batch && !restore)
+}

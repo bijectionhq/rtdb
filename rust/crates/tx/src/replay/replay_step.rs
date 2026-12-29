@@ -310,3 +310,66 @@ pub fn metadata_dirty_after_entry(
 ) -> bool {
     !rooted && (is_reservation || !all_keep_metadata)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (requested == returned),
+))]
+pub(super) fn read_position(requested: u64, returned: u64) -> bool {
+    returned == requested
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (at <= through),
+))]
+pub(super) fn covered_by_trim(at: u64, through: u64) -> bool {
+    through >= at
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match floor { Some(f) => if next < f { Some(f) } else { None }, None => None },
+))]
+pub(super) fn trimmed_floor(next: u64, floor: Option<u64>) -> Option<u64> {
+    match floor { Some(f) if next < f => Some(f), _ => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (previous < candidate),
+))]
+pub(super) fn opening_advances(previous: u64, candidate: u64) -> bool {
+    candidate > previous
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (anchor || head < end),
+))]
+pub(super) fn needs_scan(anchor: bool, head: u64, end: u64) -> bool {
+    anchor || head < end
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (head > start && (published is Some && published->Some_0 >= floor)),
+))]
+pub(super) fn refresh_root(start: u64, head: u64, published: Option<u64>, floor: u64) -> bool {
+    head > start && match published { Some(at) => at >= floor, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if anchor is Some { anchor } else if head < u64::MAX { Some((head as int + 1) as u64) } else { None },
+))]
+pub(super) fn first_unread(anchor: Option<u64>, head: u64) -> Option<u64> {
+    match anchor { Some(at) => Some(at), None => head.checked_add(1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if local && through <= head && next is Some && next->Some_0 > floor { next } else { None },
+))]
+pub(super) fn observed_floor(local: bool, through: u64, head: u64, next: Option<u64>, floor: u64) -> Option<u64> {
+    match next { Some(at) if local && through <= head && at > floor => Some(at), _ => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!has_tail && at == head),
+))]
+pub(super) fn decode_anchor(has_tail: bool, at: u64, head: u64) -> bool {
+    !has_tail && at == head
+}

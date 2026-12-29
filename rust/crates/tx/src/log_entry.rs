@@ -386,11 +386,13 @@ fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry
     if !entry.all_in(SectionFamily::qualifies_genesis) {
         return Err(invalid_genesis());
     }
-    if entry.decode_section::<SchemaAdmitted>()?.is_some_and(|admitted| !forked || admitted.is_empty()) {
+    let admission = entry.decode_section::<SchemaAdmitted>()?.map(|admitted| admitted.is_empty());
+    if !log_entry_step::genesis_admission(forked, admission) {
         return Err(invalid_genesis());
     }
     // Only a fork can owe the census of an inherited cut.
-    if !forked && entry.section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME).is_some() {
+    let snapshot = entry.section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME).is_some();
+    if !log_entry_step::genesis_census(forked, snapshot) {
         return Err(invalid_genesis());
     }
     Ok(entry.clone())
@@ -596,11 +598,10 @@ pub fn decode_continuing_body(bytes: &[u8]) -> Result<ContinuingBody> {
 
 fn require_reservation_sections(edit: &ReservationRecord, sections: &HistoryEntry) -> Result<()> {
     use rtdb_fold_persisted::sections::TxBatch;
-    if sections.is_empty() { return Ok(()); }
-    if matches!(edit.event, ReservationEvent::Ended)
-        && sections.section(TxBatch::NAME).is_some()
-        && sections.section(rtdb_history::lineage::Restored::NAME).is_none()
-    {
+    if log_entry_step::reservation_sections(
+        sections.is_empty(), matches!(edit.event, ReservationEvent::Ended),
+        sections.section(TxBatch::NAME).is_some(), sections.section(rtdb_history::lineage::Restored::NAME).is_some(),
+    ) {
         return Ok(());
     }
     Err(mixed_entry())
@@ -866,6 +867,16 @@ mod tests {
         assert!(!effects_commit_beyond_erasure(None, &[row(&tainted), erase(id.clone())]));
         assert!(effects_commit_beyond_erasure(None, &[row(&staged), erase(id)]));
         assert!(effects_commit_beyond_erasure(None, &[row(&tainted), erase(EntityId::String("unrelated".into()))]));
+    }
+
+    #[test]
+    fn inherited_sections_need_a_fork_and_restores_cannot_end_reservations() {
+        assert!(log_entry_step::genesis_admission(true, Some(false)));
+        assert!(!log_entry_step::genesis_admission(false, Some(false)));
+        assert!(!log_entry_step::genesis_admission(true, Some(true)));
+        assert!(!log_entry_step::genesis_census(false, true));
+        assert!(log_entry_step::reservation_sections(false, true, true, false));
+        assert!(!log_entry_step::reservation_sections(false, true, true, true));
     }
 
     #[test]
