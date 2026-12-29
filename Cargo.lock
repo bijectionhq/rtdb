@@ -6730,6 +6730,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-storage-encoding",
  "rtdb-value",
+ "rustix",
  "serde",
  "sha2 0.10.9",
  "tempfile",

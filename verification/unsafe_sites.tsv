@@ -18,7 +18,5 @@ rust/crates/ffi-core/src/sql.rs	block=15 fn=15	unsafe-caller	SQL callers lend re
 rust/crates/budget/src/prefetch.rs	block=2	unsafe-cpu	Prefetch a live address supplied by a reference.
 rust/crates/telemetry/src/metrics/processor.rs	block=3	unsafe-os	Reads the CPU time and the load of the host.
 rust/crates/host/src/reactors.rs	block=1	unsafe-os	Pins a reactor thread to a processor.
-rust/crates/store-fs/src/durability.rs	block=1	unsafe-os	Syncs writes with the calls of macOS.
-rust/crates/store-fs/src/member_directory.rs	block=8 impl=1	unsafe-os	The movable cursor exclusively owns its directory stream, copies the variable-length name before advancing and reads only initialized fields on successful calls.
-rust/crates/store-fs/src/object_metadata.rs	block=2	unsafe-os	Reads and writes an extended attribute of an open file.
+rust/crates/store-fs/src/member_directory.rs	block=6 impl=1	unsafe-os	The movable cursor exclusively owns its directory stream, copies the variable-length name before advancing and reads only initialized fields on successful calls.
 rust/crates/unit-store/src/plaintext_cache.rs	block=4	unsafe-os	The mapping stays live through unlock. Huge-page advice covers only whole pages within the exclusive slice using the system page size.

@@ -121,16 +121,13 @@ impl Barriers for Publication<'_> {
 }
 
 #[cfg(target_vendor = "apple")]
-#[allow(unsafe_code)]
 pub fn unsupported_full_sync(file: &File) -> std::io::Result<Option<std::io::Error>> {
     #[cfg(test)]
     BARRIERS.set(BARRIERS.get() + 1);
-    use std::os::fd::AsRawFd;
-    // SAFETY: the descriptor is owned by `file`, which outlives the call.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) } != -1 {
+    let Err(errno) = rustix::fs::fcntl_fullfsync(file) else {
         return Ok(None);
-    }
-    let error = std::io::Error::last_os_error();
+    };
+    let error = std::io::Error::from(errno);
     if matches!(error.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL | libc::ENOTTY)) {
         Ok(Some(error))
     } else {

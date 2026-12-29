@@ -80,89 +80,51 @@ fn existing_file_tag(metadata: &Metadata, path: &Path) -> Result<Tag> {
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 mod platform {
-    use std::os::fd::AsRawFd;
+    use rustix::fs::{XattrFlags, fgetxattr, fsetxattr};
 
     use super::*;
     const ATTRIBUTE: &std::ffi::CStr = c"user.rtdb.object";
 
-    #[allow(unsafe_code)]
     pub(super) fn write(file: &File, _path: &Path, raw: &RawMetadata) -> io::Result<()> {
-        // SAFETY: the live descriptor owns the file and both pointers name initialized memory.
-        let result = unsafe {
-            #[cfg(target_os = "linux")]
-            {
-                libc::fsetxattr(
-                    file.as_raw_fd(),
-                    ATTRIBUTE.as_ptr(),
-                    raw.as_ptr().cast(),
-                    raw.len(),
-                    libc::XATTR_CREATE,
-                )
-            }
-            #[cfg(target_vendor = "apple")]
-            {
-                libc::fsetxattr(
-                    file.as_raw_fd(),
-                    ATTRIBUTE.as_ptr(),
-                    raw.as_ptr().cast(),
-                    raw.len(),
-                    0,
-                    libc::XATTR_CREATE,
-                )
-            }
-        };
-        if result == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
-        }
+        fsetxattr(file, ATTRIBUTE, raw, XattrFlags::CREATE).map_err(Into::into)
     }
 
-    #[allow(unsafe_code)]
     pub(super) fn read(file: &File, _path: &Path) -> io::Result<Option<RawMetadata>> {
         let mut raw = [0; METADATA_BYTES];
-        // SAFETY: the live descriptor owns the file and the buffer is writable for its full length.
-        let length = unsafe {
+        let length = match fgetxattr(file, ATTRIBUTE, &mut raw[..]) {
+            Ok(length) => length,
             #[cfg(target_os = "linux")]
-            {
-                libc::fgetxattr(
-                    file.as_raw_fd(),
-                    ATTRIBUTE.as_ptr(),
-                    raw.as_mut_ptr().cast(),
-                    raw.len(),
-                )
-            }
+            Err(error) if error.raw_os_error() == libc::ENODATA => return Ok(None),
             #[cfg(target_vendor = "apple")]
-            {
-                libc::fgetxattr(
-                    file.as_raw_fd(),
-                    ATTRIBUTE.as_ptr(),
-                    raw.as_mut_ptr().cast(),
-                    raw.len(),
-                    0,
-                    0,
-                )
-            }
+            Err(error) if error.raw_os_error() == libc::ENOATTR => return Ok(None),
+            Err(error) => return Err(error.into()),
         };
-        if length == -1 {
-            let error = io::Error::last_os_error();
-            #[cfg(target_os = "linux")]
-            let missing = libc::ENODATA;
-            #[cfg(target_vendor = "apple")]
-            let missing = libc::ENOATTR;
-            return if error.raw_os_error() == Some(missing) {
-                Ok(None)
-            } else {
-                Err(error)
-            };
-        }
-        if !is_xattr_length_valid(length) {
+        // The returned byte count is bounded by the fixed output slice.
+        if !is_xattr_length_valid(length as isize) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid object metadata length",
             ));
         }
         Ok(Some(raw))
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn metadata_is_create_only_and_bound_to_the_open_inode() {
+        let disk = tempfile::tempdir().unwrap();
+        let path = disk.path().join("object");
+        let file = File::create_new(&path).unwrap();
+        assert_eq!(read(&file, &path).unwrap(), None);
+        write(&file, &path, &[7; METADATA_BYTES]).unwrap();
+        let error = write(&file, &path, &[9; METADATA_BYTES]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        std::fs::rename(&path, disk.path().join("original")).unwrap();
+        let replacement = File::create_new(&path).unwrap();
+        assert_eq!(read(&file, &path).unwrap(), Some([7; METADATA_BYTES]));
+        assert_eq!(read(&replacement, &path).unwrap(), None);
+        fsetxattr(&replacement, ATTRIBUTE, &[1], XattrFlags::CREATE).unwrap();
+        assert_eq!(read(&replacement, &path).unwrap_err().kind(), io::ErrorKind::InvalidData);
     }
 }
 

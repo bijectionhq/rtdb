@@ -13,7 +13,7 @@ mod platform {
         io,
         mem::MaybeUninit,
         os::{
-            fd::{AsRawFd, FromRawFd, IntoRawFd},
+            fd::{AsRawFd, IntoRawFd},
             unix::{
                 ffi::OsStringExt,
                 fs::{MetadataExt, OpenOptionsExt},
@@ -23,6 +23,7 @@ mod platform {
     };
 
     use rtdb_blob::error::Error;
+    use rustix::fs::{Mode, OFlags, openat};
 
     use super::*;
     use crate::{
@@ -184,7 +185,7 @@ mod platform {
             path: &Path,
             caller: &Weak<()>,
         ) -> Result<Option<Self>> {
-            Ok(open_at(&self.0, component, path, libc::O_DIRECTORY, caller)?.map(Self))
+            Ok(open_at(&self.0, component, path, OFlags::DIRECTORY, caller)?.map(Self))
         }
 
         pub(crate) fn open_regular(
@@ -195,7 +196,7 @@ mod platform {
             path: &Path,
             caller: &Weak<()>,
         ) -> Result<Option<File>> {
-            open_at(&self.0, component, path, libc::O_NONBLOCK, caller)
+            open_at(&self.0, component, path, OFlags::NONBLOCK, caller)
         }
     }
 
@@ -209,7 +210,7 @@ mod platform {
             return Ok(None);
         };
         let path = root.join(key.as_str());
-        let result = open_at(&directory, name, &path, libc::O_NONBLOCK, caller)?;
+        let result = open_at(&directory, name, &path, OFlags::NONBLOCK, caller)?;
         require_read_caller(caller)?;
         let held = identity(&directory).map_err(|error| Error::io(&path, error))?;
         if !same_directory(root, prefix, held, caller)? {
@@ -275,7 +276,7 @@ mod platform {
         while !suffix.is_empty() {
             let (component, remaining) = suffix.split_once('/').unwrap_or((suffix, ""));
             path.push(component);
-            let Some(child) = open_at(&directory, component, &path, libc::O_DIRECTORY, caller)?
+            let Some(child) = open_at(&directory, component, &path, OFlags::DIRECTORY, caller)?
             else {
                 return Ok(DirectoryPath::Missing {
                     parent: directory,
@@ -288,35 +289,22 @@ mod platform {
         Ok(DirectoryPath::Open(directory))
     }
 
-    #[allow(unsafe_code)]
     fn open_at(
         parent: &File,
         component: &str,
         path: &Path,
-        flags: libc::c_int,
+        flags: OFlags,
         caller: &Weak<()>,
     ) -> Result<Option<File>> {
         let name =
             CString::new(component).map_err(|_| Error::InvalidKey(path.display().to_string()))?;
         require_read_caller(caller)?;
-        // SAFETY: parent owns the descriptor and name is one validated C-string component.
-        let fd = unsafe {
-            libc::openat(
-                parent.as_raw_fd(),
-                name.as_ptr(),
-                flags | libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-            )
-        };
-        if fd < 0 {
-            let error = io::Error::last_os_error();
-            return if error.kind() == io::ErrorKind::NotFound {
-                Ok(None)
-            } else {
-                Err(Error::io(path, error))
-            };
+        let flags = flags | OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+        match openat(parent, name.as_c_str(), flags, Mode::empty()) {
+            Ok(fd) => Ok(Some(File::from(fd))),
+            Err(rustix::io::Errno::NOENT) => Ok(None),
+            Err(error) => Err(Error::io(path, io::Error::from(error))),
         }
-        // SAFETY: openat returned a new descriptor owned by this caller.
-        Ok(Some(unsafe { File::from_raw_fd(fd) }))
     }
 
     #[cfg(test)]
@@ -362,6 +350,26 @@ mod platform {
         assert_eq!(hint(libc::DT_REG.into()), Some(true));
         assert_eq!(hint(libc::DT_LNK.into()), Some(false));
         assert_eq!(hint(libc::DT_DIR.into()), Some(false));
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn component_opens_distinguish_missing_names_from_symlinks() {
+        use std::{fs, os::unix::fs::symlink, sync::Arc};
+
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        fs::create_dir(root.join("members")).unwrap();
+        fs::write(root.join("members/data"), b"content").unwrap();
+        symlink("members", root.join("alias")).unwrap();
+        symlink("data", root.join("members/link")).unwrap();
+        let demand = Arc::new(());
+        let caller = Arc::downgrade(&demand);
+        let open = |name| open_regular(root, &ObjectKey::new(name).unwrap(), &caller);
+        assert!(open("members/data").unwrap().is_some());
+        assert!(open("members/missing").unwrap().is_none());
+        assert!(open("alias/data").is_err());
+        assert!(open("members/link").is_err());
     }
 
     #[cfg(test)]
