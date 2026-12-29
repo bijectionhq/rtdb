@@ -390,8 +390,8 @@ impl Relation {
     }
     pub fn schema(&self) -> &Schema { &self.schema }
     pub fn node(&self) -> &RelationNode { &self.node }
-    pub fn empty(schema: Schema) -> Self { Self { schema, node: RelationNode::Values { rows: vec![] } } }
-    pub fn unit() -> Self { Self { schema: Schema::default(), node: RelationNode::Values { rows: vec![vec![]] } } }
+    pub fn empty(schema: Schema) -> Self { Self { schema, node: RelationNode::empty_values() } }
+    pub fn unit() -> Self { Self { schema: Schema::default(), node: RelationNode::unit_values() } }
 
     pub fn scan(scan: Scan) -> Result<Self> { Self::new(Schema::new(scan.columns.clone())?, RelationNode::Scan(scan)) }
     pub fn project(self: Arc<Self>, expressions: Vec<NamedExpr>) -> Result<Self> {

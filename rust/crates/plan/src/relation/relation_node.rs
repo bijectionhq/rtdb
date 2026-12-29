@@ -187,6 +187,28 @@ impl<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
 impl<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
     RelationNode<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
 {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match out {
+            Self::Values { rows } => rows@.len() == 0,
+            _ => false,
+        },
+    ))]
+    pub(crate) fn empty_values() -> Self {
+        Self::Values { rows: Vec::new() }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match out {
+            Self::Values { rows } => rows@.len() == 1 && rows@[0]@.len() == 0,
+            _ => false,
+        },
+    ))]
+    pub(crate) fn unit_values() -> Self {
+        let mut rows = Vec::new();
+        rows.push(Vec::new());
+        Self::Values { rows }
+    }
+
     /// The visitor and the stack walk borrow the same edges, including repeated uses of one child.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures projected(out) == self.inputs()))]
     pub(crate) fn child_inputs(&self) -> ChildInputs<&Arc<R>> {

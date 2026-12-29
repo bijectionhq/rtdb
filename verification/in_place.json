@@ -93340,10 +93340,12 @@
         "rtdb_plan::relation::relation_node::Relation::falls": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
+        "rtdb_plan::relation::relation_node::RelationNode::empty_values": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::pushdown_barrier": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::rewrite_inputs_step": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::rewrite_step": "rust/crates/plan/src/relation/relation_node.rs",
+        "rtdb_plan::relation::relation_node::RelationNode::unit_values": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::probe_scan": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation_step::aggregate_distinct_allowed": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::apply_single_dependent_column_valid": "rust/crates/plan/src/relation_step.rs",
@@ -94395,6 +94397,18 @@
           "file": "rust/crates/plan/src/join_push.rs",
           "find": "matches!(kind, JoinKind::Inner | JoinKind::Cross)",
           "replace": "matches!(kind, JoinKind::Inner | JoinKind::Cross | JoinKind::Left)"
+        },
+        "plan_empty_adds_row": {
+          "function": "rtdb_plan::relation::relation_node::RelationNode::empty_values",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "Self::Values { rows: Vec::new() }",
+          "replace": "Self::unit_values()"
+        },
+        "plan_unit_drops_row": {
+          "function": "rtdb_plan::relation::relation_node::RelationNode::unit_values",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "        rows.push(Vec::new());",
+          "replace": "        rows.clear();"
         },
         "plan_level_unary_edge": {
           "function": "rtdb_plan::relation::relation_node::Relation::edge_decreases",

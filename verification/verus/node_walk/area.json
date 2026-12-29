@@ -13,6 +13,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::relation_node::RelationNode::empty_values": "rust/crates/plan/src/relation/relation_node.rs",
+    "proof::relation_node::RelationNode::unit_values": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::RelationNode::pushdown_barrier": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::RelationNode::rewrite_inputs_step": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::RelationNode::rewrite_step": "rust/crates/plan/src/relation/relation_node.rs",
@@ -35,6 +37,40 @@
     "proof::edges::install_step": "rust/crates/plan/src/rewrite/edges.rs"
   },
   "controls": {
+    "plan_empty_adds_row": {
+      "defect": "An empty relation produces one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "Self::Values { rows: Vec::new() }",
+          "replace": "Self::unit_values()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "function": "empty_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_unit_drops_row": {
+      "defect": "The unit relation loses its only row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "        rows.push(Vec::new());",
+          "replace": "        rows.clear();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "function": "unit_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "plan_rewrite_drops_changed_operator": {
       "defect": "A changed operator is reported as unchanged and its rewritten inputs are lost.",
       "mutate": [
