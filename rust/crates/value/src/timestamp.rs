@@ -14,6 +14,13 @@ use vstd::prelude::*;
 // lean-link: key_admission
 pub struct Timestamp(pub i64);
 
+impl Timestamp {
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
+    pub const MIN: Self = Self(i64::MIN);
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
+    pub const MAX: Self = Self(i64::MAX);
+}
+
 #[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default timestamp.")]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Default for Timestamp {

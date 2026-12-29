@@ -23,7 +23,7 @@ pub(super) struct IntervalParts { pub(super) lower: Timestamp, pub(super) upper:
 
 /// The valid and system time that a read asks for, or that one version of a row covers.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TemporalBounds { pub valid_time: Interval, pub system_time: Interval }
 
@@ -42,6 +42,29 @@ impl Interval {
     }
 }
 
+}
+
+impl Interval {
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
+    pub const ALL: Self = Self { lower: Timestamp::MIN, upper: Timestamp::MAX };
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Interval {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.ends() == (i64::MIN, i64::MAX)))]
+    fn default() -> Self { Self::ALL }
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the initial bounds on both time axes.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for TemporalBounds {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.valid_time.ends() == (i64::MIN, i64::MAX),
+        out.system_time.ends() == (i64::MIN, i64::MAX),
+    ))]
+    fn default() -> Self {
+        Self { valid_time: Interval::default(), system_time: Interval::default() }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

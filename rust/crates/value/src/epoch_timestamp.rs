@@ -6,11 +6,6 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod epoch_timestamp_step;
 
-impl Timestamp {
-    pub const MIN: Self = Self(i64::MIN);
-    pub const MAX: Self = Self(i64::MAX);
-}
-
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Timestamp {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

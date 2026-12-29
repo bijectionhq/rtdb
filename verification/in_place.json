@@ -178104,6 +178104,7 @@
         "rtdb_value::time::interval::Interval::at": "rust/crates/value/src/time/admission.rs",
         "rtdb_value::time::interval::Interval::between": "rust/crates/value/src/time/admission.rs",
         "rtdb_value::time::interval::Interval::contains": "rust/crates/value/src/time/interval.rs",
+        "rtdb_value::time::interval::Interval::default": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::Interval::from_micros": "rust/crates/value/src/time/admission.rs",
         "rtdb_value::time::interval::Interval::intersection": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::Interval::intersects": "rust/crates/value/src/time/interval.rs",
@@ -178114,6 +178115,7 @@
         "rtdb_value::time::interval::Interval::ordered": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::Interval::upper": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::TemporalBounds::admit_fragment": "rust/crates/value/src/time/interval.rs",
+        "rtdb_value::time::interval::TemporalBounds::default": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::TemporalBounds::intersects": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::timestamp::Timestamp::after_at_the_latest": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::after_or_never": "rust/crates/value/src/timestamp.rs",
@@ -178344,6 +178346,27 @@
           "find": "if !before(&items[at - 1], &items[at]) {",
           "replace": "if !before(&items[at], &items[at - 1]) {",
           "defect": "Checks adjacent fields in reverse order."
+        },
+        "default_interval_starts_at_epoch": {
+          "function": "rtdb_value::time::interval::Interval::default",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "fn default() -> Self { Self::ALL }",
+          "replace": "fn default() -> Self { Self { lower: Timestamp(0), upper: Timestamp::MAX } }",
+          "defect": "The default interval excludes times before the epoch."
+        },
+        "default_valid_time_ends_at_epoch": {
+          "function": "rtdb_value::time::interval::TemporalBounds::default",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "valid_time: Interval::default()",
+          "replace": "valid_time: Interval { lower: Timestamp::MIN, upper: Timestamp(0) }",
+          "defect": "Default valid time excludes fragments at and after the epoch."
+        },
+        "default_system_time_starts_at_epoch": {
+          "function": "rtdb_value::time::interval::TemporalBounds::default",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "system_time: Interval::default()",
+          "replace": "system_time: Interval { lower: Timestamp(0), upper: Timestamp::MAX }",
+          "defect": "Default system time excludes fragments recorded before the epoch."
         },
         "value_time_interval_interval_ascending": {
           "function": "rtdb_value::time::interval::Interval::ascending",

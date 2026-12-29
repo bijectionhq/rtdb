@@ -14,6 +14,8 @@
     "proof::timestamp::Timestamp::epoch_micros": "rust/crates/value/src/timestamp.rs",
     "proof::timestamp::Timestamp::epoch_parts": "rust/crates/value/src/timestamp.rs",
     "proof::laws::epoch_parts_read_back": "verification/verus/event_time/laws.rs",
+    "proof::interval::Interval::default": "rust/crates/value/src/time/interval.rs",
+    "proof::interval::TemporalBounds::default": "rust/crates/value/src/time/interval.rs",
     "proof::interval::Interval::ordered": "rust/crates/value/src/time/interval.rs",
     "proof::interval::Interval::lower": "rust/crates/value/src/time/interval.rs",
     "proof::interval::Interval::upper": "rust/crates/value/src/time/interval.rs",
@@ -56,6 +58,33 @@
     "proof::header::EventHeader::rank": "rust/crates/storage-encoding/src/time/header.rs"
   },
   "controls": {
+    "default_interval_starts_at_epoch": {
+      "defect": "The default interval excludes times before the epoch.",
+      "mutate": [{
+        "file": "rust/crates/value/src/time/interval.rs",
+        "find": "fn default() -> Self { Self::ALL }",
+        "replace": "fn default() -> Self { Self { lower: Timestamp(0), upper: Timestamp::MAX } }"
+      }],
+      "expect": [{"file": "rust/crates/value/src/time/interval.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "default_valid_time_ends_at_epoch": {
+      "defect": "Default valid time excludes fragments at and after the epoch.",
+      "mutate": [{
+        "file": "rust/crates/value/src/time/interval.rs",
+        "find": "valid_time: Interval::default()",
+        "replace": "valid_time: Interval { lower: Timestamp::MIN, upper: Timestamp(0) }"
+      }],
+      "expect": [{"file": "rust/crates/value/src/time/interval.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "default_system_time_starts_at_epoch": {
+      "defect": "Default system time excludes fragments recorded before the epoch.",
+      "mutate": [{
+        "file": "rust/crates/value/src/time/interval.rs",
+        "find": "system_time: Interval::default()",
+        "replace": "system_time: Interval { lower: Timestamp(0), upper: Timestamp::MAX }"
+      }],
+      "expect": [{"file": "rust/crates/value/src/time/interval.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "an_invalid_fraction_is_reported_as_overflow": {
       "defect": "A full second in the nanoseconds field is treated as timestamp overflow.",
       "mutate": [
