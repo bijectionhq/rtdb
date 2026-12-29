@@ -192,6 +192,11 @@ Only the copy can receive writes from the ordinary recovery path.
 Success covers the recovered state and its reachable records.
 It makes no assertion about abandoned files or the absence of recoverable tails.
 
+`scrub_directory` needs no key and writes nothing.
+It checks the markers and locks of the site and the names and public fields of the images itself.
+Logkeeper alone knows the files of its log, so the inspection of `log/` is Logkeeper's own, and RTDB repeats what it finds.
+That inspection takes the locks of the log without waiting, so a database that is still open gives a finding.
+
 ## Physical order and logical versions
 
 The database registration binds one installation, database ID, storage incarnation and keeper head.
@@ -257,6 +262,10 @@ The frame supplies system order.
 A replacement consumes exactly the revision it names.
 The correction of an earlier valid interval appends a new system observation.
 The same committed changes feed indexes, maintained views and the scoped delta stream.
+No file is flushed, so no maintenance builds the index sections of older rows.
+When a definition declares an index over rows that are already there, the engine derives its section from those rows at the declaration cut, before the next decision, and again at an opening.
+The writer then activates the index with a decision of its own in the same turn.
+The definition stands whatever becomes of that decision, and an index that was not activated is tried again after the next definition or opening.
 
 A scoped projection includes only visible places and the rows, labels and unit handles released to that enrolled scope.
 Translate revisions and cursors into that scope's namespace before export.
@@ -310,6 +319,9 @@ The keeper cannot sign it away for a day, so it stays owed and a later retiremen
 The key goes before the bytes, so a crash between the two leaves bytes that nothing opens.
 RTDB derives no key: the host's wrapping key opens the log's directory, and that directory holds the key of each image and root.
 An opening also drops the keys of an image that was sealed and never stored.
+An erase hides its rows, and closes its units, from the decision that takes it on, before any read or later decision sees the head.
+A hosted database reads what its erases hide from an erase ledger, and an embedded database has none.
+Its engine keeps it beside the head, and every image carries it by digests alone: whole while the image retains a cut below the erase, and the closed units for good.
 An erase that the checkpoint settles gets its date from a stopwatch started after the last step, so the date never precedes the removal.
 If that time cannot be read, the removal stands and the erase stays pending until a later checkpoint dates it.
 The next opening finds what an interrupted checkpoint left and completes the steps before it answers.

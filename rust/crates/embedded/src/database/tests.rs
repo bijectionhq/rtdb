@@ -309,6 +309,25 @@ fn an_erase_reports_purged_and_retires_its_old_images() {
 }
 
 #[test]
+fn an_erased_unit_stays_closed_and_its_rows_stay_hidden_across_checkpoints_and_openings() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut database = Standalone::open_local(&path, config()).unwrap();
+    decide(&mut database, &request(1, vec![define(), put(1, "kept"), put_of(2, "a secret", b"unit/ada")]));
+    decide(&mut database, &request(2, vec![erase(b"unit/ada")]));
+    for retry in [3, 5] {
+        let again = request(retry, vec![put_of(4, "again", b"unit/ada")]);
+        let refused = database.submit(&again, PRINCIPAL, &DecisionScope::unrestricted()).unwrap().outcome;
+        assert!(matches!(refused, Ok(Evidence::Unrecorded(rtdb_submit::submit::Refusal::Erased { .. }))), "{refused:?}");
+        decide(&mut database, &request(retry + 1, vec![put(1, "kept")]));
+        database.checkpoint().unwrap();
+        drop(database);
+        database = Standalone::open_local(&path, existing(config())).unwrap();
+        assert_eq!(texts(&database), ["kept"]);
+    }
+}
+
+#[test]
 fn an_erase_waits_for_an_answer_that_is_still_being_delivered_and_then_ends() {
     let parent = tempfile::tempdir().unwrap();
     let mut database = Standalone::open_local(parent.path().join("db"), config()).unwrap();

@@ -1,6 +1,6 @@
 //! Passive assembly of the transaction fold and the same admitted readers used by a placed writer.
 //! Clones share immutable heads. Only the owner of the journal installs a prepared successor.
-use crate::fold_step::{self, Stamp, SubmitRoute, Witness};
+use crate::{erased::Erased, fold_step::{self, Stamp, SubmitRoute, Witness}};
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_adapter_feeds::{
@@ -15,6 +15,7 @@ use rtdb_domain::{
     scope::{DecisionScope, ScopeFilter},
     table_versions::{ObservedVersions, VersionExpectation, VersionRefusal},
 };
+use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{
     HeadState, catalog::PageCache, history::DbHead, persisted::{batch_time, prefetch},
     read::{AdmittedCut, ReadCut},
@@ -81,6 +82,8 @@ pub(crate) struct Engine {
     storage: Arc<Storage>,
     pub(crate) commits: imbl::OrdMap<u64, (Timestamp, Digest)>,
     pub(crate) erases: imbl::OrdMap<[u8; 16], TimedCut>,
+    /// What each erase hides, by its position.
+    pub(crate) erased: imbl::OrdMap<u64, Erased>,
     pub(crate) checkpoint_floor: Version,
     pub(crate) held: imbl::OrdMap<u64, Vec<Vec<u8>>>,
     pub(crate) key: Zeroizing<Digest>,
@@ -129,7 +132,7 @@ impl Engine {
         let tokens = ReadTokens::new(database.uuid(), keys.clone(), units.ephemeral_custody(), ports.entropy().clone(), names);
         Ok(Self {
             state: TransactState::new(head, memory), storage: Arc::new(Storage { buffers, keys, answers, tokens }),
-            commits: Default::default(), held: Default::default(), checkpoint_floor: Version(0), erases: Default::default(), key,
+            commits: Default::default(), held: Default::default(), checkpoint_floor: Version(0), erases: Default::default(), erased: Default::default(), key,
         })
     }
 
@@ -156,7 +159,10 @@ impl Engine {
         let system_time = match source {
             Stamp::Head => return Ok(self.cut()),
             Stamp::Genesis => Timestamp::MIN,
-            Stamp::Batch => batch_time(self.head(), self.buffers(), at).await?,
+            Stamp::Batch => match self.commits.get(&at.0) {
+                Some((time, _)) => *time,
+                None => batch_time(self.head(), self.buffers(), at).await?,
+            },
         };
         Ok(TimedCut { basis: Cut::new(self.id().0, at.0), system_time })
     }
@@ -210,7 +216,7 @@ impl Engine {
         let context = WriteContext::new(&[], self.storage.as_ref(), None)
             .with_counter_epoch(rtdb_storage_encoding::coord::WriterEpoch(1))
             .with_visibility(Some(scope)).with_answer_replays(&replays);
-        let context = DecisionContext::for_write(frame, Timestamp(times.observed), context);
+        let context = DecisionContext::for_write(frame, Timestamp(times.lower), context);
         let mut admission = Admission::read(memory)?;
         let keys = read_keys(self.head(), &request, None)?;
         let mut reads = prefetch(self.head(), self.buffers(), &keys, self.cut(), &mut admission).await?;
@@ -228,19 +234,34 @@ impl Engine {
                     let mut next = self.clone();
                     let receipt = next.state.adopt_prepared(&prepared)?;
                     let evidence = receipt.adapter.ok_or_else(invalid)?;
-                    next.record(&bytes, &evidence);
+                    next.record(&bytes, &evidence)?;
                     return Ok(Decision::Append { next: Box::new(next), bytes, evidence });
                 }
             }
         }
     }
 
-    fn record(&mut self, bytes: &[u8], evidence: &Evidence) {
+    fn record(&mut self, bytes: &[u8], evidence: &Evidence) -> Result<()> {
         self.record_digest(bytes);
+        self.hide_erased()?;
+        if self.redefined() { inline(self.build_sections())?; }
         if let Evidence::Applied { erasures, .. } = evidence {
             let cut = self.cut();
             for id in erasures { self.erases.insert(*id, cut); }
         }
+        Ok(())
+    }
+
+    /// Masks what the newest decision erased, before anything reads the head or decides on it.
+    fn hide_erased(&mut self) -> Result<()> {
+        let position = self.cut().basis.position();
+        let Some(notice) = self.state.owed_notice().filter(|notice| notice.at().0 == position) else { return Ok(()) };
+        let erased = Erased::of(notice);
+        let mut masks = LineageErasures::clone(self.head().snapshot().lineage_erasures());
+        erased.mask(&mut masks, self.id().0, position);
+        self.state.rebase(self.head().with_lineage_erasures(Arc::new(masks)))?;
+        self.erased.insert(position, erased);
+        Ok(())
     }
 
     pub(crate) fn record_digest(&mut self, bytes: &[u8]) {
@@ -255,8 +276,7 @@ impl Engine {
         let position = fold_step::successor(self.cut().basis.position()).ok_or_else(invalid)?;
         let record = TransactionRecord::decode(bytes)?;
         let receipt = self.state.apply_prefetched(&self.storage.buffers, position, record).await?.ok_or_else(invalid)?;
-        self.record(bytes, &receipt.adapter.ok_or_else(invalid)?);
-        Ok(())
+        self.record(bytes, &receipt.adapter.ok_or_else(invalid)?)
     }
 
     pub(crate) async fn restore_answers(&self, at: u64, bodies: &[Vec<u8>]) -> Result<()> {
@@ -391,18 +411,32 @@ impl Engine {
 impl Engine {
     #[cfg(test)]
     pub(crate) fn fork_at(&self, source: &HeadState, mut child: Self, root: u64) -> Result<Self> {
-        let birth = source.cut();
+        // A cut that this database inherited is one of its own too.
+        let at = source.cut();
+        let birth = TimedCut { basis: Cut::new(self.id().0, at.basis.position()), ..at };
         let digest = self.commits.get(&birth.basis.position()).ok_or_else(invalid)?.1;
         let edge = rtdb_catalog::publish::ForkEdge {
             predecessor: SpaceId::catalog(self.id()), through: rtdb_storage_encoding::coord::Lsn(root),
             frontier: Version(root), evidence: digest,
         };
         let meta = DbHead::fork_child(&self.head().meta, self.id().0, child.id().0, root, Some(birth), edge, Default::default())?;
-        let head = source.admit_lineage_erasures(self.head().snapshot().lineage_erasures())
+        let head = source.with_lineage_erasures(LineageErasures::none())
             .with_meta(meta.into()).with_applied_version(Version(root));
         child.state = TransactState::new(head, self.state.memory().clone());
+        child.commits = self.commits.range(..=birth.basis.position()).map(|(&at, &commit)| (at, commit)).collect();
         child.commits.insert(root, (child.cut().system_time, digest));
+        child.inherit_erases(self)?;
         Ok(child)
+    }
+
+    /// Masks what `ancestor` and its own ancestors erased so far.
+    #[cfg(test)]
+    pub(crate) fn inherit_erases(&mut self, ancestor: &Self) -> Result<()> {
+        let told = ancestor.head().snapshot().lineage_erasures();
+        let mut masks = LineageErasures::clone(self.head().snapshot().lineage_erasures());
+        masks.extend_inherited(told);
+        for (issuer, through) in told.applied_ledger_mark(ancestor.id().0).0 { masks.read_through(issuer, through); }
+        self.state.rebase(self.head().with_lineage_erasures(Arc::new(masks)))
     }
 
     pub(crate) fn decide(

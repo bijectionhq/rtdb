@@ -28,6 +28,8 @@ mod site;
 mod simulation;
 mod checkpoint;
 mod engine;
+mod declared;
+mod erased;
 mod local;
 mod feeds;
 mod fold_step;

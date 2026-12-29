@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{
     BaseHead, HeadExtension, live::{FrozenLive, LiveTable, IndexBatch, StagedWrite, TableWrite}, persisted::rebuild_census,
 };
@@ -19,8 +20,7 @@ use rtdb_tx::transact::TransactState;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::fold_step;
-use crate::engine::{Engine, invalid};
+use crate::{engine::{Engine, invalid}, erased::Erased, fold_step};
 
 #[derive(Serialize, Deserialize)]
 struct Table {
@@ -45,6 +45,7 @@ pub(crate) struct Image {
     batches: BTreeMap<u64, Batch>,
     commits: imbl::OrdMap<u64, (Timestamp, Digest)>,
     erases: imbl::OrdMap<[u8; 16], TimedCut>,
+    erased: imbl::OrdMap<u64, Erased>,
     answers: BTreeMap<u64, Vec<Vec<u8>>>,
 }
 
@@ -64,8 +65,12 @@ impl Image {
         let floor = db.retained_floor().0;
         let commits = db.commits.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, &commit)| (at, commit)).collect();
         let answers = db.held.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, bodies)| (at, bodies.clone())).collect();
+        let erased = db.erased.iter().filter_map(|(&at, erased)| {
+            let kept = if fold_step::retained(at, floor) { Some(erased.clone()) } else { erased.closure() };
+            kept.map(|erased| (at, erased))
+        }).collect();
         Ok(Self {
-            sequence: tip.sequence, ordinal: tip.ordinal, registers, batches, tables, commits, erases: db.erases.clone(), answers,
+            sequence: tip.sequence, ordinal: tip.ordinal, registers, batches, tables, commits, erases: db.erases.clone(), erased, answers,
         })
     }
 
@@ -89,7 +94,10 @@ impl Image {
             census.advance_moment_time(head.meta.census_fold().moment_time());
             head = head.with_census(census);
         }
-        db.state = TransactState::new(head, memory);
+        let mut masks = LineageErasures::default();
+        for (&at, erased) in &self.erased { erased.mask(&mut masks, db.id().0, at); }
+        db.state = TransactState::new(head.with_lineage_erasures(Arc::new(masks)), memory);
+        db.erased = self.erased;
         db.commits = self.commits;
         db.erases = self.erases;
         db.checkpoint_floor = db.retained_floor();
@@ -97,7 +105,7 @@ impl Image {
             db.restore_answers(at, &bodies).await?;
             db.held.insert(at, bodies);
         }
-        Ok(())
+        db.build_sections().await
     }
 }
 

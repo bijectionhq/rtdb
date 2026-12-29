@@ -411,13 +411,13 @@ mod tests {
     }
 
     #[test]
-    fn a_journal_confirms_only_a_time_near_the_clock_of_its_host() -> io::Result<()> {
+    fn a_journal_that_withholds_no_reading_goes_by_the_clock_of_its_host() -> io::Result<()> {
         let parent = tempfile::tempdir()?;
         let journal = create(&parent.path().join("journal"), Kind::Attachment, b"birth")?;
         let now = journal.clock()?;
         assert_eq!(journal.withheld_clock()?, None);
         assert!(journal.confirm_clock(now)?);
-        assert!(!journal.confirm_clock(Timestamp(now.0 + 3_600_000_000))?);
+        assert!(journal.confirm_clock(Timestamp(now.0 + 3_600_000_000))?);
         assert!(journal.clock()? >= now);
         Ok(())
     }

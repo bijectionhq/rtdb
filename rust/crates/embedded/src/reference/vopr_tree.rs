@@ -20,7 +20,7 @@ use rtdb_read::{
 };
 use rtdb_submit::submit::{EraseScope, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value};
-use rtdb_query::sections::read::AnswerWitness;
+use rtdb_query::sections::read::{AnswerWitness, ReadRefusal};
 use super::Model;
 use rtdb_fold_persisted::sections::{HistoryFloorRaised, HistoryPinReleased};
 use rtdb_storage_encoding::schema::Framed;
@@ -466,24 +466,6 @@ struct BranchOracle {
 }
 
 impl BranchOracle {
-    /// Models the resolution a member publishes before it decides a write: one cut with the same visible rows, after its
-    /// head and every ancestor erase it owes. Returns whether it owed one.
-    fn resolve_before_write(&mut self) -> bool {
-        let Some(latest) = self.pending_ancestral_erases.iter().map(|&(time, _)| time).max() else {
-            return false;
-        };
-        self.clock = latest.max(self.clock + 1);
-        for (_, mask) in std::mem::take(&mut self.pending_ancestral_erases) {
-            self.purged_ancestral_units |= mask;
-        }
-        let truth = Arc::clone(self.head_truth());
-        self.push_cut(truth);
-        if self.lifecycle_stage >= 3 {
-            self.lifecycle_stage = self.lifecycle_stage.max(4);
-        }
-        true
-    }
-
     fn head_truth(&self) -> &Arc<CutTruth> {
         &self.cuts[&self.head]
     }
@@ -676,13 +658,7 @@ impl Universe {
             let db = slot.db.fork_snapshot();
             fork_dur += start.elapsed();
 
-            let mut oracle = slot.oracle.clone();
-            // `Model::fork_snapshot()` detaches external family/retention fork leases
-            // while preserving all retained unpinned history, live pins, `closed_mask`,
-            // and `pending_ancestral_erases`.
-            oracle.linked_parent = None;
-            oracle.live_children_births.clear();
-            new_branches.push(BranchSlot { db, oracle });
+            new_branches.push(BranchSlot { db, oracle: slot.oracle.clone() });
         }
         let count = new_branches.len();
         (
@@ -914,13 +890,12 @@ impl Universe {
         db: &Model,
         specs: &[(bool, ValidSelect)],
         at: Option<u64>,
-    ) -> Result<Vec<Vec<CanonicalRow>>, ()> {
+    ) -> Result<Vec<Vec<CanonicalRow>>, ReadRefusal> {
         let queries: Vec<Query> = specs
             .iter()
             .map(|&(is_ledger, valid)| Self::build_query(is_ledger, valid))
             .collect();
-        let read = complete(db.read_with_options(&queries, at, &ScopeFilter::Database, None, AnswerWitness::Inline))
-        .map_err(|_| ())?;
+        let read = complete(db.read_with_options(&queries, at, &ScopeFilter::Database, None, AnswerWitness::Inline))?;
         let mut results = Vec::with_capacity(read.result.answers.len());
         for ans in read.result.answers {
             let Answer::Rows { rows, .. } = ans.answer else {
@@ -947,9 +922,9 @@ impl Universe {
             .cuts
             .get(&cut)
             .expect("oracle must retain cut >= floor");
-        let actual_batch = Self::read_db_batch(&slot.db, specs, at).unwrap_or_else(|_| {
+        let actual_batch = Self::read_db_batch(&slot.db, specs, at).unwrap_or_else(|error| {
             panic!(
-                "retained cut {cut} (floor={}, head={}, branch={}) unexpectedly failed read",
+                "retained cut {cut} (floor={}, head={}, branch={}) unexpectedly failed read: {error:?}",
                 slot.oracle.floor, slot.oracle.head, slot.oracle.tag
             )
         });
@@ -1036,9 +1011,10 @@ impl Universe {
         | Op::PutLedger { branch, .. }
         | Op::RetractLedger { branch, .. }
         | Op::EraseUnit { branch, .. } = op
-            && self.branches[branch].oracle.resolve_before_write()
+            && !self.branches[branch].oracle.pending_ancestral_erases.is_empty()
         {
-            self.total_purges += 1;
+            // A member resolves every ancestor erase that it owes, in a cut of its own, before it decides a write.
+            self.exec_purge_branch(branch);
         }
 
         match op {
@@ -1804,6 +1780,7 @@ impl Universe {
             let source = &parent_db.1[&cut];
             let mut child_db = Model::create(child_id, [8; 32]);
             child_db.0 = parent_db.0.fork_at(source, child_db.0, child_head).unwrap();
+            child_db.1.insert(cut, source.clone());
             child_db.remember();
             assert_eq!(child_db.0.head().meta.inherited_through(), Version(cut));
             assert_eq!(child_db.cut().basis.position(), child_head);
@@ -2016,6 +1993,7 @@ impl Universe {
                 None
             };
             slot.oracle.push_cut(truth);
+            assert_eq!(slot.db.cut().basis.position(), slot.oracle.head, "an erase takes a position");
             for key in &ledger_entities_with_unit {
                 let mut meta = slot.oracle.entity_meta.get(key).cloned().unwrap_or_default();
                 meta.erased_units_on_entity |= 1u16 << unit;
@@ -2032,11 +2010,10 @@ impl Universe {
 
         self.total_erases += 1;
 
-        let masks = self.branches[branch].db.0.head().snapshot().lineage_erasures().clone();
+        let ancestor = self.branches[branch].db.0.clone();
         for &c in &live_descendants {
             let child = &mut self.branches[c].db;
-            let head = child.0.head().admit_lineage_erasures(&masks);
-            child.0.state.rebase(head).unwrap();
+            child.0.inherit_erases(&ancestor).unwrap();
             child.remember();
             let co = &mut self.branches[c].oracle;
             co.closed_mask |= 1u16 << unit;
@@ -2058,7 +2035,7 @@ impl Universe {
         let issuer = &self.branches[branch].db.0;
         assert!(issuer.erase_pending(&erase_id).unwrap());
         let closed = rtdb_history::replication::observation::unit_id(UNITS[unit as usize]);
-        assert!(masks.closes_in_memory(&closed));
+        assert!(ancestor.head().snapshot().lineage_erasures().closes_in_memory(&closed));
         for &child in &live_descendants {
             assert!(self.branches[child].db.0.head().snapshot().lineage_erasures().closes_in_memory(&closed));
         }
@@ -2128,7 +2105,6 @@ impl Universe {
             .iter()
             .any(|&(t, _)| t <= observed);
         if had_due {
-            let parent = slot.db.0.head().meta.ancestors().first().map(|link| link.database_id);
             let masks = slot.db.0.head().snapshot().lineage_erasures();
             let last = masks.closed_units().count();
             assert!(last > 0);
@@ -2138,7 +2114,8 @@ impl Universe {
             };
             let census = slot.db.0.head().census_for_lineage_masks(cut.system_time, masks).unwrap();
             let meta = slot.db.0.head().meta.advance(cut).unwrap();
-            let sources = parent.into_iter().filter_map(|id| masks.ancestor_read_through_entry(id).map(|at| (id, at))).collect::<Vec<_>>();
+            let sources = slot.db.0.head().meta.ancestors().iter().map(|ancestor| ancestor.database_id)
+                .filter_map(|id| masks.ancestor_read_through_entry(id).map(|at| (id, at))).collect::<Vec<_>>();
             let head = slot.db.0.head().clone().with_meta(meta.into()).with_folded_lineage_mask(Version(next), &sources, census);
             slot.db.install(head, cut);
             let mut purged_mask = 0u16;

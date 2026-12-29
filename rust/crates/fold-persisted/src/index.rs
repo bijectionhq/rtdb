@@ -988,6 +988,26 @@ pub async fn visit_sections(
     Ok(())
 }
 
+/// `head` with a complete section of `key` in every live segment that a read at `cut` asks and that lacks one. Each is derived
+/// from the rows of its segment, as a read's repair derives it.
+pub async fn build_live_sections(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, key: &SectionKey, cut: u64, repair: Repair<'_>,
+) -> Result<crate::HeadState> {
+    let snapshot = head.snapshot();
+    let mut built = Vec::new();
+    for source in snapshot.live().sections_at(key, cut) {
+        built.push(match source {
+            LiveSectionRead::Held(_) => None,
+            missing => {
+                let whole = KeyRanges::from(&(Vec::new(), Vec::new()));
+                let section = live_section(snapshot, storage, key, &whole, repair, missing).await?;
+                Some(HeadSection::default().applied(section.entries()))
+            }
+        });
+    }
+    Ok(head.clone().with_snapshot(snapshot.with_live_sections(key, cut, built)?))
+}
+
 async fn live_section(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, ranges: &KeyRanges, repair: Repair<'_>, source: LiveSectionRead<'_>,
 ) -> Result<Section> {

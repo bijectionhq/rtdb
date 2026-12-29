@@ -123,6 +123,8 @@ pub(crate) struct Local {
     limit: usize,
     /// The due entries that alone fitted no record or no memory since the sweep last started over. It goes on behind the last one.
     passed_expiries: BTreeSet<ExpiryDeadline>,
+    /// A definition can have staged indexes that this has not asked to activate.
+    declared: bool,
     answering: Arc<()>,
     stopped: bool,
 }
@@ -137,7 +139,7 @@ impl Local {
     }
 
     fn new(db: Engine, ports: rtdb_effects::Effects, log: Box<dyn DecisionLog>, limit: usize) -> Self {
-        Self { db, log, ports, limit, passed_expiries: BTreeSet::new(), answering: Arc::default(), stopped: false }
+        Self { db, log, ports, limit, passed_expiries: BTreeSet::new(), declared: true, answering: Arc::default(), stopped: false }
     }
 
     pub fn from_log(log: impl ReplayLog, id: [u8; 16], key: Digest, limit: usize, ports: &rtdb_effects::Effects) -> io::Result<Self> {
@@ -291,6 +293,27 @@ impl Local {
     pub fn submit(
         &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<WitnessedSubmission, SubmitError> {
+        let decided = self.decide(request, principal, scope, now)?;
+        self.activate_indexes(now);
+        match self.guard() {
+            Ok(_) => Ok(decided),
+            Err(delivery) => Err(SubmitError::Withheld { held: decided.held, delivery, interrupted: None }),
+        }
+    }
+
+    /// Activates the indexes that a definition declared, whose sections are built already. The decision before it stands
+    /// whatever becomes of this, and an index without an activation stays staged until the next definition or opening.
+    fn activate_indexes(&mut self, now: Timestamp) {
+        if !std::mem::take(&mut self.declared) { return; }
+        for request in inline(self.db.activations()).unwrap_or_default() {
+            if self.stopped { return; }
+            let _ = self.decide(&request, SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), now);
+        }
+    }
+
+    fn decide(
+        &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
+    ) -> Result<WitnessedSubmission, SubmitError> {
         let prepared = inline(self.db.prepare(request, principal, scope, now)).map_err(SubmitError::Rejected)?;
         let (outcome, held) = match prepared {
             Prepared::Answer(evidence) => (evidence, None),
@@ -299,11 +322,12 @@ impl Local {
                     Mutation::Delete { .. } | Mutation::Erase(_) | Mutation::SweepExpired(_) | Mutation::DropTable { .. }
                 ));
                 let reducing = limits_step::removal_only(request.ops.len(), all_remove);
+                let redefined = next.redefined();
                 let tip = self.publish(Entry::Transaction(bytes), *next, reducing)?;
+                self.declared |= redefined;
                 (evidence, Some(tip))
             }
         };
-        self.guard().map_err(|delivery| SubmitError::Withheld { held, delivery, interrupted: None })?;
         Ok(WitnessedSubmission { outcome: Ok(outcome), held })
     }
 

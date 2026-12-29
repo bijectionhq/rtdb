@@ -804,6 +804,18 @@ impl Snapshot {
         Ok(())
     }
 
+    /// This snapshot with `built` as the live sections of `key` ([`LiveIndex::with_sections`]).
+    pub(crate) fn with_live_sections(
+        &self, key: &rtdb_index::section::SectionKey, cut: u64, built: Vec<Option<rtdb_index::section::HeadSection>>,
+    ) -> Result<Self> {
+        let mut next = self.clone();
+        next.mutate_visible(|visible| {
+            visible.durable = Arc::new(visible.durable.with_sections(key, cut, built));
+            Ok(())
+        })?;
+        Ok(next)
+    }
+
     /// This snapshot with a contiguous group of committed transactions applied to its durable live index in one step.
     pub fn with_applied_group(&self, writes: &[&StagedWrite]) -> Result<Self> {
         let Some(last) = writes.last() else { return Ok(self.clone()) };

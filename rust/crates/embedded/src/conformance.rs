@@ -1,15 +1,16 @@
 use crate::directory::Directory as EmbeddedDirectory;
 use rtdb_conformance::{run, vectors};
-use crate::{engine::Engine, local::Local};
+use crate::{engine::{Engine, inline}, local::Local};
 use rtdb_adapter_feeds::{feeds::{capture_indexed_interest, read_sealed_registry_window}, read_files::DatabaseFiles};
 use crate::decision_log::OpenLog;
 use rtdb_fold_persisted::sections::HistoryFloorRaised;
 use rtdb_storage_encoding::schema::Framed;
 use rtdb_schema::errors::{INVALID_PREDICATE, UNKNOWN_TABLE};
+use rtdb_value::errors::ROW_PAGE_UNBOUNDED;
 use rtdb_client_api::{
     DatabaseId, RetryIdentity, Version, changes::{ChangeCursor, ChangeLimits, Changes},
     interest::{IndexedSelection, Selection}, query::Query, scope::{DecisionScope, ScopeFilter},
-    submit::Evidence,
+    submit::{Evidence, SWEEP_PRINCIPAL},
 };
 use rtdb_value::timestamp::Timestamp;
 
@@ -117,7 +118,14 @@ impl CoreRunner {
         let evidence = if let Some(local) = &mut writer {
             local.submit(&request, PRINCIPAL, &visibility, batch.at)?.outcome
         } else {
-            Ok(db.decide(&request, PRINCIPAL, &visibility, batch.at)?)
+            let evidence = db.decide(&request, PRINCIPAL, &visibility, batch.at)?;
+            if database == Database::Parent { self.heads.insert(db.cut().basis.position(), db.head().clone()); }
+            if db.redefined() {
+                for activation in inline(db.activations())? {
+                    db.decide(&activation, SWEEP_PRINCIPAL, &visibility, batch.at)?;
+                }
+            }
+            Ok(evidence)
         };
         if let (Some(dir), Some(writer)) = (&self.directory, writer) {
             dir.recover(writer, db)?;
@@ -126,9 +134,7 @@ impl CoreRunner {
             self.heads.insert(self.parent.cut().basis.position(), self.parent.head().clone());
         }
         if database == Database::Parent && let Some(child) = &mut self.fork {
-            let masks = self.parent.head().snapshot().lineage_erasures();
-            let masked = child.head().admit_lineage_erasures(masks);
-            child.state.rebase(masked)?;
+            child.inherit_erases(&self.parent)?;
         }
         Ok(
             match evidence {
@@ -241,9 +247,9 @@ impl Runner for CoreRunner {
         let read = match read {
             Ok(read) => read,
             Err(error) => {
-                let answer = if error.reason.is(&UNKNOWN_TABLE.kind) {
+                let answer = if error.reason.code == UNKNOWN_TABLE {
                     ReadAnswer::UnknownTable
-                } else if error.reason.is(&INVALID_PREDICATE.kind) {
+                } else if error.reason.code == INVALID_PREDICATE || error.reason.code == ROW_PAGE_UNBOUNDED {
                     ReadAnswer::InvalidQuery
                 } else {
                     return Err(error.into());
@@ -348,7 +354,7 @@ impl Runner for CoreRunner {
         let ReadAnswer::Described(description) = read.answer else {
             return Err("expected Describe".into());
         };
-        if !matches!(description.staged.as_slice(), [stage] if stage.coverage.complete()) {
+        if !description.staged.iter().all(|stage| stage.coverage.complete()) {
             return Err(format!(
                 "expected complete coverage, received {:?}",
                 description.staged
@@ -381,11 +387,11 @@ impl Runner for CoreRunner {
             result
         } else {
             let db = &mut self.parent;
-            let position = db.retained_floor().max(Version(through));
-            let floor = db.stamp(position).await?;
-            let section = Framed::encode(&HistoryFloorRaised { position, time: floor.system_time.0 })?;
+            let birth = self.fork.as_ref().and_then(|fork| fork.head().meta.birth_edge()).map(|edge| edge.frontier.0);
+            let raised = db.plan_floor(Version(through), birth)?;
+            let section = Framed::encode(&HistoryFloorRaised { position: raised.floor.basis.version(), time: raised.floor.system_time.0 })?;
             db.state.fold_control(|meta| meta.fold_control(&section, meta.head().basis.position()))?;
-            rtdb_history::history_pin::RaisedFloor { floor, clamp: None }
+            raised
         };
         Ok(raised.into())
     }

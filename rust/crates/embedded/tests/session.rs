@@ -15,7 +15,7 @@ use rtdb_client_api::{
 };
 use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value};
 use rtdb_read::{
-    read::{arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM},
+    read::{AdapterRow, arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
 use rtdb_submit::submit::{EraseScope, Mutation, Refusal, Term};
@@ -179,9 +179,9 @@ fn the_views_of_a_table_follow_each_commit_and_outlive_the_process() {
     let texts = |told: &[(&str, u64)]| {
         ViewContent::Distinct(told.iter().map(|&(told, rows)| DistinctValue { values: vec![text(told)], rows }).collect())
     };
-    let largest = |content| {
+    let largest = |content: ViewContent<AdapterRow>| {
         let ViewContent::Top(rows) = content else { panic!("a top") };
-        rows.into_iter().map(|(row, _)| row.id[0]).collect::<Vec<_>>()
+        rows.into_iter().map(|(row, _)| row.key.suffix[0]).collect::<Vec<_>>()
     };
 
     let (parent, session) = open();

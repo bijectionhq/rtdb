@@ -301,6 +301,25 @@ impl LiveIndex {
         })
     }
 
+    /// This index with each given section as the complete one of its segment. `built` has one place for each segment that
+    /// [`Self::sections_at`] shows at `cut`, in its order.
+    pub(crate) fn with_sections(
+        &self, key: &rtdb_index::section::SectionKey, cut: u64, built: Vec<Option<crate::index::HeadSection>>,
+    ) -> Self {
+        let mut next = self.clone();
+        let mut built = built.into_iter();
+        let place = |segment: &mut LiveSegment| {
+            let first = segment.positions().map(|(first, _)| first);
+            if !section_mark::asked(first, segment.mark(key), key.generation, cut) { return; }
+            if segment.complete_section(key).is_none() && !segment.tables.contains_key(&key.table) { return; }
+            if let Some(entries) = built.next().flatten() {
+                segment.sections.insert(key.clone(), LiveSection { entries, complete: true });
+            }
+        };
+        next.sealed.iter_mut().chain(std::iter::once(&mut next.active)).for_each(place);
+        next
+    }
+
     /// How many live segments the cut at log position `cut` reads carry the head section of `key`'s index, and how many
     /// lack it: a segment counts when it holds rows of the index's table, begins at or below `cut` and wrote rows of the table at or above
     /// the index's generation (an older one holds none of its entries). Unflushed rows are evidence only through a
