@@ -877,7 +877,11 @@ impl InstantSeriesManifest {
         purpose: rtdb_read::read::series::Purpose,
     ) -> Result<rtdb_read::read::series::Selection> {
         let at = self.check_retained_version(at)?;
-        let zones = ZoneMapQuery::unrestricted();
+        let zones = if access.is_allowed() {
+            ZoneMapQuery::unrestricted()
+        } else {
+            ZoneMapQuery::unrestricted().with_labels(rtdb_format::zone_map::ScopeDomain::Any, std::iter::empty())
+        };
         use rtdb_read::read::series;
         let table = query.predicate.table.table_ref();
         series::select_with(self, query, |(place, id)| {

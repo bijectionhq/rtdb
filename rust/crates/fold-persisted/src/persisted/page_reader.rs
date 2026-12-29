@@ -3346,7 +3346,11 @@ pub(in crate::persisted) mod zone_map_tests {
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(vec![id])), ("sum".into(), sum)])),
             recency: None,
         };
-        let batch = build_event_batch(&[event(1, Value::Null), event(2, Value::I64(NEXT))], None, None).unwrap();
+        let fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("sum".into(), rtdb_storage_encoding::logical::LogicalType::Maybe(Box::new(Value::I64(0).logical_type()))),
+        ]);
+        let batch = build_event_batch(&[event(1, Value::Null), event(2, Value::I64(NEXT))], Some(fields), None).unwrap();
         let clear = write_file(&batch.schema(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let slots = [0, NEXT].map(i64::to_le_bytes).concat();
         let slot = clear.windows(slots.len()).position(|window| window == slots).unwrap();

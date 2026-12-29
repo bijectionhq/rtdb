@@ -1386,10 +1386,11 @@ mod tests {
         for end in 1..only_cut.len() {
             assert!(CatalogHead::try_decode(&only_cut[..end]).is_err());
         }
+        assert_eq!(CatalogHead::try_decode(&[18, 2, 8, 7])?.pending_flush_cut(),
+            Some(FlushCut::Own { through_tx: Version(7) }));
         for malformed in [
             &[18, 0][..],
             &[18, 2, 16, 7],
-            &[18, 2, 8, 7],
             &[18, 130, 0, 24, 7],
             &[18, 3, 24, 135, 0],
             &[18, 4, 24, 7, 24, 9],

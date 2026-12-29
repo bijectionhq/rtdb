@@ -719,7 +719,9 @@ mod tests {
         let (both, _) = replica.close_at(Version(3), &[KeyId::of(&[2; 8])].into())?;
         assert_eq!(displaced(&both, None)?, super::Displaced::Nothing);
         assert_eq!(InstantSeriesManifest::decode_standalone(&replica.encode_standalone()?)?, replica);
-        assert_eq!(InstantSeriesManifest { erased: Default::default(), ..replica.clone() }, before.rewrite_excluding(&closed)?);
+        let mut unmarked = InstantSeriesManifest { erased: Default::default(), ..replica.clone() };
+        unmarked.recount_catalog();
+        assert_eq!(unmarked, before.rewrite_excluding(&closed)?);
         // A second pass over the clean image finds nothing, and a closure that reaches no sample marks no table.
         assert_eq!(replica.close_at(Version(4), &closed)?, (replica.clone(), Default::default()));
         assert_eq!(marked(&before.close_at(Version(3), &[KeyId::of(&[77; 8])].into())?.0), None);

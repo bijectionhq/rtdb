@@ -46,8 +46,14 @@ fn database_id() -> SpaceId { SpaceId([3; 32]) }
 fn table() -> TableRef { TableRef::new("public", "docs") }
 /// The registry the database's allocator would hold once transactions had written each table these tests name.
 fn registry() -> TableCatalog {
-    TableCatalog::default().with_entries_for(["docs", "other", "archive", "still_live", "secret_table", "later"]
-        .map(|name| TableRef::new("public", name))).unwrap()
+    TableCatalog::default()
+        .with_entries_for(
+            ["docs", "other", "archive", "still_live", "secret_table", "later"]
+                .map(|name| TableRef::new("public", name))
+                .into_iter()
+                .chain([TableRef::new("app", "docs")]),
+        )
+        .unwrap()
 }
 fn oid(table: &TableRef) -> u32 { registry().entry(table).unwrap().oid }
 fn output(seq: u64) -> ObjectRef {
@@ -551,7 +557,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     let inventory = crate::catalog::roots::base_inventory();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
         PageCache::new(MemoryBudget::new(4 << 20)));
-    let name = TableName::new("public", "docs").unwrap();
+    let name = TableName::new("app", "docs").unwrap();
     let put = |at_micros, value| Edit {
         table: name.clone(), place: vec![1], series_id: vec![2], key_payload: vec![3], label: vec![4],
         op: Op::Put(Sample {
@@ -567,7 +573,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     let head = head.admit_schemas(admission, &inventory)?
         .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(1) })?
         .apply_instant_series_delta(&InstantSeriesDelta {
-            version: Version(1), registrations: vec![table()],
+            version: Version(1), registrations: vec![name.table_ref()],
             edits: vec![put(-10, first_value.clone()), put(9, vec![8; 100])],
         })?;
     let image = empty.step(Version(1), &CatalogEvent::Advance).unwrap()
@@ -2749,7 +2755,7 @@ async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> 
     let inventory = crate::catalog::roots::base_inventory();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
         PageCache::new(MemoryBudget::new(0)));
-    let name = TableName::new("public", "docs").unwrap();
+    let name = TableName::new("app", "docs").unwrap();
     let put = |id, value| Edit {
         table: name.clone(), place: vec![1], series_id: vec![id], key_payload: vec![3], label: vec![4],
         op: Op::Put(Sample {
@@ -2765,7 +2771,7 @@ async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> 
     const N: u8 = 128;
     let live = genesis.admit_schemas(admission, &inventory)?.advance(cut(1))?
         .apply_instant_series_delta(&InstantSeriesDelta {
-            version: Version(1), registrations: vec![table()], edits: (1..=N).map(|id| put(id, vec![id; 8])).collect(),
+            version: Version(1), registrations: vec![name.table_ref()], edits: (1..=N).map(|id| put(id, vec![id; 8])).collect(),
         })?;
     let first = empty.step(Version(1), &CatalogEvent::Advance).unwrap()
         .with_head_image_with(&live, &crate::BaseHead, &inventory)?;
@@ -2850,7 +2856,7 @@ async fn retiring_feed_and_erasing_shared_slots_releases_only_the_last_reference
     let inventory = crate::catalog::roots::base_inventory();
     let mut base = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
         PageCache::new(MemoryBudget::new(0)));
-    let name = TableName::new("public", "docs").unwrap();
+    let name = TableName::new("app", "docs").unwrap();
     let put = |id, byte| Edit {
         table: name.clone(), place: vec![1], series_id: vec![id], key_payload: vec![3], label: vec![4],
         op: Op::Put(Sample {
@@ -2869,7 +2875,7 @@ async fn retiring_feed_and_erasing_shared_slots_releases_only_the_last_reference
         head = head.advance(TimedCut { basis: Cut::new([1; 16], position), system_time: Timestamp(position as i64) })?;
         let mut series = head.instant_series().clone();
         if position == 1 {
-            series.apply_delta(&InstantSeriesDelta { version: at, registrations: vec![table()],
+            series.apply_delta(&InstantSeriesDelta { version: at, registrations: vec![name.table_ref()],
                 edits: vec![put(1, 8), put(1, 9), put(2, 9)] })?;
         } else if position == 2 {
             series.apply_delta(&InstantSeriesDelta { version: at, registrations: vec![], edits: vec![put(3, 10)] })?;
@@ -2877,7 +2883,7 @@ async fn retiring_feed_and_erasing_shared_slots_releases_only_the_last_reference
             assert!(series.check_retained_version(Version(1)).is_err());
         } else {
             series = series.close_at(at, &[KeyId::of(&[(position - 2) as u8; 8])].into())?.0;
-            assert_eq!(series.erased_at(&table()), Some(at));
+            assert_eq!(series.erased_at(&name.table_ref()), Some(at));
         }
         let charge = series.catalog_bytes();
         series.require_room(&[put(3, 10)], charge)?;
@@ -2915,10 +2921,11 @@ fn log_and_transaction_series_folds_share_times_and_radix_root() -> Result<()> {
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
     let inventory = crate::catalog::roots::base_inventory();
+    let name = TableName::new("app", "docs").unwrap();
     let delta = InstantSeriesDelta {
-        version: Version(1), registrations: vec![table()],
+        version: Version(1), registrations: vec![name.table_ref()],
         edits: vec![Edit {
-            table: TableName::new("public", "docs").unwrap(), place: vec![1], series_id: vec![2],
+            table: name, place: vec![1], series_id: vec![2],
             key_payload: vec![], label: vec![1], op: Op::Point(10),
         }],
     };
@@ -2953,12 +2960,13 @@ async fn cold_series_open_keeps_one_catalog_charge_across_inline_and_overflow_re
     let admission = genesis.admitted_schemas().lazy_admissions_for(&inventory, |name| {
         name == InstantSeriesDelta::NAME || name == InstantSeriesManifest::NAME
     })?.unwrap();
+    let name = TableName::new("app", "docs").unwrap();
     let head = genesis.admit_schemas(admission, &inventory)?
         .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(1) })?
         .apply_instant_series_delta(&InstantSeriesDelta {
-            version: Version(1), registrations: vec![table()],
+            version: Version(1), registrations: vec![name.table_ref()],
             edits: (0..12).map(|i| Edit {
-                table: TableName::new("public", "docs").unwrap(), place: vec![1], series_id: vec![2],
+                table: name.clone(), place: vec![1], series_id: vec![2],
                 key_payload: vec![3; if i % 2 == 0 { 128 << 10 } else { 600 << 10 }],
                 label: vec![4], op: Op::Point(i),
             }).collect(),
@@ -3003,8 +3011,9 @@ async fn cold_series_open_settles_disjoint_retractions_to_the_reserved_head_pric
     let admission = genesis.admitted_schemas().lazy_admissions_for(&inventory, |name| {
         name == InstantSeriesDelta::NAME || name == InstantSeriesManifest::NAME
     })?.unwrap();
+    let name = TableName::new("app", "docs").unwrap();
     let edit = |op| Edit {
-        table: TableName::new("public", "docs").unwrap(), place: vec![1], series_id: vec![2],
+        table: name.clone(), place: vec![1], series_id: vec![2],
         key_payload: vec![3], label: vec![4], op,
     };
     let put = |at_micros| edit(Op::Put(Sample {
@@ -3015,7 +3024,7 @@ async fn cold_series_open_settles_disjoint_retractions_to_the_reserved_head_pric
     for (at, edits) in [(1, vec![put(10), put(20)]), (2, vec![edit(Op::Point(10))]), (3, vec![edit(Op::Point(20))])] {
         head = head.advance(TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(at as i64) })?
             .apply_instant_series_delta(&InstantSeriesDelta {
-                version: Version(at), registrations: if at == 1 { vec![table()] } else { vec![] }, edits,
+                version: Version(at), registrations: if at == 1 { vec![name.table_ref()] } else { vec![] }, edits,
             })?;
     }
     let image = empty.step(Version(3), &CatalogEvent::Advance).unwrap()
@@ -3048,8 +3057,8 @@ async fn cold_open_enforces_head_memory_before_decompressing_series_blocks() -> 
     let inventory = crate::catalog::roots::base_inventory();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
         PageCache::new(MemoryBudget::new(4 << 20)));
-    let name = TableName::new("public", "docs").unwrap();
-    let label = vec![b'a'; 2048];
+    let name = TableName::new("app", "docs").unwrap();
+    let label = vec![b'a'; 1024];
     let put = |at_micros, label: Vec<u8>| Edit {
         table: name.clone(), place: vec![1], series_id: vec![2], key_payload: vec![3], label: label.clone(),
         op: Op::Put(Sample {
@@ -3064,12 +3073,12 @@ async fn cold_open_enforces_head_memory_before_decompressing_series_blocks() -> 
     let mut head = genesis.admit_schemas(admission, &inventory)?
         .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(1) })?
         .apply_instant_series_delta(&InstantSeriesDelta {
-            version: Version(1), registrations: vec![table()],
-            edits: (0..256).map(|i| put(i, label.clone())).collect(),
+            version: Version(1), registrations: vec![name.table_ref()],
+            edits: (0..512).map(|i| put(i, label.clone())).collect(),
         })?
         .advance(TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(2) })?
         .apply_instant_series_delta(&InstantSeriesDelta {
-            version: Version(2), registrations: vec![], edits: vec![put(256, vec![1])],
+            version: Version(2), registrations: vec![], edits: vec![put(512, vec![1])],
         })?;
     let mut series = head.instant_series().clone();
     series.compact_through(Version(2))?;
@@ -3113,7 +3122,7 @@ async fn live_writer_checkpoints_retain_compacted_series_floor_and_stay_incremen
     let media = rtdb_unit_store::memory::MemoryUnits::new();
     let store = Arc::clone(media.writer());
     let inventory = crate::catalog::roots::base_inventory();
-    let name = TableName::new("public", "docs").unwrap();
+    let name = TableName::new("app", "docs").unwrap();
     let put = |id: u8, at_micros: i64| Edit {
         table: name.clone(), place: vec![1], series_id: vec![id], key_payload: vec![3], label: vec![4],
         op: Op::Put(Sample {
@@ -3130,7 +3139,7 @@ async fn live_writer_checkpoints_retain_compacted_series_floor_and_stay_incremen
     let meta = genesis.admit_schemas(admission, &inventory)?
         .advance(cut(1, 10))?
         .apply_instant_series_delta(&InstantSeriesDelta {
-            version: Version(1), registrations: vec![table()],
+            version: Version(1), registrations: vec![name.table_ref()],
             edits: (1..=N).map(|id| put(id, 10)).collect(),
         })?;
     let mut head = crate::HeadState::empty(
@@ -3157,7 +3166,12 @@ async fn live_writer_checkpoints_retain_compacted_series_floor_and_stay_incremen
             .with_head_image_with(&head.meta, &crate::BaseHead, &inventory)?;
         let after = image.root.series_catalog.pages().collect::<BTreeSet<_>>();
         let rewritten = after.difference(&before).count();
-        assert!(rewritten > 0 && rewritten <= 10 * N.ilog2() as usize, "rewrote {rewritten} of {} pages", before.len());
+        // Version 2 retires all N feed edits of the initial batch at version 1; later checkpoints retire one edit and rewrite O(log N).
+        if version >= 3 {
+            assert!(rewritten > 0 && rewritten <= 10 * N.ilog2() as usize, "rewrote {rewritten} of {} pages", before.len());
+        } else {
+            assert!(rewritten > 0 && rewritten < before.len(), "rewrote {rewritten} of {} pages", before.len());
+        }
         head = head.with_checkpoint_image(&image.stored_series()?, Timestamp(time), std::time::Duration::ZERO, None);
         assert_eq!(head.meta.instant_series().retained_floor(), Version(version));
         assert!(!head.meta.instant_series().needs_compact_below(head.catalog().fold().read_floor()));

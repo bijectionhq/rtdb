@@ -169,6 +169,12 @@ impl RegisteredRetainedRoot {
 
     pub fn bind(&self, image: &ColdImage) -> Result<RootRef> {
         image.require_owner(self.database)?;
+        if let Selection::Object(expected) = self.selection {
+            let cut = image.basis.own().ok_or_else(unregistered)?;
+            if cut.digest != expected {
+                return Err(unregistered());
+            }
+        }
         if let ColdRoot::Root(root) = image.decode()?
             && stands_as((root.root_publish.through.0, root.root_publish.root), root.through.0, (self.through.0, self.digest))
         {

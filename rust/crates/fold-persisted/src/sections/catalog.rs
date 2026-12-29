@@ -296,6 +296,12 @@ mod tests {
                 let mut changed = wire.clone();
                 for tag in 0..=u8::MAX {
                     if tag == wire[index] { continue; }
+                    // A single-field Own (tag 8) and a single-field Boundary without through_tx (tag 24) share wire width.
+                    if index == 0 && (through_tx.is_some() != boundary_end.is_some())
+                        && ((wire[0] == 8 && tag == 24) || (wire[0] == 24 && tag == 8))
+                    {
+                        continue;
+                    }
                     changed[index] = tag;
                     assert!(FlushCut::try_decode(&changed).is_err(), "replaced byte {index} with {tag}");
                 }
