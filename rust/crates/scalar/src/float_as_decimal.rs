@@ -38,6 +38,7 @@ pub open spec fn decimal_float_order(unscaled: int, places: int, bits: u64) -> O
 }
 
 /// `5^exponent`.
+#[verifier::opaque]
 pub open spec fn five_to(exponent: nat) -> int
     decreases exponent,
 {
@@ -50,6 +51,7 @@ pub proof fn halves_are_decimals(k: nat)
         ten_to(k) == five_to(k) * float_bits::scale(k),
     decreases k,
 {
+    reveal(five_to);
     if k > 0 {
         halves_are_decimals((k - 1) as nat);
         let (five, two) = (five_to((k - 1) as nat), float_bits::scale((k - 1) as nat) as int);

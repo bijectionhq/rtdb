@@ -89,6 +89,7 @@ pub open spec fn all_digits(digits: Seq<u8>) -> bool {
 
 /// The value of ASCII decimal digits, most significant first. Lean `RTDB.Query.Relational.numeralValue` (link area
 /// `decimal_order`).
+#[verifier::opaque]
 // lean-link: decimal_order = RTDB.Query.Relational.numeralValue
 pub open spec fn numeral_value(digits: Seq<u8>) -> int
     decreases digits.len(),
@@ -127,6 +128,7 @@ pub open spec fn padded(digits: Seq<u8>, length: nat) -> Seq<u8> {
 }
 
 /// The lexicographic order of two digit strings, read from the most significant digit.
+#[verifier::opaque]
 pub open spec fn digit_order(left: Seq<u8>, right: Seq<u8>) -> Order
     decreases left.len(),
 {
@@ -186,9 +188,11 @@ pub proof fn numeral_bounds(digits: Seq<u8>)
     requires all_digits(digits),
     ensures
         0 <= numeral_value(digits) < ten_to(digits.len()),
+        digits.len() == 0 ==> numeral_value(digits) == 0,
         digits.len() > 0 && digits[0] != 48u8 ==> ten_to((digits.len() - 1) as nat) <= numeral_value(digits),
     decreases digits.len(),
 {
+    reveal(numeral_value);
     if digits.len() == 0 {
         assert(ten_to(0) == 1);
     } else {
@@ -216,6 +220,7 @@ pub proof fn zeros_value(count: nat)
     ensures numeral_value(zeros(count)) == 0,
     decreases count,
 {
+    reveal(numeral_value);
     if count > 0 {
         let z = zeros(count);
         assert(z.drop_first() =~= zeros((count - 1) as nat));
@@ -230,6 +235,7 @@ pub proof fn padded_value(digits: Seq<u8>, count: nat)
     ensures numeral_value(digits + zeros(count)) == numeral_value(digits) * ten_to(count),
     decreases digits.len(),
 {
+    reveal(numeral_value);
     let z = zeros(count);
     if digits.len() == 0 {
         assert(digits + z =~= z);
@@ -272,6 +278,8 @@ pub proof fn digit_order_value(left: Seq<u8>, right: Seq<u8>)
     ensures by_value(numeral_value(left), numeral_value(right)) == digit_order(left, right),
     decreases left.len(),
 {
+    reveal(digit_order);
+    reveal(numeral_value);
     if left.len() > 0 {
         let lr = left.drop_first();
         let rr = right.drop_first();
@@ -646,6 +654,7 @@ fn read_numeral(text: &[u8]) -> Option<(bool, usize)> {
     while first < text.len() && text[first] == 48 {
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(numeral_value);
             let digits = text@.subrange(first as int, text.len() as int);
             assert(digits[0] == 48u8);
             assert(digits.drop_first() =~= text@.subrange(first + 1, text.len() as int));
@@ -741,6 +750,7 @@ fn magnitudes(left: &[u8], left_first: usize, left_scale: i64, right: &[u8], rig
         let r: u8 = if at < right_length { right[right_first + at] } else { 48 };
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(digit_order);
             let px = padded(x, length as nat);
             let py = padded(y, length as nat);
             let lt = px.subrange(at as int, length as int);
@@ -767,6 +777,8 @@ fn magnitudes(left: &[u8], left_first: usize, left_scale: i64, right: &[u8], rig
         }
         at += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(digit_order); }
     Order::Equal
 }
 
