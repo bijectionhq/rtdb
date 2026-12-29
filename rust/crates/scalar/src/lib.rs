@@ -1,5 +1,5 @@
 //! Pure scalar and byte-order primitives: the total order of numbers and floats, ordered bytes and keys, exact decimals,
-//! and their text. The crate depends on nothing, and knows no value, error, identity or protocol of RTDB.
+//! timestamps and their text. Only timestamp serialization needs the optional Serde feature.
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![allow(unexpected_cfgs)]
 #![forbid(unsafe_code)]
@@ -76,6 +76,12 @@ pub mod scalar_order;
 pub mod sum_total;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod tens;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod timestamp;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod timestamp_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod lawful_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod truth;
 pub mod utf8;

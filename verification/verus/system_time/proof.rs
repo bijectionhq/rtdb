@@ -29,7 +29,7 @@ extern crate self as rtdb_tx;
 extern crate self as rtdb_log;
 use production as system_time;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 
 #[path = "../../../rust/crates/tx/src/model/granted.rs"]

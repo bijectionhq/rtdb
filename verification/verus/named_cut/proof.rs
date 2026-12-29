@@ -8,7 +8,7 @@ pub mod record_field;
 #[path = "../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]

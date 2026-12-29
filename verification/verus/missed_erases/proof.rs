@@ -17,7 +17,7 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
@@ -35,9 +35,9 @@ pub mod id { pub use crate::{iid::Iid, table::TableRef}; }
 pub mod iid_order;
 #[path = "../../../rust/crates/storage-encoding/src/key_id/stored.rs"]
 pub mod key_id;
-#[path = "../../../rust/crates/value/src/lawful_keys.rs"]
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
 pub mod lawful_keys;
-#[path = "../../../rust/crates/value/src/timestamp_order.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp_order.rs"]
 pub mod timestamp_order;
 #[path = "../../../rust/crates/storage-encoding/src/keyed.rs"]
 pub mod keyed;

@@ -7161,7 +7161,7 @@ rust/crates/value/src/codec.rs	embedded_record	verus	keep	r-w1-core	Which byte n
 rust/crates/value/src/codec/codec_step.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
 rust/crates/value/src/framing.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
 rust/crates/value/src/record_field.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
-rust/crates/value/src/timestamp.rs	cut_line	verus	keep	r-w1-core	Timestamp of the production timed cut.	design	active
+rust/crates/scalar/src/timestamp.rs	cut_line	verus	keep	r-w1-core	Timestamp of the production timed cut.	design	active
 rust/crates/storage-encoding/src/coord/cut.rs	cut_line	verus	keep	r-w1-core	Production database identity and cut carrying the version.	design	active
 rust/crates/storage-encoding/src/coord/basis.rs	cut_line	verus	keep	r-w1-core	Typed log identities, database basis bytes and order within one log.	design	active
 rust/crates/scalar/src/big_endian.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: big-endian words of fixed width	inferred	active
@@ -11177,11 +11177,11 @@ rust/crates/storage-encoding/src/keyed_step.rs	receipt_published	verus	keep	r-w1
 rust/crates/storage-encoding/src/keyed_step.rs	retirement_names	verus	keep	r-w1-core	RETIREMENT-NAMES-1..5: a join of two retirement records loses no name and adds none, and no object that goes is one that the root adds	design	active
 rust/crates/storage-encoding/src/keyed_step.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	design	active
 rust/crates/storage-encoding/src/keyed_step.rs	w19_c03_steps	verus	keep	r-w1-core	Exclusive lower and inclusive upper edges admit exactly the candidate instants of a missed erase. The map search remains a premise.	design	active
-rust/crates/value/src/lawful_keys.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
-rust/crates/value/src/lawful_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
-rust/crates/value/src/lawful_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
-rust/crates/value/src/lawful_keys.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
-rust/crates/value/src/lawful_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/scalar/src/lawful_keys.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/scalar/src/lawful_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/lawful_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/scalar/src/lawful_keys.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+rust/crates/scalar/src/lawful_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
 rust/crates/storage-encoding/src/identity_order.rs	bound_erases	verus	keep	r-w1-core	Tables compare by schema and name, and UUIDs by all sixteen bytes.	design	active
 rust/crates/storage-encoding/src/identity_order.rs	closed_bounds	verus	keep	r-w1-core	Tables compare by schema and name, and UUIDs by all sixteen bytes.	design	active
 rust/crates/storage-encoding/src/identity_order.rs	fair_shares	verus	keep	r-w1-core	Tables compare by schema and name, and UUIDs by all sixteen bytes.	design	active
@@ -11199,16 +11199,16 @@ rust/crates/value/src/database/order.rs	fair_shares	verus	keep	r-w1-core	Databas
 rust/crates/value/src/database/order.rs	lawful_keys	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	w21_c07_steps	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/storage-encoding/src/lawful_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
-rust/crates/value/src/lawful_keys.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
-rust/crates/value/src/lawful_keys.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
-rust/crates/value/src/lawful_keys.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
-rust/crates/value/src/lawful_keys.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
-rust/crates/value/src/lawful_keys.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
-rust/crates/value/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
-rust/crates/value/src/lawful_keys.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
-rust/crates/value/src/lawful_keys.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/scalar/src/lawful_keys.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/scalar/src/lawful_keys.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/scalar/src/lawful_keys.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/scalar/src/lawful_keys.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/scalar/src/lawful_keys.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
+rust/crates/scalar/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/scalar/src/lawful_keys.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
+rust/crates/scalar/src/lawful_keys.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/storage-encoding/src/lawful_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
-rust/crates/value/src/lawful_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/scalar/src/lawful_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/lib.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome shared byte comparison module registration	design	active
 rust/crates/value/src/lib.rs	tag_marks	verus	keep	r-w1-core	Tag marks (no Lean rule): a page's marks are the union of its tags' marks, so a page is never skipped for a tag it holds [rtdb-value]	inferred	active
 rust/crates/storage-encoding/src/list_value.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
@@ -11599,133 +11599,133 @@ rust/crates/storage-encoding/src/time/row_rank.rs	row_heads	verus	keep	r-w4-quer
 rust/crates/storage-encoding/src/time_bins.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
 rust/crates/storage-encoding/src/time_step.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/storage-encoding/src/time_step.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	design	active
-rust/crates/value/src/timestamp.rs	adapter_submit_judge	verus	keep	r-w1-core	The history window of a submission: its bounds, its construction and its verdict on an assigned time	design	active
-rust/crates/value/src/timestamp.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active
-rust/crates/value/src/timestamp.rs	basis_selection	verus	keep	r-w2-fold	Shared input of basis_selection: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
-rust/crates/value/src/timestamp.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
-rust/crates/value/src/timestamp.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
-rust/crates/value/src/timestamp.rs	bound_fit	verus	keep	r-w2-fold	The earliest representable planning instant for an erase given its rewrite and collection budgets	design	active
-rust/crates/value/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
-rust/crates/value/src/timestamp.rs	census_rows	verus	keep	r-w2-fold	CENSUS-ROWS-1/2/3/4: the rows of a census and the calendar of their changes move in one step, for a commit, a replay and a restore	design	active
-rust/crates/value/src/timestamp.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
-rust/crates/value/src/timestamp.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
-rust/crates/value/src/timestamp.rs	closed_mark_gate	verus	keep	r-w1-core	A gate stops to wait for an ancestor's removed publication only where the mark covers it, or where the mark is closed and the member is flagged	design	active
-rust/crates/value/src/timestamp.rs	closed_units	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): CLOSED-1..19, a unit that a settled erase closed is found for ever in the runs, and an unread page refuses (closed_units)	design	active
-rust/crates/value/src/timestamp.rs	cold_skip	verus	keep	r-w2-fold	Shared input of cold_skip: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	compaction_step	verus	keep	r-w5-compaction	Shared input of compaction_step: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	cursor_binding	verus	keep	r-w4-query	CURSOR-BINDING-1: a cursor goes on only with the read that made it, at the cut, for the reader and for the request	design	active
-rust/crates/value/src/timestamp.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
-rust/crates/value/src/timestamp.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.minOpt: identity, routing and deadline selection for the entries of a report (due_report)	design	active
-rust/crates/value/src/timestamp.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
-rust/crates/value/src/timestamp.rs	erase_mark	verus	keep	r-w10-system	Shared input of erase_mark: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
-rust/crates/value/src/timestamp.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
-rust/crates/value/src/timestamp.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
-rust/crates/value/src/timestamp.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
-rust/crates/value/src/timestamp.rs	feed_delivery	verus	keep	r-w11-adapter	Times do not fall along the version line that RTDB.Read.FeedPage.a_time_floor_is_crossed_once reads (rises, a_later_batch_is_no_older)	design	active
-rust/crates/value/src/timestamp.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
-rust/crates/value/src/timestamp.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
-rust/crates/value/src/timestamp.rs	fold	verus	keep	r-w2-fold	Verified input for the logical cut that names a database	design	active
-rust/crates/value/src/timestamp.rs	fresh_cut	verus	keep	r-w4-query	Shared input of fresh_cut: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	fresh_observation	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
-rust/crates/value/src/timestamp.rs	group_steps	verus	keep	r-w2-fold	Shared input of group_steps: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	guarded_write	verus	keep	r-w1-core	Bindings of an admitted request (no Lean rule): each changes its own part of the typed submission alone, a request without one takes none, and a branch erases exactly where one of its effects does (guarded_write)	design	active
-rust/crates/value/src/timestamp.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
-rust/crates/value/src/timestamp.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
-rust/crates/value/src/timestamp.rs	history_floor	verus	keep	r-w2-fold	Shared input of history_floor: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	interval_order	verus	keep	r-w1-core	Two intervals compare only with a length each; one with months has a place in a sort and no length (interval_order)	design	active
-rust/crates/value/src/timestamp.rs	key_needs	verus	retire	r-w1-core	Retired with the key_needs area	design	retired
-rust/crates/value/src/timestamp.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
-rust/crates/value/src/timestamp.rs	ledger_marks	verus	keep	r-w7-erase	RTDB.Erase.LedgerCount (no link): a reader refuses a ledger that lost an entry, and a mark that is put back counts every entry [dev/architecture/erasure.md] (ledger_marks)	design	active
-rust/crates/value/src/timestamp.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
-rust/crates/value/src/timestamp.rs	live_cut	verus	keep	r-w2-fold	What a cut takes from a live index: the frozen segment holds every live row through the cut, a replayed tail finds the same one, rows leave once, and a batch time that left answers only up to the next batch	design	active
-rust/crates/value/src/timestamp.rs	mark_order	verus	keep	r-w2-fold	An erase of a whole row takes what stood before it took effect on the reader's history, and nothing written after	design	active
-rust/crates/value/src/timestamp.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
-rust/crates/value/src/timestamp.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
-rust/crates/value/src/timestamp.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
-rust/crates/value/src/timestamp.rs	named_cut	verus	keep	r-w2-fold	Shared input of named_cut: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
-rust/crates/value/src/timestamp.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
-rust/crates/value/src/timestamp.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
-rust/crates/value/src/timestamp.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
-rust/crates/value/src/timestamp.rs	own_cut	verus	keep	r-w2-fold	Matching reader clock survives reopening without borrowing the writer clock	design	active
-rust/crates/value/src/timestamp.rs	page_bounds	verus	keep	r-w2-fold	RTDB.Read.FileReach: the summary of a page holds every cell of its columns, so a page that a read leaves out has no row that it looks for	inferred	active
-rust/crates/value/src/timestamp.rs	page_choice	verus	keep	r-w2-fold	RTDB.Read.FileReach: which file and page a read of keys or histories may leave out, by what it looks for and what the page records [spec/read.allium]	inferred	active
-rust/crates/value/src/timestamp.rs	page_instants	verus	keep	r-w2-fold	Shared input of page_instants: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	page_times	verus	keep	r-w2-fold	Shared input of page_times: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	patch_timeline	verus	keep	r-w4-query	Shared input of patch_timeline: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	design	active
-rust/crates/value/src/timestamp.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
-rust/crates/value/src/timestamp.rs	read_caps	verus	keep	r-w2-fold	Shared input of read_caps: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	read_selection	verus	keep	r-w1-core	Shared input of read_selection: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	receipt_evidence	verus	keep	r-w10-system	The token of a serving writer, which names its database, as one ground of a stored receipt	design	active
-rust/crates/value/src/timestamp.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
-rust/crates/value/src/timestamp.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
-rust/crates/value/src/timestamp.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	The evidence of a deletion names its database, its object and the earliest place of its readings (Unneeded::decide, earliest, names, follows)	design	active
-rust/crates/value/src/timestamp.rs	relay_witness	verus	keep	r-w1-core	Relay witness carry, stream bounds and joint release against the witnessed time contract [spec/read.allium, spec/trust.allium]	design	active
-rust/crates/value/src/timestamp.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
-rust/crates/value/src/timestamp.rs	reply_inputs	verus	keep	r-w10-system	Shared input of reply_inputs: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
-rust/crates/value/src/timestamp.rs	resolved_posting	verus	keep	r-w1-core	Shared timestamp coordinate of carrier erase precedence	inferred	active
-rust/crates/value/src/timestamp.rs	restore_cut	verus	keep	r-w2-fold	Shared input of restore_cut: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	restore_order	verus	keep	r-w2-fold	Restore orders leave the head unchanged when the cut reaches it, refuse a lower cut without a root and otherwise skip exactly the open interval from the requested cut to the marker [spec/history.allium]	design	active
-rust/crates/value/src/timestamp.rs	restore_pages	verus	keep	r-w1-log-link	A paged restore walk has the verdict of the same entries in one page, bound to its database and every unresolved newer cap [N-T, A9]	design	active
-rust/crates/value/src/timestamp.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
-rust/crates/value/src/timestamp.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
-rust/crates/value/src/timestamp.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified input for retained_watch_ack	design	active
-rust/crates/value/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	Full signed timestamp distance for RTDB.Core.Resolve.Retained.checkWindow (micros_until, fresh_window_is_exact)	design	active
-rust/crates/value/src/timestamp.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
-rust/crates/value/src/timestamp.rs	root_cover	verus	keep	r-w10-system	The database and writer epoch that a claim, a publication and a covered cut name (append_by, appended, decide)	design	active
-rust/crates/value/src/timestamp.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
-rust/crates/value/src/timestamp.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
-rust/crates/value/src/timestamp.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
-rust/crates/value/src/timestamp.rs	section_fields	verus	keep	r-w2-fold	SECTION-FIELDS-1: a section of required numbers and digests reads back as what was written and shares its bytes with no other; a late record never takes the decided version back	design	active
-rust/crates/value/src/timestamp.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
-rust/crates/value/src/timestamp.rs	segment_boundary	verus	keep	r-w2-fold	Production system time retained on boundary replay	design	active
-rust/crates/value/src/timestamp.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
-rust/crates/value/src/timestamp.rs	series_window	verus	keep	r-w4-query	SERIES-WINDOW-1..2: a series read looks at the instants that it was asked for, and depends on the gaps that it passed	design	active
-rust/crates/value/src/timestamp.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
-rust/crates/value/src/timestamp.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
-rust/crates/value/src/timestamp.rs	settled_values	verus	keep	r-w2-fold	Small values of the fold with every method proved: caps of inherited files, placed cells, place versions and rows of dropped tables.	design	active
-rust/crates/value/src/timestamp.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
-rust/crates/value/src/timestamp.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
-rust/crates/value/src/timestamp.rs	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
-rust/crates/value/src/timestamp.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
-rust/crates/value/src/timestamp.rs	system_time	verus	keep	r-w4-temporal	Typed timestamps consumed by GrantedTime::assigned and TimeWindow::fit	design	active
-rust/crates/value/src/timestamp.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
-rust/crates/value/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
-rust/crates/value/src/timestamp.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
-rust/crates/value/src/timestamp.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
-rust/crates/value/src/timestamp.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
-rust/crates/value/src/timestamp.rs	time_search	verus	keep	r-w2-fold	Shared input of time_search: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	time_span	verus	keep	r-w2-fold	Shared input of time_span: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
-rust/crates/value/src/timestamp.rs	undone_versions	verus	keep	r-w2-fold	Shared input of undone_versions: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp.rs	valid_selection	verus	keep	r-w4-query	RTDB.Query.IndexBounds: an index window meets the stored slices of exactly the versions that a valid-time selection admits	design	active
-rust/crates/value/src/timestamp.rs	visible_slices	verus	keep	r-w4-query	RTDB.Core.Temporal.Wins: the version an instant shows is the one of the greatest recorded time, then transaction, then ordinal	design	active
-rust/crates/value/src/timestamp.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
-rust/crates/value/src/timestamp.rs	w23_c02_steps	verus	keep	r-w1-core	Timestamp representation carried by a restore link	design	active
-rust/crates/value/src/timestamp.rs	w24_c01_steps	verus	keep	r-w1-core	Timestamp representation carried by a restore link	design	active
-rust/crates/value/src/timestamp.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active
-rust/crates/value/src/timestamp.rs	w25_c10_steps	verus	keep	r-w1-core	W25-C10: Pure steps for the build side and row counts of a join, the lane that a request names and the rest before a pass, and the exact order of two numbers. (w25_c10_steps)	design	active
-rust/crates/value/src/timestamp.rs	w26_c01_steps	verus	keep	r-w1-core	W26-C01: Pure transitions for meter reads, live census clocks, staged selection keys, Arrow record and result funding, and epoch timestamp conversion. (w26_c01_steps)	design	active
-rust/crates/value/src/timestamp.rs	w26_c07_steps	verus	keep	r-w1-core	W26-C07: Pure decisions for the valid time of an edit, record field framing, widened columns and snapshot token databases. (w26_c07_steps)	inferred	active
-rust/crates/value/src/timestamp.rs	w27_c06_steps	verus	keep	r-w1-core	W27-C06: Pure decisions for OTLP requests, resolved clock readings, recorded page overlays, probe orders, due failure series and table versions. (w27_c06_steps)	inferred	active
-rust/crates/value/src/timestamp.rs	w28_c03_steps	verus	keep	r-w1-core	W28-C03: Pure decisions for family manifest records, refusal codes, birth census generations and the valid time of a fork. (w28_c03_steps)	design	active
-rust/crates/value/src/timestamp.rs	w29_c16_steps	verus	keep	r-w1-core	W29-C16: Pure decisions of cached regions, spatial tests, fresh reads, outstanding erases and the feeds and births of an embedded database. (w29_c16_steps)	design	active
-rust/crates/value/src/timestamp.rs	w35_c04_steps	verus	keep	r-w1-core	W35-C04: Pure decisions for planned Arrow columns, the outputs of a rewrite, replayed ranked rows, adoptions and the verdict at a binding point. (w35_c04_steps)	design	active
-rust/crates/value/src/timestamp.rs	w43_a03_steps	verus	keep	r-w1-core	W43-A03: Expiry clocks, spatial and lifetime index eligibility, and the block identity and retractions required to reuse a series revision. (w43_a03_steps)	design	active
-rust/crates/value/src/timestamp.rs	witness_line	verus	keep	r-w1-core	First end of a witnessed answer (no Lean rule): the earliest told change up to the judged version is named, and a commit that is left out lies at or after it (witness_line)	design	active
-rust/crates/value/src/timestamp.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: the signed microseconds of an instant, their distance and the instant after one	inferred	active
-rust/crates/value/src/timestamp_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
-rust/crates/value/src/timestamp_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
-rust/crates/value/src/timestamp_order.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
-rust/crates/value/src/timestamp_order.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
-rust/crates/value/src/timestamp_order.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
-rust/crates/value/src/timestamp_order.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/scalar/src/timestamp.rs	adapter_submit_judge	verus	keep	r-w1-core	The history window of a submission: its bounds, its construction and its verdict on an assigned time	design	active
+rust/crates/scalar/src/timestamp.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active
+rust/crates/scalar/src/timestamp.rs	basis_selection	verus	keep	r-w2-fold	Shared input of basis_selection: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
+rust/crates/scalar/src/timestamp.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/scalar/src/timestamp.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/scalar/src/timestamp.rs	bound_fit	verus	keep	r-w2-fold	The earliest representable planning instant for an erase given its rewrite and collection budgets	design	active
+rust/crates/scalar/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
+rust/crates/scalar/src/timestamp.rs	census_rows	verus	keep	r-w2-fold	CENSUS-ROWS-1/2/3/4: the rows of a census and the calendar of their changes move in one step, for a commit, a replay and a restore	design	active
+rust/crates/scalar/src/timestamp.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
+rust/crates/scalar/src/timestamp.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/timestamp.rs	closed_mark_gate	verus	keep	r-w1-core	A gate stops to wait for an ancestor's removed publication only where the mark covers it, or where the mark is closed and the member is flagged	design	active
+rust/crates/scalar/src/timestamp.rs	closed_units	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): CLOSED-1..19, a unit that a settled erase closed is found for ever in the runs, and an unread page refuses (closed_units)	design	active
+rust/crates/scalar/src/timestamp.rs	cold_skip	verus	keep	r-w2-fold	Shared input of cold_skip: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	compaction_step	verus	keep	r-w5-compaction	Shared input of compaction_step: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	cursor_binding	verus	keep	r-w4-query	CURSOR-BINDING-1: a cursor goes on only with the read that made it, at the cut, for the reader and for the request	design	active
+rust/crates/scalar/src/timestamp.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/scalar/src/timestamp.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.minOpt: identity, routing and deadline selection for the entries of a report (due_report)	design	active
+rust/crates/scalar/src/timestamp.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
+rust/crates/scalar/src/timestamp.rs	erase_mark	verus	keep	r-w10-system	Shared input of erase_mark: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
+rust/crates/scalar/src/timestamp.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
+rust/crates/scalar/src/timestamp.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/scalar/src/timestamp.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+rust/crates/scalar/src/timestamp.rs	feed_delivery	verus	keep	r-w11-adapter	Times do not fall along the version line that RTDB.Read.FeedPage.a_time_floor_is_crossed_once reads (rises, a_later_batch_is_no_older)	design	active
+rust/crates/scalar/src/timestamp.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+rust/crates/scalar/src/timestamp.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
+rust/crates/scalar/src/timestamp.rs	fold	verus	keep	r-w2-fold	Verified input for the logical cut that names a database	design	active
+rust/crates/scalar/src/timestamp.rs	fresh_cut	verus	keep	r-w4-query	Shared input of fresh_cut: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	fresh_observation	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
+rust/crates/scalar/src/timestamp.rs	group_steps	verus	keep	r-w2-fold	Shared input of group_steps: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	guarded_write	verus	keep	r-w1-core	Bindings of an admitted request (no Lean rule): each changes its own part of the typed submission alone, a request without one takes none, and a branch erases exactly where one of its effects does (guarded_write)	design	active
+rust/crates/scalar/src/timestamp.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
+rust/crates/scalar/src/timestamp.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/scalar/src/timestamp.rs	history_floor	verus	keep	r-w2-fold	Shared input of history_floor: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	interval_order	verus	keep	r-w1-core	Two intervals compare only with a length each; one with months has a place in a sort and no length (interval_order)	design	active
+rust/crates/scalar/src/timestamp.rs	key_needs	verus	retire	r-w1-core	Retired with the key_needs area	design	retired
+rust/crates/scalar/src/timestamp.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/scalar/src/timestamp.rs	ledger_marks	verus	keep	r-w7-erase	RTDB.Erase.LedgerCount (no link): a reader refuses a ledger that lost an entry, and a mark that is put back counts every entry [dev/architecture/erasure.md] (ledger_marks)	design	active
+rust/crates/scalar/src/timestamp.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/scalar/src/timestamp.rs	live_cut	verus	keep	r-w2-fold	What a cut takes from a live index: the frozen segment holds every live row through the cut, a replayed tail finds the same one, rows leave once, and a batch time that left answers only up to the next batch	design	active
+rust/crates/scalar/src/timestamp.rs	mark_order	verus	keep	r-w2-fold	An erase of a whole row takes what stood before it took effect on the reader's history, and nothing written after	design	active
+rust/crates/scalar/src/timestamp.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+rust/crates/scalar/src/timestamp.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+rust/crates/scalar/src/timestamp.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/scalar/src/timestamp.rs	named_cut	verus	keep	r-w2-fold	Shared input of named_cut: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/scalar/src/timestamp.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/scalar/src/timestamp.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+rust/crates/scalar/src/timestamp.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/scalar/src/timestamp.rs	own_cut	verus	keep	r-w2-fold	Matching reader clock survives reopening without borrowing the writer clock	design	active
+rust/crates/scalar/src/timestamp.rs	page_bounds	verus	keep	r-w2-fold	RTDB.Read.FileReach: the summary of a page holds every cell of its columns, so a page that a read leaves out has no row that it looks for	inferred	active
+rust/crates/scalar/src/timestamp.rs	page_choice	verus	keep	r-w2-fold	RTDB.Read.FileReach: which file and page a read of keys or histories may leave out, by what it looks for and what the page records [spec/read.allium]	inferred	active
+rust/crates/scalar/src/timestamp.rs	page_instants	verus	keep	r-w2-fold	Shared input of page_instants: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	page_times	verus	keep	r-w2-fold	Shared input of page_times: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	patch_timeline	verus	keep	r-w4-query	Shared input of patch_timeline: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	design	active
+rust/crates/scalar/src/timestamp.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+rust/crates/scalar/src/timestamp.rs	read_caps	verus	keep	r-w2-fold	Shared input of read_caps: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	read_selection	verus	keep	r-w1-core	Shared input of read_selection: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	receipt_evidence	verus	keep	r-w10-system	The token of a serving writer, which names its database, as one ground of a stored receipt	design	active
+rust/crates/scalar/src/timestamp.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/scalar/src/timestamp.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/scalar/src/timestamp.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	The evidence of a deletion names its database, its object and the earliest place of its readings (Unneeded::decide, earliest, names, follows)	design	active
+rust/crates/scalar/src/timestamp.rs	relay_witness	verus	keep	r-w1-core	Relay witness carry, stream bounds and joint release against the witnessed time contract [spec/read.allium, spec/trust.allium]	design	active
+rust/crates/scalar/src/timestamp.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+rust/crates/scalar/src/timestamp.rs	reply_inputs	verus	keep	r-w10-system	Shared input of reply_inputs: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
+rust/crates/scalar/src/timestamp.rs	resolved_posting	verus	keep	r-w1-core	Shared timestamp coordinate of carrier erase precedence	inferred	active
+rust/crates/scalar/src/timestamp.rs	restore_cut	verus	keep	r-w2-fold	Shared input of restore_cut: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	restore_order	verus	keep	r-w2-fold	Restore orders leave the head unchanged when the cut reaches it, refuse a lower cut without a root and otherwise skip exactly the open interval from the requested cut to the marker [spec/history.allium]	design	active
+rust/crates/scalar/src/timestamp.rs	restore_pages	verus	keep	r-w1-log-link	A paged restore walk has the verdict of the same entries in one page, bound to its database and every unresolved newer cap [N-T, A9]	design	active
+rust/crates/scalar/src/timestamp.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/scalar/src/timestamp.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+rust/crates/scalar/src/timestamp.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified input for retained_watch_ack	design	active
+rust/crates/scalar/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	Full signed timestamp distance for RTDB.Core.Resolve.Retained.checkWindow (micros_until, fresh_window_is_exact)	design	active
+rust/crates/scalar/src/timestamp.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
+rust/crates/scalar/src/timestamp.rs	root_cover	verus	keep	r-w10-system	The database and writer epoch that a claim, a publication and a covered cut name (append_by, appended, decide)	design	active
+rust/crates/scalar/src/timestamp.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/scalar/src/timestamp.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+rust/crates/scalar/src/timestamp.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/scalar/src/timestamp.rs	section_fields	verus	keep	r-w2-fold	SECTION-FIELDS-1: a section of required numbers and digests reads back as what was written and shares its bytes with no other; a late record never takes the decided version back	design	active
+rust/crates/scalar/src/timestamp.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/scalar/src/timestamp.rs	segment_boundary	verus	keep	r-w2-fold	Production system time retained on boundary replay	design	active
+rust/crates/scalar/src/timestamp.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
+rust/crates/scalar/src/timestamp.rs	series_window	verus	keep	r-w4-query	SERIES-WINDOW-1..2: a series read looks at the instants that it was asked for, and depends on the gaps that it passed	design	active
+rust/crates/scalar/src/timestamp.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
+rust/crates/scalar/src/timestamp.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/scalar/src/timestamp.rs	settled_values	verus	keep	r-w2-fold	Small values of the fold with every method proved: caps of inherited files, placed cells, place versions and rows of dropped tables.	design	active
+rust/crates/scalar/src/timestamp.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/scalar/src/timestamp.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/scalar/src/timestamp.rs	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
+rust/crates/scalar/src/timestamp.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+rust/crates/scalar/src/timestamp.rs	system_time	verus	keep	r-w4-temporal	Typed timestamps consumed by GrantedTime::assigned and TimeWindow::fit	design	active
+rust/crates/scalar/src/timestamp.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
+rust/crates/scalar/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/scalar/src/timestamp.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
+rust/crates/scalar/src/timestamp.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/scalar/src/timestamp.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+rust/crates/scalar/src/timestamp.rs	time_search	verus	keep	r-w2-fold	Shared input of time_search: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	time_span	verus	keep	r-w2-fold	Shared input of time_span: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/scalar/src/timestamp.rs	undone_versions	verus	keep	r-w2-fold	Shared input of undone_versions: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp.rs	valid_selection	verus	keep	r-w4-query	RTDB.Query.IndexBounds: an index window meets the stored slices of exactly the versions that a valid-time selection admits	design	active
+rust/crates/scalar/src/timestamp.rs	visible_slices	verus	keep	r-w4-query	RTDB.Core.Temporal.Wins: the version an instant shows is the one of the greatest recorded time, then transaction, then ordinal	design	active
+rust/crates/scalar/src/timestamp.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/scalar/src/timestamp.rs	w23_c02_steps	verus	keep	r-w1-core	Timestamp representation carried by a restore link	design	active
+rust/crates/scalar/src/timestamp.rs	w24_c01_steps	verus	keep	r-w1-core	Timestamp representation carried by a restore link	design	active
+rust/crates/scalar/src/timestamp.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active
+rust/crates/scalar/src/timestamp.rs	w25_c10_steps	verus	keep	r-w1-core	W25-C10: Pure steps for the build side and row counts of a join, the lane that a request names and the rest before a pass, and the exact order of two numbers. (w25_c10_steps)	design	active
+rust/crates/scalar/src/timestamp.rs	w26_c01_steps	verus	keep	r-w1-core	W26-C01: Pure transitions for meter reads, live census clocks, staged selection keys, Arrow record and result funding, and epoch timestamp conversion. (w26_c01_steps)	design	active
+rust/crates/scalar/src/timestamp.rs	w26_c07_steps	verus	keep	r-w1-core	W26-C07: Pure decisions for the valid time of an edit, record field framing, widened columns and snapshot token databases. (w26_c07_steps)	inferred	active
+rust/crates/scalar/src/timestamp.rs	w27_c06_steps	verus	keep	r-w1-core	W27-C06: Pure decisions for OTLP requests, resolved clock readings, recorded page overlays, probe orders, due failure series and table versions. (w27_c06_steps)	inferred	active
+rust/crates/scalar/src/timestamp.rs	w28_c03_steps	verus	keep	r-w1-core	W28-C03: Pure decisions for family manifest records, refusal codes, birth census generations and the valid time of a fork. (w28_c03_steps)	design	active
+rust/crates/scalar/src/timestamp.rs	w29_c16_steps	verus	keep	r-w1-core	W29-C16: Pure decisions of cached regions, spatial tests, fresh reads, outstanding erases and the feeds and births of an embedded database. (w29_c16_steps)	design	active
+rust/crates/scalar/src/timestamp.rs	w35_c04_steps	verus	keep	r-w1-core	W35-C04: Pure decisions for planned Arrow columns, the outputs of a rewrite, replayed ranked rows, adoptions and the verdict at a binding point. (w35_c04_steps)	design	active
+rust/crates/scalar/src/timestamp.rs	w43_a03_steps	verus	keep	r-w1-core	W43-A03: Expiry clocks, spatial and lifetime index eligibility, and the block identity and retractions required to reuse a series revision. (w43_a03_steps)	design	active
+rust/crates/scalar/src/timestamp.rs	witness_line	verus	keep	r-w1-core	First end of a witnessed answer (no Lean rule): the earliest told change up to the judged version is named, and a commit that is left out lies at or after it (witness_line)	design	active
+rust/crates/scalar/src/timestamp.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/scalar/src/timestamp_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/timestamp_order.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/scalar/src/timestamp_order.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/scalar/src/timestamp_order.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/scalar/src/timestamp_order.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 rust/crates/storage-encoding/src/tree.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
 rust/crates/storage-encoding/src/tree.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/storage-encoding/src/tree.rs	vector_hash	verus	keep	r-w1-core	The tree contract implemented by vector hash families (vector_hash)	design	active

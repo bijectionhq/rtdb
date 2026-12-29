@@ -44,7 +44,7 @@ pub mod looked_up { pub type OwnAnswers = crate::Payload<33>; }
 pub mod adapter { pub type AppendMark = crate::Payload<20>; }
 pub mod valid_time { pub type ValidTime = crate::Payload<21>; }
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/tx/src/model/effect_use.rs"]
 pub mod effect_use;

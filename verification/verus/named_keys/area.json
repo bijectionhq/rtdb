@@ -41,10 +41,10 @@
     "proof::scan::At::partial_cmp": "rust/crates/bounds/src/bound/timeline/at_order.rs",
     "proof::scan::At::cmp": "rust/crates/bounds/src/bound/timeline/at_order.rs",
     "proof::laws::one_instant_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
-    "proof::timestamp_order::times_are_ordered": "rust/crates/value/src/timestamp_order.rs",
-    "proof::timestamp::Timestamp::eq": "rust/crates/value/src/timestamp_order.rs",
-    "proof::timestamp::Timestamp::partial_cmp": "rust/crates/value/src/timestamp_order.rs",
-    "proof::timestamp::Timestamp::cmp": "rust/crates/value/src/timestamp_order.rs",
+    "proof::timestamp_order::times_are_ordered": "rust/crates/scalar/src/timestamp_order.rs",
+    "proof::timestamp::Timestamp::eq": "rust/crates/scalar/src/timestamp_order.rs",
+    "proof::timestamp::Timestamp::partial_cmp": "rust/crates/scalar/src/timestamp_order.rs",
+    "proof::timestamp::Timestamp::cmp": "rust/crates/scalar/src/timestamp_order.rs",
     "proof::laws::one_time_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
     "proof::laws::the_earlier_of_two_caps_holds": "verification/verus/named_keys/laws.rs",
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
@@ -396,14 +396,14 @@
       "defect": "The later of two caps wins.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/timestamp_order.rs",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
           "find": "{ Ordering::Less } else if other.0 < self.0 { Ordering::Greater }",
           "replace": "{ Ordering::Greater } else if other.0 < self.0 { Ordering::Less }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/timestamp_order.rs",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -413,14 +413,14 @@
       "defect": "Two times are equal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/timestamp_order.rs",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
           "find": "{ self.0 == other.0 }\n}\n\nimpl Eq",
           "replace": "{ true }\n}\n\nimpl Eq"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/timestamp_order.rs",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -430,14 +430,14 @@
       "defect": "Two times answer that they have no order.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/timestamp_order.rs",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
           "find": "Some(self.cmp(other))",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/timestamp_order.rs",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -447,7 +447,7 @@
       "defect": "The rule does not say that times that compare equal are one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/timestamp_order.rs",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
           "find": "    ensures obeys_cmp::<Timestamp>(), obeys_cmp_concrete_eq::<Timestamp>(),",
           "replace": "    ensures obeys_cmp::<Timestamp>(),"
         }

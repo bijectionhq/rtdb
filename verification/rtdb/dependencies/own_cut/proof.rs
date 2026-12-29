@@ -40,7 +40,7 @@ mod head_wire;
 #[path = "../../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
 pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
-#[path = "../../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../../rust/crates/storage-encoding/src/position/key.rs"]
 pub mod position;

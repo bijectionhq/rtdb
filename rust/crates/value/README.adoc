@@ -1,7 +1,9 @@
 = Public wire values
 
 `model` defines the typed wire `Value`, `ColumnType` and their component types.
-`valid_time`, `timestamp` and `database` define the interval, clock and database coordinates carried by messages.
+`valid_time` and `database` define the interval and database coordinates carried by messages.
+The `timestamp` module comes from `rtdb-scalar` with serialization enabled.
+`epoch_timestamp::from_epoch_parts` maps invalid instants and overflow to typed errors.
 This crate also owns the canonical wire codec and typed errors.
 
 `rtdb-storage-encoding` owns the internal logical and owned value representations, Arrow conversion, order keys, calendar calculations and storage formats.

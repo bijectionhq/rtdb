@@ -12,7 +12,7 @@ pub mod database;
 #[path = "../../../rust/crates/blob/src/object/gathering.rs"]
 mod gathering;
 pub use gathering::{Observed, ReadSince};
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;

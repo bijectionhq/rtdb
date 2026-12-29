@@ -6,7 +6,7 @@ extern crate self as rtdb_index;
 extern crate self as rtdb_value;
 extern crate self as rtdb_series;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 
 /// The slice `valid.rs` builds. Its struct literals compile against this declaration and the crate's.

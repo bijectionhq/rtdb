@@ -13,6 +13,10 @@ verify = true
 # Cargo Verus checks this crate. No other build turns it on. `vstd` is a dependency only in the copy that
 # `verification/verus_workspace.py` makes.
 verus = []
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { workspace = true, optional = true }
 
 [lints]
 workspace = true

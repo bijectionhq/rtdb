@@ -11,7 +11,7 @@
     "rust/crates/storage-encoding/src/coord/cut.rs",
     "rust/crates/storage-encoding/src/coord/line.rs",
     "rust/crates/storage-encoding/src/row_key/key.rs",
-    "rust/crates/value/src/timestamp.rs"
+    "rust/crates/scalar/src/timestamp.rs"
   ],
   "flags": [
     "--no-external-by-default"

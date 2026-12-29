@@ -137455,7 +137455,24 @@
         "rtdb_scalar::window_target::takes_candidate": "rust/crates/scalar/src/window_target.rs",
         "rtdb_scalar::word_bits::marked": "rust/crates/scalar/src/word_bits.rs",
         "rtdb_scalar::word_bits::no_bit_of_zero": "rust/crates/scalar/src/word_bits.rs",
-        "rtdb_scalar::word_bits::same_value": "rust/crates/scalar/src/word_bits.rs"
+        "rtdb_scalar::word_bits::same_value": "rust/crates/scalar/src/word_bits.rs",
+        "rtdb_scalar::lawful_keys::lawful_through": "rust/crates/scalar/src/lawful_keys.rs",
+        "rtdb_scalar::timestamp::Timestamp::after_at_the_latest": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::after_or_never": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::before_at_the_earliest": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::before_or_never": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::cmp": "rust/crates/scalar/src/timestamp_order.rs",
+        "rtdb_scalar::timestamp::Timestamp::default": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::epoch_micros": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::epoch_parts": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::eq": "rust/crates/scalar/src/timestamp_order.rs",
+        "rtdb_scalar::timestamp::Timestamp::following": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::following_or_last": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::micros_until": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::next": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp::Timestamp::partial_cmp": "rust/crates/scalar/src/timestamp_order.rs",
+        "rtdb_scalar::timestamp::Timestamp::preceding_or_first": "rust/crates/scalar/src/timestamp.rs",
+        "rtdb_scalar::timestamp_order::times_are_ordered": "rust/crates/scalar/src/timestamp_order.rs"
       },
       "controls": {
         "scalar_order_integers_ties_less": {
@@ -139677,6 +139694,128 @@
           "find": "    ensures whole_of(coefficient, scale) < i128::MIN || whole_of(coefficient, scale) > i128::MAX,",
           "replace": "    ensures whole_of(coefficient, scale) > i128::MAX,",
           "defect": "Says that a negative number past the integers is above the greatest one."
+        },
+        "projection_breaks_key_order": {
+          "function": "rtdb_scalar::lawful_keys::lawful_through",
+          "file": "rust/crates/scalar/src/lawful_keys.rs",
+          "find": "ensures obeys_cmp::<K>(),",
+          "replace": "ensures !obeys_cmp::<K>(),",
+          "defect": "Deny lawful ordering for a key that delegates comparison to a lawful projection."
+        },
+        "the_next_look_does_not_wait": {
+          "function": "rtdb_scalar::timestamp::Timestamp::after_at_the_latest",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "if at > i64::MAX as i128 { Self(i64::MAX) } else { Self(at as i64) }",
+          "replace": "if at > i64::MAX as i128 { Self(i64::MAX) } else { self }",
+          "defect": "Looks again at once where a wait was asked."
+        },
+        "a_deadline_comes_at_once": {
+          "function": "rtdb_scalar::timestamp::Timestamp::after_or_never",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "if at > i64::MAX as i128 { None } else { Some(Self(at as i64)) }",
+          "replace": "if at > i64::MAX as i128 { None } else { Some(self) }",
+          "defect": "Lets a claim lapse at the instant at which it starts."
+        },
+        "a_window_looks_back_at_nothing": {
+          "function": "rtdb_scalar::timestamp::Timestamp::before_at_the_earliest",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "if at < i64::MIN as i128 { Self(i64::MIN) } else { Self(at as i64) }",
+          "replace": "if at < i64::MIN as i128 { Self(i64::MIN) } else { self }",
+          "defect": "Starts a window that looks back at its own end."
+        },
+        "a_reserve_starts_at_its_end": {
+          "function": "rtdb_scalar::timestamp::Timestamp::before_or_never",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "if at < i64::MIN as i128 { None } else { Some(Self(at as i64)) }",
+          "replace": "if at < i64::MIN as i128 { None } else { Some(self) }",
+          "defect": "Leaves the asked microseconds out of an instant before this one."
+        },
+        "value_timestamp_timestamp_cmp": {
+          "function": "rtdb_scalar::timestamp::Timestamp::cmp",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
+          "find": "if self.0 < other.0 { Ordering::Less }",
+          "replace": "if self.0 <= other.0 { Ordering::Less }",
+          "defect": "Orders an equal timestamp before itself."
+        },
+        "value_default_timestamp": {
+          "function": "rtdb_scalar::timestamp::Timestamp::default",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "fn default() -> Self { Self(0) }",
+          "replace": "fn default() -> Self { Self(-1) }",
+          "defect": "The default timestamp precedes the Unix epoch."
+        },
+        "an_invalid_fraction_is_reported_as_overflow": {
+          "function": "rtdb_scalar::timestamp::Timestamp::epoch_micros",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "return Err(EpochError::InvalidNanos);",
+          "replace": "return Err(EpochError::Overflow);"
+        },
+        "the_last_microsecond_is_refused": {
+          "function": "rtdb_scalar::timestamp::Timestamp::epoch_micros",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "micros > i64::MAX as i128 { return Err(EpochError::Overflow); }",
+          "replace": "micros >= i64::MAX as i128 { return Err(EpochError::Overflow); }"
+        },
+        "a_negative_time_moves_forward_a_second": {
+          "function": "rtdb_scalar::timestamp::Timestamp::epoch_parts",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "(-1 - seconds, (999_999 - micros) * 1_000)",
+          "replace": "(0 - seconds, (999_999 - micros) * 1_000)"
+        },
+        "timestamp_eq_is_inverted": {
+          "function": "rtdb_scalar::timestamp::Timestamp::eq",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
+          "find": "fn eq(&self, other: &Self) -> bool { self.0 == other.0 }",
+          "replace": "fn eq(&self, other: &Self) -> bool { self.0 != other.0 }",
+          "defect": "Takes two different times for equal ones."
+        },
+        "the_time_after_is_the_same": {
+          "function": "rtdb_scalar::timestamp::Timestamp::following",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "Ok(Self(self.0 + 1))",
+          "replace": "Ok(self)",
+          "defect": "Gives a time as the one that follows it."
+        },
+        "the_last_time_is_followed_by_the_first": {
+          "function": "rtdb_scalar::timestamp::Timestamp::following_or_last",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "if self.0 == i64::MAX { self } else { Self(self.0 + 1) }",
+          "replace": "if self.0 == i64::MAX { Self(i64::MIN) } else { Self(self.0 + 1) }",
+          "defect": "Wraps the unbounded end to the start of time."
+        },
+        "every_later_time_is_as_far_as_can_be": {
+          "function": "rtdb_scalar::timestamp::Timestamp::micros_until",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "if self.0 < end.0 { (end.0 as i128 - self.0 as i128) as u64 } else { 0 }",
+          "replace": "if self.0 < end.0 { u64::MAX } else { 0 }",
+          "defect": "Tells the greatest distance for every later time."
+        },
+        "a_timestamp_advances_twice": {
+          "function": "rtdb_scalar::timestamp::Timestamp::next",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "self.following(|| NoFollowingChronon)",
+          "replace": "self.following_or_last().following(|| NoFollowingChronon)"
+        },
+        "value_timestamp_timestamp_partial_cmp": {
+          "function": "rtdb_scalar::timestamp::Timestamp::partial_cmp",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "Some(other.cmp(self))",
+          "defect": "Reverses the partial order of distinct timestamps."
+        },
+        "the_first_time_is_preceded_by_the_last": {
+          "function": "rtdb_scalar::timestamp::Timestamp::preceding_or_first",
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "if self.0 == i64::MIN { self } else { Self(self.0 - 1) }",
+          "replace": "if self.0 == i64::MIN { Self(i64::MAX) } else { Self(self.0 - 1) }",
+          "defect": "Wraps the unbounded start to the end of time."
+        },
+        "timestamp_order_loses_identity": {
+          "function": "rtdb_scalar::timestamp_order::times_are_ordered",
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
+          "find": "ensures obeys_cmp::<Timestamp>(), obeys_cmp_concrete_eq::<Timestamp>(),",
+          "replace": "ensures obeys_cmp::<Timestamp>(), !obeys_cmp_concrete_eq::<Timestamp>(),",
+          "defect": "Claim that comparison equality fails to identify timestamps."
         }
       }
     },
@@ -179202,7 +179341,6 @@
         "rtdb_value::framing::parted_never_meets": "rust/crates/value/src/framing.rs",
         "rtdb_value::interval_step::admit_fragment": "rust/crates/value/src/interval_step.rs",
         "rtdb_value::interval_step::intersect": "rust/crates/value/src/interval_step.rs",
-        "rtdb_value::lawful_keys::lawful_through": "rust/crates/value/src/lawful_keys.rs",
         "rtdb_value::model::ColumnType::decimal": "rust/crates/value/src/model.rs",
         "rtdb_value::model::Value::decimal": "rust/crates/value/src/model.rs",
         "rtdb_value::model::Value::is_null": "rust/crates/value/src/model.rs",
@@ -179248,23 +179386,7 @@
         "rtdb_value::time::interval::TemporalBounds::admit_fragment": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::TemporalBounds::default": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::TemporalBounds::intersects": "rust/crates/value/src/time/interval.rs",
-        "rtdb_value::timestamp::Timestamp::after_at_the_latest": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::after_or_never": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::before_at_the_earliest": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::before_or_never": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::cmp": "rust/crates/value/src/timestamp_order.rs",
-        "rtdb_value::timestamp::Timestamp::default": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::epoch_micros": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::epoch_parts": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::eq": "rust/crates/value/src/timestamp_order.rs",
-        "rtdb_value::timestamp::Timestamp::following": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::following_or_last": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::from_epoch_parts": "rust/crates/value/src/epoch_timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::next": "rust/crates/value/src/epoch_timestamp.rs",
-        "rtdb_value::timestamp::Timestamp::partial_cmp": "rust/crates/value/src/timestamp_order.rs",
-        "rtdb_value::timestamp::Timestamp::preceding_or_first": "rust/crates/value/src/timestamp.rs",
-        "rtdb_value::timestamp_order::times_are_ordered": "rust/crates/value/src/timestamp_order.rs",
+        "rtdb_value::epoch_timestamp::from_epoch_parts": "rust/crates/value/src/epoch_timestamp.rs",
         "rtdb_value::valid_time::ValidTime::beside": "rust/crates/value/src/valid_time.rs",
         "rtdb_value::valid_time::ValidTime::contains": "rust/crates/value/src/valid_time.rs",
         "rtdb_value::valid_time::ValidTime::from": "rust/crates/value/src/valid_time.rs",
@@ -179309,13 +179431,6 @@
           "find": "fn default() -> Self { Self(0) }",
           "replace": "fn default() -> Self { Self(1) }",
           "defect": "The default version already counts the first commit."
-        },
-        "value_default_timestamp": {
-          "function": "rtdb_value::timestamp::Timestamp::default",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "fn default() -> Self { Self(0) }",
-          "replace": "fn default() -> Self { Self(-1) }",
-          "defect": "The default timestamp precedes the Unix epoch."
         },
         "value_database_identity_database_id_same": {
           "function": "rtdb_value::database::identity::DatabaseId::same",
@@ -179562,33 +179677,12 @@
           "replace": "self.valid_time.intersects(other.valid_time) || self.system_time.intersects(other.system_time)",
           "defect": "Accepts overlap on only one time axis."
         },
-        "value_timestamp_timestamp_cmp": {
-          "function": "rtdb_value::timestamp::Timestamp::cmp",
-          "file": "rust/crates/value/src/timestamp_order.rs",
-          "find": "if self.0 < other.0 { Ordering::Less }",
-          "replace": "if self.0 <= other.0 { Ordering::Less }",
-          "defect": "Orders an equal timestamp before itself."
-        },
-        "value_timestamp_timestamp_partial_cmp": {
-          "function": "rtdb_value::timestamp::Timestamp::partial_cmp",
-          "file": "rust/crates/value/src/timestamp_order.rs",
-          "find": "Some(self.cmp(other))",
-          "replace": "Some(other.cmp(self))",
-          "defect": "Reverses the partial order of distinct timestamps."
-        },
         "count_word_encodes_zero": {
           "function": "rtdb_value::framing::count_word",
           "file": "rust/crates/value/src/framing.rs",
           "find": "ensures count_layout(n as nat) == word(n),",
           "replace": "ensures count_layout(n as nat) == word(0),",
           "defect": "Encode every frame count as zero."
-        },
-        "projection_breaks_key_order": {
-          "function": "rtdb_value::lawful_keys::lawful_through",
-          "file": "rust/crates/value/src/lawful_keys.rs",
-          "find": "ensures obeys_cmp::<K>(),",
-          "replace": "ensures !obeys_cmp::<K>(),",
-          "defect": "Deny lawful ordering for a key that delegates comparison to a lawful projection."
         },
         "tagged_image_changes_tail": {
           "function": "rtdb_value::codec::tagged_exact",
@@ -179617,13 +179711,6 @@
           "find": "ensures one_kind(left, right),",
           "replace": "ensures !one_kind(left, right),",
           "defect": "Separate two error kinds that both match a third."
-        },
-        "timestamp_order_loses_identity": {
-          "function": "rtdb_value::timestamp_order::times_are_ordered",
-          "file": "rust/crates/value/src/timestamp_order.rs",
-          "find": "ensures obeys_cmp::<Timestamp>(), obeys_cmp_concrete_eq::<Timestamp>(),",
-          "replace": "ensures obeys_cmp::<Timestamp>(), !obeys_cmp_concrete_eq::<Timestamp>(),",
-          "defect": "Claim that comparison equality fails to identify timestamps."
         },
         "declared_code_loses_name": {
           "function": "rtdb_value::error::code::Code::new",
@@ -179680,7 +179767,7 @@
           "replace": "None"
         },
         "a_bad_fraction_is_misreported_as_overflow": {
-          "function": "rtdb_value::timestamp::Timestamp::from_epoch_parts",
+          "function": "rtdb_value::epoch_timestamp::from_epoch_parts",
           "file": "rust/crates/value/src/epoch_timestamp.rs",
           "find": "Err(Anomaly::from_code(crate::errors::INVALID_INSTANT,",
           "replace": "Err(Anomaly::from_code(crate::errors::TIME_OVERFLOW,"
@@ -179702,12 +179789,6 @@
           "file": "rust/crates/value/src/error/anomaly.rs",
           "find": "OutcomeEffect::MayHaveApplied => later.with_prior_use_unknown(),",
           "replace": "OutcomeEffect::MayHaveApplied => later,"
-        },
-        "a_negative_time_moves_forward_a_second": {
-          "function": "rtdb_value::timestamp::Timestamp::epoch_parts",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "(-1 - seconds, (999_999 - micros) * 1_000)",
-          "replace": "(0 - seconds, (999_999 - micros) * 1_000)"
         },
         "a_passing_error_ends_the_retries": {
           "function": "rtdb_value::outcome::Outcome::retry_boundary",
@@ -179744,12 +179825,6 @@
           "file": "rust/crates/value/src/codec.rs",
           "find": "            assert(out@ + rest == named + value.ahead(rest));\n        }\n    }\n",
           "replace": "            assert(out@ + rest == named + value.ahead(rest));\n        }\n    }\n    out.tag(tag);\n"
-        },
-        "a_timestamp_advances_twice": {
-          "function": "rtdb_value::timestamp::Timestamp::next",
-          "file": "rust/crates/value/src/epoch_timestamp.rs",
-          "find": "self.following(no_following_chronon)",
-          "replace": "self.following_or_last().following(no_following_chronon)"
         },
         "after_apply_answers_another_failure": {
           "function": "rtdb_value::error::after_apply::MayStand::into_anomaly",
@@ -179805,12 +179880,6 @@
           "find": "{ self.lower }",
           "replace": "{ self.upper }"
         },
-        "an_invalid_fraction_is_reported_as_overflow": {
-          "function": "rtdb_value::timestamp::Timestamp::epoch_micros",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "return Err(EpochError::InvalidNanos);",
-          "replace": "return Err(EpochError::Overflow);"
-        },
         "an_uncompared_key_leaves_no_mark": {
           "function": "rtdb_value::error::key::Key::left",
           "file": "rust/crates/value/src/error/key.rs",
@@ -179852,12 +179921,6 @@
           "file": "rust/crates/value/src/outcome.rs",
           "find": "Self::undecided(read, cause)",
           "replace": "{ let _ = read; Self::Refused(cause) }"
-        },
-        "the_last_microsecond_is_refused": {
-          "function": "rtdb_value::timestamp::Timestamp::epoch_micros",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "micros > i64::MAX as i128 { return Err(EpochError::Overflow); }",
-          "replace": "micros >= i64::MAX as i128 { return Err(EpochError::Overflow); }"
         },
         "the_state_of_the_key_is_ignored": {
           "function": "rtdb_value::error::anomaly::Anomaly::with_key",
@@ -180607,13 +180670,6 @@
           "replace": "(OutcomeEffect::NotApplied, Retry::Never) => Fate::Transient,",
           "defect": "Tells the caller to retry what will always be refused."
         },
-        "timestamp_eq_is_inverted": {
-          "function": "rtdb_value::timestamp::Timestamp::eq",
-          "file": "rust/crates/value/src/timestamp_order.rs",
-          "find": "fn eq(&self, other: &Self) -> bool { self.0 == other.0 }",
-          "replace": "fn eq(&self, other: &Self) -> bool { self.0 != other.0 }",
-          "defect": "Takes two different times for equal ones."
-        },
         "every_overload_is_told_as_one_of_forks": {
           "function": "rtdb_value::error::kind::Kind::overload",
           "file": "rust/crates/value/src/error/reading.rs",
@@ -180886,62 +180942,6 @@
           "find": "    kept\n}",
           "replace": "    Vec::new()\n}",
           "defect": "Drops every part that the edit does not cover."
-        },
-        "every_later_time_is_as_far_as_can_be": {
-          "function": "rtdb_value::timestamp::Timestamp::micros_until",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "if self.0 < end.0 { (end.0 as i128 - self.0 as i128) as u64 } else { 0 }",
-          "replace": "if self.0 < end.0 { u64::MAX } else { 0 }",
-          "defect": "Tells the greatest distance for every later time."
-        },
-        "the_time_after_is_the_same": {
-          "function": "rtdb_value::timestamp::Timestamp::following",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "Ok(Self(self.0 + 1))",
-          "replace": "Ok(self)",
-          "defect": "Gives a time as the one that follows it."
-        },
-        "the_last_time_is_followed_by_the_first": {
-          "function": "rtdb_value::timestamp::Timestamp::following_or_last",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "if self.0 == i64::MAX { self } else { Self(self.0 + 1) }",
-          "replace": "if self.0 == i64::MAX { Self(i64::MIN) } else { Self(self.0 + 1) }",
-          "defect": "Wraps the unbounded end to the start of time."
-        },
-        "the_first_time_is_preceded_by_the_last": {
-          "function": "rtdb_value::timestamp::Timestamp::preceding_or_first",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "if self.0 == i64::MIN { self } else { Self(self.0 - 1) }",
-          "replace": "if self.0 == i64::MIN { Self(i64::MAX) } else { Self(self.0 - 1) }",
-          "defect": "Wraps the unbounded start to the end of time."
-        },
-        "a_deadline_comes_at_once": {
-          "function": "rtdb_value::timestamp::Timestamp::after_or_never",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "if at > i64::MAX as i128 { None } else { Some(Self(at as i64)) }",
-          "replace": "if at > i64::MAX as i128 { None } else { Some(self) }",
-          "defect": "Lets a claim lapse at the instant at which it starts."
-        },
-        "the_next_look_does_not_wait": {
-          "function": "rtdb_value::timestamp::Timestamp::after_at_the_latest",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "if at > i64::MAX as i128 { Self(i64::MAX) } else { Self(at as i64) }",
-          "replace": "if at > i64::MAX as i128 { Self(i64::MAX) } else { self }",
-          "defect": "Looks again at once where a wait was asked."
-        },
-        "a_reserve_starts_at_its_end": {
-          "function": "rtdb_value::timestamp::Timestamp::before_or_never",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "if at < i64::MIN as i128 { None } else { Some(Self(at as i64)) }",
-          "replace": "if at < i64::MIN as i128 { None } else { Some(self) }",
-          "defect": "Leaves the asked microseconds out of an instant before this one."
-        },
-        "a_window_looks_back_at_nothing": {
-          "function": "rtdb_value::timestamp::Timestamp::before_at_the_earliest",
-          "file": "rust/crates/value/src/timestamp.rs",
-          "find": "if at < i64::MIN as i128 { Self(i64::MIN) } else { Self(at as i64) }",
-          "replace": "if at < i64::MIN as i128 { Self(i64::MIN) } else { self }",
-          "defect": "Starts a window that looks back at its own end."
         },
         "an_operator_is_kept_from_a_private_cause": {
           "function": "rtdb_value::outcome::Audience::withholds",

@@ -6,13 +6,19 @@ use vstd::prelude::*;
 /// Signed microseconds since the Unix epoch, with the extrema reserved as unbounded endpoints. `timestamp_order.rs` orders them.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the number alone.")]
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash))]
+#[cfg_attr(all(feature = "serde", any(not(verus_keep_ghost), feature = "verus")), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus", feature = "serde"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 // lean-link: witnessed_floor
 // lean-link: window_opening
 // lean-link: head_compaction
 // lean-link: key_admission
 pub struct Timestamp(pub i64);
+
+/// The last timestamp has no successor.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub struct NoFollowingChronon;
 
 impl Timestamp {
     #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -29,7 +35,7 @@ impl Default for Timestamp {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) enum EpochError { InvalidNanos, Overflow }
+pub enum EpochError { InvalidNanos, Overflow }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Timestamp {
@@ -40,7 +46,7 @@ impl Timestamp {
             && !(i64::MIN <= seconds * 1_000_000 + nanos / 1_000 <= i64::MAX)),
         out matches Ok(at) ==> at.0 * 1_000 <= seconds * 1_000_000_000 + nanos < (at.0 + 1) * 1_000,
     ))]
-    pub(crate) fn epoch_micros(seconds: i64, nanos: i32) -> Result<Self, EpochError> {
+    pub fn epoch_micros(seconds: i64, nanos: i32) -> Result<Self, EpochError> {
         if nanos < 0 || nanos >= 1_000_000_000 { return Err(EpochError::InvalidNanos); }
         let micros = (seconds as i128) * 1_000_000 + (nanos as u32 / 1_000) as i128;
         if micros < i64::MIN as i128 || micros > i64::MAX as i128 { return Err(EpochError::Overflow); }
@@ -75,6 +81,14 @@ impl Timestamp {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Timestamp {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.0 < i64::MAX ==> (out matches Ok(next) && next.0 == self.0 + 1),
+        self.0 == i64::MAX ==> out is Err,
+    ))]
+    pub fn next(self) -> Result<Self, NoFollowingChronon> {
+        self.following(|| NoFollowingChronon)
+    }
+
     /// The microsecond after this one, or what `refuse` says of the last one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires call_requires(refuse, ()),
@@ -164,6 +178,8 @@ mod tests {
 
     #[test]
     fn only_the_last_timestamp_has_none_after_it() {
+        assert_eq!(Timestamp(-1).next().unwrap(), Timestamp(0));
+        assert!(Timestamp::MAX.next().is_err());
         assert_eq!(Timestamp(-1).following(|| ()), Ok(Timestamp(0)));
         assert_eq!(Timestamp::MAX.following(|| ()), Err(()));
         assert_eq!(Timestamp(-1).following_or_last(), Timestamp(0));

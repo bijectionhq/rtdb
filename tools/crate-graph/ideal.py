@@ -187,6 +187,8 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-lineage', 'rtdb-value'): 'The lineage contract needs only the scalar timestamp.',
+    ('rtdb-journal', 'rtdb-value'): 'The journal contract needs only the scalar timestamp.',
     ('rtdb-adapter-server', 'rtdb-grpc'): 'Adapter dispatch consumes routed services and body budgets without listener admission.',
     ('rtdb-cell-ingress', 'rtdb-identity'): 'The cell dialer authenticates a pool member and supplies its relay proof with its stream.',
     ('rtdb-aws-dr', 'rtdb-dr-recovery'): 'The AWS provider implements conditional registers below the recovery protocol.',

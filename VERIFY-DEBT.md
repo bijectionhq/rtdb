@@ -13833,3 +13833,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Exercise query page lowering, deployment witness lost replies, S3 signed probes, cell peer authentication and cached channel replacement.
   - [ ] Run the gRPC transport framing and route tests, admission and Flight deadline tests, and host wire tests.
   - [ ] Replay plan_properties, w20_c13_steps and w22_c07_steps, the affected shell mutation controls and in-place verification.
+
+- [ ] Pass 28B, scalar timestamps for the journal and lineage (unverified)
+  - [ ] Check the locked scalar leaf with and without Serde, the journal and lineage consumers, and value and storage-encoding tests for timestamp limits, ordering, serialization and typed errors.
+  - [ ] Replay all areas mounting the scalar timestamp, timestamp order or lawful keys, including temporal_fields and event_time, and refresh in-place verification from solver runs.

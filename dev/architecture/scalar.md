@@ -1,7 +1,7 @@
 # The shared scalar leaf
 
 `rtdb-scalar` holds the pure primitives on which every value of RTDB rests, and which another repository can link without RTDB.
-It is MPL-2.0, has no dependency, and is the lowest crate of Foundation.
+It is MPL-2.0, has no default dependency, and is the lowest crate of Foundation.
 `rtdb-value` depends on it and re-exports its modules, so a crate of RTDB names them through `rtdb_value`.
 `window_target` is the exception: the place of a row in its window is no value, so the two engines that evaluate windows depend on this crate for it.
 A consumer that needs only these primitives, such as Bijection's `crates/value`, depends on `rtdb-scalar` alone.
@@ -15,6 +15,7 @@ A consumer that needs only these primitives, such as Bijection's `crates/value`,
 | Order of values | `truth`, `native_order`, `key_order`, `scalar_order`, `float_bits`, `float_order`, `decimal_order`, `float_as_decimal`, `extremum` |
 | Exact arithmetic | `arithmetic`, `division`, `nearest_integer`, `whole_part`, `whole_float`, `tens`, `limbs`, `wide`, `decimal_shape`, `decimal_row`, `decimal128`, `sum_total` |
 | Keys of scalars | `scalar_key` |
+| Microsecond time and its order | `timestamp`, `timestamp_order`, `lawful_keys` |
 | Rows of a window | `window_target` |
 | Text and hashes | `float_text`, `utf8`, `murmur3` |
 
@@ -62,10 +63,11 @@ A module belongs here only if all of these hold:
 
 - It names no error of RTDB. A function that can fail returns an `Option` or a small type of its own, and its caller raises the `Anomaly`.
 - It names no identity, label, cell, claim, epoch, receipt or digest domain.
-- It needs no crate, not even `serde`. `vstd` enters only in the copy that `verification/verus_workspace.py` makes.
+- It needs no crate by default.
+  The optional `serde` feature derives timestamp serialization for `rtdb-lineage` and `rtdb-value`. `vstd` enters only in the copy that `verification/verus_workspace.py` makes.
 
 `permits` in `tools/crate-graph/ideal.py` refuses an edge from `rtdb-scalar` to any workspace crate, dev-dependencies included.
-`rust/crates/scalar/tests/leaf.rs` refuses an external one.
+`rust/crates/scalar/tests/leaf.rs` checks the default build and permits only Serde with all features.
 
 ## What stays in `rtdb-value`
 
@@ -75,7 +77,7 @@ These modules are pure in intent, but their public functions or types are tied t
 | --- | --- |
 | `calendar`, `zone`, `sql_time`, `uri`, `decimal_text` | Their constructors return `Anomaly`, and the contracts of `calendar`, `zone` and `sql_time` name its codes. `CivilDate` has those constructors as inherent methods, so the type cannot move without them. |
 | `ordered_hex::{parse_simple_uuid, parse_lex_hex, invalid_storage_key}` | `uuid` and `Anomaly`. The codec below them is in `rtdb-scalar`. |
-| `timestamp` | Derives `serde`. |
+| `epoch_timestamp` | Maps an invalid fractional second, epoch overflow and a missing successor to typed anomalies. |
 | `canonical_size` | Measures `Value`, a type of `rtdb-value`. |
 
 To move the calendar, give it a refusal type of its own that `rtdb-value` maps to its codes, and restate the contracts over that type.

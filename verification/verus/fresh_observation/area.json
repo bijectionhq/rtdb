@@ -12,7 +12,7 @@
     "proof::laws::an_answer_counts_for_one_challenge": "verification/verus/fresh_observation/laws.rs",
     "proof::laws::an_accepted_observation_is_truly_young": "verification/verus/fresh_observation/laws.rs",
     "proof::laws::a_young_answer_is_accepted": "verification/verus/fresh_observation/laws.rs",
-    "proof::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs"
+    "proof::timestamp::Timestamp::micros_until": "rust/crates/scalar/src/timestamp.rs"
   },
   "controls": {
     "an_unanswered_challenge_passes": {

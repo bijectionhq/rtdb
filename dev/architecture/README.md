@@ -115,7 +115,9 @@ A whole-table guard outside a writer epoch checks Write and unrestricted Read be
 **Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-journal`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-run-plan`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
-`rtdb-scalar` owns the pure order, number and byte-key primitives below every value and the row arithmetic of `LEAD`, `LAG` and `row_number` (`window_target`), which both engines share, and depends on no crate ([scalar.md](scalar.md)).
+`rtdb-scalar` owns the pure order, number and byte-key primitives below every value and the row arithmetic of `LEAD`, `LAG` and `row_number` (`window_target`), which both engines share, and the microsecond `Timestamp` ([scalar.md](scalar.md)).
+It has no default dependencies.
+Only timestamp serialization enables its optional `serde` dependency.
 `rtdb-value` re-exports them under its own paths.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and canonical scalar encodings.
 It also owns what the query engine and the PostgreSQL wire both read of PostgreSQL's values: the catalog of its types (`pg_type`), the lexer of an array text (`array_text`) and the reader of ISO-8601 intervals (`temporal_text::iso_interval`).
@@ -201,6 +203,7 @@ It opens no key, reads no store and waits on nothing, so it has no edge above Fo
 `rtdb-sql-ident` owns the single RTDB SQL lexicon and identifier quoting and folding rules used by `rtdb-sql-syntax` and `rtdb-lang`.
 `rtdb-sql-syntax` owns the lexer, recursive-descent + Pratt parser, exact RTDB-only AST, `ParseBudget`, and furthest-failure `SyntaxError`.
 `rtdb-journal` defines the opaque decision journal port, settlement evidence and guard lifetime for local writers.
+Both `rtdb-journal` and `rtdb-lineage` take their timestamps directly from `rtdb-scalar`.
 `rtdb-seal` owns pure cryptographic sealing constructions (`Frames` and `Record`), key-source typing (`KeySource`, `KeyMaterial<S>`, `Sealed<S>`) and consumer-built AAD `Binding` with no I/O or key storage.
 It also owns the page and chunk descriptors consumed by the unit sealer.
 `rtdb-text` owns text analysis, the text query grammar and BM25 scoring primitives shared by indexing and querying.
@@ -848,6 +851,8 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-aws-dr` | `rtdb-dr-recovery` | The AWS provider implements conditional registers below the recovery protocol. |
 | `rtdb-cell-ingress` | `rtdb-identity` | The cell dialer authenticates a pool member and supplies its relay proof with its stream. |
 | `rtdb-adapter-server` | `rtdb-grpc` | Adapter dispatch consumes routed services and body budgets without listener admission. |
+| `rtdb-journal` | `rtdb-value` | The journal contract needs only the scalar timestamp. |
+| `rtdb-lineage` | `rtdb-value` | The lineage contract needs only the scalar timestamp. |
 | `rtdb-client-api` | `rtdb-budget` | The database owns planning, execution and operator memory. |
 | `rtdb-client-api` | `rtdb-plan` | The database owns planning, execution and operator memory. |
 | `rtdb-client-api` | `rtdb-query-operators` | The database owns planning, execution and operator memory. |

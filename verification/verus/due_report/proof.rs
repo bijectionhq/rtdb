@@ -8,7 +8,7 @@ extern crate self as uuid;
 #[derive(Clone, Copy)]
 pub struct Uuid([u8; 16]);
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/id/table.rs"]
 pub mod id;

@@ -12,7 +12,7 @@ pub mod database;
 mod line;
 pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 
 #[path = "../../../rust/crates/storage-encoding/src/restore_interval.rs"]

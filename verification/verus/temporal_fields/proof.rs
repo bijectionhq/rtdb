@@ -81,7 +81,7 @@ pub mod offsets;
 pub mod yearly;
 use fixed::overflow;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/value/src/epoch_timestamp.rs"]
 pub mod epoch_timestamp;

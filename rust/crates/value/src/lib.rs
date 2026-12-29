@@ -8,7 +8,7 @@
 // Derived codecs inside this crate name it by its public path.
 extern crate self as rtdb_value;
 
-pub use rtdb_scalar::{big_endian, float_bits, float_order, lex_native, scalar_order};
+pub use rtdb_scalar::{big_endian, float_bits, float_order, lawful_keys, lex_native, scalar_order, timestamp, timestamp_order};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -30,17 +30,11 @@ pub mod framing;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod interval_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod lawful_keys;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod outcome;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod record_field;
 pub mod time;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod timestamp;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod timestamp_order;
 pub mod database;
 pub mod model;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -7,18 +7,18 @@
   "required_functions": {
     "proof::database::DatabaseId::default": "rust/crates/value/src/database/identity.rs",
     "proof::database::Version::default": "rust/crates/value/src/database/identity.rs",
-    "proof::timestamp::Timestamp::default": "rust/crates/value/src/timestamp.rs",
+    "proof::timestamp::Timestamp::default": "rust/crates/scalar/src/timestamp.rs",
     "proof::counter::follows": "rust/crates/storage-encoding/src/counter.rs",
     "proof::counter::next_or_last": "rust/crates/storage-encoding/src/counter.rs",
     "proof::counter::previous_or_first": "rust/crates/storage-encoding/src/counter.rs",
     "proof::database::Version::next": "rust/crates/value/src/database/identity.rs",
     "proof::database::Version::next_or_last": "rust/crates/value/src/database/identity.rs",
     "proof::database::Version::previous_or_first": "rust/crates/value/src/database/identity.rs",
-    "proof::timestamp::Timestamp::preceding_or_first": "rust/crates/value/src/timestamp.rs",
-    "proof::timestamp::Timestamp::after_or_never": "rust/crates/value/src/timestamp.rs",
-    "proof::timestamp::Timestamp::after_at_the_latest": "rust/crates/value/src/timestamp.rs",
-    "proof::timestamp::Timestamp::before_or_never": "rust/crates/value/src/timestamp.rs",
-    "proof::timestamp::Timestamp::before_at_the_earliest": "rust/crates/value/src/timestamp.rs",
+    "proof::timestamp::Timestamp::preceding_or_first": "rust/crates/scalar/src/timestamp.rs",
+    "proof::timestamp::Timestamp::after_or_never": "rust/crates/scalar/src/timestamp.rs",
+    "proof::timestamp::Timestamp::after_at_the_latest": "rust/crates/scalar/src/timestamp.rs",
+    "proof::timestamp::Timestamp::before_or_never": "rust/crates/scalar/src/timestamp.rs",
+    "proof::timestamp::Timestamp::before_at_the_earliest": "rust/crates/scalar/src/timestamp.rs",
     "proof::stretch::Stretch::new": "rust/crates/storage-encoding/src/stretch.rs",
     "proof::stretch::Stretch::past": "rust/crates/storage-encoding/src/stretch.rs",
     "proof::stretch::Stretch::len": "rust/crates/storage-encoding/src/stretch.rs",
@@ -50,8 +50,8 @@
     },
     "value_default_timestamp": {
       "defect": "The default timestamp precedes the Unix epoch.",
-      "mutate": [{"file": "rust/crates/value/src/timestamp.rs", "find": "fn default() -> Self { Self(0) }", "replace": "fn default() -> Self { Self(-1) }"}],
-      "expect": [{"file": "rust/crates/value/src/timestamp.rs", "function": "default", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/scalar/src/timestamp.rs", "find": "fn default() -> Self { Self(0) }", "replace": "fn default() -> Self { Self(-1) }"}],
+      "expect": [{"file": "rust/crates/scalar/src/timestamp.rs", "function": "default", "category": "postcondition not satisfied"}]
     },
     "the_end_below_is_the_position": {
       "defect": "The end below a position is the position.",
@@ -278,14 +278,14 @@
       "defect": "The microsecond before an instant is the instant.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "find": "if self.0 == i64::MIN { self } else { Self(self.0 - 1) }",
           "replace": "self"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "function": "preceding_or_first",
           "category": "postcondition not satisfied"
         }
@@ -295,14 +295,14 @@
       "defect": "A deadline that the range does not hold is given as the last instant, so it passes there.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "find": "if at > i64::MAX as i128 { None } else { Some(Self(at as i64)) }",
           "replace": "if at > i64::MAX as i128 { Some(Self(i64::MAX)) } else { Some(Self(at as i64)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "function": "after_or_never",
           "category": "postcondition not satisfied"
         }
@@ -312,14 +312,14 @@
       "defect": "The time to look again is the present one where the range does not hold it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "find": "if at > i64::MAX as i128 { Self(i64::MAX) } else { Self(at as i64) }",
           "replace": "if at > i64::MAX as i128 { self } else { Self(at as i64) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "function": "after_at_the_latest",
           "category": "postcondition not satisfied"
         }
@@ -329,14 +329,14 @@
       "defect": "An instant before the first one is given as the first one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "find": "if at < i64::MIN as i128 { None } else { Some(Self(at as i64)) }",
           "replace": "if at < i64::MIN as i128 { Some(Self(i64::MIN)) } else { Some(Self(at as i64)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "function": "before_or_never",
           "category": "postcondition not satisfied"
         }
@@ -346,14 +346,14 @@
       "defect": "A window longer than the past starts now, so all that it covers is dropped.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "find": "if at < i64::MIN as i128 { Self(i64::MIN) } else { Self(at as i64) }",
           "replace": "if at < i64::MIN as i128 { self } else { Self(at as i64) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "function": "before_at_the_earliest",
           "category": "postcondition not satisfied"
         }

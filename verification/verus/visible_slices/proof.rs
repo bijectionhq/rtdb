@@ -30,7 +30,7 @@ pub mod window_step;
 #[path = "../../../rust/crates/changes/src/changes/prior_slices.rs"]
 pub mod prior_slices;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 
 #[path = "../../../rust/crates/storage-encoding/src/time/event_order.rs"]

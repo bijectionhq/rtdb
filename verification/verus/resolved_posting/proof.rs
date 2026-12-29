@@ -14,7 +14,7 @@ extern crate self as rtdb_format;
 
 #[path = "../../../rust/crates/format/src/event/operation.rs"]
 pub mod event;
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/later.rs"]
 mod later;

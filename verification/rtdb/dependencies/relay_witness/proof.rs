@@ -8,7 +8,7 @@ extern crate self as rtdb_value;
 mod witnessed_time;
 pub use witnessed_time::{DeadlineVerdict, arm_deadline, judge_spec, judge_witness, witness_before};
 
-#[path = "../../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../../rust/crates/domain/src/time/window.rs"]
 pub mod window;

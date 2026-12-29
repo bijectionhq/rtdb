@@ -29,7 +29,7 @@ impl Interval {
     pub fn at(at: Timestamp) -> Result<Self> {
         match at.next() {
             Ok(end) => Self::new(at, end),
-            Err(refusal) => Err(refusal),
+            Err(_) => Err(crate::epoch_timestamp::no_following_chronon()),
         }
     }
 

@@ -12,7 +12,7 @@ pub mod database;
 
 #[path = "../../../rust/crates/tx/src/system_time.rs"]
 pub mod system_time;
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;

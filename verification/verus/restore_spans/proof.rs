@@ -19,7 +19,7 @@ pub mod coord {
     pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::{Lsn, WriterEpoch}, database::Version};
 }
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 
 #[path = "../../../rust/crates/history/src/basis/reverse.rs"]

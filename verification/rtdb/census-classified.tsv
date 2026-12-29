@@ -27791,7 +27791,7 @@ rust/crates/session/src/settings.rs	told	shell	access_reply supplies canonical t
 rust/crates/session/src/settings.rs	traffic_lane	shell	Passes the optional parse result to stated so only an absent setting defaults to Interactive and a rejected label yields INVALID_SETTING.
 rust/crates/session/src/settings.rs	user_guc	shell	gives back what it holds
 rust/crates/session/src/settings.rs	with_changes	shell	applies carried to each typed field and each name in the two maps while retaining the session database
-rust/crates/session/src/settings.rs	with_clock_parts	shell	Timestamp::from_epoch_parts decides; names the refusal
+rust/crates/session/src/settings.rs	with_clock_parts	shell	epoch_timestamp::from_epoch_parts decides; names the refusal
 rust/crates/session/src/settings.rs	with_guc	shell	Refuses what refuse_identity and refuse_unobeyed name; stated_or picks the value, and none removes the name.
 rust/crates/session/src/settings.rs	with_stated_path	shell	path_given decides; an unnamed schema is refused.
 rust/crates/session/src/settings.rs	with_statement_timeout	shell	Passes the original duration through timeout_enabled with its full seconds and nanoseconds under the session-state law.

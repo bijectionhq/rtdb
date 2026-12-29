@@ -9,7 +9,7 @@ pub mod database;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/order_time.rs"]
 pub mod order_time;

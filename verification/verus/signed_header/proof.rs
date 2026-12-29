@@ -17,7 +17,7 @@ pub mod framing;
 pub mod record_field;
 #[path = "../../../rust/crates/value/src/codec.rs"]
 pub mod codec;
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;

@@ -110,8 +110,8 @@ fn temporal_intervals_are_half_open_and_epoch_parts_use_floor_division() {
     assert!(Interval::between(Timestamp(10), Timestamp(9)).unwrap().is_empty());
     assert_eq!(Interval::between(Timestamp::MIN, Timestamp::MAX).unwrap(), Interval::ALL);
     assert_eq!(Timestamp(-1).epoch_parts(), (-1, 999_999_000));
-    assert_eq!(Timestamp::from_epoch_parts(-1, 999_999_000).unwrap(), Timestamp(-1));
-    assert_eq!(Timestamp::from_epoch_parts(i64::MIN, 0).unwrap_err().code.name, "rtdb.value/time-overflow");
+    assert_eq!(rtdb_value::epoch_timestamp::from_epoch_parts(-1, 999_999_000).unwrap(), Timestamp(-1));
+    assert_eq!(rtdb_value::epoch_timestamp::from_epoch_parts(i64::MIN, 0).unwrap_err().code.name, "rtdb.value/time-overflow");
     assert_eq!(Interval::at(Timestamp::MAX).unwrap_err().code.name, "rtdb.value/time-overflow");
 }
 
@@ -121,15 +121,15 @@ fn epoch_parts_cover_both_limits_and_refuse_invalid_nanos_first() {
         let (seconds, nanos) = Timestamp(micros).epoch_parts();
         assert_eq!(seconds, micros.div_euclid(1_000_000));
         assert_eq!(nanos, (micros.rem_euclid(1_000_000) * 1_000) as i32);
-        assert_eq!(Timestamp::from_epoch_parts(seconds, nanos + 999).unwrap(), Timestamp(micros));
+        assert_eq!(rtdb_value::epoch_timestamp::from_epoch_parts(seconds, nanos + 999).unwrap(), Timestamp(micros));
     }
     for nanos in [-1, 1_000_000_000] {
-        assert_eq!(Timestamp::from_epoch_parts(i64::MAX, nanos).unwrap_err().code.name, "rtdb.value/invalid-instant");
+        assert_eq!(rtdb_value::epoch_timestamp::from_epoch_parts(i64::MAX, nanos).unwrap_err().code.name, "rtdb.value/invalid-instant");
     }
     let (first, low) = Timestamp::MIN.epoch_parts();
     let (last, high) = Timestamp::MAX.epoch_parts();
     for (seconds, nanos) in [(first, low - 1), (last, high + 1_000)] {
-        assert_eq!(Timestamp::from_epoch_parts(seconds, nanos).unwrap_err().code.name, "rtdb.value/time-overflow");
+        assert_eq!(rtdb_value::epoch_timestamp::from_epoch_parts(seconds, nanos).unwrap_err().code.name, "rtdb.value/time-overflow");
     }
 }
 

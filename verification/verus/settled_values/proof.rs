@@ -8,7 +8,7 @@ extern crate self as rtdb_value;
 
 extern crate self as rtdb_storage_encoding;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/catalog/src/fork_cap.rs"]
 mod fork_cap;

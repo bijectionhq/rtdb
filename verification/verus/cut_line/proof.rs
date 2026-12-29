@@ -20,7 +20,7 @@ mod coord {
     pub use crate::cut::Cut;
     pub use crate::database::Version;
 }
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;

@@ -48,7 +48,7 @@ mod status;
 #[path = "../../../rust/crates/value/src/outcome.rs"]
 mod outcome;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/position/key.rs"]
 pub mod position;

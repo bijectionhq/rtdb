@@ -118,7 +118,7 @@ mod retained;
 mod delivery;
 use delivery::{Event, coordinates, read};
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 
 #[path = "../../../rust/crates/storage-encoding/src/time/event_order.rs"]

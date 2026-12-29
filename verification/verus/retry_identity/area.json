@@ -42,7 +42,7 @@
     "proof::earliest_retry": "verification/verus/retry_identity/proof.rs",
     "proof::call_at_key": "verification/verus/retry_identity/proof.rs",
     "proof::remaining_is_necessary": "verification/verus/retry_identity/proof.rs",
-    "proof::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
+    "proof::timestamp::Timestamp::micros_until": "rust/crates/scalar/src/timestamp.rs",
     "proof::ledger::Invalid::said": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::header": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::open_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -795,14 +795,14 @@
       "defect": "A clock already at the horizon acquires another microsecond.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "find": "(end.0 as i128 - self.0 as i128) as u64 } else { 0 }",
           "replace": "(end.0 as i128 - self.0 as i128) as u64 } else { 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "function": "micros_until",
           "category": "postcondition not satisfied"
         }

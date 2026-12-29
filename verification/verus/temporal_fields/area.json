@@ -61,8 +61,8 @@
     "proof::log_cutoff::TimedLogCutoff::new": "rust/crates/storage-encoding/src/time/admission.rs",
     "proof::admission::reversed_range": "rust/crates/value/src/time/admission.rs",
     "proof::cutoff_admission::uncertified_cutoff": "rust/crates/storage-encoding/src/time/admission.rs",
-    "proof::timestamp::Timestamp::from_epoch_parts": "rust/crates/value/src/epoch_timestamp.rs",
-    "proof::timestamp::Timestamp::next": "rust/crates/value/src/epoch_timestamp.rs",
+    "proof::epoch_timestamp::from_epoch_parts": "rust/crates/value/src/epoch_timestamp.rs",
+    "proof::timestamp::Timestamp::next": "rust/crates/scalar/src/timestamp.rs",
     "proof::yearly::between_yearly_changes": "rust/crates/storage-encoding/src/zone/yearly.rs",
     "proof::yearly::between_listed_changes": "rust/crates/storage-encoding/src/zone/yearly.rs",
     "proof::offsets::in_force": "rust/crates/storage-encoding/src/zone/offsets.rs",
@@ -897,14 +897,14 @@
       "defect": "A timestamp advances twice.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/epoch_timestamp.rs",
-          "find": "self.following(no_following_chronon)",
-          "replace": "self.following_or_last().following(no_following_chronon)"
+          "file": "rust/crates/scalar/src/timestamp.rs",
+          "find": "self.following(|| NoFollowingChronon)",
+          "replace": "self.following_or_last().following(|| NoFollowingChronon)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "file": "rust/crates/scalar/src/timestamp.rs",
           "function": "next",
           "category": "postcondition not satisfied"
         }

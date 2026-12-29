@@ -44,7 +44,7 @@ mod resolve_step;
 #[path = "../../../rust/crates/storage-encoding/src/row_key_step.rs"]
 mod row_key_step;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/calendar/civil_date.rs"]
 pub mod civil_date;

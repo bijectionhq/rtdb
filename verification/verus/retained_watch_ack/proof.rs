@@ -63,7 +63,7 @@ mod transact {
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/binding.rs"]
 mod binding;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 #[path = "../../../rust/crates/domain/src/retry_identity/ledger.rs"]
 mod ledger;

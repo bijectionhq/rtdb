@@ -82,7 +82,7 @@ pub mod database;
 #[path = "../../../../rust/crates/domain/src/lapse/deadline.rs"]
 mod lapse_deadline;
 
-#[path = "../../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 
 #[path = "../../../../rust/crates/storage-encoding/src/coord/line.rs"]

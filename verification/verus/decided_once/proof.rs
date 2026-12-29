@@ -16,7 +16,7 @@ pub mod database;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 
 #[path = "../../../rust/crates/domain/src/retry_identity/ledger.rs"]

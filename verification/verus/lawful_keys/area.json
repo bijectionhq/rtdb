@@ -4,7 +4,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::lawful_keys::lawful_through": "rust/crates/value/src/lawful_keys.rs",
+    "proof::lawful_keys::lawful_through": "rust/crates/scalar/src/lawful_keys.rs",
     "proof::identity_order::tables_are_ordered": "rust/crates/storage-encoding/src/identity_order.rs",
     "proof::database_order::databases_are_ordered": "rust/crates/value/src/database/order.rs",
     "proof::storage_keys::units_are_ordered": "rust/crates/storage-encoding/src/lawful_keys.rs",

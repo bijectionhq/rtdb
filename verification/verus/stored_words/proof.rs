@@ -14,7 +14,7 @@ extern crate self as rtdb_storage_encoding;
 
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 
 pub mod messages;

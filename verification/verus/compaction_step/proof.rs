@@ -13,7 +13,7 @@ pub mod record_field;
 #[path = "../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 pub use timestamp::Timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]

@@ -24,7 +24,7 @@ pub mod varint;
 pub mod submessage;
 #[path = "../../../rust/crates/storage-encoding/src/proto_field.rs"]
 pub mod proto_field;
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;

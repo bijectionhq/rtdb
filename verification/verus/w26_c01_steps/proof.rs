@@ -24,7 +24,7 @@ mod batch_shape;
 mod funding;
 #[path = "../../../rust/crates/query-operators/src/record_step.rs"]
 mod record_step;
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 #[path = "../../../rust/crates/value/src/epoch_timestamp_step.rs"]
 mod epoch_timestamp_step;

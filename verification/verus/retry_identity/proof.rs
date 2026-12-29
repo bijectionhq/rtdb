@@ -8,7 +8,7 @@ extern crate self as rtdb_domain;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 
 #[path = "../../../rust/crates/session/src/txn/budget.rs"]

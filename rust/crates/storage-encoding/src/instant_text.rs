@@ -25,7 +25,7 @@ impl Instant {
             Anomaly::from_code(rtdb_value::errors::TIME_OVERFLOW, "Instant exceeds the range of a 64-bit timestamp of its precision")
         })
     }
-    pub fn as_micros(self) -> Result<Timestamp> { Timestamp::from_epoch_parts(self.seconds, iso_step::signed_nanos(self.nanos)) }
+    pub fn as_micros(self) -> Result<Timestamp> { rtdb_value::epoch_timestamp::from_epoch_parts(self.seconds, iso_step::signed_nanos(self.nanos)) }
 }
 
 impl TryFrom<InstantParts> for Instant {

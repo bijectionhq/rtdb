@@ -48,7 +48,7 @@ pub mod error {
     pub use crate::anomaly::{Anomaly, Result, Wording};
 }
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/value/src/epoch_timestamp.rs"]
 pub mod epoch_timestamp;

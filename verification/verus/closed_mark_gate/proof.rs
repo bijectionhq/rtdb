@@ -20,7 +20,7 @@ mod join;
 pub mod algebra {
     pub(crate) use crate::join;
 }
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;

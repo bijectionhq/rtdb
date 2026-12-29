@@ -35,7 +35,7 @@ pub mod trie {
 #[path = "../../../rust/crates/blob/src/digest_step.rs"]
 pub mod digest_step;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;

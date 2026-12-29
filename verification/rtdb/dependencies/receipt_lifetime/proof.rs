@@ -85,7 +85,7 @@ pub use settlement::*;
 pub use lease::*;
 pub use segment::timer_precision;
 
-#[path = "../../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 
 #[path = "../../../../rust/crates/domain/src/lapse/deadline.rs"]

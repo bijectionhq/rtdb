@@ -9,7 +9,7 @@ pub mod database;
 pub mod counter;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 pub mod line;
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/stretch.rs"]
 pub mod stretch;

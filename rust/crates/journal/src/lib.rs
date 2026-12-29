@@ -8,7 +8,7 @@
 
 use std::io;
 
-use rtdb_value::timestamp::Timestamp;
+use rtdb_scalar::timestamp::Timestamp;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[path = "journal_step.rs"]

@@ -4,7 +4,7 @@ extern crate self as rtdb_value;
 
 extern crate self as rtdb_storage_encoding;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 pub mod hash { pub type Digest = [u8; 32]; }
 pub mod error {

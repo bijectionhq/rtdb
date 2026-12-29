@@ -5662,7 +5662,7 @@ dependencies = [
 name = "rtdb-journal"
 version = "0.1.0"
 dependencies = [
- "rtdb-value",
+ "rtdb-scalar",
 ]
 
 [[package]]
@@ -5747,7 +5747,7 @@ dependencies = [
 name = "rtdb-lineage"
 version = "0.1.0"
 dependencies = [
- "rtdb-value",
+ "rtdb-scalar",
  "serde",
  "uuid",
 ]
@@ -6406,6 +6406,9 @@ dependencies = [
 [[package]]
 name = "rtdb-scalar"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "rtdb-schema"

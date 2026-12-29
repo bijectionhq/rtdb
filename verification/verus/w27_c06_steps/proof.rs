@@ -9,7 +9,7 @@ pub mod truth;
 pub mod float_bits;
 #[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/instant_text/instant.rs"]
 pub mod instant;

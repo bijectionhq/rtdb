@@ -3,7 +3,7 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/timestamp.rs"]
+#[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 pub use timestamp::Timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]

@@ -83,7 +83,7 @@ impl SettingsUpdate {
 
     /// States the pinned clock by the parts since the epoch in which a protocol carries it.
     pub fn with_clock_parts(mut self, seconds: i64, nanos: i32) -> Result<Self> {
-        let at = Timestamp::from_epoch_parts(seconds, nanos)
+        let at = rtdb_value::epoch_timestamp::from_epoch_parts(seconds, nanos)
             .map_err(|_| Anomaly::from_code(INVALID_SETTING, "Invalid pinned clock timestamp"))?;
         self.pinned_clock = Some(at);
         Ok(self)
