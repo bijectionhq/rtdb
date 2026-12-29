@@ -10,6 +10,16 @@ pub(super) enum Edit {
     Apply,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.alreadyRecorded
+pub(super) open spec fn covers_spec(recorded: Option<u64>, requested: u64) -> bool {
+    match recorded { Some(bound) => requested <= bound, None => false }
+}
+
+}
+
 /// The first revision and the exclusive collection boundary of a new database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == 1, out.1 == 0))]
 pub(super) fn initial() -> (u64, u64) {
@@ -34,19 +44,19 @@ pub(super) fn decide_edit(current: u64, prior: u64, stated: bool) -> Edit {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (position is Some && position->0 >= requested),
+    ensures out == covers_spec(position, requested),
 ))]
 pub(super) fn floor_stands(position: Option<u64>, requested: u64) -> bool {
     match position { Some(version) => version >= requested, None => false }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> before <= collected))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == covers_spec(Some(collected), before)))]
 pub(super) fn collection_stands(collected: u64, before: u64) -> bool {
     collected >= before
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (frame is Some && frame->0 >= requested),
+    ensures out == covers_spec(frame, requested),
 ))]
 pub(super) fn restore_stands(frame: Option<u64>, requested: u64) -> bool {
     match frame { Some(lsn) => lsn >= requested, None => false }

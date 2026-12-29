@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_repeat_requires_a_strictly_later_boundary",
+    "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+    "find": "Some(bound) => requested <= bound",
+    "replace": "Some(bound) => requested < bound",
+    "theorem": "link_covers_spec"
+  },
+  {
     "name": "the_inherited_birth_has_a_frame",
     "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "find": "opening < position && birth < position",

@@ -5,6 +5,10 @@ namespace RTDB.Link.retention_holds
 
 open RTDB.Writer
 
+theorem link_covers_spec (recorded : Option Nat) (requested : Nat) :
+    covers_spec recorded requested ↔ RetentionHolds.alreadyRecorded recorded requested := by
+  cases recorded <;> simp [covers_spec, RetentionHolds.alreadyRecorded]
+
 theorem link_own (position opening : Nat) (inherited : Option Nat) :
     own position opening inherited ↔ RetentionHolds.ownFrame position opening inherited := by
   cases inherited <;> simp [own, RetentionHolds.ownFrame]
@@ -46,6 +50,8 @@ theorem link_opening_held (floor opening : Int) (recorded : Option Int) :
     opening_held floor opening recorded ↔ RetentionHolds.held floor opening recorded := by
   cases recorded <;> simp [opening_held, RetentionHolds.held]
 
+#print axioms link_covers_spec
+#print axioms RetentionHolds.a_later_record_keeps_retries
 #print axioms link_own
 #print axioms link_fence_retired_spec
 #print axioms link_need_births_spec

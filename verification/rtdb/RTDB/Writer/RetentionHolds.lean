@@ -7,6 +7,17 @@ Missing time evidence neither retires a fence nor proves the last decision is in
 
 namespace RTDB.Writer.RetentionHolds
 
+/-- A raise, collection boundary or committed restore already covered by the standing. -/
+def alreadyRecorded (recorded : Option Nat) (requested : Nat) : Prop :=
+  ∃ bound, recorded = some bound ∧ requested ≤ bound
+
+theorem a_later_record_keeps_retries {prior current requested : Nat}
+    (repeatable : alreadyRecorded (some prior) requested) (advance : prior ≤ current) :
+    alreadyRecorded (some current) requested := by
+  obtain ⟨bound, eq, le⟩ := repeatable
+  cases eq
+  exact ⟨current, rfl, Nat.le_trans le advance⟩
+
 def retired (recorded : Option Int) (floor : Int) : Prop :=
   ∃ time, recorded = some time ∧ time < floor
 
