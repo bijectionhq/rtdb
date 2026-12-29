@@ -16,6 +16,8 @@ pub mod coord {
 
 #[path = "../../../rust/crates/writer/src/pipeline/seat/occupancy.rs"]
 mod occupancy;
+#[path = "../../../rust/crates/writer/src/pipeline/seat/opening_step.rs"]
+mod opening_step;
 
 mod laws;
 

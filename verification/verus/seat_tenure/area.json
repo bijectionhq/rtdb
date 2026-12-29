@@ -1,5 +1,5 @@
 {
-  "summary": "The seat serves strictly increasing epochs. A failed attempt leaves the next epoch available. A credential names the epoch that was admitted. Residency releases a vacated seat or an unrelated occupant and keeps a handoff for redirection.",
+  "summary": "The replayed epoch cannot exceed the lease epoch. The seat serves strictly increasing epochs. A failed attempt leaves the next epoch available. A credential names the epoch that was admitted. Residency releases a vacated seat or an unrelated occupant and keeps a handoff for redirection.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/writer/src/pipeline/seat/phase.rs"
@@ -8,6 +8,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::opening_step::epoch_admitted": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+    "proof::laws::resume_and_seat": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::spent_epochs_stay_spent": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::credential_identifies_residency": "verification/verus/seat_tenure/laws.rs",
     "proof::occupancy::SeatEpochs::fresh": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatEpochs::occupy": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatEpochs::seat": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
@@ -23,6 +27,84 @@
     "proof::laws::only_an_unrelated_occupant_releases_a_writing_seat": "verification/verus/seat_tenure/laws.rs"
   },
   "controls": {
+    "resume_a_future_writer": {
+      "defect": "The lease accepts a prefix from a later writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "    replayed <= tenure\n",
+          "replace": "    replayed >= tenure\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "function": "epoch_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_the_last_epoch": {
+      "defect": "Both the admission rule and its implementation permit the last served epoch again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Some(high) => high < epoch, None => true",
+          "replace": "Some(high) => high <= epoch, None => true"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "if high >= epoch {",
+          "replace": "if high > epoch {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_tenure/laws.rs",
+          "function": "resume_and_seat",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/seat_tenure/laws.rs",
+          "function": "spent_epochs_stay_spent",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "lower_the_mark_on_refusal": {
+      "defect": "A refused older writer lowers the seat's high water mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "if high >= epoch {\n                return false;",
+          "replace": "if high >= epoch {\n                self.served = Some(epoch);\n                return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "occupy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_the_held_epoch": {
+      "defect": "Residency releases the writer whose epoch still occupies the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self::Occupied(held) => held.0 != epoch,",
+          "replace": "Self::Occupied(held) => held.0 == epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "releases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "zero_already_spent": {
       "defect": "Deny the first writer epoch zero.",
       "mutate": [

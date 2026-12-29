@@ -12029,6 +12029,7 @@ rust/crates/writer/src/pipeline/seat/occupancy.rs	seat_serving	verus	keep	r-w1-c
 rust/crates/writer/src/pipeline/seat/occupancy.rs	seat_tenure	verus	keep	r-w1-core	A writer occupies a seat only above all previously served epochs. Its credential, residency and release refer to the admitted epoch.	inferred	active
 rust/crates/writer/src/pipeline/seat/occupancy.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	inferred	active
 rust/crates/writer/src/pipeline/seat/opening_step.rs	opening_step	verus	keep	r-w1-core	What a writer that opens still has to read above its root, and when the erase ledgers read with the root stand (opening_step)	design	active
+rust/crates/writer/src/pipeline/seat/opening_step.rs	seat_tenure	verus	keep	r-w1-core	Replay admission under the lease epoch (seat_tenure)	design	active
 rust/crates/writer/src/pipeline/seat/phase.rs	retained_watch_ack	verus	keep	r-w10-system	RTDB.System.SuccessorCut Seat.step/Final.ofSeat: the writer seat phases; start, vacate, take_out and put_back each ensure seat_step (link area seat_machine), so final_acknowledgement rests on the production seat	design	active
 rust/crates/writer/src/pipeline/seat/phase.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
 rust/crates/writer/src/pipeline/seat/phase.rs	seat_tenure	verus	keep	r-w1-core	A writing phase carries the credential of the epoch the seat admitted.	design	active
