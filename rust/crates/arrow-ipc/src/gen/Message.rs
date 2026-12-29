@@ -934,16 +934,8 @@ impl<'a> Message<'a> {
             .map_or(0, i64::from_le_bytes)
     }
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn custom_metadata(
-        &self,
-    ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue<'a>>>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab.get::<flatbuffers::ForwardsUOffset<
-                flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue>>,
-            >>(Message::VT_CUSTOM_METADATA, None)
-        }
+    pub fn custom_metadata(&self) -> Option<super::TableVector<'a, KeyValue<'a>>> {
+        KeyValue::metadata(&self._tab, Self::VT_CUSTOM_METADATA)
     }
 
     #[inline]

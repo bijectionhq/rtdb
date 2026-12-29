@@ -154,7 +154,9 @@ fn variadic_counts_preserve_empty_and_signed_vectors() {
 fn tensor_strides_borrow_the_declared_words() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let dim = crate::TensorDim::create(&mut builder, &crate::TensorDimArgs { size: 2, name: None });
-    let shape = builder.create_vector(&[dim, dim]);
+    let name = builder.create_string("column");
+    let column = crate::TensorDim::create(&mut builder, &crate::TensorDimArgs { size: 2, name: Some(name) });
+    let shape = builder.create_vector(&[dim, column]);
     let int = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 32, is_signed: true });
     let strides = builder.create_vector(&[8_i64, 4]);
     let data = crate::Buffer::new(0, 16);
@@ -167,6 +169,7 @@ fn tensor_strides_borrow_the_declared_words() {
     });
     builder.finish(tensor, None);
     let tensor = crate::root_as_tensor(builder.finished_data()).unwrap();
+    assert!(tensor.shape().iter().map(|axis| axis.name()).eq([None, Some("column")]));
     assert!(tensor.strides().unwrap().iter().eq([8, 4]));
 }
 
@@ -196,6 +199,7 @@ fn sparse_coordinate_strides_read_the_index_matrix_layout() {
     });
     builder.finish(tensor, None);
     let tensor = crate::root_as_sparse_tensor(builder.finished_data()).unwrap();
+    assert!(tensor.shape().into_iter().map(|axis| axis.size()).eq([2, 2]));
     let coo = tensor.sparseIndex_as_sparse_tensor_index_coo().unwrap();
     assert!(coo.indicesStrides().unwrap().iter().eq([4, 12]));
 }
@@ -270,24 +274,52 @@ fn string_slots_preserve_empty_absent_and_embedded_nul_values() {
         &mut builder,
         &crate::KeyValueArgs { key: Some(key), value: Some(value) },
     );
-    builder.finish(pair, None);
+    let absent = crate::KeyValue::create(&mut builder, &Default::default());
+    let entries = builder.create_vector(&[pair, absent, pair]);
+    let schema = crate::Schema::create(
+        &mut builder,
+        &crate::SchemaArgs { custom_metadata: Some(entries), ..Default::default() },
+    );
+    builder.finish(schema, None);
     let bytes = builder.finished_data();
-    let decoded = flatbuffers::root::<crate::KeyValue>(bytes).unwrap();
+    let schema = crate::root_as_schema(bytes).unwrap();
+    let metadata = schema.custom_metadata().unwrap();
+    assert_eq!(metadata.len(), 3);
+    let decoded = metadata.get(0);
     let key = decoded.key().unwrap();
     assert_eq!(key, "温度\0°C");
     assert_eq!(decoded.value(), Some(""));
+    assert_eq!(metadata.get(1).value(), None);
+    assert!(metadata.iter().map(|entry| entry.key()).eq([Some(key), None, Some(key)]));
     let start = bytes.windows(key.len()).position(|w| w == key.as_bytes()).unwrap();
     assert_eq!(key.as_ptr(), bytes[start..].as_ptr());
 
     let mut malformed = bytes.to_vec();
     malformed[start] = 0xff;
-    assert!(flatbuffers::root::<crate::KeyValue>(&malformed).is_err());
+    assert!(crate::root_as_schema(&malformed).is_err());
 
+    let table = schema.table();
+    let slot = table.loc() + usize::from(table.vtable().get(crate::Schema::VT_CUSTOM_METADATA));
+    let vector = slot + u32::from_le_bytes(*bytes[slot..].first_chunk().unwrap()) as usize;
+    let second = vector + 8;
+    let mut malformed = bytes.to_vec();
+    malformed[second..second + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(crate::root_as_schema(&malformed).is_err());
+}
+
+#[test]
+fn present_empty_metadata_has_no_entries() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
-    let dim = crate::TensorDim::create(&mut builder, &Default::default());
-    builder.finish(dim, None);
-    let decoded = flatbuffers::root::<crate::TensorDim>(builder.finished_data()).unwrap();
-    assert_eq!(decoded.name(), None);
+    let entries = builder.create_vector::<flatbuffers::WIPOffset<crate::KeyValue<'_>>>(&[]);
+    let message = crate::Message::create(
+        &mut builder,
+        &crate::MessageArgs { custom_metadata: Some(entries), ..Default::default() },
+    );
+    builder.finish(message, None);
+    let message = crate::root_as_message(builder.finished_data()).unwrap();
+    let metadata = message.custom_metadata().unwrap();
+    assert!(metadata.is_empty());
+    assert_eq!(metadata.into_iter().next(), None);
 }
 
 #[test]

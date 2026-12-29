@@ -3257,24 +3257,16 @@ pub enum KeyValueOffset {}
 /// user defined key value pairs to add custom metadata to arrow
 /// key namespacing is the responsibility of the user
 pub struct KeyValue<'a> {
-    _tab: flatbuffers::Table<'a>,
-}
-
-impl<'a> flatbuffers::Follow<'a> for KeyValue<'a> {
-    type Inner = KeyValue<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `KeyValue` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
-    }
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> KeyValue<'a> {
+    pub(super) fn metadata(
+        table: &flatbuffers::Table<'a>,
+        slot: flatbuffers::VOffsetT,
+    ) -> Option<super::TableVector<'a, Self>> {
+        super::TableVector::from_slot(table, slot, |_tab| Self { _tab })
+    }
     pub const VT_KEY: flatbuffers::VOffsetT = 4;
     pub const VT_VALUE: flatbuffers::VOffsetT = 6;
 
@@ -3295,11 +3287,11 @@ impl<'a> KeyValue<'a> {
 
     #[inline]
     pub fn key(&self) -> Option<&'a str> {
-        super::string_slot(&self._tab, KeyValue::VT_KEY)
+        self._tab.string(Self::VT_KEY)
     }
     #[inline]
     pub fn value(&self) -> Option<&'a str> {
-        super::string_slot(&self._tab, KeyValue::VT_VALUE)
+        self._tab.string(Self::VT_VALUE)
     }
 }
 
@@ -3631,16 +3623,8 @@ impl<'a> Field<'a> {
     }
     /// User-defined metadata
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn custom_metadata(
-        &self,
-    ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue<'a>>>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab.get::<flatbuffers::ForwardsUOffset<
-                flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue>>,
-            >>(Field::VT_CUSTOM_METADATA, None)
-        }
+    pub fn custom_metadata(&self) -> Option<super::TableVector<'a, KeyValue<'a>>> {
+        KeyValue::metadata(&self._tab, Self::VT_CUSTOM_METADATA)
     }
 }
 
@@ -4323,16 +4307,8 @@ impl<'a> Schema<'a> {
         }
     }
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn custom_metadata(
-        &self,
-    ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue<'a>>>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab.get::<flatbuffers::ForwardsUOffset<
-                flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue>>,
-            >>(Schema::VT_CUSTOM_METADATA, None)
-        }
+    pub fn custom_metadata(&self) -> Option<super::TableVector<'a, KeyValue<'a>>> {
+        KeyValue::metadata(&self._tab, Self::VT_CUSTOM_METADATA)
     }
     /// Features used in the stream/file.
     #[inline]

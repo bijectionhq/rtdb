@@ -961,16 +961,8 @@ impl<'a> SparseTensor<'a> {
     }
     /// The dimensions of the tensor, optionally named.
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn shape(&self) -> flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TensorDim<'a>>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<
-                    flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TensorDim>>,
-                >>(SparseTensor::VT_SHAPE, None)
-                .unwrap()
-        }
+    pub fn shape(&self) -> super::TableVector<'a, TensorDim<'a>> {
+        TensorDim::shape(&self._tab, Self::VT_SHAPE).expect("required tensor shape")
     }
     /// The number of non-zero values in a sparse tensor.
     #[inline]

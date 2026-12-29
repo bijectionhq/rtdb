@@ -42,6 +42,9 @@ Message, Schema and Decimal expose shared table references for locating fields.
 An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.
 Scalar table accessors read bounded little-endian slices at verified vtable offsets and use schema defaults only for absent slots.
 String accessors follow the slot-relative offset and borrow the length-prefixed bytes through checked UTF-8 conversion.
+Custom metadata and tensor shapes use a borrowed `TableVector` of four-byte offsets.
+The parent verifies every entry, and the reader resolves each offset from its own word in the original buffer.
+`KeyValue` and `TensorDim` therefore omit standalone `Follow` constructors.
 Vectors of fixed structs and 32-bit integers use the safe FlatBuffers root reader at the slot's forward offset.
 The reader checks their extent in constant time and borrows the original bytes.
 The parent verifier checks 64-bit vectors at the original buffer origin because the offset slot may be only four-byte aligned.

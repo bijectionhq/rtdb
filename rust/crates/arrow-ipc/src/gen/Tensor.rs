@@ -32,24 +32,16 @@ pub enum TensorDimOffset {}
 /// Data structures for dense tensors
 /// Shape data for a single axis in a tensor
 pub struct TensorDim<'a> {
-    _tab: flatbuffers::Table<'a>,
-}
-
-impl<'a> flatbuffers::Follow<'a> for TensorDim<'a> {
-    type Inner = TensorDim<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `TensorDim` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
-    }
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> TensorDim<'a> {
+    pub(super) fn shape(
+        table: &flatbuffers::Table<'a>,
+        slot: flatbuffers::VOffsetT,
+    ) -> Option<super::TableVector<'a, Self>> {
+        super::TableVector::from_slot(table, slot, |_tab| Self { _tab })
+    }
     pub const VT_SIZE: flatbuffers::VOffsetT = 4;
     pub const VT_NAME: flatbuffers::VOffsetT = 6;
 
@@ -69,13 +61,13 @@ impl<'a> TensorDim<'a> {
     /// Length of dimension
     #[inline]
     pub fn size(&self) -> i64 {
-        super::scalar_bytes(&self._tab, TensorDim::VT_SIZE)
+        self._tab.scalar(Self::VT_SIZE)
             .map_or(0, i64::from_le_bytes)
     }
     /// Name of the dimension, optional
     #[inline]
     pub fn name(&self) -> Option<&'a str> {
-        super::string_slot(&self._tab, TensorDim::VT_NAME)
+        self._tab.string(Self::VT_NAME)
     }
 }
 
@@ -223,16 +215,8 @@ impl<'a> Tensor<'a> {
     }
     /// The dimensions of the tensor, optionally named
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn shape(&self) -> flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TensorDim<'a>>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<
-                    flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TensorDim>>,
-                >>(Tensor::VT_SHAPE, None)
-                .unwrap()
-        }
+    pub fn shape(&self) -> super::TableVector<'a, TensorDim<'a>> {
+        TensorDim::shape(&self._tab, Self::VT_SHAPE).expect("required tensor shape")
     }
     /// Non-negative byte offsets to advance one value cell along each dimension
     /// If omitted, default to row-major order (C-like).

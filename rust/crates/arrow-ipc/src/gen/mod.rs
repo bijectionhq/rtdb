@@ -77,11 +77,99 @@ impl<'a> WireTable<'a> {
     }
 
     #[inline]
+    fn string(&self, slot: flatbuffers::VOffsetT) -> Option<&'a str> {
+        Some(string_at(&self.buf[self.position(slot)?..]))
+    }
+
+    #[inline]
     fn child(&self, slot: flatbuffers::VOffsetT) -> Option<Self> {
         let pos = self.position(slot)?;
         let offset = u32::from_le_bytes(*self.buf[pos..].first_chunk().expect("verified table offset"));
         let loc = pos.checked_add(offset as usize).expect("verified table position");
         Some(Self { buf: self.buf, loc })
+    }
+}
+
+/// A verified vector of table offsets. Each word is relative to its own
+/// position, and each target can share a vtable anywhere in the parent buffer.
+#[derive(Clone, Copy)]
+pub struct TableVector<'a, T> {
+    buf: &'a [u8],
+    first: usize,
+    offsets: &'a [[u8; 4]],
+    wrap: fn(WireTable<'a>) -> T,
+}
+
+impl<'a, T: Copy> TableVector<'a, T> {
+    fn from_slot(
+        table: &flatbuffers::Table<'a>,
+        slot: flatbuffers::VOffsetT,
+        wrap: fn(WireTable<'a>) -> T,
+    ) -> Option<Self> {
+        let bytes = slot_tail(table, slot)?;
+        let offset = u32::from_le_bytes(*bytes.first_chunk().expect("verified vector offset"));
+        let (length, data) = bytes[offset as usize..]
+            .split_first_chunk()
+            .expect("verified vector length");
+        let len = u32::from_le_bytes(*length) as usize;
+        let (words, _) = data.as_chunks::<4>();
+        let buf = table.buf();
+        let first = buf.len() - data.len();
+        Some(Self { buf, first, offsets: &words[..len], wrap })
+    }
+
+    pub fn len(&self) -> usize {
+        self.offsets.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.offsets.is_empty()
+    }
+
+    #[inline]
+    pub fn get(&self, index: usize) -> T {
+        let offset = u32::from_le_bytes(self.offsets[index]) as usize;
+        let pos = self.first + index * 4;
+        let loc = pos.checked_add(offset).expect("verified table position");
+        (self.wrap)(WireTable { buf: self.buf, loc })
+    }
+
+    pub fn iter(&self) -> TableIter<'a, T> {
+        TableIter { tables: *self, indices: 0..self.len() }
+    }
+}
+
+pub struct TableIter<'a, T> {
+    tables: TableVector<'a, T>,
+    indices: core::ops::Range<usize>,
+}
+
+impl<T: Copy> Iterator for TableIter<'_, T> {
+    type Item = T;
+
+    fn next(&mut self) -> Option<T> {
+        self.indices.next().map(|i| self.tables.get(i))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.indices.size_hint()
+    }
+}
+
+impl<T: Copy> ExactSizeIterator for TableIter<'_, T> {}
+
+impl<'a, T: Copy> IntoIterator for TableVector<'a, T> {
+    type Item = T;
+    type IntoIter = TableIter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<T: Copy + core::fmt::Debug> core::fmt::Debug for TableVector<'_, T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
     }
 }
 
@@ -191,11 +279,15 @@ fn string_slot<'a>(
     table: &flatbuffers::Table<'a>,
     slot: flatbuffers::VOffsetT,
 ) -> Option<&'a str> {
-    let bytes = slot_tail(table, slot)?;
+    Some(string_at(slot_tail(table, slot)?))
+}
+
+#[inline]
+fn string_at(bytes: &[u8]) -> &str {
     let offset = u32::from_le_bytes(*bytes.first_chunk().expect("verified string offset"));
     let (length, data) = bytes[offset as usize..]
         .split_first_chunk()
         .expect("verified string length");
     let length = u32::from_le_bytes(*length) as usize;
-    Some(std::str::from_utf8(&data[..length]).expect("verified UTF-8 string"))
+    std::str::from_utf8(&data[..length]).expect("verified UTF-8 string")
 }
