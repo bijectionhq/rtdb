@@ -51371,6 +51371,7 @@
         "rtdb_fold_core::erasure::bind_step::Binding::reflected": "rust/crates/fold-core/src/erasure/bind_step.rs",
         "rtdb_fold_core::erasure::bind_step::Binding::standing": "rust/crates/fold-core/src/erasure/bind_step.rs",
         "rtdb_fold_core::erasure::bind_step::Binding::through": "rust/crates/fold-core/src/erasure/bind_step.rs",
+        "rtdb_fold_core::erasure::bind_step::ErasedIids::default": "rust/crates/fold-core/src/erasure/bind_step.rs",
         "rtdb_fold_core::erasure::bind_step::lies_in": "rust/crates/fold-core/src/erasure/bind_step.rs",
         "rtdb_fold_core::erasure::bind_step::name_shared": "rust/crates/fold-core/src/erasure/bind_step.rs",
         "rtdb_fold_core::erasure::bound_step::admits_regime": "rust/crates/fold-core/src/erasure/bound_step.rs",
@@ -51384,6 +51385,7 @@
         "rtdb_fold_core::erasure::bound_step::within": "rust/crates/fold-core/src/erasure/bound_step.rs",
         "rtdb_fold_core::erasure::closed_bounds::ClosedDependencies::close": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
         "rtdb_fold_core::erasure::closed_bounds::ClosedDependencies::close_any": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+        "rtdb_fold_core::erasure::closed_bounds::ClosedDependencies::default": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
         "rtdb_fold_core::erasure::closed_bounds::any_in": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
         "rtdb_fold_core::erasure::closed_bounds::row_bound": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
         "rtdb_fold_core::erasure::closes_step::asks": "rust/crates/fold-core/src/erasure/closes_step.rs",
@@ -51395,6 +51397,7 @@
         "rtdb_fold_core::erasure::dependency_step::coverage": "rust/crates/fold-core/src/erasure/dependency_step.rs",
         "rtdb_fold_core::erasure::dependency_step::lists_rows": "rust/crates/fold-core/src/erasure/dependency_step.rs",
         "rtdb_fold_core::erasure::dependency_step::lists_tables": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+        "rtdb_fold_core::erasure::held_step::Held::default": "rust/crates/fold-core/src/erasure/held_step.rs",
         "rtdb_fold_core::erasure::held_step::Held::subjects": "rust/crates/fold-core/src/erasure/held_step.rs",
         "rtdb_fold_core::erasure::join_step::admitted_before": "rust/crates/fold-core/src/erasure/join_step.rs",
         "rtdb_fold_core::erasure::join_step::all_lacking": "rust/crates/fold-core/src/erasure/join_step.rs",
@@ -51417,6 +51420,7 @@
         "rtdb_fold_core::erasure::ledger_mark::name_once": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::ledger_mark::older_of": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::left_step::answered": "rust/crates/fold-core/src/erasure/left_step.rs",
+        "rtdb_fold_core::erasure::left_walk::LeftOut::default": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::left_walk::LeftOut::join_entries": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::left_walk::LeftOut::record_entry": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::left_walk::all_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
@@ -51573,6 +51577,34 @@
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
       "controls": {
+        "the_empty_masks_record_an_erase": {
+          "function": "rtdb_fold_core::erasure::bind_step::ErasedIids::default",
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "Self { erased: BTreeMap::new(), versions: BTreeMap::new(), taken: BTreeMap::new() }",
+          "replace": "let mut taken = BTreeMap::new();\n        let _ = taken.insert(Iid([0; 16]), Timestamp(0));\n        Self { erased: BTreeMap::new(), versions: BTreeMap::new(), taken }",
+          "defect": "Fresh masks record a posting taken by another database before any erase."
+        },
+        "fresh_bounds_close_a_receipt": {
+          "function": "rtdb_fold_core::erasure::closed_bounds::ClosedDependencies::default",
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "Self { any: 0, named: BTreeMap::new() }",
+          "replace": "Self { any: 1, named: BTreeMap::new() }",
+          "defect": "The initial bound closes a receipt at version zero without an erase."
+        },
+        "empty_ledger_charges_an_entry": {
+          "function": "rtdb_fold_core::erasure::held_step::Held::default",
+          "file": "rust/crates/fold-core/src/erasure/held_step.rs",
+          "find": "Self { rows: 0, entries: 0, closed: 0",
+          "replace": "Self { rows: 0, entries: 1, closed: 0",
+          "defect": "The empty ledger charges a subject for an entry it never held."
+        },
+        "fresh_table_invents_an_erase_time": {
+          "function": "rtdb_fold_core::erasure::left_walk::LeftOut::default",
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "Self { t_e: Timestamp(0), positions: BTreeSet::new() }",
+          "replace": "Self { t_e: Timestamp(1), positions: BTreeSet::new() }",
+          "defect": "A table starts with a nonzero erase time before any entry was recorded."
+        },
         "fold_clock_chooses_earlier_time": {
           "function": "rtdb_fold_core::temporal::basis_step::query_clock",
           "file": "rust/crates/fold-core/src/temporal/basis_step.rs",

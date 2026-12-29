@@ -16,6 +16,7 @@
     "proof::left_walk::record_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::join_positions": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::LeftOut::record_entry": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::left_walk::LeftOut::default": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::LeftOut::join_entries": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::first_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::first_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
@@ -27,6 +28,23 @@
     "proof::laws::an_entry_is_told_once_for_a_table": "verification/verus/left_entries/laws.rs"
   },
   "controls": {
+    "fresh_table_invents_an_erase_time": {
+      "defect": "A table starts with a nonzero erase time before any entry was recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "Self { t_e: Timestamp(0), positions: BTreeSet::new() }",
+          "replace": "Self { t_e: Timestamp(1), positions: BTreeSet::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_old_entry_overwrites_a_newer_table_time": {
       "defect": "Recording an older entry loses the time of the latest erase.",
       "mutate": [

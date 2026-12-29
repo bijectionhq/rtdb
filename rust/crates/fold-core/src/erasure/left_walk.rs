@@ -27,12 +27,20 @@ pub struct LeftInLedger {
 }
 
 /// What masks keep of a table's rows that they left in the ledger.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct LeftOut {
     /// The latest `t_e` among the entries.
     pub(super) t_e: Timestamp,
     pub(super) positions: BTreeSet<u64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for LeftOut {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.t_e == Timestamp(0), out.positions@ == Set::<u64>::empty(), btree_set_inv(&out.positions),
+    ))]
+    fn default() -> Self { Self { t_e: Timestamp(0), positions: BTreeSet::new() } }
 }
 
 /// The issuer of an entry, and a table of which it names rows.

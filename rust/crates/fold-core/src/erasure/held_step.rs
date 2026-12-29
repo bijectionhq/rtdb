@@ -13,7 +13,7 @@ use vstd::prelude::*;
 /// How many records of each kind are held, or how many an erase adds. A record of any kind costs a subject at the most, on
 /// average over the kinds that always come together (`erase_ledger::SUBJECT_BYTES`).
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Held {
     /// Masks of rows and of versions, the boundaries that name them, and the versions that a boundary names.
@@ -43,6 +43,14 @@ impl Held {
     }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Held {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.total() == 0))]
+    fn default() -> Self {
+        Self { rows: 0, entries: 0, closed: 0, erases: 0, erase_units: 0, resolutions: 0, parts: 0 }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

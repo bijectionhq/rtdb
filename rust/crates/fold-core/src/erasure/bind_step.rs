@@ -49,7 +49,7 @@ pub struct RowBoundaries(pub(super) Arc<[LedgerBoundary]>);
 
 /// One table's masks: its erased iids, each with the latest erase mark at or below which its versions read as absent,
 /// and its exactly erased versions, each with the admission time of the erase that named it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ErasedIids {
     pub(super) erased: BTreeMap<Iid, EraseMark>,
@@ -58,6 +58,20 @@ pub struct ErasedIids {
     /// The postings that another database erased, each with the latest `t_e`. They are not hidden, but a page of them whose key
     /// is lost is explained. Only the reads of a family resolution hold any.
     pub(super) taken: BTreeMap<Iid, Timestamp>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ErasedIids {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.erased@ == Map::<Iid, EraseMark>::empty(),
+            out.versions@ == Map::<(Iid, EraseMark), (Timestamp, u64)>::empty(),
+            out.taken@ == Map::<Iid, Timestamp>::empty(),
+            btree_map_inv(&out.erased), btree_map_inv(&out.versions), btree_map_inv(&out.taken),
+    ))]
+    fn default() -> Self {
+        Self { erased: BTreeMap::new(), versions: BTreeMap::new(), taken: BTreeMap::new() }
+    }
 }
 
 /// A ledger entry on a receiving history.

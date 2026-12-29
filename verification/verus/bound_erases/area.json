@@ -15,6 +15,7 @@
     "proof::mark_step::EraseMark::eq": "rust/crates/fold-core/src/erasure/mark_compare.rs",
     "proof::mark_step::EraseMark::partial_cmp": "rust/crates/fold-core/src/erasure/mark_compare.rs",
     "proof::mark_step::EraseMark::cmp": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+    "proof::bind_step::ErasedIids::default": "rust/crates/fold-core/src/erasure/bind_step.rs",
     "proof::bind_step::lies_in": "rust/crates/fold-core/src/erasure/bind_step.rs",
     "proof::bind_step::name_shared": "rust/crates/fold-core/src/erasure/bind_step.rs",
     "proof::bind_step::Binding::one_more_entry": "rust/crates/fold-core/src/erasure/bind_step.rs",
@@ -358,18 +359,18 @@
       ]
     },
     "the_empty_masks_record_an_erase": {
-      "defect": "nothing_is_erased inserts an entry into taken.",
+      "defect": "Fresh masks record a posting taken by another database before any erase.",
       "mutate": [
         {
-          "file": "verification/verus/bound_erases/laws.rs",
-          "find": "    ErasedIids { erased: BTreeMap::new(), versions: BTreeMap::new(), taken: BTreeMap::new() }",
-          "replace": "    let mut taken = BTreeMap::new();\n    let _ = taken.insert(Iid([0; 16]), Timestamp(0));\n    ErasedIids { erased: BTreeMap::new(), versions: BTreeMap::new(), taken }"
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "Self { erased: BTreeMap::new(), versions: BTreeMap::new(), taken: BTreeMap::new() }",
+          "replace": "let mut taken = BTreeMap::new();\n        let _ = taken.insert(Iid([0; 16]), Timestamp(0));\n        Self { erased: BTreeMap::new(), versions: BTreeMap::new(), taken }"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/bound_erases/laws.rs",
-          "function": "nothing_is_erased",
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "default",
           "category": "postcondition not satisfied"
         }
       ]

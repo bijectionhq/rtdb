@@ -7,13 +7,11 @@ verus! {
 spec fn is_joined(before: Held, added: Held, after: Held) -> bool {
     &&& after.rows <= before.rows + added.rows
     &&& after.entries <= before.entries + added.entries
-    &&& after.custody <= before.custody + added.custody
     &&& after.closed <= before.closed + added.closed
     &&& after.erases <= before.erases + added.erases
     &&& after.erase_units <= before.erase_units + added.erase_units
     &&& after.resolutions <= before.resolutions + added.resolutions
     &&& after.parts <= before.parts + added.parts
-    &&& after.generations <= before.generations + added.generations
 }
 
 /// HELD-1: an erase that was let in by its count takes the ledger no further than that count said.
@@ -28,10 +26,13 @@ fn an_erase_takes_no_more_than_was_counted(before: Held, added: Held, after: Hel
 fn an_erase_that_reached_no_row_still_counts(units: usize)
     requires 0 < units < 0x1000_0000,
 {
-    let held = Held {
-        rows: 0, entries: 1, custody: 0, closed: units, erases: 1, erase_units: units, resolutions: 0, parts: 0, generations: 0,
-    }.subjects();
-    assert(held == 2 * units + 2);
+    let mut held = Held::default();
+    held.entries = 1;
+    held.closed = units;
+    held.erases = 1;
+    held.erase_units = units;
+    let subjects = held.subjects();
+    assert(subjects == 2 * units + 2);
 }
 
 /// HELD-3: a count that no number holds leaves no room for anything.

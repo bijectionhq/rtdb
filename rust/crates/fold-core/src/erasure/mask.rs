@@ -1171,6 +1171,20 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn fresh_erasure_masks_hide_no_rows_close_no_receipts_and_charge_no_subjects() {
+        let masks = ErasedIids::default();
+        assert!(masks.erased.is_empty() && masks.versions.is_empty() && masks.taken.is_empty());
+        let closed = ClosedDependencies::default();
+        assert_eq!(closed.any, 0);
+        assert!(closed.named.is_empty());
+        let left = LeftOut::default();
+        assert_eq!(left.t_e, Timestamp(0));
+        assert!(left.positions.is_empty());
+        assert_eq!(Held::default(), LineageErasures::default().held());
+        assert_eq!(Held::default().subjects(), 0);
+    }
+
     fn erase(t_e: i64, table: &TableRef, iids: &[u8]) -> ErasedSubjects {
         ErasedSubjects { t_e: Timestamp(t_e), version: 0, tables: BTreeMap::from([(table.clone(), iids.iter().map(|byte| (Iid([*byte; 16]), u64::MAX)).collect())]), versions: BTreeMap::new() }
     }

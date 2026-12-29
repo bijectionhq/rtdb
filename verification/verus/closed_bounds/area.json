@@ -11,6 +11,7 @@
     "rust/crates/fold-core/src/erasure/mask.rs"
   ],
   "required_functions": {
+    "proof::closed_bounds::ClosedDependencies::default": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
     "proof::closed_bounds::any_in": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
     "proof::closed_bounds::row_bound": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
     "proof::closed_bounds::ClosedDependencies::close_any": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
@@ -21,6 +22,23 @@
     "proof::laws::a_receipt_after_the_last_erase_stands": "verification/verus/closed_bounds/laws.rs"
   },
   "controls": {
+    "fresh_bounds_close_a_receipt": {
+      "defect": "The initial bound closes a receipt at version zero without an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "Self { any: 0, named: BTreeMap::new() }",
+          "replace": "Self { any: 1, named: BTreeMap::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_first_source_is_passed_over": {
       "defect": "An erase that names one shared version counts as one that names none.",
       "mutate": [

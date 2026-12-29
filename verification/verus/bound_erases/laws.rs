@@ -31,7 +31,7 @@ fn nothing_is_erased() -> (out: ErasedIids)
         out.versions@ == Map::<(Iid, EraseMark), (Timestamp, u64)>::empty(),
 {
     proof { iids_are_ordered(); erased_versions_are_ordered(); }
-    ErasedIids { erased: BTreeMap::new(), versions: BTreeMap::new(), taken: BTreeMap::new() }
+    ErasedIids::default()
 }
 
 /// BOUND-ERASES-1: no entry of any row is passed over. What an entry hides from this history is hidden, and what it names is
