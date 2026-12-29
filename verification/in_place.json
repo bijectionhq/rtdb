@@ -18572,8 +18572,8 @@
         "cell_refire_without_arm": {
           "function": "rtdb_cell::maintenance::arm_step::fires_again_now",
           "file": "rust/crates/cell/src/maintenance/arm_step.rs",
-          "find": "pays_all: bool, rearmed: bool) -> bool {\n    rearmed && (every_end || (succeeded && pays_all))",
-          "replace": "pays_all: bool, rearmed: bool) -> bool {\n    every_end || (rearmed && succeeded && pays_all)",
+          "find": "fn fires_again_now(every_end: bool, succeeded: bool, pays_all: bool, rearmed: bool) -> bool {\n    rearmed && (every_end || (succeeded && pays_all))",
+          "replace": "fn fires_again_now(every_end: bool, succeeded: bool, pays_all: bool, rearmed: bool) -> bool {\n    every_end || (rearmed && succeeded && pays_all)",
           "defect": "Fire again when every end counts even if no arm met the claim."
         },
         "cell_unindex_forgets_disposal": {
