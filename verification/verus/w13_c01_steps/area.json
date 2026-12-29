@@ -115,6 +115,31 @@
     "proof::seal_archive_step::packet_owner": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
   },
   "controls": {
+    "unconfined_parallel_slices": {
+      "defect": "Let parallelism alone partition an unconfined answer.",
+      "mutate": [{"file": "verification/verus/w13_c01_steps/laws.rs", "find": "execute_step::slices(false, parallelism)", "replace": "execute_step::slices(true, parallelism)"}],
+      "expect": [{"file": "verification/verus/w13_c01_steps/laws.rs", "function": "unconfined_answer_needs_an_explicit_cut", "category": "postcondition not satisfied"}]
+    },
+    "singleton_is_batchable": {
+      "defect": "Route a single document through the batch path.",
+      "mutate": [{"file": "verification/verus/w13_c01_steps/laws.rs", "find": "<==> !mutation_encoding_step::batchable(start, end)", "replace": "<==> mutation_encoding_step::batchable(start, end)"}],
+      "expect": [{"file": "verification/verus/w13_c01_steps/laws.rs", "function": "document_run_routes_are_disjoint", "category": "postcondition not satisfied"}]
+    },
+    "lease_local_founder": {
+      "defect": "Require a founder lease when the database is its own parent.",
+      "mutate": [{"file": "verification/verus/w13_c01_steps/laws.rs", "find": "!birth_records_step::leased(database, parent)", "replace": "birth_records_step::leased(database, parent)"}],
+      "expect": [{"file": "verification/verus/w13_c01_steps/laws.rs", "function": "local_birth_has_no_founder_lease", "category": "postcondition not satisfied"}]
+    },
+    "rank_tie_loses_left": {
+      "defect": "Reject the left build when the two known row counts tie.",
+      "mutate": [{"file": "verification/verus/w13_c01_steps/laws.rs", "find": "rank_of(left).1 <= optimize_step::rank_of(right).1", "replace": "rank_of(left).1 < optimize_step::rank_of(right).1"}],
+      "expect": [{"file": "verification/verus/w13_c01_steps/laws.rs", "function": "direct_build_follows_rank", "category": "postcondition not satisfied"}]
+    },
+    "pack_ignores_search_cut": {
+      "defect": "Clip the pack to its own end even when the search stops earlier.",
+      "mutate": [{"file": "verification/verus/w13_c01_steps/laws.rs", "find": "seal_archive_step::clipped(last, through) <= through", "replace": "seal_archive_step::clipped(last, last) <= through"}],
+      "expect": [{"file": "verification/verus/w13_c01_steps/laws.rs", "function": "included_pack_has_a_searchable_end", "category": "postcondition not satisfied"}]
+    },
     "archive_page_swallows_failure": {
       "defect": "A read failure other than a missing pack is treated as an archive gap.",
       "mutate": [

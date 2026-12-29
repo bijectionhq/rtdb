@@ -80,6 +80,31 @@
     "proof::disposal_step::arm_registers": "rust/crates/cell/src/disposal/disposal_step.rs"
   },
   "controls": {
+    "release_returned_claim": {
+      "defect": "Allow a returned claim to authorize release.",
+      "mutate": [{"file": "verification/verus/w13_c09_steps/laws.rs", "find": "!installer_step::can_release(installer_step::Claim::Returned, elsewhere)", "replace": "installer_step::can_release(installer_step::Claim::Returned, elsewhere)"}],
+      "expect": [{"file": "verification/verus/w13_c09_steps/laws.rs", "function": "release_needs_a_different_replacement", "category": "postcondition not satisfied"}]
+    },
+    "host_drops_final_byte": {
+      "defect": "Drop the last byte before checking host length, emptying a one-byte label.",
+      "mutate": [{"file": "verification/verus/w13_c09_steps/laws.rs", "find": "peer_step::host_size(len)", "replace": "peer_step::host_size((len - 1) as usize)"}],
+      "expect": [{"file": "verification/verus/w13_c09_steps/laws.rs", "function": "a_label_fits_as_a_host", "category": "postcondition not satisfied"}]
+    },
+    "retry_skips_lower_bound": {
+      "defect": "Cap the retry at the deadline without delaying an early attempt.",
+      "mutate": [{"file": "verification/verus/w13_c09_steps/laws.rs", "find": "earliest <= disposal_step::bounded(disposal_step::delayed(at, earliest), latest)", "replace": "earliest <= disposal_step::bounded(at, latest)"}],
+      "expect": [{"file": "verification/verus/w13_c09_steps/laws.rs", "function": "retained_retry_stays_in_window", "category": "postcondition not satisfied"}]
+    },
+    "revision_uses_zero_based_number": {
+      "defect": "Look up the newest revision by its zero-based slot number.",
+      "mutate": [{"file": "verification/verus/w13_c09_steps/laws.rs", "find": "slot(count as u64, count) == founder_authority_step::current_slot(count)", "replace": "slot((count - 1) as u64, count) == founder_authority_step::current_slot(count)"}],
+      "expect": [{"file": "verification/verus/w13_c09_steps/laws.rs", "function": "newest_revision_is_current", "category": "postcondition not satisfied"}]
+    },
+    "retirement_repeats_listing": {
+      "defect": "Reuse the listing result when the subsequent read has settled the row.",
+      "mutate": [{"file": "verification/verus/w13_c09_steps/laws.rs", "find": "retirement_step::outstanding(read)", "replace": "retirement_step::outstanding(listed)"}],
+      "expect": [{"file": "verification/verus/w13_c09_steps/laws.rs", "function": "settled_rows_cannot_survive_both_filters", "category": "postcondition not satisfied"}]
+    },
     "disposal_loss_is_fork": {
       "defect": "A loss successor can skip log coverage.",
       "mutate": [

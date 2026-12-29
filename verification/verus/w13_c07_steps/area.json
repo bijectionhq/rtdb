@@ -123,6 +123,41 @@
     "proof::aggregate_step::collection_step": "rust/crates/query-operators/src/aggregate/aggregate_step.rs"
   },
   "controls": {
+    "last_group_not_counted": {
+      "defect": "Return the last group index as the output count.",
+      "mutate": [{"file": "verification/verus/w13_c07_steps/laws.rs", "find": "Some((index + 1) as usize)", "replace": "Some(index)"}],
+      "expect": [{"file": "verification/verus/w13_c07_steps/laws.rs", "function": "last_group_fits_output", "category": "postcondition not satisfied"}]
+    },
+    "probe_accepts_one_noncanonical_row": {
+      "defect": "Treat one noncanonical row as empty evidence.",
+      "mutate": [{"file": "verification/verus/w13_c07_steps/laws.rs", "find": "join_filters_step::eligible(false, 0)", "replace": "join_filters_step::eligible(false, 1)"}],
+      "expect": [{"file": "verification/verus/w13_c07_steps/laws.rs", "function": "probe_limit_allows_empty_evidence", "category": "postcondition not satisfied"}]
+    },
+    "evidence_drops_admission": {
+      "defect": "Count only previous evidence when accounting for admitted rows.",
+      "mutate": [{"file": "verification/verus/w13_c07_steps/laws.rs", "find": "capped_count(previous as int + admitted as int) >= admitted", "replace": "capped_count(previous as int) >= admitted"}],
+      "expect": [{"file": "verification/verus/w13_c07_steps/laws.rs", "function": "admitted_evidence_stays_visible", "category": "postcondition not satisfied"}]
+    },
+    "widen_after_second_null": {
+      "defect": "Delay widening a nonnullable column until a second null appears.",
+      "mutate": [{"file": "verification/verus/w13_c07_steps/laws.rs", "find": "!declared && nulls > 0", "replace": "!declared && nulls > 1"}],
+      "expect": [{"file": "verification/verus/w13_c07_steps/laws.rs", "function": "null_observation_widens_once", "category": "postcondition not satisfied"}]
+    },
+    "singleton_union": {
+      "defect": "Treat one value as multiple union alternatives.",
+      "mutate": [{"file": "verification/verus/w13_c07_steps/laws.rs", "find": "!logical_step::multiple(1)", "replace": "logical_step::multiple(1)"}],
+      "expect": [{"file": "verification/verus/w13_c07_steps/laws.rs", "function": "null_cannot_be_a_run_or_a_union_value", "category": "postcondition not satisfied"}]
+    },
+    "reject_nine_fraction_digits": {
+      "defect": "Exclude full nanosecond precision from a valid seconds fraction.",
+      "mutate": [{"file": "verification/verus/w13_c07_steps/laws.rs", "find": "digits <= 9", "replace": "digits < 9"}],
+      "expect": [{"file": "verification/verus/w13_c07_steps/laws.rs", "function": "seconds_end_the_clock", "category": "postcondition not satisfied"}]
+    },
+    "observe_empty_candidate": {
+      "defect": "Record a header observation for an empty noncanonical candidate.",
+      "mutate": [{"file": "verification/verus/w13_c07_steps/laws.rs", "find": "!analysis_step::tracks(count as u64)", "replace": "analysis_step::tracks(count as u64)"}],
+      "expect": [{"file": "verification/verus/w13_c07_steps/laws.rs", "function": "noncanonical_candidates_cannot_trigger_header_observation", "category": "postcondition not satisfied"}]
+    },
     "duration_wraps_positive_overflow": {
       "defect": "Narrow a negated minimum second without checking the signed upper bound.",
       "mutate": [

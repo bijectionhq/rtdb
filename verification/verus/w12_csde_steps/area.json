@@ -163,6 +163,56 @@
     "proof::observed_line_step::frame_position": "rust/crates/cell/src/observed_line/observed_line_step.rs"
   },
   "controls": {
+    "arrow_collection_reads_tracking": {
+      "defect": "Use the tracking verdict for an Arrow collection check.",
+      "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "ColumnCheck::Collection) && collection", "replace": "ColumnCheck::Collection) && is_tracked"}],
+      "expect": [{"file": "verification/verus/w12_csde_steps/laws.rs", "function": "selective_arrow_binding_matches_full_binding", "category": "assertion failed"}]
+    },
+    "copy_refuses_equal_hint_count": {
+      "defect": "Expect COPY to reject exactly one type hint for one parameter.",
+      "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "copy_query_admitted(false, 2usize, 1usize)", "replace": "copy_query_admitted(false, 1usize, 1usize)"}],
+      "expect": [{"file": "verification/verus/w12_csde_steps/laws.rs", "function": "statement_read_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "wire_issues_snapshot": {
+      "defect": "Allow the wire caller to issue a session snapshot token.",
+      "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "!iss_wire && iss_sess", "replace": "iss_wire && iss_sess"}],
+      "expect": [{"file": "verification/verus/w12_csde_steps/laws.rs", "function": "attached_connection_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "cache_includes_range_end": {
+      "defect": "Count the exclusive end of the cache range as a seventh byte.",
+      "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "ok_rng == Some(6usize)", "replace": "ok_rng == Some(7usize)"}],
+      "expect": [{"file": "verification/verus/w12_csde_steps/laws.rs", "function": "cache_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "replica_rejects_exact_cut": {
+      "defect": "Require an applied head to pass the requested cut strictly.",
+      "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "adm_ok <==> pos >= min_cut", "replace": "adm_ok <==> pos > min_cut"}],
+      "expect": [{"file": "verification/verus/w12_csde_steps/laws.rs", "function": "replica_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "ancestor_retires_at_read_cut": {
+      "defect": "Treat retirement at the read position as retirement past it.",
+      "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "anc_some <==> retired > read_through", "replace": "anc_some <==> retired >= read_through"}],
+      "expect": [{"file": "verification/verus/w12_csde_steps/laws.rs", "function": "read_progress_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "unseated_writer_owns_head": {
+      "defect": "Route an unseated writer as an active writer in another seat.",
+      "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "ha_un is Parked", "replace": "ha_un is OtherWriter"}],
+      "expect": [{"file": "verification/verus/w12_csde_steps/laws.rs", "function": "decide_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "counter_accepts_foreign_database": {
+      "defect": "Accept a counter owner from a different database.",
+      "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "matching && !wrong_db", "replace": "matching && wrong_db"}],
+      "expect": [{"file": "verification/verus/w12_csde_steps/laws.rs", "function": "head_access_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "fresh_birth_ignores_binding": {
+      "defect": "Admit a first claim as fresh even when the name is bound.",
+      "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "(admission is Fresh) <==> (first_claim && !bound)", "replace": "(admission is Fresh) <==> first_claim"}],
+      "expect": [{"file": "verification/verus/w12_csde_steps/laws.rs", "function": "birth_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "swap_repairs_past_last_page": {
+      "defect": "Admit a repair target one page beyond the last valid index.",
+      "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "rt_ok <==> target_page < page_count", "replace": "rt_ok <==> target_page <= page_count"}],
+      "expect": [{"file": "verification/verus/w12_csde_steps/laws.rs", "function": "swap_step_invariants_hold", "category": "assertion failed"}]
+    },
     "retry_unknown_prior_use": {
       "defect": "A moved successor allows a retry despite unknown prior use.",
       "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "find": "    moved && !unknown && rebuilds < limit\n}", "replace": "    moved && rebuilds < limit\n}"}],
