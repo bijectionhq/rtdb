@@ -25,6 +25,7 @@ pub(super) struct ByTable<K, W> {
 #[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
     /// The rows of `writes`, one write after the other.
+    #[verifier::opaque]
     pub open spec fn flat<W, R>(writes: Seq<W>, rows_of: spec_fn(W) -> Seq<R>) -> Seq<R>
         decreases writes.len(),
     {
@@ -32,6 +33,7 @@ verus! {
     }
 
     /// What `given` holds for `table`, in the order it was given.
+    #[verifier::opaque]
     pub open spec fn written<K, W>(given: Seq<(K, W)>, table: K) -> Seq<W>
         decreases given.len(),
     {
@@ -109,6 +111,7 @@ verus! {
         ensures written(given, table) == Seq::<W>::empty(),
         decreases given.len(),
     {
+        reveal(written);
         if given.len() > 0 {
             let before = given.drop_last();
             assert(given[given.len() - 1] == given.last());
@@ -125,6 +128,7 @@ verus! {
             written(given.push(one), table) == if one.0 == table { written(given, table).push(one.1) }
                 else { written(given, table) },
     {
+        reveal(written);
         assert(given.push(one).drop_last() =~= given);
         assert(given.push(one).last() == one);
     }
@@ -291,6 +295,7 @@ verus! {
     }
 
     /// The batches of `writes` that hold a row, in order, each with its row count.
+    #[verifier::opaque]
     pub open spec fn holding<W, B>(writes: Seq<W>, batch: spec_fn(W) -> Option<(usize, B)>) -> Seq<(usize, B)>
         decreases writes.len(),
     {
@@ -305,6 +310,7 @@ verus! {
         }
     }
 
+    #[verifier::opaque]
     pub open spec fn rows<B>(batches: Seq<(usize, B)>) -> nat
         decreases batches.len(),
     {
@@ -314,6 +320,7 @@ verus! {
     proof fn rows_push<B>(batches: Seq<(usize, B)>, one: (usize, B))
         ensures rows(batches.push(one)) == rows(batches) + one.0,
     {
+        reveal(rows);
         assert(batches.push(one).drop_last() =~= batches);
     }
 
@@ -325,6 +332,7 @@ verus! {
         if count == writes.len() {
             assert(writes.take(count) =~= writes);
         } else {
+            reveal(holding);
             rows_grow(writes.drop_last(), batch, count);
             assert(writes.drop_last().take(count) =~= writes.take(count));
             match batch(writes.last()) {
@@ -390,7 +398,9 @@ pub(super) fn install<
     let mut group = ByTable::new();
     let mut i = 0usize;
     #[cfg(all(verus_keep_ghost, fold_area))]
-    proof! { assert(writes@.take(0) =~= Seq::<S>::empty()); }
+    proof! {
+        assert(flat(writes@.take(0), names_of) == Seq::<(K, W)>::empty()) by { reveal(flat); }
+    }
     #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             i <= writes@.len(), decides(same), group.groups(flat(writes@.take(i as int), names_of)),
@@ -424,6 +434,7 @@ pub(super) fn install<
             assert(list@.take(j as int) =~= list@);
             assert(writes@.take(i + 1).drop_last() =~= writes@.take(i as int));
             assert(writes@.take(i + 1).last() == writes@[i as int]);
+            assert(flat(writes@.take(i + 1), names_of) == given + list@) by { reveal(flat); }
         }
         i += 1;
     }
@@ -500,6 +511,7 @@ pub(super) fn install<
                         assert(group.keys()[k] == all[k].0);
                     }
                     assert(written(given, table) == Seq::<W>::empty());
+                    assert(flat(written(given, table), rows_of) == Seq::<int>::empty()) by { reveal(flat); }
                     assert(rows_shown(before(table), shows) + flat(written(given, table), rows_of)
                         =~= rows_shown(before(table), shows));
                 }
@@ -527,7 +539,10 @@ pub(super) fn laid<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(
     let mut end = first;
     let mut i = 0usize;
     #[cfg(all(verus_keep_ghost, fold_area))]
-    proof! { assert(writes@.take(0) =~= Seq::<W>::empty()); }
+    proof! {
+        assert(holding(writes@.take(0), model) == Seq::<(usize, B)>::empty()) by { reveal(holding); }
+        assert(rows(Seq::<(usize, B)>::empty()) == 0) by { reveal(rows); }
+    }
     #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             i <= writes@.len(),
@@ -550,6 +565,10 @@ pub(super) fn laid<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(
             assert(next.drop_last() =~= writes@.take(i as int));
             assert(next.last() == writes@[i as int]);
             assert(held == model(writes@[i as int]));
+            assert(holding(next, model) == match held {
+                Some(one) => if one.0 > 0 { before.push(one) } else { before },
+                None => before,
+            }) by { reveal(holding); }
             rows_grow(writes@, model, i + 1);
         }
         if let Some((count, rows_of)) = held {

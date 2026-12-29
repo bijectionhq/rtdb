@@ -13,6 +13,7 @@ verus! {
 proof fn flat_push<W, R>(writes: Seq<W>, one: W, rows_of: spec_fn(W) -> Seq<R>)
     ensures flat(writes.push(one), rows_of) == flat(writes, rows_of) + rows_of(one),
 {
+    reveal(flat);
     assert(writes.push(one).drop_last() =~= writes);
 }
 
@@ -54,6 +55,7 @@ proof fn written_join<K, W>(first: Seq<(K, W)>, next: Seq<(K, W)>, table: K)
 {
     let (total, of) = (writes_to::<K, W>(table), write_to::<K, W>(table));
     assert forall|given: Seq<(K, W)>| #[trigger] fold::folds_at(total, fold::joining(), of, given) by {
+        reveal(written);
         if given.len() > 0 {
             assert(written(given, table) =~= written(given.drop_last(), table) + of(given.last()));
         }
@@ -68,7 +70,9 @@ proof fn flat_join<W, R>(first: Seq<W>, next: Seq<W>, rows_of: spec_fn(W) -> Seq
     ensures flat(first + next, rows_of) == flat(first, rows_of) + flat(next, rows_of),
 {
     let total = rows_in(rows_of);
-    assert forall|writes: Seq<W>| #[trigger] fold::folds_at(total, fold::joining(), rows_of, writes) by {}
+    assert forall|writes: Seq<W>| #[trigger] fold::folds_at(total, fold::joining(), rows_of, writes) by {
+        reveal(flat);
+    }
     fold::joining_is_lawful::<R>();
     fold::parts_join(total, fold::joining(), rows_of, first, next);
 }
@@ -104,6 +108,7 @@ fn addresses_are_whole<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(
         assert(runs@.len() == held.len());
         assert forall|i: int| 0 <= i < runs@.len() - 1 implies
             #[trigger] runs@[i + 1].0 == runs@[i].0 + held[i].0 by {
+            reveal(crate::install::rows);
             assert(held.take(i + 1).drop_last() =~= held.take(i));
             assert(held.take(i + 1).last() == held[i]);
         }
@@ -137,6 +142,7 @@ fn a_row_is_found<B>(
     let out = locate(starts, row);
     proof {
         reveal(crate::relation::follows_on);
+        reveal(table_rows);
         assert(batches.len() > 0);
         assert(starts@[0] == batches[0].0);
         assert(batches.take(0).len() == 0);

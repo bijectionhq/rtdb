@@ -91,6 +91,7 @@ verus! {
     pub type RowsOf<B> = spec_fn(B) -> Seq<int>;
 
     /// The rows of the table, by address.
+    #[verifier::opaque]
     pub open spec fn table_rows<B>(batches: Seq<(u32, B)>, rows_of: RowsOf<B>) -> Seq<int>
         decreases batches.len(),
     {
@@ -125,6 +126,7 @@ verus! {
     pub proof fn rows_push<B>(batches: Seq<(u32, B)>, one: (u32, B), rows_of: RowsOf<B>)
         ensures table_rows(batches.push(one), rows_of) == table_rows(batches, rows_of) + rows_of(one.1),
     {
+        reveal(table_rows);
         assert(batches.push(one).drop_last() =~= batches);
         assert(batches.push(one).last() == one);
     }
@@ -139,7 +141,9 @@ verus! {
         ensures table_rows(left + right, rows_of) == table_rows(left, rows_of) + table_rows(right, rows_of),
     {
         let (total, of) = (rows_in(rows_of), rows_of_one(rows_of));
-        assert forall|batches: Seq<(u32, B)>| #[trigger] fold::folds_at(total, fold::joining(), of, batches) by {}
+        assert forall|batches: Seq<(u32, B)>| #[trigger] fold::folds_at(total, fold::joining(), of, batches) by {
+            reveal(table_rows);
+        }
         fold::joining_is_lawful::<int>();
         fold::parts_join(total, fold::joining(), of, left, right);
     }
@@ -205,6 +209,7 @@ verus! {
         ensures table_rows(left, rows_of) == table_rows(right, rows_of),
         decreases left.len(),
     {
+        reveal(table_rows);
         if left.len() > 0 {
             assert forall|i: int| 0 <= i < left.drop_last().len() implies
                 rows_of((#[trigger] left.drop_last()[i]).1) == rows_of(right.drop_last()[i].1) by {
@@ -237,6 +242,10 @@ verus! {
             rows(holding(writes, model)) == table_rows(runs, rows_of).len(),
         decreases writes.len(),
     {
+        reveal(holding);
+        reveal(rows);
+        reveal(table_rows);
+        reveal(flat);
         if writes.len() > 0 {
             let before = holding(writes.drop_last(), model);
             let held = holding(writes, model);
@@ -286,6 +295,7 @@ verus! {
         ensures rows(holding(writes, model).take(count)) == table_rows(runs.take(count), rows_of).len(),
         decreases writes.len(),
     {
+        reveal(holding);
         let held = holding(writes, model);
         if count == runs.len() {
             assert(held.take(count) =~= held);
@@ -758,6 +768,7 @@ pub fn add_group<
             table_rows(contents(batches), rows_of)
                 == table_rows(contents(init_store), rows_of) + table_rows(incoming@.take(0), rows_of) by {
             let held = table_rows(contents(init_store), rows_of);
+            assert(table_rows(incoming@.take(0), rows_of) == Seq::<int>::empty()) by { reveal(table_rows); }
             assert(held + table_rows(incoming@.take(0), rows_of) =~= held);
         }
     }
@@ -839,6 +850,9 @@ pub fn add_group<
                     if single {
                         assert(part =~= Seq::<(u32, B)>::empty().push(incoming@[from]));
                         rows_push(Seq::<(u32, B)>::empty(), incoming@[from], rows_of);
+                        assert(table_rows(Seq::<(u32, B)>::empty(), rows_of) == Seq::<int>::empty()) by {
+                            reveal(table_rows);
+                        }
                         assert(table_rows(part, rows_of) =~= rows_of(incoming@[from].1));
                     }
                     assert(rows_of(added_batch) == table_rows(part, rows_of));
