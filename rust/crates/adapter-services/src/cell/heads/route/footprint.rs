@@ -127,7 +127,7 @@ impl BoundHeads {
         grant.release(self.renewed().await?, &binding)?;
         let mut retained = retained?;
         let sealer = FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?;
-        if challenge.is_some() && !sealer.signs() { return Err(Reason::Unavailable(Empty {})); }
+        if !step::can_seal_retained(challenge.is_some(), sealer.signs()) { return Err(Reason::Unavailable(Empty {})); }
         sealer.seal_retained(&mut retained)?;
         Ok(retained)
     }

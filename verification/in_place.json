@@ -5942,6 +5942,7 @@
         "rtdb_adapter_services::cell::heads::address_step::names": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
         "rtdb_adapter_services::cell::heads::address_step::pool_told": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
         "rtdb_adapter_services::cell::heads::address_step::tells": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
+        "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::can_seal_retained": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
         "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::marker_version": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
         "rtdb_adapter_services::cell::heads::route::owner_feed_step::classify_owner_certify": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
         "rtdb_adapter_services::cell::heads::route::owner_feed_step::owner_authority_unchanged": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
@@ -6062,6 +6063,10 @@
         "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::is_judged": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
         "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::is_same": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
         "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::is_settled": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::freeze_candidate": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::holds_writer": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::writer_ended": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::suspension_parts": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_services::cell::lifecycle::lifecycle_step::made_as_asked": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_services::cell::lifecycle::lifecycle_step::names_limit": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_services::cell::lifecycle::lifecycle_step::same_id": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
@@ -9184,6 +9189,30 @@
           "find": "    position != 0 || !timed\n",
           "replace": "    position != 0\n"
         },
+        "adapter_lifecycle_freeze_candidate": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::freeze_candidate",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "if same_id(requested, returned)",
+          "replace": "if !same_id(requested, returned)"
+        },
+        "adapter_lifecycle_holds_writer": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::holds_writer",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "    suspended == requested",
+          "replace": "    suspended >= requested"
+        },
+        "adapter_lifecycle_writer_ended": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::writer_ended",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "ended || requested <= retired_through",
+          "replace": "ended || requested < retired_through"
+        },
+        "adapter_lifecycle_suspension_parts": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::suspension_parts",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "(Some(reference), Some(cut)) => Some((reference, cut)),",
+          "replace": "(Some(_), Some(_)) => None,"
+        },
         "w16_c02_lifecycle_made_as_asked": {
           "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::made_as_asked",
           "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
@@ -9201,6 +9230,12 @@
           "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
           "find": "            return false;\n        }\n        next += 1;",
           "replace": "            return true;\n        }\n        next += 1;"
+        },
+        "adapter_footprint_can_seal_retained": {
+          "function": "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::can_seal_retained",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
+          "find": "    !challenged || signs",
+          "replace": "    !challenged || !signs"
         },
         "w16_c03_footprint_marker_version": {
           "function": "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::marker_version",

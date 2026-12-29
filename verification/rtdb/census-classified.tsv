@@ -1672,6 +1672,7 @@ rust/crates/adapter-services/src/cell/heads/route.rs	holds	shell	thin cell-heads
 rust/crates/adapter-services/src/cell/heads/route.rs	imported_head	shell	Passes the fork tag and root presence from the verified birth frame to fork_birth_is_imported.
 rust/crates/adapter-services/src/cell/heads/route.rs	in_ceiling	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	incarnation	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-services/src/cell/heads/route.rs	lineage	shell	Passes the challenge to retained_history_floor and applies told to its reply.
 rust/crates/adapter-services/src/cell/heads/route.rs	name_birth	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	new	shell	puts each collaborator in the field that names it; an absent seal history is bound later
 rust/crates/adapter-services/src/cell/heads/route.rs	opened_scope	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1715,6 +1716,7 @@ rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_access	
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_grant	shell	reads the rights of the caller; reaches_cell decides for a chain
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_right	shell	footprint_grant decides; open callees: footprint_grant (this file)
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	incarnation_floors	shell	reads the floors, then mints the release, then seals them
+rust/crates/adapter-services/src/cell/heads/route/footprint.rs	lineage_at	shell	Checks directory release around the lineage read and encodes the challenge, birth, writer epoch and cuts.
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	of	shell	takes the signer of the chain or of the watched pool
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	outside_reach	shell	gives the refusal
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	release	shell	mints the release that authorize_footprint or configured_footprint allows
@@ -1909,6 +1911,8 @@ rust/crates/adapter-services/src/cell/lifecycle.rs	drop_database	shell	one order
 rust/crates/adapter-services/src/cell/lifecycle.rs	fmt	shell	writes the name of the type
 rust/crates/adapter-services/src/cell/lifecycle.rs	fork_database	shell	one fork between two checks of the actor; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	founder_refusal	shell	maps each refusal of its group to its anomaly
+rust/crates/adapter-services/src/cell/lifecycle.rs	freeze	shell	Reads standing before and after dispatch and passes only the retry selected by freeze_candidate to frozen.
+rust/crates/adapter-services/src/cell/lifecycle.rs	frozen	shell	Reads standing, checks holds_writer and writer_ended, and compares the rendered fence receipt with the acquisition candidate.
 rust/crates/adapter-services/src/cell/lifecycle.rs	grant_refusal	shell	maps each refusal of its group to its anomaly
 rust/crates/adapter-services/src/cell/lifecycle.rs	limit_refusal	shell	certified: names_limit decides; refused_limit_of gives the code
 rust/crates/adapter-services/src/cell/lifecycle.rs	named_database	shell	made_as_asked decides; copies the fields of the created database
@@ -1925,7 +1929,8 @@ rust/crates/adapter-services/src/cell/lifecycle.rs	resume_database	shell	one ord
 rust/crates/adapter-services/src/cell/lifecycle.rs	run	shell	admit and copies_to_fresh_audience decide; dispatches the order
 rust/crates/adapter-services/src/cell/lifecycle.rs	serving	shell	asks the desk for the serving scope
 rust/crates/adapter-services/src/cell/lifecycle.rs	suspend	shell	one order; another kind of answer is refused
-rust/crates/adapter-services/src/cell/lifecycle.rs	suspend_database	shell	one order through administer; another kind of answer is refused
+rust/crates/adapter-services/src/cell/lifecycle.rs	suspend_database	shell	Checks administrator authority around freeze for a named epoch or dispatches the database order through administer.
+rust/crates/adapter-services/src/cell/lifecycle.rs	suspension	shell	Encodes the scope and fence selected by suspension_parts and copies the retry key and freeze outcome.
 rust/crates/adapter-services/src/cell/lifecycle.rs	told	shell	refuses a field that the pool left out
 rust/crates/adapter-services/src/cell/lifecycle.rs	unmade	shell	tells the refusal of an order, or an open one where the answer is of another kind
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	account_acts	shell	reads the binding of a database and names the acts of its member or operator

@@ -343,7 +343,7 @@ impl PoolLifecycle {
         });
         let answer = self.api.dispatch(caller, Some(actor), None, request).await;
         let acquired = match &answer {
-            Ok(Done::Suspended(own)) if own.retry_key == order.retry_key => Some(own),
+            Ok(Done::Suspended(own)) => lifecycle_step::freeze_candidate(&order.retry_key, &own.retry_key, own),
             _ => None,
         };
         match self.frozen(caller, order.database, epoch, acquired).await? {
@@ -361,7 +361,7 @@ impl PoolLifecycle {
             .ok_or_else(|| admin_refusal(&unavailable()))?;
         let view = head.view();
         if let Standing::Live { service: Service::Suspended { identity, fence, .. }, .. } = &view.standing
-            && identity.writer_epoch == epoch
+            && lifecycle_step::holds_writer(epoch, identity.writer_epoch)
         {
             let receipt = hosted::render_suspension_receipt(identity, fence, head.fence_seal(), &self.pool, self.api.desk().cell())?;
             let freeze = if acquired == Some(&receipt) {
@@ -371,7 +371,7 @@ impl PoolLifecycle {
             };
             return suspension(receipt, Some(freeze)).map(Some);
         }
-        if view.standing.is_ended() || epoch <= view.standing.retired_through() {
+        if lifecycle_step::writer_ended(view.standing.is_ended(), epoch, view.standing.retired_through()) {
             let scope = proto::ScopeRef { database_id: hosted::wire(database), writer_epoch: epoch };
             return Ok(Some(admin::Suspension {
                 freeze: Some(admin::suspension::Freeze::EpochEnded(scope.encode_to_vec())), ..Default::default()
@@ -420,10 +420,12 @@ fn told<T>(field: Option<T>) -> Result<T> {
 }
 
 fn suspension(receipt: proto::SuspensionReceipt, freeze: Option<admin::suspension::Freeze>) -> Result<admin::Suspension> {
+    let reference = receipt.scope.and_then(|scope| scope.r#ref);
+    let (reference, fence) = told(lifecycle_step::suspension_parts(reference, receipt.fence_cut))?;
     Ok(admin::Suspension {
-        token: told(told(receipt.scope)?.r#ref)?.encode_to_vec(),
+        token: reference.encode_to_vec(),
         retry_key: receipt.retry_key.to_vec(),
-        fence: Some(admin_cut(told(receipt.fence_cut)?)),
+        fence: Some(admin_cut(fence)),
         freeze,
     })
 }
