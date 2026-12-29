@@ -1071,10 +1071,10 @@ class LogShellTests(ShellCase):
 
     def test_a_call_takes_only_a_checkpoint_that_was_made(self):
         shell = "checkpoint-made"
-        law = "a parked root object is put on the checkpoint of a root of its own database, under the epoch that parks it"
+        law = "a parked object binds its own root cut to the parking epoch and database"
         self.check_rejected_replacements(
-            shell, law, "parked_checkpoint(direct, matches!(image.decode()?, ColdRoot::Root(_)))",
-            ("parked_checkpoint(image.basis.own_checkpoint(), true)", "direct"),
+            shell, law, "parked_cut(image.basis.own(), matches!(image.decode()?, ColdRoot::Root(_)))",
+            ("parked_cut(image.basis.own(), true)", "image.basis.own()"),
         )
         self.check_rejected_replacements(
             shell, "the newest root of a segment is handed over only once its object is read back",
@@ -1092,11 +1092,11 @@ class LogShellTests(ShellCase):
         for law, original, mutants in (
             ("a cut root parks on its stored object read back, on its own masking record and at the compared end",
              "rtdb_log::ParkedRoot::cut(&proven, self.last_masking, end)", ("rtdb_log::ParkedRoot::cut(&proven, end.through(), end)",)),
-            ("a published checkpoint comes out of the root register and the stored object it names",
-             "let Some(checkpoint) = carried_checkpoint(&image, through)?.cloned() else { return Ok(None) };",
-             ("let checkpoint = entry.claimed_checkpoint();",)),
-            ("a published checkpoint comes out of the root register and the stored object it names",
-             "published.filter(|published| published.checkpoint.genesis().id() == segment)", ("published",)),
+            ("a published cut comes from the registered object of the same database",
+             "let Some(cut) = own_cut(&image, through)?.copied() else { return Ok(None) };",
+             ("let cut = image.basis.own().copied().unwrap();",)),
+            ("a published cut comes from the registered object of the same database",
+             "owned_by(db.as_u128(), Some(cut.database.as_u128()))", ("true",)),
             ("a recovery roll hands over the newest root published in the segment it leaves",
              "self.database.store.as_ref(), self.database.options.database, from).await?;",
              ("self.database.store.as_ref(), self.database.options.database, seat.segment().id).await?;",)),
