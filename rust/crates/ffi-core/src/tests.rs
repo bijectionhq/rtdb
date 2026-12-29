@@ -226,6 +226,25 @@ fn rejected_statement_lookup_leaves_both_bind_inputs_with_the_producer() {
 }
 
 #[test]
+fn neither_bind_takes_a_header_when_its_partner_is_null() {
+    let mut native = Native::open_ephemeral();
+    let statement = native.statement("SELECT ? AS value");
+    let fields = Schema::new(vec![Field::new("x", DataType::Int64, false)]);
+    let records = StructArray::from(RecordBatch::new_empty(Arc::new(fields.clone()))).into_data();
+    for (bind, _) in binds() {
+        let mut array = FFI_ArrowArray::new(&records);
+        let mut schema = FFI_ArrowSchema::try_from(&fields).unwrap();
+        let mut error = 0;
+        let status = unsafe { bind(statement, &mut array, std::ptr::null_mut(), &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+        assert_taken(&array, &schema, false);
+        let status = unsafe { bind(statement, std::ptr::null_mut(), &mut schema, &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+        assert_taken(&array, &schema, false);
+    }
+}
+
+#[test]
 fn statement_schema_checks_output_ownership_before_lookup_in_both_slots() {
     let fields = Schema::new(vec![Field::new("x", DataType::Int64, false)]);
     let parameters = FFI_ArrowSchema::try_from(&fields).unwrap();

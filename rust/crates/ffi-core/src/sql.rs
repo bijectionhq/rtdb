@@ -135,30 +135,40 @@ fn bind(
     })
 }
 
-#[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn statement_bind(
-    statement: u64, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
-) -> i32 {
-    // SAFETY: the producer lends matching immutable inputs through the call.
-    // Only funded copies escape the import, and the diagnostic slot is distinct.
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles| bind(handles, statement, |memory| {
-            arrow::import_rows(input(array)?, input(schema)?, memory)?.copy_arguments()
-        }))
+pub(super) enum BindInputs {
+    Borrowed(*const FFI_ArrowArray, *const FFI_ArrowSchema),
+    Retained(*mut FFI_ArrowArray, *mut FFI_ArrowSchema),
+}
+
+impl From<(*const FFI_ArrowArray, *const FFI_ArrowSchema)> for BindInputs {
+    fn from((array, schema): (*const FFI_ArrowArray, *const FFI_ArrowSchema)) -> Self {
+        Self::Borrowed(array, schema)
+    }
+}
+
+impl From<(*mut FFI_ArrowArray, *mut FFI_ArrowSchema)> for BindInputs {
+    fn from((array, schema): (*mut FFI_ArrowArray, *mut FFI_ArrowSchema)) -> Self {
+        Self::Retained(array, schema)
     }
 }
 
 #[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn statement_bind_retained(
-    statement: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
-) -> i32 {
-    // SAFETY: both headers are initialized, exclusive and distinct from the diagnostic.
-    // The producer keeps transferred storage live until release.
+pub(super) unsafe extern "C" fn statement_bind<A: Copy, S: Copy>(
+    statement: u64, array: A, schema: S, error: *mut u64,
+) -> i32
+where BindInputs: From<(A, S)> {
+    // SAFETY: the table signature selects a matching pair of initialized headers
+    // distinct from the diagnostic. Only funded copies escape a shared borrow.
+    // Mutable slots are exclusive and the producer keeps transferred storage live
+    // and immutable until release.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| bind(handles, statement, |memory| {
-            let array = output(array)?.assume_init_mut();
-            let schema = output(schema)?.assume_init_mut();
-            arrow::import_retained_arguments(array, schema, memory)
+        call::<crate::RtdbAbi>(error, |handles| bind(handles, statement, |memory| match BindInputs::from((array, schema)) {
+            BindInputs::Borrowed(array, schema) => arrow::import_rows(input(array)?, input(schema)?, memory)?.copy_arguments(),
+            BindInputs::Retained(array, schema) => {
+                let array = output(array)?.assume_init_mut();
+                let schema = output(schema)?.assume_init_mut();
+                arrow::import_retained_arguments(array, schema, memory)
+            }
         }))
     }
 }
