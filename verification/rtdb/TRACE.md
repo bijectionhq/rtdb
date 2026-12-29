@@ -1549,7 +1549,7 @@ The table says what is registered. A run record says what passed.
 | [`row_estimate`](../verus/row_estimate/area.json) | 5 | 5 | `rust/crates/plan/src/row_estimate.rs` |
 | [`row_events`](../verus/row_events/area.json) | 12 | 15 | `rust/crates/fold-core/src/temporal/row_ceiling.rs`, `rust/crates/fold-core/src/temporal/row_step.rs` |
 | [`row_failure`](../verus/row_failure/area.json) | 5 | 7 | `rust/crates/lang/src/row_failure.rs` |
-| [`row_heads`](../verus/row_heads/area.json) | 12 | 8 | `rust/crates/query-scan/src/row_heads.rs`, `rust/crates/storage-encoding/src/time/row_rank.rs` |
+| [`row_heads`](../verus/row_heads/area.json) | 27 | 18 | `rust/crates/query-scan/src/row_heads.rs`, `rust/crates/query-scan/src/source_step.rs`, `rust/crates/storage-encoding/src/algebra/cut.rs`, `rust/crates/storage-encoding/src/algebra/heap.rs`, `rust/crates/storage-encoding/src/time/row_rank.rs` |
 | [`row_identity`](../verus/row_identity/area.json) | 35 | 35 | `rust/crates/storage-encoding/src/id/entity.rs`, `rust/crates/storage-encoding/src/id/iid.rs`, `rust/crates/storage-encoding/src/id/placement_rule.rs`, `rust/crates/storage-encoding/src/id/receipts.rs`, `rust/crates/storage-encoding/src/id/table.rs` |
 | [`row_mask`](../verus/row_mask/area.json) | 3 | 3 | `rust/crates/eval/src/row_mask.rs` |
 | [`row_need`](../verus/row_need/area.json) | 12 | 12 | `rust/crates/plan/src/row_need.rs` |

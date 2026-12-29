@@ -22,6 +22,8 @@ pub mod time {
 
 #[path = "../../../rust/crates/query-scan/src/row_heads.rs"]
 mod row_heads;
+#[path = "../../../rust/crates/query-scan/src/source_step.rs"]
+mod source_step;
 
 mod laws;
 

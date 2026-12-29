@@ -1,5 +1,6 @@
 use crate::row_heads::{Head, arranged, first_of, take};
-use crate::version_rank::{RowRank, newer, no_later, one_order};
+use crate::source_step::{in_order, on_path};
+use crate::version_rank::{RowRank, newer, no_later, one_order, precedes};
 use vstd::prelude::*;
 
 verus! {
@@ -29,6 +30,19 @@ proof fn two_places_are_two_ranks(a: Head, b: Head)
     ensures no_later(a.rank, b.rank) != no_later(b.rank, a.rank),
 {
     one_order(a.rank, b.rank, b.rank);
+}
+
+/// The two checks in check_page_order supply the path bounds and the neighbour premise of ROW-HEADS-3.
+fn page_accepts_rank(previous: Option<RowRank>, current: RowRank, lower: u128, upper: u128) -> (accepted: bool)
+    ensures accepted == (lower <= current.0 <= upper
+        && (previous matches Some(prior) ==> no_later(prior, current))),
+{
+    if !on_path(current.0, lower, upper) { return false; }
+    let before = match previous {
+        None => None,
+        Some(prior) => Some(precedes(current, prior)),
+    };
+    in_order(before)
 }
 
 /// LAW ROW-HEADS-3. Where no row of a page has to be read before its neighbour, the rows of the page stand in the order of
