@@ -22,6 +22,16 @@
     "proof::opening_step::preload_at_root": "rust/crates/writer/src/pipeline/seat/opening_step.rs"
   },
   "controls": {
+    "certify_requested_epoch": {
+      "defect": "The cut is certified with the requested epoch even when its record witnessed another writer.",
+      "mutate": [{"file": "verification/verus/opening_step/laws.rs", "find": "let epoch = if part.epoch { Some(actual) }", "replace": "let epoch = if part.epoch { Some(requested) }"}],
+      "expect": [{"file": "verification/verus/opening_step/laws.rs", "function": "root_at_cut", "category": "assertion failed"}]
+    },
+    "assume_same_root": {
+      "defect": "The caller reuses a prefix without establishing that its root matches the won root.",
+      "mutate": [{"file": "verification/verus/opening_step/laws.rs", "find": "reusable(warm, won, same_root, branch)", "replace": "reusable(warm, won, true, branch)"}],
+      "expect": [{"file": "verification/verus/opening_step/laws.rs", "function": "reuse_without_replay", "category": "assertion failed"}]
+    },
     "reuse_without_a_comparable_root": {
       "defect": "A prefix with neither a matching root nor branch evidence is reused.",
       "mutate": [

@@ -9,6 +9,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::phase::Phase::take": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::phase::Phase::opened_seat": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::occupancy::Seated::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::phase::Occupant::serves": "rust/crates/writer/src/pipeline/seat/serving.rs",
     "proof::phase::Phase::writer": "rust/crates/writer/src/pipeline/seat/serving.rs",
     "proof::phase::Phase::serving_writer": "rust/crates/writer/src/pipeline/seat/serving.rs",
@@ -19,6 +22,21 @@
     "proof::laws::repeated_failures_preserve_the_seat": "verification/verus/seat_serving/laws.rs"
   },
   "controls": {
+    "take_loses_handoff": {
+      "defect": "Taking a handed-off seat leaves it available for a new writer.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/phase.rs", "find": "Phase::HandedOff { .. } => Phase::HandedOff { prefix: Health::Unloaded },", "replace": "Phase::HandedOff { .. } => Phase::Unseated { prefix: Health::Unloaded },"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/phase.rs", "function": "take", "category": "postcondition not satisfied"}]
+    },
+    "forget_open_writer": {
+      "defect": "Opening information disappears while the writer holds its seat.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/phase.rs", "find": "Phase::Writing { occupant, .. } => Some(occupant.opened),\n            Phase::Unseated", "replace": "Phase::Writing { .. } => None,\n            Phase::Unseated"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/phase.rs", "function": "opened_seat", "category": "postcondition not satisfied"}]
+    },
+    "lose_credential_epoch": {
+      "defect": "Every credential reports the initial epoch during recovery.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "fn epoch(&self) -> u64 {\n        self.epoch\n", "replace": "fn epoch(&self) -> u64 {\n        0\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
     "a_recovering_writer_serves": {
       "defect": "A writer whose write failed says that it serves.",
       "mutate": [

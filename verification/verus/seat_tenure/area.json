@@ -27,6 +27,31 @@
     "proof::laws::only_an_unrelated_occupant_releases_a_writing_seat": "verification/verus/seat_tenure/laws.rs"
   },
   "controls": {
+    "spend_before_first_seating": {
+      "defect": "The caller spends the first epoch before requesting its credential.",
+      "mutate": [{"file": "verification/verus/seat_tenure/laws.rs", "find": "let token = marks.seat(epoch);", "replace": "let _ = marks.occupy(epoch);\n    let token = marks.seat(epoch);"}],
+      "expect": [{"file": "verification/verus/seat_tenure/laws.rs", "function": "a_fresh_seat_accepts_any_epoch", "category": "assertion failed"}]
+    },
+    "report_an_unoccupied_epoch": {
+      "defect": "The caller treats a missing owner as the requested epoch.",
+      "mutate": [{"file": "verification/verus/seat_tenure/laws.rs", "find": "let owner = seat.epoch();", "replace": "let owner = match seat.epoch() { None => Some(epoch), other => other };"}],
+      "expect": [{"file": "verification/verus/seat_tenure/laws.rs", "function": "the_held_epoch_is_the_reported_one", "category": "assertion failed"}]
+    },
+    "vacate_on_handoff": {
+      "defect": "A handoff applies the release policy of a vacant seat.",
+      "mutate": [{"file": "verification/verus/seat_tenure/laws.rs", "find": "SeatOccupancy::HandedOff.releases(epoch)", "replace": "SeatOccupancy::Vacated.releases(epoch)"}],
+      "expect": [{"file": "verification/verus/seat_tenure/laws.rs", "function": "a_handoff_keeps_its_residency", "category": "assertion failed"}]
+    },
+    "release_against_own_epoch": {
+      "defect": "The occupancy check compares the writer against itself and keeps an unrelated residency.",
+      "mutate": [{"file": "verification/verus/seat_tenure/laws.rs", "find": "let releases = seat.releases(epoch);", "replace": "let releases = seat.releases(held);"}],
+      "expect": [{"file": "verification/verus/seat_tenure/laws.rs", "function": "only_an_unrelated_occupant_releases_a_writing_seat", "category": "assertion failed"}]
+    },
+    "seat_the_resident": {
+      "defect": "The caller records the resident epoch in place of the newly issued credential.",
+      "mutate": [{"file": "verification/verus/seat_tenure/laws.rs", "find": "SeatOccupancy::Occupied(WriterEpoch(writer.epoch()))", "replace": "SeatOccupancy::Occupied(WriterEpoch(resident))"}],
+      "expect": [{"file": "verification/verus/seat_tenure/laws.rs", "function": "credential_identifies_residency", "category": "assertion failed"}]
+    },
     "resume_a_future_writer": {
       "defect": "The lease accepts a prefix from a later writer.",
       "mutate": [
@@ -59,6 +84,16 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/seat_tenure/laws.rs",
+          "function": "an_epoch_is_spent_once",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/seat_tenure/laws.rs",
+          "function": "refusal_leaves_the_next_epoch_available",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/seat_tenure/laws.rs",
           "function": "resume_and_seat",

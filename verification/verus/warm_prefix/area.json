@@ -13,6 +13,30 @@
     "proof::laws::an_owed_erase_needs_the_same_root": "verification/verus/warm_prefix/laws.rs"
   },
   "controls": {
+    "leave_a_gap_after_the_root": {
+      "defect": "The contract and implementation both allow the reused image to start beyond the won root.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs", "find": "image <= won.opened && won.opened <= warm.head", "replace": "image <= warm.head && won.opened <= warm.head"},
+        {"file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs", "find": "image > won.opened || warm.head < won.opened", "replace": "image > warm.head || warm.head < won.opened"}
+      ],
+      "expect": [{"file": "verification/verus/warm_prefix/laws.rs", "function": "a_reused_prefix_leaves_no_gap", "category": "assertion failed"}]
+    },
+    "accept_a_later_epoch_in_both_checks": {
+      "defect": "The contract and implementation both omit the epoch ceiling for a reused prefix.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs", "find": "warm.head <= won.through\n        && warm.epoch <= won.epoch", "replace": "warm.head <= won.through"},
+        {"file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs", "find": " || warm.epoch > won.epoch {", "replace": " {"}
+      ],
+      "expect": [{"file": "verification/verus/warm_prefix/laws.rs", "function": "a_prefix_of_another_log_is_not_reused", "category": "assertion failed"}]
+    },
+    "forget_erase_debt_in_both_checks": {
+      "defect": "The branch contract and implementation both allow an inherited erase to cross roots.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs", "find": "branch.replayed && !branch.owes && branch.same_depth && branch.ends_at_publication && branch.applied\n}", "replace": "branch.replayed && branch.same_depth && branch.ends_at_publication && branch.applied\n}"},
+        {"file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs", "find": "Some(branch) => branch.replayed && !branch.owes && branch.same_depth", "replace": "Some(branch) => branch.replayed && branch.same_depth"}
+      ],
+      "expect": [{"file": "verification/verus/warm_prefix/laws.rs", "function": "an_owed_erase_needs_the_same_root", "category": "assertion failed"}]
+    },
     "a_newer_image_is_kept": {
       "defect": "A prefix that opened an image past the won root is reused.",
       "mutate": [

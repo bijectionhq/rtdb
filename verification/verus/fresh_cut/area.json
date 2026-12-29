@@ -28,6 +28,11 @@
     "proof::log_end::LedNow::is_of": "rust/crates/writer/src/log_end.rs"
   },
   "controls": {
+    "lose_second_request": {
+      "defect": "Joining the refresh discards the second reader’s request for extra work.",
+      "mutate": [{"file": "verification/verus/fresh_cut/laws.rs", "find": "let two = turns.enter(second,", "replace": "let two = turns.enter(false,"}],
+      "expect": [{"file": "verification/verus/fresh_cut/laws.rs", "function": "a_promoted_round_serves_all_its_joiners", "category": "assertion failed"}]
+    },
     "later_prefix_changes_the_confirmed_end": {
       "defect": "A reader substitutes its newer applied position for the end the log returned.",
       "mutate": [

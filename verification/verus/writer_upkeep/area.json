@@ -16,6 +16,16 @@
     "proof::attempt_error::AttemptError::log_refusal_step": "rust/crates/writer/src/pipeline/writer/attempt_error.rs"
   },
   "controls": {
+    "all_writer_errors_settle_the_batch": {
+      "defect": "The writer reclassifies every local cause as definite, including an already unresolved failure.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs", "find": "Self::BeforeAppend(error) | Self::Local(error) | Self::Unresolved(error) => Self::Unresolved(error),", "replace": "Self::BeforeAppend(error) | Self::Local(error) | Self::Unresolved(error) => Self::Local(error),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs", "function": "unresolved", "category": "postcondition not satisfied"}]
+    },
+    "forward_original_refusal": {
+      "defect": "The first handoff forwards the original refusal before accounting for a possible append.",
+      "mutate": [{"file": "verification/verus/writer_upkeep/laws.rs", "find": "let once = error.unresolved();", "replace": "let once = error;"}],
+      "expect": [{"file": "verification/verus/writer_upkeep/laws.rs", "function": "a_doubt_stays_a_doubt", "category": "assertion failed"}]
+    },
     "a_refusal_settles_a_held_batch": {
       "defect": "The refusal of a later group says that the log holds none of the batch.",
       "mutate": [
@@ -77,8 +87,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
-          "find": "Self::Unresolved(error) => Self::Unresolved(error),",
-          "replace": "Self::Unresolved(error) => Self::Local(error),"
+          "find": "Self::BeforeAppend(error) | Self::Local(error) | Self::Unresolved(error) => Self::Unresolved(error),",
+          "replace": "Self::BeforeAppend(error) | Self::Unresolved(error) => Self::Unresolved(error),\n            Self::Local(error) => Self::Local(error),"
         }
       ],
       "expect": [

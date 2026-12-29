@@ -25,6 +25,31 @@
     "proof::recovery_step::next_judgement": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs"
   },
   "controls": {
+    "skip_uncertainty": {
+      "defect": "A failed attempt keeps its original refusal after a possible append.",
+      "mutate": [{"file": "verification/verus/seat_recovery/laws.rs", "find": "let uncertain = error.unresolved();", "replace": "let uncertain = error;"}],
+      "expect": [{"file": "verification/verus/seat_recovery/laws.rs", "function": "an_unresolved_attempt_is_never_reclassified", "category": "assertion failed"}]
+    },
+    "report_unsent_effect": {
+      "defect": "The caller reports an unsent batch even when the log may hold it.",
+      "mutate": [{"file": "verification/verus/seat_recovery/laws.rs", "find": "let effect = kind.write_state().effect();", "replace": "let effect = AttemptFailureKind::Unsent.write_state().effect();"}],
+      "expect": [{"file": "verification/verus/seat_recovery/laws.rs", "function": "a_batch_the_log_may_hold_is_never_told_as_refused", "category": "assertion failed"}]
+    },
+    "lose_pressure_signal": {
+      "defect": "The writer handles a full log as an ordinary refusal.",
+      "mutate": [{"file": "verification/verus/seat_recovery/laws.rs", "find": "kind.disposition(RefusalKind::LogPressure, ctx)", "replace": "kind.disposition(RefusalKind::Other, ctx)"}],
+      "expect": [{"file": "verification/verus/seat_recovery/laws.rs", "function": "pressure_preserves_the_write_effect", "category": "assertion failed"}]
+    },
+    "acknowledge_the_head_unconditionally": {
+      "defect": "The writer substitutes the log head for the acknowledged position before local reset.",
+      "mutate": [{"file": "verification/verus/seat_recovery/laws.rs", "find": "serves_at_prefix(acknowledged, head, epoch, prefix_epoch)", "replace": "serves_at_prefix(head, head, epoch, prefix_epoch)"}],
+      "expect": [{"file": "verification/verus/seat_recovery/laws.rs", "function": "local_reset_requires_the_acknowledged_prefix", "category": "assertion failed"}]
+    },
+    "suppress_recovery_under_pressure": {
+      "defect": "Space pressure suppresses the recovery failure reported to the caller.",
+      "mutate": [{"file": "verification/verus/seat_recovery/laws.rs", "find": "hears(true, space)", "replace": "hears(!space, space)"}],
+      "expect": [{"file": "verification/verus/seat_recovery/laws.rs", "function": "recovery_failure_takes_priority", "category": "assertion failed"}]
+    },
     "stale_epoch": {
       "defect": "A superseded seat can serve at the prefix.",
       "mutate": [
