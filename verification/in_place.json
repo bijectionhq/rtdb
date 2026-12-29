@@ -6478,6 +6478,13 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "earlier_deadline_ranks_lower": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::Earlier::compare",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "if *a < *b { Ordering::Greater }",
+          "replace": "if *a < *b { Ordering::Less }",
+          "defect": "Rank an earlier deadline below a later one."
+        },
         "postings_start_with_every_id": {
           "function": "rtdb_adapter_services::protocol::interests::posting_step::no_postings",
           "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
@@ -11710,6 +11717,13 @@
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
       },
       "controls": {
+        "listing_rejects_string_equality": {
+          "function": "rtdb_blob::object::listing::compare",
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "find": "ensures obeys_cmp::<String>(), obeys_cmp_deep_eq::<String>(),",
+          "replace": "ensures obeys_cmp::<String>(), !obeys_cmp_deep_eq::<String>(),",
+          "defect": "Deny that equal listing names compare by their contents."
+        },
         "walked_seen_changes_names": {
           "function": "rtdb_blob::object::walked::Walked::seen",
           "file": "rust/crates/blob/src/object/walked.rs",
@@ -13345,6 +13359,13 @@
         "rtdb_bounds::bound::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs"
       },
       "controls": {
+        "part_split_changes_suffix": {
+          "function": "rtdb_bounds::bound::scope::part_split",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "requires part_bytes(a) + x == part_bytes(b) + y, held(a), held(b),\n        ensures a == b, x == y,",
+          "replace": "requires part_bytes(a) + x == part_bytes(b) + y, held(a), held(b),\n        ensures a == b, x != y,",
+          "defect": "Require different suffixes after removing equal encoded parts."
+        },
         "peak_excludes_start": {
           "function": "rtdb_bounds::bound::timeline::scan::an_instant_stands_as_high",
           "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
@@ -14677,6 +14698,34 @@
         "rtdb_budget::workspace::workspace_step::try_absorb_checked": "rust/crates/budget/src/workspace/workspace_step.rs"
       },
       "controls": {
+        "returned_share_increases_balance": {
+          "function": "rtdb_budget::memory::levels::Journal::give_share",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "let next = has_beside(self.sheet(), at, self.sheet().beside[at] - bytes);",
+          "replace": "let next = has_beside(self.sheet(), at, self.sheet().beside[at] + bytes);",
+          "defect": "Add returned bytes to the outstanding share."
+        },
+        "lease_journal_adds_byte": {
+          "function": "rtdb_budget::memory::levels::Journal::set_lease",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "let next = has_beside(self.sheet(), level.depth as int, bytes as int);",
+          "replace": "let next = has_beside(self.sheet(), level.depth as int, bytes as int + 1);",
+          "defect": "Record one more byte than the lease holds."
+        },
+        "reservation_counts_own_bytes_twice": {
+          "function": "rtdb_budget::memory::levels::account",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "Ghost(books.sheet().held[level.depth as int] - bytes)",
+          "replace": "Ghost(books.sheet().held[level.depth as int] + bytes)",
+          "defect": "Add the reservation to the held total when computing the bytes held by others."
+        },
+        "settle_shrinks_underpaid_lease": {
+          "function": "rtdb_budget::memory::levels::settle_at",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "if shown < paid_bytes { shrink(level, &**payer, books, &mut paid, paid_bytes, shown); }",
+          "replace": "if shown > paid_bytes { shrink(level, &**payer, books, &mut paid, paid_bytes, shown); }",
+          "defect": "Shrink a lease when the displayed balance exceeds the prepaid amount."
+        },
         "journal_starts_with_observation": {
           "function": "rtdb_budget::memory::levels::Journal::start",
           "file": "rust/crates/budget/src/memory/levels.rs",
@@ -46639,6 +46688,20 @@
         "rtdb_erase_ledger::purge::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs"
       },
       "controls": {
+        "join_starts_beyond_runs": {
+          "function": "rtdb_erase_ledger::closed_units::runs::joined_from",
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "size > MOST_UNITS - total { return first; }",
+          "replace": "size > MOST_UNITS - total { return usize::MAX; }",
+          "defect": "Return a join boundary past the last run when the merge stops."
+        },
+        "ledger_rejects_unsigned_key_order": {
+          "function": "rtdb_erase_ledger::operations::order",
+          "file": "rust/crates/erase-ledger/src/operations.rs",
+          "find": "ensures obeys_cmp::<&u32>(), key_obeys_cmp_spec::<u32>(),",
+          "replace": "ensures obeys_cmp::<&u32>(), !key_obeys_cmp_spec::<u32>(),",
+          "defect": "Reject the unsigned key ordering used by ledger operations."
+        },
         "gather_repeats_first_unit": {
           "function": "rtdb_erase_ledger::closed_units::pages::gather",
           "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
@@ -53228,6 +53291,34 @@
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
       "controls": {
+        "walk_duplicates_every_entry": {
+          "function": "rtdb_fold_core::each_step::a_walk_has_each_entry",
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "find": "ensures entries_of(all, map),",
+          "replace": "ensures entries_of(all + all, map),",
+          "defect": "Claim that enumerating the map twice still yields exactly one entry per key."
+        },
+        "span_extension_loses_answer": {
+          "function": "rtdb_fold_core::erasure::missed_step::a_longer_list_lists_it_too",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "ensures lists(ask, key, value, now),",
+          "replace": "ensures !lists(ask, key, value, now),",
+          "defect": "Claim that extending the span list loses an already covered answer."
+        },
+        "earlier_key_deadline_excluded": {
+          "function": "rtdb_fold_core::erasure::missed_step::an_earlier_one_respects_it_too",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "ensures respects(ask, key, value, now),",
+          "replace": "ensures !respects(ask, key, value, now),",
+          "defect": "Reject a key deadline that is no later than the accepted deadline."
+        },
+        "earlier_entry_deadline_excluded": {
+          "function": "rtdb_fold_core::erasure::missed_step::an_earlier_one_respects_the_list_too",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "ensures respects_one(ask, entry, now),",
+          "replace": "ensures !respects_one(ask, entry, now),",
+          "defect": "Reject an earlier deadline for a list entry that already met the bound."
+        },
         "close_prefers_earlier_bound": {
           "function": "rtdb_fold_core::erasure::closed_bounds::ClosedDependencies::close",
           "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
@@ -56825,6 +56916,13 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "range_stop_omits_covered_iid": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::a_stop_leaves_nothing_out",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "ensures self.given().contains(iid),",
+          "replace": "ensures !self.given().contains(iid),",
+          "defect": "Exclude a stored identifier already covered by the stopping key."
+        },
         "stored_substitutes_named_object": {
           "function": "rtdb_fold_persisted::durable_roots::publication::stored::Stored::named",
           "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
@@ -71411,6 +71509,48 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "existing_event_column_missing": {
+          "function": "rtdb_format::batch::event_columns::one_place",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "ensures found == Some(other),",
+          "replace": "ensures found == None,",
+          "defect": "Report a missing event column despite a known position."
+        },
+        "projection_advances_source_index": {
+          "function": "rtdb_format::ipc::projection_step::a_kept_column_is_found",
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "kept_of(steps, count)[kept_of(steps, at).len() as int] == at,",
+          "replace": "kept_of(steps, count)[kept_of(steps, at).len() as int] == at + 1,",
+          "defect": "Map a retained column to the following source index."
+        },
+        "join_intersects_row_masks": {
+          "function": "rtdb_format::timeseries::row_masks::joined_rows",
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "names(out) == (names(first) || among(deltas, names, count)),",
+          "replace": "names(out) == (names(first) && among(deltas, names, count)),",
+          "defect": "Keep a row only when both the base and a delta name it."
+        },
+        "split_rejects_storage_model": {
+          "function": "rtdb_format::trie::insert_step::stores_what_a_split_makes",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "ensures factory_matches(store, model_of::<E, N>(read, iid_at)),",
+          "replace": "ensures !factory_matches(store, model_of::<E, N>(read, iid_at)),",
+          "defect": "Deny that a conforming split factory stores the modeled runs."
+        },
+        "equal_iid_ascending_index": {
+          "function": "rtdb_format::trie::laws::rank_is_unsigned_iid_then_descending_index",
+          "file": "rust/crates/format/src/trie/laws.rs",
+          "find": "left == right && left_index > right_index",
+          "replace": "left == right && left_index < right_index",
+          "defect": "Break equal identifier ties by ascending row index."
+        },
+        "child_keeps_previous_bucket_limit": {
+          "function": "rtdb_format::trie::walk_step::the_next_child_ascends",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "ensures led(done + next, front, bucket + 1), ascend(done + next),",
+          "replace": "ensures led(done + next, front, bucket), ascend(done + next),",
+          "defect": "Keep the exclusive bucket limit unchanged after appending the current child."
+        },
         "bits_invert_membership": {
           "function": "rtdb_format::bloom::container::of_bits",
           "file": "rust/crates/format/src/bloom/container.rs",
@@ -92224,6 +92364,13 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "firing_order_rejected": {
+          "function": "rtdb_history::attachment::due::first_step::toward_firing_is_lawful",
+          "file": "rust/crates/history/src/attachment/due/first_step.rs",
+          "find": "ensures lawful(toward_firing()),",
+          "replace": "ensures !lawful(toward_firing()),",
+          "defect": "Declare the firing order unlawful."
+        },
         "hold_excludes_restore_position": {
           "function": "rtdb_history::restored_claims::hold_stays",
           "file": "rust/crates/history/src/restored_claims.rs",
@@ -108528,6 +108675,34 @@
         "rtdb_maintenance::walk::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs"
       },
       "controls": {
+        "chosen_place_incremented": {
+          "function": "rtdb_maintenance::job_step::a_place_stays",
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "ensures listed(chosen, at) ==> listed(chosen.push(one), at), listed(chosen.push(one), one as int),",
+          "replace": "ensures listed(chosen, at) ==> listed(chosen.push(one), at), listed(chosen.push(one), one as int + 1),",
+          "defect": "Claim the place after the appended one was selected."
+        },
+        "heap_root_denied_minimum": {
+          "function": "rtdb_maintenance::merge::row_heap::heap_has_minimum",
+          "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+          "find": "ensures minimum(heads, pages),",
+          "replace": "ensures !minimum(heads, pages),",
+          "defect": "Deny that the root of an ordered row heap is minimal."
+        },
+        "row_heap_order_rejected": {
+          "function": "rtdb_maintenance::merge::row_heap::row_order_is_lawful",
+          "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+          "find": "ensures heap::lawful(row_order(pages)),",
+          "replace": "ensures !heap::lawful(row_order(pages)),",
+          "defect": "Reject the ordering used to merge page heads."
+        },
+        "walk_name_predates_append": {
+          "function": "rtdb_maintenance::walk::a_name_stays",
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "find": "ensures named(list.push(one), one.0), named(list, item) ==> named(list.push(one), item),",
+          "replace": "ensures named(list, one.0), named(list, item) ==> named(list.push(one), item),",
+          "defect": "Require a newly appended name to have appeared before the append."
+        },
         "carry_accepts_missing_section": {
           "function": "rtdb_maintenance::carry_step::none_lacks",
           "file": "rust/crates/maintenance/src/carry_step.rs",
@@ -113630,6 +113805,34 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "relation_child_taller_than_parent": {
+          "function": "rtdb_plan::relation::relation_node::Relation::falls",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "(#[trigger] self.inputs()[at]).height() < self.height() by {",
+          "replace": "(#[trigger] self.inputs()[at]).height() > self.height() by {",
+          "defect": "Require each input to be taller than its parent relation."
+        },
+        "side_binding_requires_input": {
+          "function": "rtdb_plan::rule_shapes::together_binds",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "forall|at: int| 0 <= at < tests.len() ==> binds_side(#[trigger] tests[at], side),",
+          "replace": "forall|at: int| 0 <= at < tests.len() ==> (#[trigger] tests[at]).binds_input,",
+          "defect": "Infer an input binding from a side binding alone."
+        },
+        "left_tests_bind_right": {
+          "function": "rtdb_plan::test_places::going_binds",
+          "file": "rust/crates/plan/src/test_places.rs",
+          "find": "all_bind_side(going(placed, Place::Left), Side::Left),",
+          "replace": "all_bind_side(going(placed, Place::Left), Side::Right),",
+          "defect": "Require tests sent left to bind the right side."
+        },
+        "placed_reads_lose_input_binding": {
+          "function": "rtdb_plan::test_places::going_reads",
+          "file": "rust/crates/plan/src/test_places.rs",
+          "find": "all_bind_input(going(placed, place)),",
+          "replace": "!all_bind_input(going(placed, place)),",
+          "defect": "Claim that placement loses input binding even when every test binds the input."
+        },
         "equation_merges_class_with_itself": {
           "function": "rtdb_plan::equal_columns::classes",
           "file": "rust/crates/plan/src/equal_columns.rs",
@@ -131396,6 +131599,20 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "decimal_rows_count_extra_contributor": {
+          "function": "rtdb_read::query::group_total::decimal_sum::the_new_rows_stand",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "&&& together(rows) == contributors",
+          "replace": "&&& together(rows) == contributors + 1",
+          "defect": "Count an extra contributor in a nonempty decimal group."
+        },
+        "shown_equality_requires_distinct_names": {
+          "function": "rtdb_read::query::tuple_expr::shown::shown_are_ordered",
+          "file": "rust/crates/read/src/query/tuple_expr/shown.rs",
+          "find": "(#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a.name() == b.name(),",
+          "replace": "(#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a.name() != b.name(),",
+          "defect": "Make displayed rows compare equal exactly when their names differ."
+        },
         "pair_failure_accepts_read": {
           "function": "rtdb_read::filter::places::each_pair",
           "file": "rust/crates/read/src/filter/places.rs",
@@ -141213,6 +141430,55 @@
         "rtdb_scalar::timestamp_order::times_are_ordered": "rust/crates/scalar/src/timestamp_order.rs"
       },
       "controls": {
+        "byte_append_uses_seven_bits": {
+          "function": "rtdb_scalar::big_endian_128::append_byte",
+          "file": "rust/crates/scalar/src/big_endian_128.rs",
+          "find": "ensures number(bytes.take(i + 1)) == 256 * number(bytes.take(i)) + bytes[i] as int,",
+          "replace": "ensures number(bytes.take(i + 1)) == 128 * number(bytes.take(i)) + bytes[i] as int,",
+          "defect": "Shift the prefix by seven bits when appending a byte."
+        },
+        "word_append_uses_three_bytes": {
+          "function": "rtdb_scalar::big_endian_128::append_word",
+          "file": "rust/crates/scalar/src/big_endian_128.rs",
+          "find": "ensures number(bytes.take(i + 4)) == 0x1_0000_0000int * number(bytes.take(i))",
+          "replace": "ensures number(bytes.take(i + 4)) == 0x100_0000int * number(bytes.take(i))",
+          "defect": "Shift the prefix by only three bytes when appending four."
+        },
+        "vector_order_equates_distinct_bytes": {
+          "function": "rtdb_scalar::byte_order_keys::byte_strings_are_ordered",
+          "file": "rust/crates/scalar/src/byte_order_keys.rs",
+          "find": "forall|a: Vec<u8>, b: Vec<u8>| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a@ == b@,",
+          "replace": "forall|a: Vec<u8>, b: Vec<u8>| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a@ != b@,",
+          "defect": "Make vector equality recognize different byte sequences."
+        },
+        "signed_bytes_distinct_numbers": {
+          "function": "rtdb_scalar::signed_bytes::one_number",
+          "file": "rust/crates/scalar/src/signed_bytes.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a != b,",
+          "defect": "Require identical signed encodings to represent different numbers."
+        },
+        "text_view_order_rejected": {
+          "function": "rtdb_scalar::text_order::lawful",
+          "file": "rust/crates/scalar/src/text_order.rs",
+          "find": "ensures obeys_cmp::<T>(),",
+          "replace": "ensures !obeys_cmp::<T>(),",
+          "defect": "Reject a comparison that agrees with the text view."
+        },
+        "text_transitivity_reversed": {
+          "function": "rtdb_scalar::text_order::three_texts",
+          "file": "rust/crates/scalar/src/text_order.rs",
+          "find": "ensures text_order(a, c) == Ordering::Less,",
+          "replace": "ensures text_order(a, c) == Ordering::Greater,",
+          "defect": "Reverse the endpoints of a strictly increasing text triple."
+        },
+        "text_less_is_symmetric": {
+          "function": "rtdb_scalar::text_order::two_texts",
+          "file": "rust/crates/scalar/src/text_order.rs",
+          "find": "text_order(a, b) == Ordering::Less <==> text_order(b, a) == Ordering::Greater,",
+          "replace": "text_order(a, b) == Ordering::Less <==> text_order(b, a) == Ordering::Less,",
+          "defect": "Preserve a strict less-than result after swapping the texts."
+        },
         "scalar_order_integers_ties_less": {
           "function": "rtdb_scalar::scalar_order::integers",
           "file": "rust/crates/scalar/src/scalar_order.rs",
@@ -171557,6 +171823,13 @@
         "rtdb_trust::access::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
       },
       "controls": {
+        "covered_right_absent": {
+          "function": "rtdb_trust::rights::set::RightSet::covered_holds",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "ensures self.holds(right),",
+          "replace": "ensures !self.holds(right),",
+          "defect": "Exclude a required right from a set that covers all required rights."
+        },
         "trust_table_reader_claims_control": {
           "function": "rtdb_trust::principal::principal_w46_step::grant_control",
           "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
@@ -173176,6 +173449,13 @@
         "rtdb_tx::replay::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs"
       },
       "controls": {
+        "answer_marker_omits_tag_cost": {
+          "function": "rtdb_tx::transact::answer::marker_cost",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "extra.len() == bytes(f).len() + 2 && parse(extra).is_none()",
+          "replace": "extra.len() == bytes(f).len() + 1 && parse(extra).is_none()",
+          "defect": "Count the marker byte but omit its field tag."
+        },
         "batch_reverses_freshness": {
           "function": "rtdb_tx::replay::batch::StagedBatch::new",
           "file": "rust/crates/tx/src/replay/batch.rs",
@@ -182364,6 +182644,13 @@
         "rtdb_unit_store::writer_kind::announcement": "rust/crates/unit-store/src/writer_kind.rs"
       },
       "controls": {
+        "floor_uses_admission_label": {
+          "function": "rtdb_unit_store::permanent::labels",
+          "file": "rust/crates/unit-store/src/permanent.rs",
+          "find": "ensures ADMISSION == \"collection/object-admission\", FLOOR == \"collection/held-answer-floor\",",
+          "replace": "ensures ADMISSION == \"collection/object-admission\", FLOOR == \"collection/object-admission\",",
+          "defect": "Assign the admission label to the held answer floor."
+        },
         "read_back_ignores_listed_size": {
           "function": "rtdb_unit_store::answer_step::read_back",
           "file": "rust/crates/unit-store/src/answer_step.rs",
