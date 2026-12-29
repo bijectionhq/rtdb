@@ -112,9 +112,9 @@ pub(super) fn first_named<M: Ascending<NamedKey, (Timestamp, u64)>, T: Fn(EraseM
     };
     let last = EraseMark { time: Timestamp(i64::MAX), version: u64::MAX, ordinal: u64::MAX };
     #[cfg(verus_keep_ghost)]
-    let test_g: Ghost<T> = verus_exec_expr! { Ghost(test) };
+    proof_decl! { let ghost predicate = test; }
     let passes = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(said => ensures call_ensures(test_g@, (key.1, erase.1), said)))]
+        #[cfg_attr(verus_keep_ghost, verus_spec(said => ensures call_ensures(predicate, (key.1, erase.1), said)))]
         |key: &NamedKey, erase: &(Timestamp, u64)| -> bool { test(key.1, erase.1) }
     };
     let found = versions.first_where(Some(&(iid, from)), Some(&(iid, last)), passes);

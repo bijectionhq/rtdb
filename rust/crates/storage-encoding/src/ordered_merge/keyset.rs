@@ -160,11 +160,11 @@ pub fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usize, step
 pub fn componentwise<T, F: Fn(&T, &T) -> Ordering>(left: &[T], right: &[T], by: F) -> Ordering {
     let (many, more) = (left.len(), right.len());
     #[cfg(verus_keep_ghost)]
-    let cmp_fn = verus_exec_expr! { Ghost(by) };
+    proof_decl! { let ghost comparator = by; }
     let step = {
         #[cfg_attr(verus_keep_ghost, verus_spec(said =>
             requires i < left@.len(), i < right@.len(),
-            ensures forall|ord: Said<T>| #[trigger] compares_as(cmp_fn@, ord) ==>
+            ensures forall|ord: Said<T>| #[trigger] compares_as(comparator, ord) ==>
                 said == (ord(left@[i as int], right@[i as int]), false),
         ))]
         |i: usize| -> (Ordering, bool) { (by(&left[i], &right[i]), false) }
