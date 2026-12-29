@@ -158734,7 +158734,8 @@
         "rtdb_writer::pipeline::writer::stages::stages_step::confirmed_group": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
         "rtdb_writer::pipeline::seat::opening_step::needs_suffix": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
         "rtdb_writer::pipeline::seat::opening_step::preload_at_root": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
-        "rtdb_writer::pipeline::replay::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
+        "rtdb_writer::pipeline::replay::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+        "rtdb_writer::pipeline::erasure::erasure_step::history_behind": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs"
       },
       "controls": {
         "submit_step_departed_epoch": {
@@ -163402,6 +163403,13 @@
           "find": "{ tip == head }",
           "replace": "{ tip >= head }",
           "defect": "Lets an unapplied commit confirm a stale prefix."
+        },
+        "erasure_step_history_behind": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::history_behind",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "collected < raised && collected < in_force",
+          "replace": "collected < raised || collected < in_force",
+          "defect": "Owe collection up to the higher of the two floors."
         }
       }
     },

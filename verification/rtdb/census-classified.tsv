@@ -37103,13 +37103,13 @@ rust/crates/writer/src/pipeline/erasure.rs	finish_first_failure	shell	thin write
 rust/crates/writer/src/pipeline/erasure.rs	finish_mark_publication	shell	passes the call on with its own arguments; open callees: release_published (lineage/src/lineage/fork_fence.rs)
 rust/crates/writer/src/pipeline/erasure.rs	finish_owed_erasure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	finish_owed_erasure_once	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
-rust/crates/writer/src/pipeline/erasure.rs	floor_history_flags	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	floor_history_flags	shell	Projects the standing and raised floor into history_behind for both time and collection comparisons.
 rust/crates/writer/src/pipeline/erasure.rs	folded_erase	shell	Pairs the owed notice position with the ledger’s hold_erase_at observation for that position.
 rust/crates/writer/src/pipeline/erasure.rs	follow_successors	shell	erasure_step::followed_pipeline_valid decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	hold_family_closure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	hold_family_closure_slow	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	into_settled	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
-rust/crates/writer/src/pipeline/erasure.rs	is_collection_pending	shell	erasure_step::floor_collection_pending decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	is_collection_pending	shell	Logs unreadable standing, rechecks the serving seat and passes missing evidence to floor_collection_pending.
 rust/crates/writer/src/pipeline/erasure.rs	leave_settled_rows	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	load_lost_mark	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	lost_mark_incident	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step

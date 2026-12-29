@@ -94,7 +94,8 @@
     "proof::laws::placement_immutability_law": "verification/verus/coord_engine_steps/laws.rs",
     "proof::laws::compaction_preserves_monotonic_floor": "verification/verus/coord_engine_steps/laws.rs",
     "proof::laws::gossip_parent_strictly_descends": "verification/verus/coord_engine_steps/laws.rs",
-    "proof::laws::floor_collection_fails_closed": "verification/verus/coord_engine_steps/laws.rs"
+    "proof::laws::floor_collection_fails_closed": "verification/verus/coord_engine_steps/laws.rs",
+    "proof::erasure_step::history_behind": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs"
   },
   "controls": {
     "erase_birth_forgets_root": {
@@ -1419,6 +1420,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
           "function": "unmasked_erase_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erasure_step_history_behind": {
+      "defect": "Owe collection up to the higher of the two floors.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "collected < raised && collected < in_force",
+          "replace": "collected < raised || collected < in_force"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "history_behind",
           "category": "postcondition not satisfied"
         }
       ]

@@ -296,3 +296,33 @@ fn resolution_resumes_at_the_folded_part() {
     assert!(resolution_part_matches(None, 4) && resolution_part_matches(Some(5), 5));
     assert!(!resolution_part_matches(Some(5), 4) && !resolution_part_matches(Some(5), 6));
 }
+
+/// An unknown floor time still needs attention.
+/// Collection can only be owed below both the raised floor and the floor in force.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == (match time { None => true, Some(t) => t < raised_time }),
+        out.1 <==> collected < (if raised < in_force { raised } else { in_force }),
+))]
+pub fn history_behind(
+    time: Option<i64>, raised_time: i64, collected: u64, raised: u64, in_force: u64,
+) -> (bool, bool) {
+    let time_behind = match time {
+        None => true,
+        Some(t) => t < raised_time,
+    };
+    (time_behind, collected < raised && collected < in_force)
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    #[test]
+    fn collection_stops_at_the_lower_floor_independently_of_time() {
+        assert_eq!(history_behind(None, 0, 3, 5, 3), (true, false));
+        assert_eq!(history_behind(Some(-1), 0, 3, 3, 5), (true, false));
+        assert_eq!(history_behind(Some(0), 0, 2, 5, 3), (false, true));
+        assert_eq!(history_behind(Some(1), 0, 2, 3, 5), (false, true));
+    }
+}

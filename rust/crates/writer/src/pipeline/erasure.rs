@@ -98,8 +98,9 @@ fn floor_history_flags(
     standing: &rtdb_writer_retention::standing::DatabaseStanding, raised: rtdb_fold_persisted::history::RaisedFloor,
 ) -> (bool, bool) {
     let in_force = super::floor_of(standing);
-    let time_behind = in_force.time_micros.is_none_or(|time| time < raised.time.0);
-    (time_behind, standing.collected_before.0 < raised.position.min(in_force.position))
+    erasure_step::history_behind(
+        in_force.time_micros, raised.time.0, standing.collected_before.0, raised.position, in_force.position,
+    )
 }
 
 fn untold(refusal: Refusal<Anomaly>) -> Anomaly {
@@ -1261,7 +1262,14 @@ impl ErasureView<'_> {
         &self, root_moved: bool, raised: Option<rtdb_fold_persisted::history::RaisedFloor>, disposition: rtdb_fold_persisted::obligations::Disposition,
     ) -> Result<bool> {
         let Some(raised) = raised else { return Ok(erasure_step::floor_collection_pending(root_moved, false, None)) };
-        let standing = self.database.standing().await.ok();
+        let standing = match self.database.standing().await {
+            Ok(standing) => Some(standing),
+            Err(error) => {
+                tracing::warn!(database = %self.database.options.database, code = %error.code,
+                    "The floor in force could not be read, so collection stays pending");
+                None
+            }
+        };
         if disposition == rtdb_fold_persisted::obligations::Disposition::Serving
             && let Some(seat) = self.database.db_log.seat()
         {
