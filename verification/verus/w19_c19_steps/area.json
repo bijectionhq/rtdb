@@ -55,7 +55,8 @@
     "proof::laws::an_unknown_completion_never_becomes_a_conflict": "verification/verus/w19_c19_steps/laws.rs",
     "proof::laws::one_more_applied_batch_reduces_positive_lag": "verification/verus/w19_c19_steps/laws.rs",
     "proof::laws::a_caught_up_follower_meets_every_lag_limit": "verification/verus/w19_c19_steps/laws.rs",
-    "proof::laws::a_moved_writer_cannot_claim_a_seat": "verification/verus/w19_c19_steps/laws.rs"
+    "proof::laws::a_moved_writer_cannot_claim_a_seat": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::handoff_step::contains_prefix": "rust/crates/cell/src/handoff_step.rs"
   },
   "controls": {
     "history_refuses_exact_end": {
@@ -649,6 +650,23 @@
         {
           "file": "verification/verus/w19_c19_steps/laws.rs",
           "function": "a_measurement_is_already_an_operation_constant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_contains_prefix": {
+      "defect": "Refuses the fenced end when the staged reader has already caught up.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "    staged <= end\n",
+          "replace": "    staged < end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "contains_prefix",
           "category": "postcondition not satisfied"
         }
       ]

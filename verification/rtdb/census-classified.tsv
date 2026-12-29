@@ -4963,6 +4963,7 @@ rust/crates/cell/src/agent/key_watch.rs	look_at_keys	shell	Collects seat observa
 rust/crates/cell/src/agent/key_watch.rs	micros	shell	projects Duration into microseconds and delegates narrowing to capped_micros
 rust/crates/cell/src/agent/key_watch.rs	moved_often	shell	Logs the repeated handoff count and records its database incident.
 rust/crates/cell/src/agent/key_watch.rs	pass	shell	passes the doubts to look_at_keys; open callees: look_at_keys (this file)
+rust/crates/cell/src/agent/key_watch.rs	record_test	shell	Compares the sampled seat with the previous one and stores the streak computed by streak_input and wait_step::streak.
 rust/crates/cell/src/agent/key_watch.rs	remember_without_seat	shell	Clears the failure and passes the latest question or test age and retained move count to remember.
 rust/crates/cell/src/agent/key_watch.rs	retain_moves	shell	Retains move timestamps selected by within_window.
 rust/crates/cell/src/agent/key_watch.rs	test_due	shell	passes seat equality, elapsed microseconds and the configured intervals to seat_due
@@ -5051,6 +5052,7 @@ rust/crates/cell/src/agent/residency.rs	finish_idle_visit	shell	Returns the park
 rust/crates/cell/src/agent/residency.rs	finish_park_seat	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	finish_parked_erases	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	follow	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	handed_off_to	shell	Supplies the seated key and local identity comparison to successor_key.
 rust/crates/cell/src/agent/residency.rs	held_databases	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	held_page	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	held_verdict	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5059,6 +5061,8 @@ rust/crates/cell/src/agent/residency.rs	holding_still_seated	shell	thin residenc
 rust/crates/cell/src/agent/residency.rs	home_receipt_work	shell	reads the receipt work of the newest root
 rust/crates/cell/src/agent/residency.rs	invite_row_expiry	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	key_seat	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	key_seats	shell	Wraps the writer epochs selected by serving_epochs as key probe subjects under the holdings lock.
+rust/crates/cell/src/agent/residency.rs	keys_ready	shell	Reads the pool log readiness and translates its key refusal.
 rust/crates/cell/src/agent/residency.rs	load	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	maintain_activate_index	shell	Submits activation through the held writer and maps activate_stage_outcome to retirement, retry or refusal.
 rust/crates/cell/src/agent/residency.rs	maintain_held	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5233,6 +5237,7 @@ rust/crates/cell/src/control.rs	require_operator	shell	passes the permit to adva
 rust/crates/cell/src/control.rs	reserve_unborn_placed	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	retire_pool	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	send_act	shell	passes the act to dispatch_to_targets
+rust/crates/cell/src/control.rs	standing	shell	Reads the standing under the cell of the dialer and transposes the decoded optional record.
 rust/crates/cell/src/control.rs	succeed_route	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	targets	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	unanswered	shell	next_ask decides; names the error of a foreign answer
@@ -5337,6 +5342,7 @@ rust/crates/cell/src/control/revocation_carry.rs	run_revocation_carry	shell	Buil
 rust/crates/cell/src/control/store_admission.rs	keeper_witness	shell	Probes the bounded pool window under the clock policy and widens a believed covering witness to hold_until.
 rust/crates/cell/src/control/store_admission.rs	set_store_admission	shell	Returns the recorded edit unless needs_round requests settlement and reports a conflict when same_edit fails.
 rust/crates/cell/src/control/store_admission.rs	store_admission	shell	passes the call to read_store_admission
+rust/crates/cell/src/cut_views.rs	claim	shell	Reads the log tip and asks ClaimKeeper to serve the reader at that position.
 rust/crates/cell/src/cut_views.rs	head_for_basis	shell	Checks the active floor before requesting an admitted exact head or the latest applied head and pairs it with the matching selector.
 rust/crates/cell/src/cut_views.rs	into_hosted	shell	Wraps the read handle with its budget and returns the held permit alongside it.
 rust/crates/cell/src/cut_views.rs	live_seat	shell	Passes the checked reader and its scope through cut_views_step::live_seat.
@@ -5409,6 +5415,7 @@ rust/crates/cell/src/floor_evidence.rs	stated_birth	shell	Reads the first frame 
 rust/crates/cell/src/followers.rs	active	shell	followers_step::follows and counted decide what is kept and counted
 rust/crates/cell/src/followers.rs	admitted	shell	passes the call to the replica
 rust/crates/cell/src/followers.rs	applied	shell	asks the replica for its applied head
+rust/crates/cell/src/followers.rs	cell	shell	Copies the log scope cell name into the register key.
 rust/crates/cell/src/followers.rs	check	shell	asks for the pool and then for the head
 rust/crates/cell/src/followers.rs	check_scope	shell	passes the call to the scope, which decides; open callees: check (this file)
 rust/crates/cell/src/followers.rs	checked	shell	Reads a live database and delegates the epoch check to require_scope.
@@ -5439,6 +5446,7 @@ rust/crates/cell/src/handoff.rs	activate_writer	shell	opens only after validatin
 rust/crates/cell/src/handoff.rs	default	shell	supplies the configured pre-warm limits
 rust/crates/cell/src/handoff.rs	discard_for	shell	drops a staged seat only for a matching origin
 rust/crates/cell/src/handoff.rs	execute	shell	warms the target and invokes cutover after the cancellation check
+rust/crates/cell/src/handoff.rs	fenced_cut	shell	Checks database identity, passes the acquired epoch to tenure::succeeds and checks the keeper tip with contains_prefix.
 rust/crates/cell/src/handoff.rs	into_anomaly	shell	renders the pre-warm abort as a typed anomaly
 rust/crates/cell/src/handoff.rs	is_writer	shell	reads the role of the staged handle
 rust/crates/cell/src/handoff.rs	matches_origin	shell	compares log identity and observed head through the handoff rules
@@ -6648,6 +6656,7 @@ rust/crates/cell/src/maintenance/due_runner.rs	drop_expiry_at	shell	thin due-run
 rust/crates/cell/src/maintenance/due_runner.rs	joined	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	millis	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	new	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/residency.rs	serving_epochs	shell	Projects attached tenures into database and epoch pairs when key_doubt_eligible permits a probe.
 rust/crates/cell/src/residency/deadlines.rs	next	shell	keeps the deadline order and the slot of a key in step, as deadline_schedule_action decides
 rust/crates/cell/src/maintenance/due_runner.rs	owned_permit	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	owns	shell	ranks_first decides; open callees: ranks_first (this file)
@@ -7046,6 +7055,7 @@ rust/crates/cell/src/seat.rs	no_writer	shell	constructs NO_WRITER for a missing 
 rust/crates/cell/src/seat.rs	park_cold	shell	stops the tasks and then parks the writer; open callees: stop_tasks (database/src/lib.rs), park_cold_with (writer/src/pipeline/park.rs)
 rust/crates/cell/src/seat.rs	runtime	shell	opens the runtime over the authenticated capabilities of the writer
 rust/crates/cell/src/seat.rs	shutdown	shell	stops the tasks and then shuts the writer down; open callees: stop_tasks (database/src/lib.rs)
+rust/crates/cell/src/seat.rs	withdraw	shell	Stops the handle tasks and forwards withdrawal to the writer.
 rust/crates/cell/src/seat/maintenance.rs	accept_job	shell	passes the call to the writer
 rust/crates/cell/src/seat/maintenance.rs	applied_head	shell	passes the call to the writer
 rust/crates/cell/src/seat/maintenance.rs	compact_once	shell	Dispatches each maintenance step to the worker and reads the root after retirement.

@@ -83,3 +83,10 @@ pub(crate) fn claim(staged: Option<bool>) -> bool {
 pub(crate) fn proceed(cancelled: bool) -> Result<(), ()> {
     if cancelled { Err(()) } else { Ok(()) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> end < staged,
+))]
+pub(super) fn contains_prefix(end: u64, staged: u64) -> bool {
+    staged <= end
+}

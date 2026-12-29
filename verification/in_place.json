@@ -16622,6 +16622,8 @@
         "rust/crates/cell/src/tenure.rs"
       ],
       "required": {
+        "rtdb_cell::handoff::handoff_step::contains_prefix": "rust/crates/cell/src/handoff_step.rs",
+        "rtdb_cell::agent::residency::attachment_step::successor_key": "rust/crates/cell/src/agent/residency/attachment_step.rs",
         "rtdb_cell::lifecycle::seats::restore::restore_step::recheck": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_w50_step::inherited_prefix": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
         "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::pool_holds": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
@@ -17786,6 +17788,20 @@
         "rtdb_cell::maintenance::executor::collection_step::awake_action": "rust/crates/cell/src/maintenance/executor/collection_step.rs"
       },
       "controls": {
+        "cell_contains_prefix": {
+          "function": "rtdb_cell::handoff::handoff_step::contains_prefix",
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "    staged <= end\n",
+          "replace": "    staged < end\n",
+          "defect": "Refuses the fenced end when the staged reader has already caught up."
+        },
+        "cell_successor_key": {
+          "function": "rtdb_cell::agent::residency::attachment_step::successor_key",
+          "file": "rust/crates/cell/src/agent/residency/attachment_step.rs",
+          "find": "Some((key, false)) => Some(key),\n        Some((_, true)) | None => None,",
+          "replace": "Some((key, _)) => Some(key),\n        None => None,",
+          "defect": "Redirects a handoff to the node that still holds the seat."
+        },
         "cell_recheck": {
           "function": "rtdb_cell::lifecycle::seats::restore::restore_step::recheck",
           "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",

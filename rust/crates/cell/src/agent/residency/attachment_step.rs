@@ -19,3 +19,17 @@ pub(super) fn active_attachment(scope: bool, holding: bool) -> bool {
 pub(super) fn probe_matches(version: u64, asked: u64, writer_matches: bool) -> bool {
     version == asked && writer_matches
 }
+
+/// Never redirect a request to the writer that is handing off.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match seated {
+        Some((key, here)) => if here { None } else { Some(key) },
+        None => None,
+    },
+))]
+pub(super) fn successor_key(seated: Option<([u8; 32], bool)>) -> Option<[u8; 32]> {
+    match seated {
+        Some((key, false)) => Some(key),
+        Some((_, true)) | None => None,
+    }
+}

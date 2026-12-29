@@ -1423,7 +1423,7 @@ pub(crate) fn adaptive_idle_park(base: Duration, open: usize, max_open: usize) -
 /// The writer that a request for a handed-off database goes to: the one that has the `seat`, if it is not `me`. `None` while the
 /// successor has not taken the seat.
 fn handed_off_to(seat: Option<&SeatedWriter>, me: [u8; 32]) -> Option<[u8; 32]> {
-    seat.map(|seat| seat.key).filter(|writer| *writer != me)
+    attachment_step::successor_key(seat.map(|seat| (seat.key, seat.key == me)))
 }
 
 pub(super) fn not_held() -> Anomaly {

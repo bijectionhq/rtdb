@@ -199,7 +199,7 @@ impl PreWarmedSeat {
             return Err(refused(format!("successor epoch {won} is not above predecessor epoch {predecessor}")));
         }
         let end = self.log.tip(self.ready.db_id).await.map_err(StorageRefusal::anomaly)?;
-        if end < self.ready.through {
+        if !step::contains_prefix(end.0, self.ready.through.0) {
             return Err(refused(format!("the log ends at {}, below the staged prefix {}", end.0, self.ready.through.0)));
         }
         Ok(end)
