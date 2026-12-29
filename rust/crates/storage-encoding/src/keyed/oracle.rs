@@ -5982,3 +5982,141 @@ pub(super) fn popped_minimum(removed: Option<u32>, next: Option<u32>, last: Opti
 pub(super) fn singleton_ranks(present: bool, lower: usize, through: usize) -> bool {
     through >= lower && through - lower == (if present { 1 } else { 0 })
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (key < pivot || (inclusive && key == pivot)),
+))]
+pub(super) fn rank_prefix(key: u32, pivot: u32, inclusive: bool) -> bool {
+    if inclusive { key <= pivot } else { key < pivot }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if present { floor == Some(pivot) && ceiling == Some(pivot) } else {
+        (floor is Some ==> floor->Some_0 < pivot) && (ceiling is Some ==> pivot < ceiling->Some_0)
+    }),
+))]
+pub(super) fn rank_window(pivot: u32, floor: Option<u32>, ceiling: Option<u32>, present: bool) -> bool {
+    if present { return floor == Some(pivot) && ceiling == Some(pivot); }
+    let lower = match floor { Some(k) => k < pivot, None => true };
+    let upper = match ceiling { Some(k) => pivot < k, None => true };
+    lower && upper
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((key is Some) == (skip < len) && (next is Some) == (skip + 1 < len)
+        && (next is Some ==> key is Some && key->Some_0 < next->Some_0)),
+))]
+pub(super) fn skip_gap(len: usize, skip: usize, key: Option<u32>, next: Option<u32>) -> bool {
+    if skip >= len { return key.is_none() && next.is_none(); }
+    match (key, next) {
+        (Some(k), Some(n)) => len - skip > 1 && k < n,
+        (Some(_), None) => len - skip == 1,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lo < key && key <= hi && key < target),
+))]
+pub(super) fn before_threshold(lo: i32, hi: i32, key: i32, target: i32) -> bool {
+    key < target && lo < key && key <= hi
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (visits == below + (if hit is Some { 1int } else { 0int })),
+))]
+pub(super) fn threshold_rank(below: usize, visits: usize, hit: Option<i32>) -> bool {
+    if hit.is_some() { visits > 0 && visits - 1 == below } else { visits == below }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (high == low + count),
+))]
+pub(super) fn interval_ranks(low: usize, high: usize, count: usize) -> bool {
+    high >= low && high - low == count
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (detached == below && through == detached + (if held is Some { 1int } else { 0int })),
+))]
+pub(super) fn detached_ranks(below: usize, through: usize, detached: usize, held: Option<u32>) -> bool {
+    below == detached && singleton_ranks(held.is_some(), detached, through)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if excluded < through { selected is Some && first == selected } else { first == None }),
+))]
+pub(super) fn instant_at_rank(excluded: usize, through: usize, selected: Option<i64>, first: Option<i64>) -> bool {
+    if through <= excluded { first.is_none() } else { first.is_some() && selected == first }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left == below && right == above + (if present { 1int } else { 0int })),
+))]
+pub(super) fn split_ranks(below: usize, above: usize, left: usize, right: usize, present: bool) -> bool {
+    left == below && singleton_ranks(present, above, right)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == live && saved_value == Some(1u32) && live_value == Some(2u32)),
+))]
+pub(super) fn alias_rank(saved: usize, live: usize, saved_value: Option<u32>, live_value: Option<u32>) -> bool {
+    saved_value == Some(1) && live_value == Some(2) && live == saved
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (after_below == below && through == below + (if present { 1int } else { 0int })
+        && after_through == below + (if removing { 0int } else { 1int })),
+))]
+pub(super) fn edit_ranks(
+    below: usize, after_below: usize, through: usize, after_through: usize, present: bool, removing: bool,
+) -> bool {
+    below == after_below && singleton_ranks(present, below, through)
+        && singleton_ranks(!removing, after_below, after_through)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == after + 1 && !original && !alias && sibling),
+))]
+pub(super) fn tag_removal(before: usize, after: usize, original: bool, alias: bool, sibling: bool) -> bool {
+    before > 0 && before - 1 == after && !original && !alias && sibling
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (union == live_only + saved_only + common),
+))]
+pub(super) fn union_parts(live_only: usize, saved_only: usize, common: usize, union: usize) -> bool {
+    union >= common && interval_ranks(live_only, union - common, saved_only)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((item == 0 || item == 1 || item == u32::MAX)
+        && below == (if zero && item > 0 { 1int } else { 0int }) + (if one && item > 1 { 1int } else { 0int })),
+))]
+pub(super) fn endpoint_rank(item: u32, zero: bool, one: bool, below: usize) -> bool {
+    let first = if zero { 1usize } else { 0 };
+    match item {
+        0 => below == 0,
+        1 => below == first,
+        u32::MAX => below == first + (if one { 1 } else { 0 }),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (zero && one == !same && size == (if same { 1int } else { 2int })),
+))]
+pub(super) fn singleton_union(same: bool, size: usize, zero: bool, one: bool) -> bool {
+    zero && if same { !one && size == 1 } else { one && size == 2 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == after + 2 && after == 1 && low is Some && middle is Some && high is Some
+        && low->Some_0 < middle->Some_0 && middle->Some_0 < high->Some_0),
+))]
+pub(super) fn pop_ranks(before: usize, after: usize, low: Option<u32>, middle: Option<u32>, high: Option<u32>) -> bool {
+    match (low, middle, high) {
+        (Some(a), Some(b), Some(c)) => before == 3 && after == 1 && a < b && b < c,
+        _ => false,
+    }
+}

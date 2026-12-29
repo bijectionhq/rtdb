@@ -154001,6 +154001,22 @@
         "rtdb_storage_encoding::keyed::oracle::disjoint_singletons": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::popped_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::singleton_ranks": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::rank_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::rank_window": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::skip_gap": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::before_threshold": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::interval_ranks": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_ranks": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::instant_at_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::split_ranks": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::alias_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::edit_ranks": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::tag_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::union_parts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::singleton_union": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pop_ranks": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::maximum_split": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::compare_displaced": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::compare_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162337,6 +162353,118 @@
           "find": "pub(super) fn singleton_ranks(present: bool, lower: usize, through: usize) -> bool {\n    through >= lower && through - lower == (if present { 1 } else { 0 })\n}",
           "replace": "pub(super) fn singleton_ranks(present: bool, lower: usize, through: usize) -> bool {\n    through > lower && through - lower == (if present { 1 } else { 0 })\n}",
           "defect": "Requires a rank increase even at a missing key."
+        },
+        "keyed_oracle_rank_prefix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rank_prefix",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn rank_prefix(key: u32, pivot: u32, inclusive: bool) -> bool {\n    if inclusive { key <= pivot } else { key < pivot }\n}",
+          "replace": "pub(super) fn rank_prefix(key: u32, pivot: u32, inclusive: bool) -> bool {\n    if inclusive { key < pivot } else { key < pivot }\n}",
+          "defect": "Excludes the pivot from its inclusive rank."
+        },
+        "keyed_oracle_rank_window": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rank_window",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn rank_window(pivot: u32, floor: Option<u32>, ceiling: Option<u32>, present: bool) -> bool {\n    if present { return floor == Some(pivot) && ceiling == Some(pivot); }\n    let lower = match floor { Some(k) => k < pivot, None => true };\n    let upper = match ceiling { Some(k) => pivot < k, None => true };\n    lower && upper\n}",
+          "replace": "pub(super) fn rank_window(pivot: u32, floor: Option<u32>, ceiling: Option<u32>, present: bool) -> bool {\n    if present { return floor == Some(pivot) && ceiling == Some(pivot); }\n    let lower = match floor { Some(k) => k < pivot, None => true };\n    let upper = match ceiling { Some(k) => pivot <= k, None => true };\n    lower && upper\n}",
+          "defect": "Allows the missing pivot at the ceiling."
+        },
+        "keyed_oracle_skip_gap": {
+          "function": "rtdb_storage_encoding::keyed::oracle::skip_gap",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn skip_gap(len: usize, skip: usize, key: Option<u32>, next: Option<u32>) -> bool {\n    if skip >= len { return key.is_none() && next.is_none(); }\n    match (key, next) {\n        (Some(k), Some(n)) => len - skip > 1 && k < n,\n        (Some(_), None) => len - skip == 1,\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn skip_gap(len: usize, skip: usize, key: Option<u32>, next: Option<u32>) -> bool {\n    if skip >= len { return key.is_none() && next.is_none(); }\n    match (key, next) {\n        (Some(k), Some(n)) => len - skip > 1 && k <= n,\n        (Some(_), None) => len - skip == 1,\n        _ => false,\n    }\n}",
+          "defect": "Accepts a repeated key as its own successor."
+        },
+        "keyed_oracle_before_threshold": {
+          "function": "rtdb_storage_encoding::keyed::oracle::before_threshold",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn before_threshold(lo: i32, hi: i32, key: i32, target: i32) -> bool {\n    key < target && lo < key && key <= hi\n}",
+          "replace": "pub(super) fn before_threshold(lo: i32, hi: i32, key: i32, target: i32) -> bool {\n    key <= target && lo < key && key <= hi\n}",
+          "defect": "Includes the successful probe in the rejected prefix."
+        },
+        "keyed_oracle_threshold_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn threshold_rank(below: usize, visits: usize, hit: Option<i32>) -> bool {\n    if hit.is_some() { visits > 0 && visits - 1 == below } else { visits == below }\n}",
+          "replace": "pub(super) fn threshold_rank(below: usize, visits: usize, hit: Option<i32>) -> bool {\n    if hit.is_some() { visits > 0 && visits == below } else { visits == below }\n}",
+          "defect": "Omits the successful threshold probe."
+        },
+        "keyed_oracle_interval_ranks": {
+          "function": "rtdb_storage_encoding::keyed::oracle::interval_ranks",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn interval_ranks(low: usize, high: usize, count: usize) -> bool {\n    high >= low && high - low == count\n}",
+          "replace": "pub(super) fn interval_ranks(low: usize, high: usize, count: usize) -> bool {\n    high > low && high - low == count\n}",
+          "defect": "Rejects an interval containing no keys."
+        },
+        "keyed_oracle_detached_ranks": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_ranks",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn detached_ranks(below: usize, through: usize, detached: usize, held: Option<u32>) -> bool {\n    below == detached && singleton_ranks(held.is_some(), detached, through)\n}",
+          "replace": "pub(super) fn detached_ranks(below: usize, through: usize, detached: usize, held: Option<u32>) -> bool {\n    below <= detached && singleton_ranks(held.is_some(), detached, through)\n}",
+          "defect": "Allows the detached prefix to gain a key."
+        },
+        "keyed_oracle_instant_at_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_at_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn instant_at_rank(excluded: usize, through: usize, selected: Option<i64>, first: Option<i64>) -> bool {\n    if through <= excluded { first.is_none() } else { first.is_some() && selected == first }\n}",
+          "replace": "pub(super) fn instant_at_rank(excluded: usize, through: usize, selected: Option<i64>, first: Option<i64>) -> bool {\n    if through < excluded { first.is_none() } else { first.is_some() && selected == first }\n}",
+          "defect": "Treats an empty timestamp interval as nonempty."
+        },
+        "keyed_oracle_split_ranks": {
+          "function": "rtdb_storage_encoding::keyed::oracle::split_ranks",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn split_ranks(below: usize, above: usize, left: usize, right: usize, present: bool) -> bool {\n    left == below && singleton_ranks(present, above, right)\n}",
+          "replace": "pub(super) fn split_ranks(below: usize, above: usize, left: usize, right: usize, present: bool) -> bool {\n    left == below && singleton_ranks(!present, above, right)\n}",
+          "defect": "Assigns the pivot to the right only when absent."
+        },
+        "keyed_oracle_alias_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::alias_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn alias_rank(saved: usize, live: usize, saved_value: Option<u32>, live_value: Option<u32>) -> bool {\n    saved_value == Some(1) && live_value == Some(2) && live == saved\n}",
+          "replace": "pub(super) fn alias_rank(saved: usize, live: usize, saved_value: Option<u32>, live_value: Option<u32>) -> bool {\n    saved_value == Some(1) && live_value == Some(1) && live == saved\n}",
+          "defect": "Loses the overwrite at the retained rank."
+        },
+        "keyed_oracle_edit_ranks": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_ranks",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn edit_ranks(\n    below: usize, after_below: usize, through: usize, after_through: usize, present: bool, removing: bool,\n) -> bool {\n    below == after_below && singleton_ranks(present, below, through)\n        && singleton_ranks(!removing, after_below, after_through)\n}",
+          "replace": "pub(super) fn edit_ranks(\n    below: usize, after_below: usize, through: usize, after_through: usize, present: bool, removing: bool,\n) -> bool {\n    below == after_below && singleton_ranks(present, below, through)\n        && singleton_ranks(removing, after_below, after_through)\n}",
+          "defect": "Counts a removed item in the new prefix."
+        },
+        "keyed_oracle_tag_removal": {
+          "function": "rtdb_storage_encoding::keyed::oracle::tag_removal",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn tag_removal(before: usize, after: usize, original: bool, alias: bool, sibling: bool) -> bool {\n    before > 0 && before - 1 == after && !original && !alias && sibling\n}",
+          "replace": "pub(super) fn tag_removal(before: usize, after: usize, original: bool, alias: bool, sibling: bool) -> bool {\n    before > 0 && before - 1 == after && (!original || !alias) && sibling\n}",
+          "defect": "Allows one name of the removed tag to survive."
+        },
+        "keyed_oracle_union_parts": {
+          "function": "rtdb_storage_encoding::keyed::oracle::union_parts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn union_parts(live_only: usize, saved_only: usize, common: usize, union: usize) -> bool {\n    union >= common && interval_ranks(live_only, union - common, saved_only)\n}",
+          "replace": "pub(super) fn union_parts(live_only: usize, saved_only: usize, common: usize, union: usize) -> bool {\n    union >= common && interval_ranks(live_only, union, saved_only)\n}",
+          "defect": "Drops shared members from the union count."
+        },
+        "keyed_oracle_endpoint_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_rank(item: u32, zero: bool, one: bool, below: usize) -> bool {\n    let first = if zero { 1usize } else { 0 };\n    match item {\n        0 => below == 0,\n        1 => below == first,\n        u32::MAX => below == first + (if one { 1 } else { 0 }),\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn endpoint_rank(item: u32, zero: bool, one: bool, below: usize) -> bool {\n    let first = if zero { 1usize } else { 0 };\n    match item {\n        0 => below == 0,\n        1 => below == 0,\n        u32::MAX => below == first + (if one { 1 } else { 0 }),\n        _ => false,\n    }\n}",
+          "defect": "Ignores zero when ranking one."
+        },
+        "keyed_oracle_singleton_union": {
+          "function": "rtdb_storage_encoding::keyed::oracle::singleton_union",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn singleton_union(same: bool, size: usize, zero: bool, one: bool) -> bool {\n    zero && if same { !one && size == 1 } else { one && size == 2 }\n}",
+          "replace": "pub(super) fn singleton_union(same: bool, size: usize, zero: bool, one: bool) -> bool {\n    zero && if same { !one && size == 1 } else { one && size == 1 }\n}",
+          "defect": "Collapses distinct singleton members."
+        },
+        "keyed_oracle_pop_ranks": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pop_ranks",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn pop_ranks(before: usize, after: usize, low: Option<u32>, middle: Option<u32>, high: Option<u32>) -> bool {\n    match (low, middle, high) {\n        (Some(a), Some(b), Some(c)) => before == 3 && after == 1 && a < b && b < c,\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn pop_ranks(before: usize, after: usize, low: Option<u32>, middle: Option<u32>, high: Option<u32>) -> bool {\n    match (low, middle, high) {\n        (Some(a), Some(b), Some(c)) => before == 3 && after == 1 && a < b && b <= c,\n        _ => false,\n    }\n}",
+          "defect": "Allows the popped maximum to remain in the middle."
         },
         "keyed_oracle_maximum_split": {
           "function": "rtdb_storage_encoding::keyed::oracle::maximum_split",
