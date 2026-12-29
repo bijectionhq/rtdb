@@ -127,7 +127,7 @@
         "rust/crates/cell/src/maintenance/due_kind.rs"
       ],
       "require": {
-        "a database's obligations move with it, and what is owed to its pool stays": "fn\\s+follows_database\\(self\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+self\\s+\\{\\s+Self::Awake\\s+\\|\\s+Self::Erasure\\s+\\|\\s+Self::Collect\\s+\\|\\s+Self::Maintenance\\s+\\|\\s+Self::PinExpiry\\s+\\|\\s+Self::RowExpiry\\s+\\|\\s+Self::FinishErase\\s+\\|\\s+Self::AfterErase\\s+\\|\\s+Self::ScopeJob\\s+\\|\\s+Self::IndexActivation\\s+=>\\s+true,\\s+Self::Unbound\\s+\\|\\s+Self::ForkEdge\\s+\\|\\s+Self::LateBirth\\s+\\|\\s+Self::Dispose\\s+\\|\\s+Self::RegisterDisposal\\s+\\|\\s+Self::Restore\\s+=>\\s+false,"
+        "a database's obligations move with it, and what is owed to its pool stays": "fn\\s+follows_database\\(self\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+self\\s+\\{\\s+Self::Awake\\s+\\|\\s+Self::Erasure\\s+\\|\\s+Self::Collect\\s+\\|\\s+Self::Maintenance\\s+\\|\\s+Self::PinExpiry\\s+\\|\\s+Self::RowExpiry\\s+\\|\\s+Self::FinishErase\\s+\\|\\s+Self::AfterErase\\s+\\|\\s+Self::ScopeJob\\s+\\|\\s+Self::IndexActivation\\s+=>\\s+true,\\s+Self::Unbound\\s+\\|\\s+Self::ForkEdge\\s+\\|\\s+Self::LateBirth\\s+\\|\\s+Self::Dispose\\s+\\|\\s+Self::RegisterDisposal\\s+=>\\s+false,\\s*\\}\\s*\\}"
       }
     },
     {

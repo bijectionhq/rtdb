@@ -1222,6 +1222,8 @@ class ControlPlaneShellTests(ShellCase):
              "Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry",
              ("Self::Erasure | Self::Maintenance | Self::PinExpiry",
               "Self::Erasure | Self::Collect | Self::PinExpiry")),
+            ("a database's obligations move with it, and what is owed to its pool stays",
+             "Self::Dispose | Self::RegisterDisposal => false,", ("Self::Dispose | Self::RegisterDisposal => true,",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
              "let held = matches!(self.due_place(&work.marker).await, Ok(DuePlace::Held));",
              ("let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref()); let held = false;",)),
