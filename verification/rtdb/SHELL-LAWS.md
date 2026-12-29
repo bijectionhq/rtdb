@@ -488,6 +488,17 @@ After `d4251fa329f`, `c0431bbd851` and `78767b8ebc7` the writer holds no sealed 
 | `seal-evidence` · quarantine requires a head continuing the exact held batch; quarantine checks fresh and retained successors at the selected revision | DELETED. A clearance takes the log over and reads it back to its tip. `seat-roll` holds that rule. |
 | `kept-evidence` · `left_at` and `published_boundary` judge kept evidence | DELETED with their files. Neither file is an exception any more, so the rule over all crates refuses such a judgment there. |
 
+## A declared loss without a boundary root
+
+`c0431bbd851` deleted `writer/src/pipeline/fork/boundary.rs`, which derived a root at the sealed end of a lost database without a writer.
+A loss now ends the log at the installed root that its successor continues, and Logkeeper proves that end.
+
+| Rule | Disposition |
+| --- | --- |
+| `registered-retained-roots` · the seat, the settled erasure, the ledger reading, the reopened checkpoint, the cut, the staging and the masking bound of the boundary root | DELETED with the file. `checkpoint-made` holds what replaced them: the order is reserved only at the installed root, the declared cut must match the verified proof, and the successor is born only from that root. `lost-roots` holds that the loss ends at the cut that the birth records. |
+| `registered-retained-roots` · boundary coverage arms erasure from the beginning of every ledger | MOVED to the seat. A root that no coverage record names stays withheld, and the writer that opens on it owes the erases from the start of every ledger (`writer/src/pipeline/seat.rs`). |
+| `k12-refreeze-after-clear` · a root cut without a writer keeps what the pending resolution must name | DELETED with the file, which held the only shipped call of `LineageErasures::before_resolution`. The rule over that function stays while the function does. |
+
 ## Erase searches and declared-loss predecessors
 
 After `0081c82e4cb`, `erase-retirement` distinguishes a key lease from an open upload when deciding whether to search an ended issuer's relatives.

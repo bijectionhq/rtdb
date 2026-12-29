@@ -498,32 +498,14 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("router-pass", law, original, (mutant,))
 
-    def test_writerless_boundary_binds_the_seat_checkpoint_and_erasure_ledgers(self):
+    def test_a_withheld_root_and_the_masking_bound_keep_their_erasures(self):
         for law, original, mutant in (
-            ("the seat continues the sealed end on the observed segment",
-             "step::is_seated(&stand.segment.genesis == hot,", "step::is_seated(true,"),
-            ("the boundary settles erasure before it derives and publishes its root",
-             "self.settle_sealed_erasure(log, &head.value, epoch).await?;", ""),
-            ("every boundary projection requires a ledger reading covering the owed notice",
-             "self.require_boundary_masked(read.mark())?;", ""),
-            ("every boundary projection requires a ledger reading covering the owed notice",
-             "!masked_through(owed.at().0,", "!masked_through(0,"),
-            ("boundary coverage arms erasure from the beginning of every ledger",
-             "self.erasure_work().masked_under(&LedgerMark::empty());", ""),
-            ("the reopened boundary checks the signed checkpoint against the database and its sealed end",
-             "crate::recovery::check_boundary_image(log, hot, &image)?;", ""),
-            ("the reopened boundary checks the signed checkpoint against the database and its sealed end",
-             "checkpoint_agrees(same_log,", "checkpoint_agrees(true,"),
-            ("the reopened boundary checks the signed checkpoint against the database and its sealed end",
-             "checkpoint.through.0, end.0,", "end.0, end.0,"),
-            ("the reopened boundary checks the signed checkpoint against the database and its sealed end",
-             "end.0, evident)", "end.0, true)"),
-            ("the boundary cut covers the sealed version and preserves the published reader floor",
-             "cut_covers(cut.basis.version().0, version.0,", "cut_covers(version.0, version.0,"),
-            ("the boundary cut covers the sealed version and preserves the published reader floor",
-             "read_floor().0, previous", "read_floor().0, None"),
-            ("the boundary root names the masking bound that the fold kept",
-             "last_masking: state.last_masking(),", "last_masking: Lsn(0),"),
+            ("a withheld root arms erasure from the beginning of every ledger",
+             "if self.withheld_root().is_some() {", "if false {"),
+            ("a withheld root arms erasure from the beginning of every ledger",
+             "            self.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());\n", ""),
+            ("a withheld root arms erasure from the beginning of every ledger",
+             "(!state.root_history.covers(root)).then_some(root)", "state.root_history.covers(root).then_some(root)"),
             ("the installed masking bound advances only after the masking record commits",
              "let masks = Self::entry_masks(&entry, &batch);", "let masks = false;"),
             ("the installed masking bound advances only after the masking record commits",
@@ -1250,12 +1232,6 @@ class WriterShellTests(ShellCase):
             ('k12-refreeze-after-clear', "model erasure records the earliest deadline of every inherited suffix",
              "step::first_deadline(erase_by.map(|first: Timestamp| first.0), entry.erase_by.0)",
              ("entry.erase_by.0", "step::first_deadline(None, entry.erase_by.0)")),
-            # The separating history: the recovered root redacts the row, and the resolution after it names nothing.
-            ('k12-refreeze-after-clear', "a root cut without a writer keeps what the pending resolution must name",
-             "        let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_domain::typed_tables::is_units);\n"
-             "        let applied = applied.with_lineage_erasures(Arc::new(masks));\n",
-             ("", "        let masks = applied.snapshot().lineage_erasures().lasting().into_owned();\n"
-                  "        let applied = applied.with_lineage_erasures(Arc::new(masks));\n")),
             ('k12-refreeze-after-clear', "a root cut before the resolution leaves the pending units open and applies every other mask",
              "self.for_family_resolution_reads(posts_units).lasting().into_owned()",
              ("self.lasting().into_owned()", "self.for_family_resolution_reads(posts_units)", "Self::default()")),
