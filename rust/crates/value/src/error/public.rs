@@ -206,6 +206,11 @@ verus! {
 impl Detail {
     pub closed spec fn wire_number(self) -> u8 { self.0 }
     pub closed spec fn of_wire(n: u8) -> Detail { Detail(n) }
+
+    pub broadcast proof fn of_wire_injective(a: u8, b: u8)
+        ensures
+            #[trigger] Detail::of_wire(a) == #[trigger] Detail::of_wire(b) ==> a == b,
+    {}
 }
 }
 

@@ -5,6 +5,11 @@ use rtdb_value::error::{BusyKind, ConflictKind, FaultKind, ForbiddenKind, Incorr
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+broadcast use public::Detail::of_wire_injective;
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Pressure<'a> {
     Overloaded(Overload),
@@ -21,12 +26,12 @@ pub(super) enum Pressure<'a> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Overloaded <==> kind is Overloaded,
     kind matches BusyKind::Overloaded(dimension) ==> out == Pressure::Overloaded(dimension),
-    out is SpanBusy <==> (kind is Busy && detail == Some(public::SPAN_BUSY)),
-    out is NoBirthPool <==> (kind is Busy && detail == Some(public::NO_BIRTH_POOL)),
-    out is StagingExhausted <==> (kind is Busy && detail == Some(public::STAGING_EXHAUSTED)),
-    out is ErasureBehind <==> (kind is Busy && detail == Some(public::ERASURE_BEHIND)),
-    out is EraseStagingHeld <==> (kind is Busy && detail == Some(public::ERASE_STAGING_HELD)),
-    out is ErasureFenced <==> (kind is Busy && detail == Some(public::ERASURE_FENCED)),
+    out is SpanBusy <==> (kind is Busy && detail == Some(public::Detail::of_wire(154))),
+    out is NoBirthPool <==> (kind is Busy && detail == Some(public::Detail::of_wire(202))),
+    out is StagingExhausted <==> (kind is Busy && detail == Some(public::Detail::of_wire(134))),
+    out is ErasureBehind <==> (kind is Busy && detail == Some(public::Detail::of_wire(138))),
+    out is EraseStagingHeld <==> (kind is Busy && detail == Some(public::Detail::of_wire(139))),
+    out is ErasureFenced <==> (kind is Busy && detail == Some(public::Detail::of_wire(157))),
     out matches Pressure::Busy(producer) ==> producer == code,
 ))]
 pub(super) fn pressure(kind: BusyKind, detail: Option<public::Detail>, code: &str) -> Pressure<'_> {
@@ -148,40 +153,42 @@ pub(super) enum ConflictLeaf<'a> {
 /// Only a staged terminal decision supplies a standing publication position.
 /// An ordinary conflict falls through to retry and remedy classification.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match (kind, detail) {
-        (ConflictKind::Conflict, Some(public::SUSPENDED)) => Some(ConflictLeaf::Writer(WriterConflict::Suspended)),
-        (ConflictKind::Conflict, Some(public::HEAD_MOVED)) => Some(ConflictLeaf::Writer(WriterConflict::HeadMoved)),
-        (ConflictKind::CutUndone, _) => Some(ConflictLeaf::Writer(WriterConflict::CutUndone)),
-        (ConflictKind::Fenced, _) => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),
-        (ConflictKind::Conflict, Some(public::WRITER_EPOCH_STALE)) => Some(ConflictLeaf::Writer(WriterConflict::WriterEpochStale)),
-        (ConflictKind::Conflict, Some(public::QUARANTINED)) => Some(ConflictLeaf::Writer(WriterConflict::Quarantined)),
-        (ConflictKind::Conflict, Some(public::FORK_ID_SPENT)) => Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),
-        (ConflictKind::Conflict, Some(public::BIRTH_ENDED_UNBORN)) => Some(ConflictLeaf::Birth(BirthConflict::BirthEndedUnborn)),
-        (ConflictKind::BirthPoolUncovered, _) => Some(ConflictLeaf::Birth(BirthConflict::BirthPoolUncovered)),
-        (ConflictKind::Erased { unit }, _) => Some(ConflictLeaf::Row(RowConflict::Erased(unit))),
-        (ConflictKind::Conflict, Some(public::UNIT_ERASED_SINCE_DECISION)) => Some(ConflictLeaf::Row(RowConflict::UnitErasedSinceDecision)),
-        (ConflictKind::EraseRetired, _) => Some(ConflictLeaf::Row(RowConflict::EraseRetired)),
-        (ConflictKind::Conflict, Some(public::EXPIRED)) => Some(ConflictLeaf::Row(RowConflict::Expired)),
-        (ConflictKind::Conflict, Some(public::GENERATION_ENDED)) => Some(ConflictLeaf::Row(RowConflict::GenerationEnded)),
-        (ConflictKind::Conflict, Some(public::GENERATION_BELOW_FLOOR)) => Some(ConflictLeaf::Row(RowConflict::GenerationBelowFloor)),
-        (ConflictKind::Conflict, Some(public::KEY_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::KeyConflict)),
-        (ConflictKind::Conflict, Some(public::ASSERT_FAILED)) | (ConflictKind::Conflict, Some(public::GLOBAL_CHANGED)) => Some(ConflictLeaf::Query(QueryConflict::AssertFailed)),
-        (ConflictKind::RankedContinuationStale, _) => Some(ConflictLeaf::Query(QueryConflict::RankedContinuationStale)),
-        (ConflictKind::Conflict, Some(public::FUSION_IMAGE_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::FusionImageConflict)),
-        (ConflictKind::IncarnationChanged, _) => Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),
-        (ConflictKind::Conflict, Some(public::DUPLICATE)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),
-        (ConflictKind::Conflict, Some(public::CAPACITY_EXCEEDED)) => Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)),
-        (ConflictKind::PublicationMoved { .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
-        (ConflictKind::PublicationAbandoned { position, .. }, _) | (ConflictKind::StagedErased { position, .. }, _) | (ConflictKind::StagedRestored { position, .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),
-        (ConflictKind::RetryUnverifiable { position }, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),
-        (ConflictKind::Conflict, Some(public::RETRY_BIRTH_REBOUND)) => Some(ConflictLeaf::Publication(PublicationConflict::RetryBirthRebound)),
-        (ConflictKind::RetryHistoryLost, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryHistoryLost)),
-        (ConflictKind::RetryAnotherPlace, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryAnotherPlace)),
-        (ConflictKind::Conflict, Some(public::RESTORE_GIVEN_UP)) => Some(ConflictLeaf::Birth(BirthConflict::RestoreGivenUp)),
-        (ConflictKind::Conflict, Some(public::POOL_NOT_EMPTY)) => Some(ConflictLeaf::Administration(AdministrationConflict::PoolNotEmpty)),
-        (ConflictKind::Conflict, Some(public::POOL_CLOSED)) => Some(ConflictLeaf::Administration(AdministrationConflict::PoolClosed)),
-        (ConflictKind::Conflict, Some(public::GRANT_ROOT_ROTATION_STALE)) => Some(ConflictLeaf::Administration(AdministrationConflict::GrantRootRotationStale)),
-        (ConflictKind::Conflict, Some(public::NAME_TAKEN)) => Some(ConflictLeaf::Administration(AdministrationConflict::NameTaken)),
+    out == match kind {
+        ConflictKind::Conflict =>
+            if detail == Some(public::Detail::of_wire(28)) { Some(ConflictLeaf::Writer(WriterConflict::Suspended)) }
+            else if detail == Some(public::Detail::of_wire(29)) { Some(ConflictLeaf::Writer(WriterConflict::HeadMoved)) }
+            else if detail == Some(public::Detail::of_wire(61)) { Some(ConflictLeaf::Writer(WriterConflict::WriterEpochStale)) }
+            else if detail == Some(public::Detail::of_wire(62)) { Some(ConflictLeaf::Writer(WriterConflict::Quarantined)) }
+            else if detail == Some(public::Detail::of_wire(196)) { Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)) }
+            else if detail == Some(public::Detail::of_wire(199)) { Some(ConflictLeaf::Birth(BirthConflict::BirthEndedUnborn)) }
+            else if detail == Some(public::Detail::of_wire(137)) { Some(ConflictLeaf::Row(RowConflict::UnitErasedSinceDecision)) }
+            else if detail == Some(public::Detail::of_wire(96)) { Some(ConflictLeaf::Row(RowConflict::Expired)) }
+            else if detail == Some(public::Detail::of_wire(132)) { Some(ConflictLeaf::Row(RowConflict::GenerationEnded)) }
+            else if detail == Some(public::Detail::of_wire(142)) { Some(ConflictLeaf::Row(RowConflict::GenerationBelowFloor)) }
+            else if detail == Some(public::Detail::of_wire(27)) { Some(ConflictLeaf::Query(QueryConflict::KeyConflict)) }
+            else if detail == Some(public::Detail::of_wire(24)) || detail == Some(public::Detail::of_wire(102)) { Some(ConflictLeaf::Query(QueryConflict::AssertFailed)) }
+            else if detail == Some(public::Detail::of_wire(168)) { Some(ConflictLeaf::Query(QueryConflict::FusionImageConflict)) }
+            else if detail == Some(public::Detail::of_wire(136)) { Some(ConflictLeaf::Query(QueryConflict::Duplicate)) }
+            else if detail == Some(public::Detail::of_wire(129)) { Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)) }
+            else if detail == Some(public::Detail::of_wire(181)) { Some(ConflictLeaf::Publication(PublicationConflict::RetryBirthRebound)) }
+            else if detail == Some(public::Detail::of_wire(197)) { Some(ConflictLeaf::Birth(BirthConflict::RestoreGivenUp)) }
+            else if detail == Some(public::Detail::of_wire(121)) { Some(ConflictLeaf::Administration(AdministrationConflict::PoolNotEmpty)) }
+            else if detail == Some(public::Detail::of_wire(122)) { Some(ConflictLeaf::Administration(AdministrationConflict::PoolClosed)) }
+            else if detail == Some(public::Detail::of_wire(123)) { Some(ConflictLeaf::Administration(AdministrationConflict::GrantRootRotationStale)) }
+            else if detail == Some(public::Detail::of_wire(63)) { Some(ConflictLeaf::Administration(AdministrationConflict::NameTaken)) }
+            else { None },
+        ConflictKind::CutUndone => Some(ConflictLeaf::Writer(WriterConflict::CutUndone)),
+        ConflictKind::Fenced => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),
+        ConflictKind::BirthPoolUncovered => Some(ConflictLeaf::Birth(BirthConflict::BirthPoolUncovered)),
+        ConflictKind::Erased { unit } => Some(ConflictLeaf::Row(RowConflict::Erased(unit))),
+        ConflictKind::EraseRetired => Some(ConflictLeaf::Row(RowConflict::EraseRetired)),
+        ConflictKind::RankedContinuationStale => Some(ConflictLeaf::Query(QueryConflict::RankedContinuationStale)),
+        ConflictKind::IncarnationChanged => Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),
+        ConflictKind::PublicationMoved { .. } => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
+        ConflictKind::PublicationAbandoned { position, .. } | ConflictKind::StagedErased { position, .. } | ConflictKind::StagedRestored { position, .. } => Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),
+        ConflictKind::RetryUnverifiable { position } => Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),
+        ConflictKind::RetryHistoryLost => Some(ConflictLeaf::Publication(PublicationConflict::RetryHistoryLost)),
+        ConflictKind::RetryAnotherPlace => Some(ConflictLeaf::Publication(PublicationConflict::RetryAnotherPlace)),
         _ => None,
     },
 ))]
@@ -338,12 +345,12 @@ pub(super) enum QueryLeaf {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if detail == Some(public::INVALID_PREDICATE) { QueryLeaf::Predicate }
+    out == if detail == Some(public::Detail::of_wire(51)) { QueryLeaf::Predicate }
         else if kind is RowPageUnbounded { QueryLeaf::Unbounded }
-        else if detail == Some(public::INVALID_READ_WITNESS) { QueryLeaf::Witness }
-        else if detail == Some(public::ERASED_AGGREGATE_FIELD) { QueryLeaf::Aggregate }
-        else if detail == Some(public::PIN_CONFLICT) { QueryLeaf::Pin }
-        else if detail == Some(public::OUT_OF_WINDOW) { QueryLeaf::Window }
+        else if detail == Some(public::Detail::of_wire(126)) { QueryLeaf::Witness }
+        else if detail == Some(public::Detail::of_wire(127)) { QueryLeaf::Aggregate }
+        else if detail == Some(public::Detail::of_wire(52)) { QueryLeaf::Pin }
+        else if detail == Some(public::Detail::of_wire(53)) { QueryLeaf::Window }
         else { match kind {
             IncorrectKind::LimitExceeded(class) => QueryLeaf::Limit(class),
             _ => QueryLeaf::Invalid,
@@ -366,7 +373,7 @@ pub(super) fn query_leaf(detail: Option<public::Detail>, kind: IncorrectKind) ->
 
 /// Only a database's own absence permits a reader to retire its state.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (missing is Database || (missing is NotFound && detail == Some(public::NO_HEAD))),
+    out <==> (missing is Database || (missing is NotFound && detail == Some(public::Detail::of_wire(76)))),
 ))]
 pub(super) fn absent_database(missing: NotFoundKind, detail: Option<public::Detail>) -> bool {
     matches!((missing, detail), (NotFoundKind::Database, _) | (NotFoundKind::NotFound, Some(public::NO_HEAD)))
@@ -379,10 +386,10 @@ pub(super) enum Absence {
 
 /// Without a more specific leaf, an unavailable object says nothing about the database's lifetime.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if missing is Database || (missing is NotFound && detail == Some(public::NO_HEAD)) { Absence::Gone }
-        else if missing is NotRetained || detail == Some(public::CUT_RETIRED) { Absence::Retired }
-        else if detail == Some(public::CUT_UNSEALABLE) || detail == Some(public::INCOMPLETE_HISTORY) { Absence::Incomplete }
-        else if detail == Some(public::MISSING_OBJECT) { Absence::Unavailable }
+    out == if missing is Database || (missing is NotFound && detail == Some(public::Detail::of_wire(76))) { Absence::Gone }
+        else if missing is NotRetained || detail == Some(public::Detail::of_wire(55)) { Absence::Retired }
+        else if detail == Some(public::Detail::of_wire(56)) || detail == Some(public::Detail::of_wire(57)) { Absence::Incomplete }
+        else if detail == Some(public::Detail::of_wire(17)) { Absence::Unavailable }
         else { Absence::Invalid },
 ))]
 pub(super) fn absence(missing: NotFoundKind, detail: Option<public::Detail>) -> Absence {
@@ -403,12 +410,12 @@ pub(super) enum Missing {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if detail == Some(public::FOUNDER_UNDECLARED) { Some(Missing::Founder) }
-        else if detail == Some(public::TABLE) { Some(Missing::Table) }
+    out == if detail == Some(public::Detail::of_wire(184)) { Some(Missing::Founder) }
+        else if detail == Some(public::Detail::of_wire(16)) { Some(Missing::Table) }
         else if missing is KeyExpired { Some(Missing::Expired) }
-        else if detail == Some(public::INCOMPLETE_HISTORY) { Some(Missing::Incomplete) }
+        else if detail == Some(public::Detail::of_wire(57)) { Some(Missing::Incomplete) }
         else if missing is NotRetained { Some(Missing::Retired) }
-        else if missing is Database || (missing is NotFound && detail == Some(public::NO_HEAD)) { Some(Missing::Gone) }
+        else if missing is Database || (missing is NotFound && detail == Some(public::Detail::of_wire(76))) { Some(Missing::Gone) }
         else { None },
 ))]
 pub(super) fn missing_leaf(missing: NotFoundKind, detail: Option<public::Detail>) -> Option<Missing> {
@@ -430,10 +437,10 @@ pub(super) enum IncorrectLeaf {
 
 /// Admission diagnostics take precedence over query-specific errors.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is MemberIpv4 <==> detail == Some(public::MEMBER_IPV4),
-    out is PublicationWrongDatabase <==> detail == Some(public::PUBLICATION_WRONG_DATABASE),
-    out is FounderAuthorityIntegrity <==> detail == Some(public::FOUNDER_AUTHORITY_INTEGRITY),
-    out is NotAFounder <==> detail == Some(public::NOT_A_FOUNDER),
+    out is MemberIpv4 <==> detail == Some(public::Detail::of_wire(167)),
+    out is PublicationWrongDatabase <==> detail == Some(public::Detail::of_wire(174)),
+    out is FounderAuthorityIntegrity <==> detail == Some(public::Detail::of_wire(185)),
+    out is NotAFounder <==> detail == Some(public::Detail::of_wire(186)),
 ))]
 pub(super) fn incorrect_leaf(detail: Option<public::Detail>) -> IncorrectLeaf {
     match detail {
@@ -454,14 +461,14 @@ pub(super) enum ForbiddenLeaf {
 /// Only an authentication or permission failure without a more specific cause can report grant roots.
 /// A claimed id is indistinguishable from an out-of-scope target.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == Some(ForbiddenLeaf::NoStableActor) <==> detail == Some(public::NO_STABLE_ACTOR),
-    out == Some(ForbiddenLeaf::ConfigurationDrift) <==> detail == Some(public::CONFIGURATION_DRIFT),
-    out == Some(ForbiddenLeaf::GrantRootRotationNotAuthorized) <==> detail == Some(public::GRANT_ROOT_ROTATION_NOT_AUTHORIZED),
-    out == Some(ForbiddenLeaf::ProtectedRowUnreadable) <==> detail == Some(public::PROTECTED_ROW_UNREADABLE),
-    out == Some(ForbiddenLeaf::ConstraintAboveWriter) <==> detail == Some(public::CONSTRAINT_ABOVE_WRITER),
+    out == Some(ForbiddenLeaf::NoStableActor) <==> detail == Some(public::Detail::of_wire(188)),
+    out == Some(ForbiddenLeaf::ConfigurationDrift) <==> detail == Some(public::Detail::of_wire(189)),
+    out == Some(ForbiddenLeaf::GrantRootRotationNotAuthorized) <==> detail == Some(public::Detail::of_wire(124)),
+    out == Some(ForbiddenLeaf::ProtectedRowUnreadable) <==> detail == Some(public::Detail::of_wire(125)),
+    out == Some(ForbiddenLeaf::ConstraintAboveWriter) <==> detail == Some(public::Detail::of_wire(130)),
     out == Some(ForbiddenLeaf::Unauthorized) <==> ((kind is PermissionDenied || kind is AuthenticationFailed)
-        && (detail is None || detail == Some(public::NOT_OWNER))),
-    out == Some(ForbiddenLeaf::Forbidden) <==> (detail == Some(public::OUT_OF_SCOPE) || detail == Some(public::ID_TAKEN)),
+        && (detail is None || detail == Some(public::Detail::of_wire(100)))),
+    out == Some(ForbiddenLeaf::Forbidden) <==> (detail == Some(public::Detail::of_wire(58)) || detail == Some(public::Detail::of_wire(198))),
 ))]
 pub(super) fn forbidden_leaf(kind: ForbiddenKind, detail: Option<public::Detail>) -> Option<ForbiddenLeaf> {
     Some(match detail {
@@ -470,7 +477,9 @@ pub(super) fn forbidden_leaf(kind: ForbiddenKind, detail: Option<public::Detail>
         Some(public::GRANT_ROOT_ROTATION_NOT_AUTHORIZED) => ForbiddenLeaf::GrantRootRotationNotAuthorized,
         Some(public::PROTECTED_ROW_UNREADABLE) => ForbiddenLeaf::ProtectedRowUnreadable,
         Some(public::CONSTRAINT_ABOVE_WRITER) => ForbiddenLeaf::ConstraintAboveWriter,
-        None | Some(public::NOT_OWNER) if matches!(kind, ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed) =>
+        None if matches!(kind, ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed) =>
+            ForbiddenLeaf::Unauthorized,
+        Some(public::NOT_OWNER) if matches!(kind, ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed) =>
             ForbiddenLeaf::Unauthorized,
         Some(public::OUT_OF_SCOPE | public::ID_TAKEN) => ForbiddenLeaf::Forbidden,
         _ => return None,

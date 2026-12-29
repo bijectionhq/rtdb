@@ -1,6 +1,602 @@
 {
   "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
   "crates": {
+    "rust/crates/adapter-api": {
+      "source": "0515fc489d67f5545550b31a15b8c0754e94be2b5c4632fce94dbcf933d6b924",
+      "functions": {
+        "rust/crates/adapter-api/src/evidence/answer/answer_step.rs": {
+          "22": "rtdb_adapter_api::evidence::answer::answer_step::domain",
+          "39": "rtdb_adapter_api::evidence::answer::answer_step::claim_items",
+          "45": "rtdb_adapter_api::evidence::answer::answer_step::is_claim",
+          "51": "rtdb_adapter_api::evidence::answer::answer_step::part_word"
+        },
+        "rust/crates/adapter-api/src/evidence/audit/audit_step.rs": {
+          "24": "rtdb_adapter_api::evidence::audit::audit_step::is_tree",
+          "30": "rtdb_adapter_api::evidence::audit::audit_step::is_reserved",
+          "39": "rtdb_adapter_api::evidence::audit::audit_step::is_written",
+          "58": "rtdb_adapter_api::evidence::audit::audit_step::named_field",
+          "72": "rtdb_adapter_api::evidence::audit::audit_step::begins_at",
+          "82": "rtdb_adapter_api::evidence::audit::audit_step::stated_time",
+          "92": "rtdb_adapter_api::evidence::audit::audit_step::wire_number",
+          "102": "rtdb_adapter_api::evidence::audit::audit_step::written_scale"
+        },
+        "rust/crates/adapter-api/src/evidence/audit/value_step.rs": {
+          "48": "rtdb_adapter_api::evidence::audit::value_step::project"
+        },
+        "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs": {
+          "33": "rtdb_adapter_api::evidence::certificate::certificate_step::registry_base",
+          "47": "rtdb_adapter_api::evidence::certificate::certificate_step::birth_inputs",
+          "56": "rtdb_adapter_api::evidence::certificate::certificate_step::anchor_matches",
+          "76": "rtdb_adapter_api::evidence::certificate::certificate_step::birth_root",
+          "85": "rtdb_adapter_api::evidence::certificate::certificate_step::real_position",
+          "93": "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_end",
+          "101": "rtdb_adapter_api::evidence::certificate::certificate_step::birth_end",
+          "109": "rtdb_adapter_api::evidence::certificate::certificate_step::seal_inlined",
+          "117": "rtdb_adapter_api::evidence::certificate::certificate_step::digest_sized",
+          "125": "rtdb_adapter_api::evidence::certificate::certificate_step::origin_stands_alone",
+          "133": "rtdb_adapter_api::evidence::certificate::certificate_step::signed_time_stands",
+          "145": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_evidence_bare",
+          "153": "rtdb_adapter_api::evidence::certificate::certificate_step::completes_window",
+          "166": "rtdb_adapter_api::evidence::certificate::certificate_step::version_agrees",
+          "174": "rtdb_adapter_api::evidence::certificate::certificate_step::owner_opening_bare",
+          "182": "rtdb_adapter_api::evidence::certificate::certificate_step::covers_database",
+          "190": "rtdb_adapter_api::evidence::certificate::certificate_step::change_page_admitted",
+          "198": "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_page_admitted",
+          "206": "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_evidence_bare",
+          "214": "rtdb_adapter_api::evidence::certificate::certificate_step::owner_page_bounds",
+          "222": "rtdb_adapter_api::evidence::certificate::certificate_step::event_window_admitted",
+          "234": "rtdb_adapter_api::evidence::certificate::certificate_step::owner_evidence_bare",
+          "251": "rtdb_adapter_api::evidence::certificate::certificate_step::owner_route",
+          "262": "rtdb_adapter_api::evidence::certificate::certificate_step::event_follows",
+          "274": "rtdb_adapter_api::evidence::certificate::certificate_step::owner_history",
+          "289": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_item",
+          "295": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_shape",
+          "304": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_next",
+          "315": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_tokens"
+        },
+        "rust/crates/adapter-api/src/evidence/cut/ancestry.rs": {
+          "44": "rtdb_adapter_api::evidence::cut::ancestry::same",
+          "55": "rtdb_adapter_api::evidence::cut::ancestry::leads_to"
+        },
+        "rust/crates/adapter-api/src/evidence/cut/cut_step.rs": {
+          "23": "rtdb_adapter_api::evidence::cut::cut_step::same_database",
+          "30": "rtdb_adapter_api::evidence::cut::cut_step::segment_matches",
+          "37": "rtdb_adapter_api::evidence::cut::cut_step::signed_tip",
+          "48": "rtdb_adapter_api::evidence::cut::cut_step::names_missing",
+          "55": "rtdb_adapter_api::evidence::cut::cut_step::receipt_matches",
+          "62": "rtdb_adapter_api::evidence::cut::cut_step::erased_at",
+          "70": "rtdb_adapter_api::evidence::cut::cut_step::feed_matches"
+        },
+        "rust/crates/adapter-api/src/evidence/cut/judge.rs": {
+          "59": "rtdb_adapter_api::evidence::cut::judge::reaches",
+          "71": "rtdb_adapter_api::evidence::cut::judge::committed_only",
+          "80": "rtdb_adapter_api::evidence::cut::judge::same",
+          "91": "rtdb_adapter_api::evidence::cut::judge::answers",
+          "103": "rtdb_adapter_api::evidence::cut::judge::continues"
+        },
+        "rust/crates/adapter-api/src/evidence/database_end_step.rs": {
+          "6": "rtdb_adapter_api::evidence::database_end_step::statement_items",
+          "11": "rtdb_adapter_api::evidence::database_end_step::is_statement",
+          "16": "rtdb_adapter_api::evidence::database_end_step::shared_cut_items",
+          "21": "rtdb_adapter_api::evidence::database_end_step::is_shared_cut",
+          "28": "rtdb_adapter_api::evidence::database_end_step::write_shared",
+          "38": "rtdb_adapter_api::evidence::database_end_step::read_shared",
+          "50": "rtdb_adapter_api::evidence::database_end_step::drop_times",
+          "67": "rtdb_adapter_api::evidence::database_end_step::nullable",
+          "88": "rtdb_adapter_api::evidence::database_end_step::order_item",
+          "97": "rtdb_adapter_api::evidence::database_end_step::names_birth"
+        },
+        "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs": {
+          "13": "rtdb_adapter_api::evidence::failover::failover_w40_step::is_named",
+          "22": "rtdb_adapter_api::evidence::failover::failover_w40_step::unique_version"
+        },
+        "rust/crates/adapter-api/src/evidence/floors/admission_step.rs": {
+          "11": "rtdb_adapter_api::evidence::floors::admission_step::floor_cut",
+          "18": "rtdb_adapter_api::evidence::floors::admission_step::inventory_fits",
+          "24": "rtdb_adapter_api::evidence::floors::admission_step::opener",
+          "30": "rtdb_adapter_api::evidence::floors::admission_step::collected_below",
+          "38": "rtdb_adapter_api::evidence::floors::admission_step::foreign_target",
+          "50": "rtdb_adapter_api::evidence::floors::admission_step::live_floor",
+          "58": "rtdb_adapter_api::evidence::floors::admission_step::retired_floor",
+          "87": "rtdb_adapter_api::evidence::floors::admission_step::version_at",
+          "96": "rtdb_adapter_api::evidence::floors::admission_step::retires",
+          "106": "rtdb_adapter_api::evidence::floors::admission_step::opens_before",
+          "134": "rtdb_adapter_api::evidence::floors::admission_step::step_back",
+          "152": "rtdb_adapter_api::evidence::floors::admission_step::clamp_pins",
+          "173": "rtdb_adapter_api::evidence::floors::admission_step::raise_fits"
+        },
+        "rust/crates/adapter-api/src/evidence/floors/floors_step.rs": {
+          "45": "rtdb_adapter_api::evidence::floors::floors_step::statement_items",
+          "53": "rtdb_adapter_api::evidence::floors::floors_step::is_statement",
+          "61": "rtdb_adapter_api::evidence::floors::floors_step::presence_byte",
+          "69": "rtdb_adapter_api::evidence::floors::floors_step::time_part",
+          "80": "rtdb_adapter_api::evidence::floors::floors_step::opening_part",
+          "92": "rtdb_adapter_api::evidence::floors::floors_step::length_word",
+          "103": "rtdb_adapter_api::evidence::floors::floors_step::version_row",
+          "113": "rtdb_adapter_api::evidence::floors::floors_step::same_digest",
+          "141": "rtdb_adapter_api::evidence::floors::floors_step::seal_binds"
+        },
+        "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs": {
+          "31": "rtdb_adapter_api::evidence::lineage::lineage_w41_step::claim_of",
+          "40": "rtdb_adapter_api::evidence::lineage::lineage_w41_step::is_restore"
+        },
+        "rust/crates/adapter-api/src/evidence/observation.rs": {
+          "53": "rtdb_adapter_api::evidence::observation::same_challenge",
+          "84": "rtdb_adapter_api::evidence::observation::Asked::judge"
+        },
+        "rust/crates/adapter-api/src/evidence/pool_step.rs": {
+          "9": "rtdb_adapter_api::evidence::pool_step::in_scope",
+          "18": "rtdb_adapter_api::evidence::pool_step::selection_cut",
+          "26": "rtdb_adapter_api::evidence::pool_step::can_seal",
+          "35": "rtdb_adapter_api::evidence::pool_step::bound_queries",
+          "44": "rtdb_adapter_api::evidence::pool_step::ordered_windows",
+          "56": "rtdb_adapter_api::evidence::pool_step::scan_window",
+          "66": "rtdb_adapter_api::evidence::pool_step::delegated",
+          "74": "rtdb_adapter_api::evidence::pool_step::live",
+          "83": "rtdb_adapter_api::evidence::pool_step::write_clock",
+          "97": "rtdb_adapter_api::evidence::pool_step::binds_clock",
+          "153": "rtdb_adapter_api::evidence::pool_step::write_end",
+          "168": "rtdb_adapter_api::evidence::pool_step::read_end"
+        },
+        "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs": {
+          "25": "rtdb_adapter_api::evidence::read_selection::selection_step::same_cut",
+          "45": "rtdb_adapter_api::evidence::read_selection::selection_step::attests",
+          "57": "rtdb_adapter_api::evidence::read_selection::selection_step::oid_stands",
+          "68": "rtdb_adapter_api::evidence::read_selection::selection_step::binds",
+          "78": "rtdb_adapter_api::evidence::read_selection::selection_step::sole_window",
+          "100": "rtdb_adapter_api::evidence::read_selection::selection_step::admit_binding",
+          "113": "rtdb_adapter_api::evidence::read_selection::selection_step::one_oid_each"
+        },
+        "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs": {
+          "51": "rtdb_adapter_api::evidence::recovery_certificate_step::regional_head_cbor_arity_ok",
+          "60": "rtdb_adapter_api::evidence::recovery_certificate_step::regional_head_scope_matches",
+          "74": "rtdb_adapter_api::evidence::recovery_certificate_step::stale_cause_ordinal",
+          "99": "rtdb_adapter_api::evidence::recovery_certificate_step::coverage_fields",
+          "106": "rtdb_adapter_api::evidence::recovery_certificate_step::coverage_digest",
+          "118": "rtdb_adapter_api::evidence::recovery_certificate_step::covered_cut_matches",
+          "133": "rtdb_adapter_api::evidence::recovery_certificate_step::bucket_regional_key_count_ok",
+          "142": "rtdb_adapter_api::evidence::recovery_certificate_step::writer_fence_loss_matches",
+          "151": "rtdb_adapter_api::evidence::recovery_certificate_step::declared_loss_birth_matches",
+          "163": "rtdb_adapter_api::evidence::recovery_certificate_step::held_rows_tag_ordinal",
+          "176": "rtdb_adapter_api::evidence::recovery_certificate_step::witnessed_moment_valid",
+          "185": "rtdb_adapter_api::evidence::recovery_certificate_step::nonzero_u64_valid",
+          "194": "rtdb_adapter_api::evidence::recovery_certificate_step::digest_len_valid",
+          "203": "rtdb_adapter_api::evidence::recovery_certificate_step::uuid_bytes_valid"
+        },
+        "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs": {
+          "36": "rtdb_adapter_api::evidence::recovery_envelope::recovery_envelope_step::log_standing",
+          "51": "rtdb_adapter_api::evidence::recovery_envelope::recovery_envelope_step::is_restorable"
+        },
+        "rust/crates/adapter-api/src/evidence/reply_step.rs": {
+          "8": "rtdb_adapter_api::evidence::reply_step::same_database",
+          "18": "rtdb_adapter_api::evidence::reply_step::is_in_scope",
+          "38": "rtdb_adapter_api::evidence::reply_step::unsigned_header",
+          "48": "rtdb_adapter_api::evidence::reply_step::proof_suffices",
+          "54": "rtdb_adapter_api::evidence::reply_step::policy_matches",
+          "59": "rtdb_adapter_api::evidence::reply_step::seal_is_whole",
+          "64": "rtdb_adapter_api::evidence::reply_step::birth_form_matches",
+          "69": "rtdb_adapter_api::evidence::reply_step::names_any",
+          "75": "rtdb_adapter_api::evidence::reply_step::is_decided_at",
+          "92": "rtdb_adapter_api::evidence::reply_step::erased_form",
+          "107": "rtdb_adapter_api::evidence::reply_step::is_unrecorded",
+          "132": "rtdb_adapter_api::evidence::reply_step::unrecorded_refusal",
+          "148": "rtdb_adapter_api::evidence::reply_step::writer_effect"
+        },
+        "rust/crates/adapter-api/src/evidence/request/request_step.rs": {
+          "13": "rtdb_adapter_api::evidence::request::request_step::whole_key",
+          "24": "rtdb_adapter_api::evidence::request::request_step::unsigned_flag"
+        },
+        "rust/crates/adapter-api/src/evidence/retired_wire_step.rs": {
+          "8": "rtdb_adapter_api::evidence::retired_wire_step::same_name",
+          "15": "rtdb_adapter_api::evidence::retired_wire_step::read_message",
+          "22": "rtdb_adapter_api::evidence::retired_wire_step::queries_field",
+          "35": "rtdb_adapter_api::evidence::retired_wire_step::query_limit",
+          "42": "rtdb_adapter_api::evidence::retired_wire_step::charge_fits",
+          "51": "rtdb_adapter_api::evidence::retired_wire_step::exact_charge",
+          "58": "rtdb_adapter_api::evidence::retired_wire_step::capped_charge",
+          "71": "rtdb_adapter_api::evidence::retired_wire_step::retained_bytes",
+          "81": "rtdb_adapter_api::evidence::retired_wire_step::request_memory",
+          "98": "rtdb_adapter_api::evidence::retired_wire_step::admit_evidence",
+          "109": "rtdb_adapter_api::evidence::retired_wire_step::unread_effect_unknown"
+        },
+        "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs": {
+          "74": "rtdb_adapter_api::evidence::routes::routes_w29_step::names_database",
+          "82": "rtdb_adapter_api::evidence::routes::routes_w29_step::resumes_listing",
+          "94": "rtdb_adapter_api::evidence::routes::routes_w29_step::replaces",
+          "104": "rtdb_adapter_api::evidence::routes::routes_w29_step::pool_mark_of",
+          "122": "rtdb_adapter_api::evidence::routes::routes_w29_step::told_by_destination",
+          "136": "rtdb_adapter_api::evidence::routes::routes_w29_step::answers_order"
+        },
+        "rust/crates/adapter-api/src/evidence/routes/step.rs": {
+          "72": "rtdb_adapter_api::evidence::routes::step::snapshot_whole",
+          "82": "rtdb_adapter_api::evidence::routes::step::pool_mark",
+          "92": "rtdb_adapter_api::evidence::routes::step::route_listed",
+          "101": "rtdb_adapter_api::evidence::routes::step::continuation_moves",
+          "111": "rtdb_adapter_api::evidence::routes::step::expiry_valid",
+          "120": "rtdb_adapter_api::evidence::routes::step::position_follows",
+          "130": "rtdb_adapter_api::evidence::routes::step::pool_event",
+          "139": "rtdb_adapter_api::evidence::routes::step::route_assigned",
+          "149": "rtdb_adapter_api::evidence::routes::step::claim_valid",
+          "159": "rtdb_adapter_api::evidence::routes::step::move_generation",
+          "169": "rtdb_adapter_api::evidence::routes::step::journal_side",
+          "179": "rtdb_adapter_api::evidence::routes::step::movement_valid",
+          "189": "rtdb_adapter_api::evidence::routes::step::receipt_valid"
+        },
+        "rust/crates/adapter-api/src/evidence/seal_step.rs": {
+          "19": "rtdb_adapter_api::evidence::seal_step::seal_items",
+          "26": "rtdb_adapter_api::evidence::seal_step::is_seal",
+          "33": "rtdb_adapter_api::evidence::seal_step::finish_seal"
+        },
+        "rust/crates/adapter-api/src/founder/step.rs": {
+          "15": "rtdb_adapter_api::founder::step::valid_key",
+          "38": "rtdb_adapter_api::founder::step::answers_raise",
+          "58": "rtdb_adapter_api::founder::step::order_fault"
+        },
+        "rust/crates/adapter-api/src/message_step.rs": {
+          "21": "rtdb_adapter_api::message_step::guard_count",
+          "29": "rtdb_adapter_api::message_step::with_list",
+          "39": "rtdb_adapter_api::message_step::may_have_applied",
+          "47": "rtdb_adapter_api::message_step::effect_tag",
+          "58": "rtdb_adapter_api::message_step::status_effect",
+          "84": "rtdb_adapter_api::message_step::statement_alone",
+          "102": "rtdb_adapter_api::message_step::query_list",
+          "158": "rtdb_adapter_api::message_step::query_program",
+          "211": "rtdb_adapter_api::message_step::include_operation",
+          "268": "rtdb_adapter_api::message_step::transaction_program"
+        },
+        "rust/crates/adapter-api/src/proof/proof_w45_step.rs": {
+          "30": "rtdb_adapter_api::proof::proof_w45_step::batch_fits",
+          "38": "rtdb_adapter_api::proof::proof_w45_step::start_fits"
+        },
+        "rust/crates/adapter-api/src/status/admission/step.rs": {
+          "203": "rtdb_adapter_api::status::admission::step::unread_detail",
+          "214": "rtdb_adapter_api::status::admission::step::whole_status",
+          "230": "rtdb_adapter_api::status::admission::step::select_header",
+          "251": "rtdb_adapter_api::status::admission::step::inspected_route",
+          "274": "rtdb_adapter_api::status::admission::step::status_route",
+          "317": "rtdb_adapter_api::status::admission::step::receipt_position",
+          "324": "rtdb_adapter_api::status::admission::step::may_settle",
+          "334": "rtdb_adapter_api::status::admission::step::projects_exchange",
+          "345": "rtdb_adapter_api::status::admission::step::body_root",
+          "352": "rtdb_adapter_api::status::admission::step::priority",
+          "367": "rtdb_adapter_api::status::admission::step::fork_body",
+          "374": "rtdb_adapter_api::status::admission::step::metadata_only",
+          "381": "rtdb_adapter_api::status::admission::step::key_failure",
+          "396": "rtdb_adapter_api::status::admission::step::effect",
+          "414": "rtdb_adapter_api::status::admission::step::metadata_effect"
+        },
+        "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs": {
+          "60": "rtdb_adapter_api::status::anomaly::anomaly_step::early_step",
+          "83": "rtdb_adapter_api::status::anomaly::anomaly_step::may_repeat",
+          "90": "rtdb_adapter_api::status::anomaly::anomaly_step::same_text",
+          "122": "rtdb_adapter_api::status::anomaly::anomaly_step::gone_cause_step",
+          "131": "rtdb_adapter_api::status::anomaly::anomaly_step::names_pins",
+          "141": "rtdb_adapter_api::status::anomaly::anomaly_step::class_number",
+          "155": "rtdb_adapter_api::status::anomaly::anomaly_step::predicate_status_step",
+          "171": "rtdb_adapter_api::status::anomaly::anomaly_step::table_name_step",
+          "185": "rtdb_adapter_api::status::anomaly::anomaly_step::pin_fields_step",
+          "195": "rtdb_adapter_api::status::anomaly::anomaly_step::cut_told",
+          "205": "rtdb_adapter_api::status::anomaly::anomaly_step::suspension_cut",
+          "218": "rtdb_adapter_api::status::anomaly::anomaly_step::restore_told",
+          "224": "rtdb_adapter_api::status::anomaly::anomaly_step::limit_told",
+          "234": "rtdb_adapter_api::status::anomaly::anomaly_step::root_versions"
+        },
+        "rust/crates/adapter-api/src/status/received/received_step.rs": {
+          "37": "rtdb_adapter_api::status::received::received_step::may_have_applied",
+          "41": "rtdb_adapter_api::status::received::received_step::states_code",
+          "44": "rtdb_adapter_api::status::received::received_step::request",
+          "56": "rtdb_adapter_api::status::received::received_step::chosen"
+        },
+        "rust/crates/adapter-api/src/status/received/received_w42_step.rs": {
+          "22": "rtdb_adapter_api::status::received::received_w42_step::resolve"
+        },
+        "rust/crates/adapter-api/src/status/refusal_step.rs": {
+          "37": "rtdb_adapter_api::status::refusal_step::pressure",
+          "72": "rtdb_adapter_api::status::refusal_step::limit_step",
+          "195": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "258": "rtdb_adapter_api::status::refusal_step::non_busy_step",
+          "306": "rtdb_adapter_api::status::refusal_step::fallback",
+          "327": "rtdb_adapter_api::status::refusal_step::evidence_feature",
+          "335": "rtdb_adapter_api::status::refusal_step::specific_step",
+          "359": "rtdb_adapter_api::status::refusal_step::query_leaf",
+          "378": "rtdb_adapter_api::status::refusal_step::absent_database",
+          "395": "rtdb_adapter_api::status::refusal_step::absence",
+          "421": "rtdb_adapter_api::status::refusal_step::missing_leaf",
+          "445": "rtdb_adapter_api::status::refusal_step::incorrect_leaf",
+          "473": "rtdb_adapter_api::status::refusal_step::forbidden_leaf",
+          "505": "rtdb_adapter_api::status::refusal_step::service_leaf"
+        },
+        "rust/crates/adapter-api/src/status/storage/storage_step.rs": {
+          "23": "rtdb_adapter_api::status::storage::storage_step::is_unapplied"
+        },
+        "rust/crates/adapter-api/src/status/storage/storage_w42_step.rs": {
+          "106": "rtdb_adapter_api::status::storage::storage_w42_step::classify"
+        },
+        "rust/crates/adapter-api/src/status/verdict/step.rs": {
+          "9": "rtdb_adapter_api::status::verdict::step::judged",
+          "17": "rtdb_adapter_api::status::verdict::step::project",
+          "25": "rtdb_adapter_api::status::verdict::step::final_request"
+        },
+        "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs": {
+          "31": "rtdb_adapter_api::typed::analytical::analytical_step::fits",
+          "40": "rtdb_adapter_api::typed::analytical::analytical_step::page_budget",
+          "50": "rtdb_adapter_api::typed::analytical::analytical_step::is_plain",
+          "56": "rtdb_adapter_api::typed::analytical::analytical_step::is_of_page",
+          "62": "rtdb_adapter_api::typed::analytical::analytical_step::cut_time"
+        },
+        "rust/crates/adapter-api/src/typed/answer_step.rs": {
+          "28": "rtdb_adapter_api::typed::answer::answer_step::contributor_fields",
+          "37": "rtdb_adapter_api::typed::answer::answer_step::contributor_cursor",
+          "50": "rtdb_adapter_api::typed::answer::answer_step::unwitnessed",
+          "64": "rtdb_adapter_api::typed::answer::answer_step::part_belongs",
+          "72": "rtdb_adapter_api::typed::answer::answer_step::ordered_only",
+          "82": "rtdb_adapter_api::typed::answer::answer_step::streamed",
+          "95": "rtdb_adapter_api::typed::answer::answer_step::corpus_sound",
+          "103": "rtdb_adapter_api::typed::answer::answer_step::frequency_sound",
+          "110": "rtdb_adapter_api::typed::answer::answer_step::terms_fit",
+          "118": "rtdb_adapter_api::typed::answer::answer_step::components_sound",
+          "125": "rtdb_adapter_api::typed::answer::answer_step::ranks_sound",
+          "157": "rtdb_adapter_api::typed::answer::answer_step::origin_sound",
+          "165": "rtdb_adapter_api::typed::answer::answer_step::join_paired",
+          "174": "rtdb_adapter_api::typed::answer::answer_step::local_evidence",
+          "183": "rtdb_adapter_api::typed::answer::answer_step::section_footprint",
+          "196": "rtdb_adapter_api::typed::answer::answer_step::system_column",
+          "217": "rtdb_adapter_api::typed::answer::answer_step::fused_columns",
+          "233": "rtdb_adapter_api::typed::answer::answer_step::fused_header"
+        },
+        "rust/crates/adapter-api/src/typed/append/append_step.rs": {
+          "28": "rtdb_adapter_api::typed::append::append_step::submission_bytes",
+          "42": "rtdb_adapter_api::typed::append::append_step::charge_row",
+          "54": "rtdb_adapter_api::typed::append::append_step::inline_bytes",
+          "63": "rtdb_adapter_api::typed::append::append_step::permit_digest",
+          "71": "rtdb_adapter_api::typed::append::append_step::event_named",
+          "95": "rtdb_adapter_api::typed::append::append_step::deadline_address",
+          "102": "rtdb_adapter_api::typed::append::append_step::both",
+          "109": "rtdb_adapter_api::typed::append::append_step::erase_scope_present",
+          "117": "rtdb_adapter_api::typed::append::append_step::counted_within",
+          "125": "rtdb_adapter_api::typed::append::append_step::operation_fits"
+        },
+        "rust/crates/adapter-api/src/typed/append/append_w38_step.rs": {
+          "28": "rtdb_adapter_api::typed::append::append_w38_step::with_erase",
+          "36": "rtdb_adapter_api::typed::append::append_w38_step::piece_fits"
+        },
+        "rust/crates/adapter-api/src/typed/changes/changes_step.rs": {
+          "95": "rtdb_adapter_api::typed::changes::changes_step::transition_stands",
+          "110": "rtdb_adapter_api::typed::changes::changes_step::naming_stands",
+          "123": "rtdb_adapter_api::typed::changes::changes_step::statement_stands",
+          "137": "rtdb_adapter_api::typed::changes::changes_step::images_fit",
+          "148": "rtdb_adapter_api::typed::changes::changes_step::address_stands",
+          "157": "rtdb_adapter_api::typed::changes::changes_step::series_stands",
+          "166": "rtdb_adapter_api::typed::changes::changes_step::range_stands",
+          "178": "rtdb_adapter_api::typed::changes::changes_step::receipt_stands",
+          "190": "rtdb_adapter_api::typed::changes::changes_step::notice_admitted",
+          "201": "rtdb_adapter_api::typed::changes::changes_step::event_key_mode",
+          "214": "rtdb_adapter_api::typed::changes::changes_step::event_evidence",
+          "224": "rtdb_adapter_api::typed::changes::changes_step::range_agrees",
+          "232": "rtdb_adapter_api::typed::changes::changes_step::fragment_address",
+          "244": "rtdb_adapter_api::typed::changes::changes_step::receipt_time",
+          "261": "rtdb_adapter_api::typed::changes::changes_step::page_delivery",
+          "275": "rtdb_adapter_api::typed::changes::changes_step::may_be_split",
+          "290": "rtdb_adapter_api::typed::changes::changes_step::loss_in_range",
+          "300": "rtdb_adapter_api::typed::changes::changes_step::stream_end",
+          "310": "rtdb_adapter_api::typed::changes::changes_step::image_place",
+          "321": "rtdb_adapter_api::typed::changes::changes_step::take_image",
+          "335": "rtdb_adapter_api::typed::changes::changes_step::columns_complete",
+          "343": "rtdb_adapter_api::typed::changes::changes_step::may_lack"
+        },
+        "rust/crates/adapter-api/src/typed/comparison_step.rs": {
+          "20": "rtdb_adapter_api::typed::comparison_step::tag",
+          "36": "rtdb_adapter_api::typed::comparison_step::operator"
+        },
+        "rust/crates/adapter-api/src/typed/encode/encode_step.rs": {
+          "28": "rtdb_adapter_api::typed::encode::encode_step::join_name_step",
+          "42": "rtdb_adapter_api::typed::encode::encode_step::nearest_rows",
+          "78": "rtdb_adapter_api::typed::encode::encode_step::join_selection_step",
+          "147": "rtdb_adapter_api::typed::encode::encode_step::continuation_step",
+          "171": "rtdb_adapter_api::typed::encode::encode_step::describe_table_step",
+          "184": "rtdb_adapter_api::typed::encode::encode_step::staged_step",
+          "206": "rtdb_adapter_api::typed::encode::encode_step::change_fields",
+          "218": "rtdb_adapter_api::typed::encode::encode_step::outer_predicate",
+          "226": "rtdb_adapter_api::typed::encode::encode_step::series_direction",
+          "235": "rtdb_adapter_api::typed::encode::encode_step::keyset_bound_step"
+        },
+        "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs": {
+          "35": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_committed",
+          "41": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_untouched",
+          "51": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_as_sent",
+          "63": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::row_order",
+          "77": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::visible_ties",
+          "85": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::region_prefix",
+          "93": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::region_position"
+        },
+        "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs": {
+          "31": "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::is_based",
+          "40": "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::answers_each",
+          "46": "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::goes_on_at",
+          "55": "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::may_stop",
+          "61": "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::is_unranked",
+          "67": "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::is_fragment"
+        },
+        "rust/crates/adapter-api/src/typed/read_admission/step.rs": {
+          "11": "rtdb_adapter_api::typed::read_admission::step::selector",
+          "19": "rtdb_adapter_api::typed::read_admission::step::record",
+          "37": "rtdb_adapter_api::typed::read_admission::step::witnessed_time"
+        },
+        "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs": {
+          "22": "rtdb_adapter_api::typed::reply_bytes::room_step::plus",
+          "40": "rtdb_adapter_api::typed::reply_bytes::room_step::growth",
+          "65": "rtdb_adapter_api::typed::reply_bytes::room_step::replacement"
+        },
+        "rust/crates/adapter-api/src/typed/retention/pin_step.rs": {
+          "9": "rtdb_adapter_api::typed::retention::pin_step::count",
+          "16": "rtdb_adapter_api::typed::retention::pin_step::size",
+          "23": "rtdb_adapter_api::typed::retention::pin_step::named",
+          "30": "rtdb_adapter_api::typed::retention::pin_step::holding",
+          "50": "rtdb_adapter_api::typed::retention::pin_step::write_holding",
+          "72": "rtdb_adapter_api::typed::retention::pin_step::read_holding"
+        },
+        "rust/crates/adapter-api/src/typed/rows/rows_step.rs": {
+          "19": "rtdb_adapter_api::typed::rows::rows_step::database_allowed",
+          "26": "rtdb_adapter_api::typed::rows::rows_step::staged_time",
+          "33": "rtdb_adapter_api::typed::rows::rows_step::missing_time",
+          "40": "rtdb_adapter_api::typed::rows::rows_step::score_valid",
+          "47": "rtdb_adapter_api::typed::rows::rows_step::system_column",
+          "54": "rtdb_adapter_api::typed::rows::rows_step::lower_bound",
+          "61": "rtdb_adapter_api::typed::rows::rows_step::stream_ended",
+          "68": "rtdb_adapter_api::typed::rows::rows_step::system_prefix",
+          "75": "rtdb_adapter_api::typed::rows::rows_step::read_has_time"
+        },
+        "rust/crates/adapter-api/src/typed/series/series_step.rs": {
+          "35": "rtdb_adapter_api::typed::series::series_step::source_number",
+          "44": "rtdb_adapter_api::typed::series::series_step::source_of",
+          "49": "rtdb_adapter_api::typed::series::series_step::reading_number",
+          "58": "rtdb_adapter_api::typed::series::series_step::reading_of"
+        },
+        "rust/crates/adapter-api/src/typed/submit/submit_step.rs": {
+          "25": "rtdb_adapter_api::typed::submit::submit_step::same_log",
+          "48": "rtdb_adapter_api::typed::submit::submit_step::all_distinct",
+          "57": "rtdb_adapter_api::typed::submit::submit_step::put_ordinal",
+          "66": "rtdb_adapter_api::typed::submit::submit_step::vector_dims",
+          "71": "rtdb_adapter_api::typed::submit::submit_step::units_fit",
+          "77": "rtdb_adapter_api::typed::submit::submit_step::cell_fits",
+          "86": "rtdb_adapter_api::typed::submit::submit_step::valid_start"
+        },
+        "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs": {
+          "13": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_w37_step::index",
+          "19": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_w37_step::is_pin_register"
+        },
+        "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w41_step.rs": {
+          "26": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_w41_step::retired_basis"
+        },
+        "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w50_step.rs": {
+          "28": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_w50_step::unnamed"
+        },
+        "rust/crates/adapter-api/src/typed/submit_refusal_step.rs": {
+          "34": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::ordinal",
+          "44": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::named",
+          "72": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::report"
+        },
+        "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs": {
+          "23": "rtdb_adapter_api::typed::submit_stream::submit_stream_w40_step::fields_fit",
+          "29": "rtdb_adapter_api::typed::submit_stream::submit_stream_w40_step::applied_fits",
+          "38": "rtdb_adapter_api::typed::submit_stream::submit_stream_w40_step::erased_fits",
+          "48": "rtdb_adapter_api::typed::submit_stream::submit_stream_w40_step::cut_fits",
+          "54": "rtdb_adapter_api::typed::submit_stream::submit_stream_w40_step::proves_refusal",
+          "63": "rtdb_adapter_api::typed::submit_stream::submit_stream_w40_step::is_early",
+          "72": "rtdb_adapter_api::typed::submit_stream::submit_stream_w40_step::is_bound"
+        },
+        "rust/crates/adapter-api/src/typed/submit_stream_step.rs": {
+          "12": "rtdb_adapter_api::typed::submit_stream_step::unary_fields",
+          "120": "rtdb_adapter_api::typed::submit_stream_step::recorded_cut",
+          "127": "rtdb_adapter_api::typed::submit_stream_step::progress_floor",
+          "134": "rtdb_adapter_api::typed::submit_stream_step::progress_header",
+          "141": "rtdb_adapter_api::typed::submit_stream_step::same_generation",
+          "148": "rtdb_adapter_api::typed::submit_stream_step::progress_advances",
+          "155": "rtdb_adapter_api::typed::submit_stream_step::decision",
+          "164": "rtdb_adapter_api::typed::submit_stream_step::progress_decision",
+          "185": "rtdb_adapter_api::typed::submit_stream_step::recorded_refusal",
+          "193": "rtdb_adapter_api::typed::submit_stream_step::refusal_follows",
+          "203": "rtdb_adapter_api::typed::submit_stream_step::position_matches",
+          "210": "rtdb_adapter_api::typed::submit_stream_step::terminal_consistent",
+          "220": "rtdb_adapter_api::typed::submit_stream_step::can_validate",
+          "227": "rtdb_adapter_api::typed::submit_stream_step::exceptional_refusal",
+          "234": "rtdb_adapter_api::typed::submit_stream_step::refusal_permitted",
+          "241": "rtdb_adapter_api::typed::submit_stream_step::requires_status_evidence",
+          "248": "rtdb_adapter_api::typed::submit_stream_step::single_reply_complete",
+          "255": "rtdb_adapter_api::typed::submit_stream_step::late_time"
+        },
+        "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs": {
+          "10": "rtdb_adapter_api::typed::table_versions::frame_step::same_count",
+          "20": "rtdb_adapter_api::typed::table_versions::frame_step::exact_frame",
+          "38": "rtdb_adapter_api::typed::table_versions::frame_step::write_cut_time",
+          "52": "rtdb_adapter_api::typed::table_versions::frame_step::cut_time"
+        },
+        "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs": {
+          "16": "rtdb_adapter_api::typed::table_versions::mismatch_step::write_mismatch",
+          "30": "rtdb_adapter_api::typed::table_versions::mismatch_step::read_inputs",
+          "57": "rtdb_adapter_api::typed::table_versions::mismatch_step::changed",
+          "74": "rtdb_adapter_api::typed::table_versions::mismatch_step::same_claim"
+        },
+        "rust/crates/adapter-api/src/typed/table_versions/table_versions_w41_step.rs": {
+          "38": "rtdb_adapter_api::typed::table_versions::table_versions_w41_step::is_named",
+          "43": "rtdb_adapter_api::typed::table_versions::table_versions_w41_step::observation"
+        },
+        "rust/crates/adapter-api/src/typed/total_frame.rs": {
+          "10": "rtdb_adapter_api::typed::total_frame::fields",
+          "20": "rtdb_adapter_api::typed::total_frame::read"
+        },
+        "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs": {
+          "45": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::column_form",
+          "59": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::bounded_sum",
+          "65": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::bounded_product",
+          "76": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::rest_of",
+          "84": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::value_charge",
+          "96": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::offset_bytes",
+          "110": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::fixed_items",
+          "119": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::overlay_too_large",
+          "125": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::repeats_group",
+          "133": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::lacks_any",
+          "152": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::rank_admitted",
+          "163": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::hit_admitted",
+          "171": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::origin_word",
+          "180": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::committed_at",
+          "186": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::origin_agrees",
+          "194": "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::valid_start"
+        },
+        "rust/crates/adapter-api/src/typed/work/work_step.rs": {
+          "16": "rtdb_adapter_api::typed::work::work_step::read_tags",
+          "28": "rtdb_adapter_api::typed::work::work_step::required",
+          "44": "rtdb_adapter_api::typed::work::work_step::optional_tag_step",
+          "56": "rtdb_adapter_api::typed::work::work_step::reported",
+          "63": "rtdb_adapter_api::typed::work::work_step::alternatives_fit",
+          "70": "rtdb_adapter_api::typed::work::work_step::reason_fits",
+          "91": "rtdb_adapter_api::typed::work::work_step::receipt",
+          "109": "rtdb_adapter_api::typed::work::work_step::joined_step",
+          "147": "rtdb_adapter_api::typed::work::work_step::completion",
+          "177": "rtdb_adapter_api::typed::work::work_step::completed_receipt_step",
+          "197": "rtdb_adapter_api::typed::work::work_step::refused_access_step",
+          "215": "rtdb_adapter_api::typed::work::work_step::precision",
+          "255": "rtdb_adapter_api::typed::work::work_step::requirement_step",
+          "273": "rtdb_adapter_api::typed::work::work_step::permits_access",
+          "291": "rtdb_adapter_api::typed::work::work_step::permits_strategy",
+          "334": "rtdb_adapter_api::typed::work::work_step::access_class",
+          "363": "rtdb_adapter_api::typed::work::work_step::fallback_tag_step",
+          "390": "rtdb_adapter_api::typed::work::work_step::strategy_class",
+          "433": "rtdb_adapter_api::typed::work::work_step::supports_access",
+          "468": "rtdb_adapter_api::typed::work::work_step::plan_matches"
+        },
+        "rust/crates/adapter-api/src/typed_step.rs": {
+          "68": "rtdb_adapter_api::typed_step::stage_failure_shape",
+          "82": "rtdb_adapter_api::typed_step::decoded_entries_unique",
+          "102": "rtdb_adapter_api::typed_step::index_options_consistent",
+          "125": "rtdb_adapter_api::typed_step::interval_scan_step",
+          "134": "rtdb_adapter_api::typed_step::membership_group_conflicts_ordered",
+          "143": "rtdb_adapter_api::typed_step::queries_within_limit",
+          "152": "rtdb_adapter_api::typed_step::staged_budget_within_limits",
+          "170": "rtdb_adapter_api::typed_step::staged_overlay_kind",
+          "197": "rtdb_adapter_api::typed_step::describe_query_shape_valid",
+          "210": "rtdb_adapter_api::typed_step::fuse_query_shape_valid",
+          "225": "rtdb_adapter_api::typed_step::fuse_probe_shape_valid",
+          "234": "rtdb_adapter_api::typed_step::wkb_within_limit",
+          "243": "rtdb_adapter_api::typed_step::section_cursor_allowed",
+          "267": "rtdb_adapter_api::typed_step::cursor_source",
+          "286": "rtdb_adapter_api::typed_step::ranked_coordinates",
+          "302": "rtdb_adapter_api::typed_step::ranked_cursor_bounds_valid",
+          "328": "rtdb_adapter_api::typed_step::change_projection_kind",
+          "345": "rtdb_adapter_api::typed_step::spatial_origin"
+        },
+        "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs": {
+          "76": "rtdb_adapter_api::v1::tables::causes_w50_step::pressure_step",
+          "253": "rtdb_adapter_api::v1::tables::causes_w50_step::classify",
+          "294": "rtdb_adapter_api::v1::tables::causes_w50_step::fallback",
+          "327": "rtdb_adapter_api::v1::tables::causes_w50_step::fork_spent",
+          "336": "rtdb_adapter_api::v1::tables::causes_w50_step::key_closed",
+          "349": "rtdb_adapter_api::v1::tables::causes_w50_step::key_relative",
+          "358": "rtdb_adapter_api::v1::tables::causes_w50_step::creation_denied",
+          "365": "rtdb_adapter_api::v1::tables::causes_w50_step::consistent"
+        }
+      }
+    },
     "rust/crates/auth": {
       "source": "26bd644943de885f16086a457bef4d40232ee3ec44da5c1f0495a75483b97cd4",
       "functions": {
@@ -1388,6 +1984,220 @@
         "rust/crates/changes/src/interest/scan.rs": {
           "29": "rtdb_changes::interest::scan::next",
           "38": "rtdb_changes::interest::scan::told_through"
+        }
+      }
+    },
+    "rust/crates/client": {
+      "source": "71928d2cbd75e2c36d6679c6e0fb605ba24c5dbcfdce713b1e11ac16afc72a5c",
+      "functions": {
+        "rust/crates/client/src/admin/admin_step.rs": {
+          "26": "rtdb_client::admin::admin_step::account_fits",
+          "32": "rtdb_client::admin::admin_step::key_fits",
+          "43": "rtdb_client::admin::admin_step::key_millis",
+          "55": "rtdb_client::admin::admin_step::key_dated"
+        },
+        "rust/crates/client/src/admin/messages/messages_w40_step.rs": {
+          "36": "rtdb_client::admin::messages::messages_w40_step::is_same",
+          "69": "rtdb_client::admin::messages::messages_w40_step::status_for",
+          "87": "rtdb_client::admin::messages::messages_w40_step::head_for",
+          "96": "rtdb_client::admin::messages::messages_w40_step::is_pair",
+          "102": "rtdb_client::admin::messages::messages_w40_step::is_proof",
+          "108": "rtdb_client::admin::messages::messages_w40_step::ends_each",
+          "114": "rtdb_client::admin::messages::messages_w40_step::accounts_for"
+        },
+        "rust/crates/client/src/answers/answers_w40_step.rs": {
+          "35": "rtdb_client::answers::answers_w40_step::versions",
+          "50": "rtdb_client::answers::answers_w40_step::is_unchanged",
+          "69": "rtdb_client::answers::answers_w40_step::retry_writer"
+        },
+        "rust/crates/client/src/arrow/admission/reply_step.rs": {
+          "16": "rtdb_client::arrow::admission::reply_step::within_budget",
+          "24": "rtdb_client::arrow::admission::reply_step::one_page",
+          "52": "rtdb_client::arrow::admission::reply_step::same_database",
+          "70": "rtdb_client::arrow::admission::reply_step::envelope",
+          "85": "rtdb_client::arrow::admission::reply_step::known_opening",
+          "107": "rtdb_client::arrow::admission::reply_step::select_cut",
+          "122": "rtdb_client::arrow::admission::reply_step::primary_rows",
+          "166": "rtdb_client::arrow::admission::reply_step::answer",
+          "198": "rtdb_client::arrow::admission::reply_step::advances",
+          "213": "rtdb_client::arrow::admission::reply_step::after_key",
+          "225": "rtdb_client::arrow::admission::reply_step::cursor_shape",
+          "282": "rtdb_client::arrow::admission::reply_step::cursor_position",
+          "316": "rtdb_client::arrow::admission::reply_step::progress"
+        },
+        "rust/crates/client/src/arrow/arrow_w39_step.rs": {
+          "31": "rtdb_client::arrow::arrow_w39_step::told"
+        },
+        "rust/crates/client/src/arrow/refusal/refusal_step.rs": {
+          "96": "rtdb_client::arrow::refusal::refusal_step::read_cause_step",
+          "123": "rtdb_client::arrow::refusal::refusal_step::gone_step",
+          "135": "rtdb_client::arrow::refusal::refusal_step::read_limit",
+          "179": "rtdb_client::arrow::refusal::refusal_step::diagnose_step",
+          "226": "rtdb_client::arrow::refusal::refusal_step::read_envelope",
+          "239": "rtdb_client::arrow::refusal::refusal_step::admit_refusal_step",
+          "253": "rtdb_client::arrow::refusal::refusal_step::smaller_page",
+          "265": "rtdb_client::arrow::refusal::refusal_step::ReadError::page_step",
+          "274": "rtdb_client::arrow::refusal::refusal_step::ReadError::page_size_exceeded",
+          "299": "rtdb_client::arrow::refusal::refusal_step::erased_since_basis",
+          "354": "rtdb_client::arrow::refusal::refusal_step::status_detail_step",
+          "375": "rtdb_client::arrow::refusal::refusal_step::status",
+          "413": "rtdb_client::arrow::refusal::refusal_step::read_status_step"
+        },
+        "rust/crates/client/src/arrow/request_step.rs": {
+          "13": "rtdb_client::arrow::request_step::required_features",
+          "44": "rtdb_client::arrow::request_step::write_term"
+        },
+        "rust/crates/client/src/capabilities_step.rs": {
+          "19": "rtdb_client::capabilities::capabilities_step::is_name_byte",
+          "25": "rtdb_client::capabilities::capabilities_step::has_header"
+        },
+        "rust/crates/client/src/credentials/token_step.rs": {
+          "18": "rtdb_client::credentials::token_step::token_byte",
+          "27": "rtdb_client::credentials::token_step::token_shape"
+        },
+        "rust/crates/client/src/database/database_w40_step.rs": {
+          "35": "rtdb_client::database::database_w40_step::asks_twice",
+          "45": "rtdb_client::database::database_w40_step::judge",
+          "57": "rtdb_client::database::database_w40_step::makes_room",
+          "65": "rtdb_client::database::database_w40_step::pin_receipt",
+          "73": "rtdb_client::database::database_w40_step::pin_advances"
+        },
+        "rust/crates/client/src/database/database_w45_step.rs": {
+          "34": "rtdb_client::database::database_w45_step::keeper_quorum",
+          "45": "rtdb_client::database::database_w45_step::hedge"
+        },
+        "rust/crates/client/src/evidence/evidence_w40_step.rs": {
+          "30": "rtdb_client::evidence::evidence_w40_step::joins",
+          "42": "rtdb_client::evidence::evidence_w40_step::names_key",
+          "48": "rtdb_client::evidence::evidence_w40_step::has_fields",
+          "58": "rtdb_client::evidence::evidence_w40_step::shows_committed",
+          "69": "rtdb_client::evidence::evidence_w40_step::bundle_cell",
+          "80": "rtdb_client::evidence::evidence_w40_step::new_control"
+        },
+        "rust/crates/client/src/evidence/verifier/verifier_w40_step.rs": {
+          "33": "rtdb_client::evidence::verifier::verifier_w40_step::takeover",
+          "45": "rtdb_client::evidence::verifier::verifier_w40_step::is_in_scope",
+          "51": "rtdb_client::evidence::verifier::verifier_w40_step::answers_request"
+        },
+        "rust/crates/client/src/evidence/verifier/verifier_w45_step.rs": {
+          "25": "rtdb_client::evidence::verifier::verifier_w45_step::canonical",
+          "35": "rtdb_client::evidence::verifier::verifier_w45_step::at_version"
+        },
+        "rust/crates/client/src/evidence/verifier/verifier_w49_step.rs": {
+          "25": "rtdb_client::evidence::verifier::verifier_w49_step::same_loss"
+        },
+        "rust/crates/client/src/feed/feed_w41_step.rs": {
+          "27": "rtdb_client::feed::feed_w41_step::missed"
+        },
+        "rust/crates/client/src/feed/shared/shared_step.rs": {
+          "50": "rtdb_client::feed::shared::shared_step::joined",
+          "59": "rtdb_client::feed::shared::shared_step::ended",
+          "73": "rtdb_client::feed::shared::shared_step::is_awaiting"
+        },
+        "rust/crates/client/src/footprint/reach_step.rs": {
+          "48": "rtdb_client::footprint::reach_step::read_reach",
+          "64": "rtdb_client::footprint::reach_step::rows_meet"
+        },
+        "rust/crates/client/src/hedge/hedge_w38_step.rs": {
+          "32": "rtdb_client::hedge::hedge_w38_step::occupied",
+          "41": "rtdb_client::hedge::hedge_w38_step::released",
+          "47": "rtdb_client::hedge::hedge_w38_step::is_due",
+          "56": "rtdb_client::hedge::hedge_w38_step::bounded",
+          "68": "rtdb_client::hedge::hedge_w38_step::classified",
+          "80": "rtdb_client::hedge::hedge_w38_step::earns"
+        },
+        "rust/crates/client/src/hedge/hedge_w45_step.rs": {
+          "43": "rtdb_client::hedge::hedge_w45_step::settles",
+          "56": "rtdb_client::hedge::hedge_w45_step::take_late"
+        },
+        "rust/crates/client/src/hedge_step.rs": {
+          "62": "rtdb_client::hedge_step::waits_for_copy",
+          "74": "rtdb_client::hedge_step::other_copy",
+          "87": "rtdb_client::hedge_step::hedge_won",
+          "95": "rtdb_client::hedge_step::credit",
+          "105": "rtdb_client::hedge_step::spend"
+        },
+        "rust/crates/client/src/interests/interests_step.rs": {
+          "28": "rtdb_client::interests::interests_step::is_current",
+          "37": "rtdb_client::interests::interests_step::is_new_outage",
+          "49": "rtdb_client::interests::interests_step::known_through",
+          "59": "rtdb_client::interests::interests_step::selections_admitted",
+          "68": "rtdb_client::interests::interests_step::earlier_page",
+          "73": "rtdb_client::interests::interests_step::complete_commit",
+          "88": "rtdb_client::interests::interests_step::rebuild_rows",
+          "98": "rtdb_client::interests::interests_step::snapshot_page",
+          "105": "rtdb_client::interests::interests_step::snapshot_answer",
+          "113": "rtdb_client::interests::interests_step::snapshot_resume",
+          "119": "rtdb_client::interests::interests_step::live_interval",
+          "127": "rtdb_client::interests::interests_step::next_view_check",
+          "147": "rtdb_client::interests::interests_step::admits_view",
+          "167": "rtdb_client::interests::interests_step::reuse_sample",
+          "195": "rtdb_client::interests::interests_step::head_reply",
+          "221": "rtdb_client::interests::interests_step::refresh_floor"
+        },
+        "rust/crates/client/src/interests/state/state_step.rs": {
+          "33": "rtdb_client::interests::state::state_step::is_carried",
+          "44": "rtdb_client::interests::state::state_step::asks_apart",
+          "55": "rtdb_client::interests::state::state_step::is_unread",
+          "65": "rtdb_client::interests::state::state_step::advanced",
+          "73": "rtdb_client::interests::state::state_step::may_forget",
+          "81": "rtdb_client::interests::state::state_step::stands",
+          "90": "rtdb_client::interests::state::state_step::covered",
+          "101": "rtdb_client::interests::state::state_step::is_reached",
+          "109": "rtdb_client::interests::state::state_step::hears_end",
+          "117": "rtdb_client::interests::state::state_step::owes_end",
+          "126": "rtdb_client::interests::state::state_step::less",
+          "136": "rtdb_client::interests::state::state_step::credit"
+        },
+        "rust/crates/client/src/interests/subscription/subscription_step.rs": {
+          "32": "rtdb_client::interests::subscription::subscription_step::moves_cut",
+          "42": "rtdb_client::interests::subscription::subscription_step::least_known"
+        },
+        "rust/crates/client/src/pipeline/pipeline_w38_step.rs": {
+          "24": "rtdb_client::pipeline::pipeline_w38_step::is_full",
+          "33": "rtdb_client::pipeline::pipeline_w38_step::after_start",
+          "42": "rtdb_client::pipeline::pipeline_w38_step::after_leaving",
+          "51": "rtdb_client::pipeline::pipeline_w38_step::with_earlier",
+          "60": "rtdb_client::pipeline::pipeline_w38_step::still_behind",
+          "69": "rtdb_client::pipeline::pipeline_w38_step::next_ticket"
+        },
+        "rust/crates/client/src/session/session_step.rs": {
+          "26": "rtdb_client::session::session_step::raised"
+        },
+        "rust/crates/client/src/submission_step.rs": {
+          "9": "rtdb_client::submission_step::single_place",
+          "18": "rtdb_client::submission_step::serial",
+          "27": "rtdb_client::submission_step::may_dispatch"
+        },
+        "rust/crates/client/src/watch.rs": {
+          "271": "rtdb_client::watch::session_reclaimable",
+          "281": "rtdb_client::watch::next_identity",
+          "296": "rtdb_client::watch::watch_admission",
+          "311": "rtdb_client::watch::passes_cut",
+          "322": "rtdb_client::watch::event_is_usable",
+          "332": "rtdb_client::watch::principal_step",
+          "348": "rtdb_client::watch::forgets_principal",
+          "358": "rtdb_client::watch::lane_accepts",
+          "368": "rtdb_client::watch::lane_upkeep",
+          "384": "rtdb_client::watch::lane_after_release",
+          "402": "rtdb_client::watch::registration_moves",
+          "412": "rtdb_client::watch::registration_role",
+          "429": "rtdb_client::watch::lost_registration",
+          "449": "rtdb_client::watch::keeps_old",
+          "460": "rtdb_client::watch::moves_from_full_lane",
+          "471": "rtdb_client::watch::page_ends_registration",
+          "482": "rtdb_client::watch::leaving_step",
+          "496": "rtdb_client::watch::confirmation_batch_full",
+          "506": "rtdb_client::watch::confirmations_correspond"
+        },
+        "rust/crates/client/src/window/window_w39_step.rs": {
+          "15": "rtdb_client::window::window_w39_step::takes",
+          "24": "rtdb_client::window::window_w39_step::is_new_outage"
+        },
+        "rust/crates/client/src/window_step.rs": {
+          "56": "rtdb_client::window_step::registration",
+          "71": "rtdb_client::window_step::all_registered",
+          "80": "rtdb_client::window_step::page_step"
         }
       }
     },

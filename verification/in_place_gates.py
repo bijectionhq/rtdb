@@ -84,7 +84,8 @@ class Crate:
                     self.inline.setdefault(file, []).append((at + 2, source.pairs[at + 2], source.word(at + 1).removeprefix("r#")))
                 elif word == "mod" and source.word(at + 2) == ";":
                     above = [folder for folder in (self.module(file), source.word(at + 1)) if folder]
-                    marked = "verifier::verify" in " ".join(text for _, text in attributes(source, at))
+                    attrs = " ".join(text for _, text in attributes(source, at))
+                    marked = "verifier::verify" in attrs or "verus_verify" in attrs
                     self.modules["::".join(above)] = (file, source.line(source.tokens[at].start), marked)
 
         # Verus numbers trait impls on primitive and array types within their module.

@@ -8,6 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Reply<P, R, F> {
     Registered { id: u64, after: u64 },
     Page(P),
@@ -22,11 +23,13 @@ pub(super) enum Reply<P, R, F> {
 }
 
 /// What another feed at the same cursor makes good.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Loss {
     Page,
     Feed,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Act<P, R, F> {
     Register,
     Read(P),
@@ -37,6 +40,7 @@ pub(super) enum Act<P, R, F> {
     Wait,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Registration {
     Foreign,
     /// A page went by before it, and nothing says what that page held for the interest.
@@ -44,6 +48,7 @@ pub(super) enum Registration {
     Stands,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Shown {
     Rebuild,
     Nothing,

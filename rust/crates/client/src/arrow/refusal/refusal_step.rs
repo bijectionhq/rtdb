@@ -328,10 +328,10 @@ pub(super) open spec fn status_spec(
 }
 
 pub open spec fn missing_selection(kind: Kind, detail: Option<public::Detail>) -> bool {
-    ||| kind matches Kind::Incorrect(reason) && reason is Invalid && detail == Some(public::UNKNOWN_BASIS)
+    ||| kind matches Kind::Incorrect(reason) && reason is Invalid && detail == Some(public::Detail::of_wire(11))
     ||| kind matches Kind::NotFound(reason) && (reason is Database || (reason is NotFound && (
-        detail is None || detail == Some(public::TABLE) || detail == Some(public::CUT_RETIRED)
-        || detail == Some(public::CUT_UNSEALABLE) || detail == Some(public::INCOMPLETE_HISTORY))))
+        detail is None || detail == Some(public::Detail::of_wire(16)) || detail == Some(public::Detail::of_wire(55))
+        || detail == Some(public::Detail::of_wire(56)) || detail == Some(public::Detail::of_wire(57)))))
 }
 
 pub open spec fn unbounded(kind: Kind) -> bool {

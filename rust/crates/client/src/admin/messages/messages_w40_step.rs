@@ -58,12 +58,12 @@ pub(super) fn is_same(told: &[u8], asked: &[u8]) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> (told@ =~= asked@ && 1 <= state <= 6),
     out matches Some(status) ==> state == match status {
-        DatabaseStatus::Serving => 1,
-        DatabaseStatus::Suspending => 2,
-        DatabaseStatus::Suspended => 3,
-        DatabaseStatus::Resuming => 4,
-        DatabaseStatus::Quarantined => 5,
-        DatabaseStatus::Ended => 6,
+        DatabaseStatus::Serving => 1i32,
+        DatabaseStatus::Suspending => 2i32,
+        DatabaseStatus::Suspended => 3i32,
+        DatabaseStatus::Resuming => 4i32,
+        DatabaseStatus::Quarantined => 5i32,
+        DatabaseStatus::Ended => 6i32,
     },
 ))]
 pub(super) fn status_for(told: &[u8], asked: &[u8], state: i32) -> Option<DatabaseStatus> {

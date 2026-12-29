@@ -5,7 +5,7 @@
 //!
 //! The installation supplies one encoded bundle per cell, independently of any reply.
 mod verifier;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 mod evidence_w40_step;
 
 use std::sync::Arc;
