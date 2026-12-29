@@ -37335,6 +37335,10 @@
         "rtdb_deploy::providers::head_look::head_look_step::head_request": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::scoped": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::setting": "rust/crates/deploy/src/providers/head_look_step.rs",
+        "rtdb_deploy::providers::head_look::head_look_step::record_bytes": "rust/crates/deploy/src/providers/head_look_step.rs",
+        "rtdb_deploy::providers::head_look::head_look_step::head_place": "rust/crates/deploy/src/providers/head_look_step.rs",
+        "rtdb_deploy::providers::head_look::head_look_step::shown_order": "rust/crates/deploy/src/providers/head_look_step.rs",
+        "rtdb_deploy::providers::head_look::head_look_step::birth_evidence": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::target": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::keepers::keepers_step::admits_member": "rust/crates/deploy/src/providers/keepers_step.rs",
         "rtdb_deploy::providers::keepers::keepers_step::names_same": "rust/crates/deploy/src/providers/keepers_step.rs",
@@ -37802,6 +37806,30 @@
           "file": "rust/crates/deploy/src/providers/head_look_step.rs",
           "find": "    match value {\n        Some(s) => if has_value(s.1) { Some(s.0) } else { None },\n        None => None,\n    }\n",
           "replace": "    None\n"
+        },
+        "w26_c14_head_look_record_bytes": {
+          "function": "rtdb_deploy::providers::head_look::head_look_step::record_bytes",
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "find": "        Ok(Some((bytes, _))) => Ok(bytes),\n",
+          "replace": "        Ok(Some((_bytes, _))) => Err(ReadError::Missing),\n"
+        },
+        "w26_c14_head_look_head_place": {
+          "function": "rtdb_deploy::providers::head_look::head_look_step::head_place",
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "find": "        State::Sealed(p) => (p, Some(End::Decided)),\n",
+          "replace": "        State::Sealed(p) => (p, Some(End::Dropped)),\n"
+        },
+        "w26_c14_head_look_shown_order": {
+          "function": "rtdb_deploy::providers::head_look::head_look_step::shown_order",
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "find": "        Some(shown) => shown,\n",
+          "replace": "        Some(_shown) => Ok(None),\n"
+        },
+        "w26_c14_head_look_birth_evidence": {
+          "function": "rtdb_deploy::providers::head_look::head_look_step::birth_evidence",
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "find": "        (State::Unborn, _) => Birth::NeverBorn,\n",
+          "replace": "        (State::Unborn, _) => Birth::Unsigned,\n"
         },
         "w26_c14_head_look_target": {
           "function": "rtdb_deploy::providers::head_look::head_look_step::target",

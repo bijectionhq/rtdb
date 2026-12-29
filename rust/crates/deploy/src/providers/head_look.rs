@@ -54,34 +54,45 @@ impl<O: Objects> StandingObjects<O> {
         let database = asked.database();
         let db = Db(database.db);
         let key = StandingRecord::object_key(&Cell::new(database.cell.as_str()), db).map_err(|error| error.to_string())?;
-        let (bytes, _) = self.0.get(key.as_str()).await.map_err(|error| error.to_string())?
-            .ok_or_else(|| "The cell has no record of this database".to_owned())?;
+        let bytes = step::record_bytes(self.0.get(key.as_str()).await).map_err(|error| match error {
+            step::ReadError::Missing => "The cell has no record of this database".to_owned(),
+            step::ReadError::Failed(error) => error.to_string(),
+        })?;
         StandingRecord::from_object(db, &bytes).map_err(|error| error.to_string())
     }
 }
 
+fn state(standing: Standing) -> step::State<uuid::Uuid> {
+    match standing {
+        Standing::Live { .. } => step::State::Live,
+        Standing::Ended(TerminalDecision::Unborn) => step::State::Unborn,
+        Standing::Ended(TerminalDecision::Dropped { end_position }) => step::State::Dropped(end_position),
+        Standing::Ended(TerminalDecision::Sealed { end_position, .. }) => step::State::Sealed(end_position),
+        Standing::Ended(TerminalDecision::Lost { successor, end_position }) => step::State::Lost(end_position, successor),
+    }
+}
+
 fn seen(record: &StandingRecord) -> Result<SeenHead> {
-    let (position, end) = match record.standing()? {
-        // A living database has no end to place.
-        Standing::Live { .. } => (0, None),
-        Standing::Ended(TerminalDecision::Unborn) => return Ok(SeenHead::Unborn),
-        Standing::Ended(TerminalDecision::Dropped { end_position }) => (end_position, Some(HeadEnd::Dropped)),
-        Standing::Ended(TerminalDecision::Sealed { end_position, .. }) => (end_position, Some(HeadEnd::Decided)),
-        Standing::Ended(TerminalDecision::Lost { successor, end_position }) => {
-            (end_position, Some(HeadEnd::Lost { successor: Some(DatabaseId::from(successor)) }))
-        }
+    let step::Head::Settled { version, position, end } = step::head_place(record.revision(), state(record.standing()?)) else {
+        return Ok(SeenHead::Unborn);
     };
-    let order = record.end_order().map(|order| order.shown()).transpose()?.flatten();
+    let order = step::shown_order(record.end_order().map(|order| order.shown()))?;
     Ok(SeenHead::Settled {
-        at: EndPlace { head_version: record.revision(), position }, end, order: order.map(|order| hex_bytes(order.bytes())),
+        at: EndPlace { head_version: version, position },
+        end: end.map(|end| match end {
+            step::End::Dropped => HeadEnd::Dropped,
+            step::End::Decided => HeadEnd::Decided,
+            step::End::Lost(successor) => HeadEnd::Lost { successor: Some(DatabaseId::from(successor)) },
+        }),
+        order: order.map(|order| hex_bytes(order.bytes())),
     })
 }
 
-fn birth(record: &StandingRecord) -> Result<BirthLook> {
-    Ok(match (record.standing()?, record.birth()) {
-        (Standing::Ended(TerminalDecision::Unborn), _) => BirthLook::NeverBorn,
-        (_, Some(signed)) => BirthLook::Signed(bytes::Bytes::copy_from_slice(signed)),
-        (_, None) => BirthLook::Unsigned,
+fn birth_report(record: &StandingRecord) -> Result<BirthLook> {
+    Ok(match step::birth_evidence(state(record.standing()?), record.birth()) {
+        step::Birth::NeverBorn => BirthLook::NeverBorn,
+        step::Birth::Signed(signed) => BirthLook::Signed(bytes::Bytes::copy_from_slice(signed)),
+        step::Birth::Unsigned => BirthLook::Unsigned,
     })
 }
 
@@ -91,8 +102,8 @@ impl<O: Objects> HeadReader for StandingObjects<O> {
     }
 
     async fn birth(&self, asked: &AskedHead) -> BirthLook {
-        match self.record(asked).await {
-            Ok(record) => birth(&record).unwrap_or_else(|error| BirthLook::Unreadable { because: error.to_string() }),
+        match self.record(asked).await.and_then(|record| birth_report(&record).map_err(|error| error.to_string())) {
+            Ok(report) => report,
             Err(because) => BirthLook::Unreadable { because },
         }
     }

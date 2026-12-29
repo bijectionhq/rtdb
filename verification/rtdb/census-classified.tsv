@@ -9826,9 +9826,15 @@ rust/crates/deploy/src/providers.rs	static_standing	shell	publishes the phase at
 rust/crates/deploy/src/providers.rs	storage_media	shell	holds_retirement decides; opens each medium in order
 rust/crates/deploy/src/providers.rs	worker_providers	shell	opens each provider of a worker in order
 rust/crates/deploy/src/providers.rs	worker_storage_media	shell	storage_media opens the storage of a reader
+rust/crates/deploy/src/providers/head_look.rs	birth	shell	Forwards the birth report and renders read or decode failures as unreadable.
+rust/crates/deploy/src/providers/head_look.rs	birth_report	shell	Copies the evidence selected by birth_evidence into the public birth report.
 rust/crates/deploy/src/providers/head_look.rs	look_at_head	shell	Opens the requested register store and forwards the head coordinates to look.
 rust/crates/deploy/src/providers/head_look.rs	look_at_signed_birth	shell	Reads the requested signed birth from the scoped register store.
+rust/crates/deploy/src/providers/head_look.rs	record	shell	Fetches and decodes one register object and renders the failures distinguished by record_bytes.
 rust/crates/deploy/src/providers/head_look.rs	registers	shell	Decodes the caller environment, binds AWS and opens S3 with the bucket returned by scoped.
+rust/crates/deploy/src/providers/head_look.rs	root	shell	Reads the standing record and renders errors from seen.
+rust/crates/deploy/src/providers/head_look.rs	seen	shell	Renders head_place and decodes the order through shown_order only for settled heads.
+rust/crates/deploy/src/providers/head_look.rs	state	shell	Projects decoded standing variants onto the inputs of head_place and birth_evidence.
 rust/crates/deploy/src/providers/keepers.rs	connect	shell	connects the pool that serves the scope and maps the refusal
 rust/crates/deploy/src/providers/keepers.rs	members	shell	maps each entry of the bootstrap to its member and source; admits_member of the verified keepers_step decides
 rust/crates/deploy/src/providers/keepers.rs	of_cell	shell	opens the bootstrap; names_same of the verified keepers_step decides whether the cell is the one asked for

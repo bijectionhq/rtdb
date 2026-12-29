@@ -93,3 +93,92 @@ pub(crate) fn scoped<'a, T, E>(scope: Result<T, E>, dest: Target<'a>) -> Result<
         Err(error) => Err(error),
     }
 }
+
+pub enum ReadError<E> {
+    Missing,
+    Failed(E),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match read {
+        Ok(Some(pair)) => Ok(pair.0),
+        Ok(None) => Err(ReadError::Missing),
+        Err(error) => Err(ReadError::Failed(error)),
+    },
+))]
+pub(crate) fn record_bytes<B, M, E>(read: Result<Option<(B, M)>, E>) -> Result<B, ReadError<E>> {
+    match read {
+        Ok(Some((bytes, _))) => Ok(bytes),
+        Ok(None) => Err(ReadError::Missing),
+        Err(error) => Err(ReadError::Failed(error)),
+    }
+}
+
+pub enum State<S> {
+    Live,
+    Unborn,
+    Dropped(u64),
+    Sealed(u64),
+    Lost(u64, S),
+}
+
+pub enum End<S> {
+    Dropped,
+    Decided,
+    Lost(S),
+}
+
+pub enum Head<S> {
+    Unborn,
+    Settled { version: u64, position: u64, end: Option<End<S>> },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match state {
+        State::Unborn => Head::Unborn,
+        State::Live => Head::Settled { version, position: 0, end: None },
+        State::Dropped(p) => Head::Settled { version, position: p, end: Some(End::Dropped) },
+        State::Sealed(p) => Head::Settled { version, position: p, end: Some(End::Decided) },
+        State::Lost(p, s) => Head::Settled { version, position: p, end: Some(End::Lost(s)) },
+    },
+))]
+pub(crate) fn head_place<S>(version: u64, state: State<S>) -> Head<S> {
+    let (position, end) = match state {
+        State::Live => (0, None),
+        State::Unborn => return Head::Unborn,
+        State::Dropped(p) => (p, Some(End::Dropped)),
+        State::Sealed(p) => (p, Some(End::Decided)),
+        State::Lost(p, successor) => (p, Some(End::Lost(successor))),
+    };
+    Head::Settled { version, position, end }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match order { None => Ok(None), Some(result) => result },
+))]
+pub(crate) fn shown_order<T, E>(order: Option<Result<Option<T>, E>>) -> Result<Option<T>, E> {
+    match order {
+        Some(shown) => shown,
+        None => Ok(None),
+    }
+}
+
+pub enum Birth<T> {
+    NeverBorn,
+    Signed(T),
+    Unsigned,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match state {
+        State::Unborn => Birth::NeverBorn,
+        _ => match signed { Some(bytes) => Birth::Signed(bytes), None => Birth::Unsigned },
+    },
+))]
+pub(crate) fn birth_evidence<S, T>(state: State<S>, signed: Option<T>) -> Birth<T> {
+    match (state, signed) {
+        (State::Unborn, _) => Birth::NeverBorn,
+        (_, Some(bytes)) => Birth::Signed(bytes),
+        (_, None) => Birth::Unsigned,
+    }
+}

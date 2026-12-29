@@ -23,6 +23,10 @@
     "proof::awaited_births_step::age": "rust/crates/cell/src/lifecycle/awaited_births_step.rs",
     "proof::awaited_births_step::count_birth": "rust/crates/cell/src/lifecycle/awaited_births_step.rs",
     "proof::awaited_births_step::oldest": "rust/crates/cell/src/lifecycle/awaited_births_step.rs",
+    "proof::head_look_step::record_bytes": "rust/crates/deploy/src/providers/head_look_step.rs",
+    "proof::head_look_step::head_place": "rust/crates/deploy/src/providers/head_look_step.rs",
+    "proof::head_look_step::shown_order": "rust/crates/deploy/src/providers/head_look_step.rs",
+    "proof::head_look_step::birth_evidence": "rust/crates/deploy/src/providers/head_look_step.rs",
     "proof::head_look_step::target": "rust/crates/deploy/src/providers/head_look_step.rs",
     "proof::head_look_step::head_request": "rust/crates/deploy/src/providers/head_look_step.rs",
     "proof::head_look_step::birth_request": "rust/crates/deploy/src/providers/head_look_step.rs",
@@ -179,6 +183,74 @@
         {
           "file": "rust/crates/cell/src/lifecycle/awaited_births_step.rs",
           "function": "oldest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c14_head_look_record_bytes": {
+      "defect": "Reports a present record as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "find": "        Ok(Some((bytes, _))) => Ok(bytes),\n",
+          "replace": "        Ok(Some((_bytes, _))) => Err(ReadError::Missing),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "function": "record_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c14_head_look_head_place": {
+      "defect": "Reports a sealed head as dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "find": "        State::Sealed(p) => (p, Some(End::Decided)),\n",
+          "replace": "        State::Sealed(p) => (p, Some(End::Dropped)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "function": "head_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c14_head_look_shown_order": {
+      "defect": "Suppresses a displayed order or its decoding error.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "find": "        Some(shown) => shown,\n",
+          "replace": "        Some(_shown) => Ok(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "function": "shown_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c14_head_look_birth_evidence": {
+      "defect": "Treats an unborn database as unsigned.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "find": "        (State::Unborn, _) => Birth::NeverBorn,\n",
+          "replace": "        (State::Unborn, _) => Birth::Unsigned,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/head_look_step.rs",
+          "function": "birth_evidence",
           "category": "postcondition not satisfied"
         }
       ]
