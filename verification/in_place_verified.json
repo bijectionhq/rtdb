@@ -2205,7 +2205,7 @@
       }
     },
     "rust/crates/cell-membership": {
-      "source": "db34050bdc9f5094660bb925f2473078bc51fc4d454d962a100c5f3a846540a7",
+      "source": "2623ed31e2fd04af468169b7ddce8bdc32b497eea06fe13619223c9c6034aa52",
       "functions": {
         "rust/crates/cell-membership/src/dispatch_step.rs": {
           "21": "rtdb_cell_membership::dispatch::dispatch_step::is_spent"
@@ -2356,7 +2356,7 @@
       }
     },
     "rust/crates/cell-registers": {
-      "source": "cd82d650f3eb9f4f3c11d50e536fcd81bfa9c005ad2b1cc27d0e6937ae934961",
+      "source": "4f7fdc90ec284fbca80f43e82fc3daa473f27129caaafded43db97241aa36eb1",
       "functions": {
         "rust/crates/cell-registers/src/byte_text/byte_text_step.rs": {
           "18": "rtdb_cell_registers::byte_text::byte_text_step::nullable"
@@ -2490,30 +2490,30 @@
           "40": "rtdb_cell_registers::records::cut_step::activating"
         },
         "rust/crates/cell-registers/src/records/damaged/step.rs": {
-          "25": "rtdb_cell_registers::records::damaged::step::decode_failure",
-          "33": "rtdb_cell_registers::records::damaged::step::row_failure",
-          "56": "rtdb_cell_registers::records::damaged::step::told_apart",
-          "83": "rtdb_cell_registers::records::damaged::step::start_over",
-          "109": "rtdb_cell_registers::records::damaged::step::indexed"
+          "24": "rtdb_cell_registers::records::damaged::step::decode_failure",
+          "32": "rtdb_cell_registers::records::damaged::step::row_failure",
+          "55": "rtdb_cell_registers::records::damaged::step::told_apart",
+          "82": "rtdb_cell_registers::records::damaged::step::start_over",
+          "108": "rtdb_cell_registers::records::damaged::step::indexed"
         },
         "rust/crates/cell-registers/src/records/database_standing_step.rs": {
-          "33": "rtdb_cell_registers::records::database_standing::database_standing_step::needs",
-          "46": "rtdb_cell_registers::records::database_standing::database_standing_step::takes",
-          "54": "rtdb_cell_registers::records::database_standing::database_standing_step::proves_loss",
-          "62": "rtdb_cell_registers::records::database_standing::database_standing_step::is_evidenced",
-          "74": "rtdb_cell_registers::records::database_standing::database_standing_step::next_revision",
-          "82": "rtdb_cell_registers::records::database_standing::database_standing_step::is_addressed",
-          "90": "rtdb_cell_registers::records::database_standing::database_standing_step::may_reserve",
-          "96": "rtdb_cell_registers::records::database_standing::database_standing_step::has_seat",
-          "105": "rtdb_cell_registers::records::database_standing::database_standing_step::is_parked_at",
-          "113": "rtdb_cell_registers::records::database_standing::database_standing_step::may_seat",
-          "130": "rtdb_cell_registers::records::database_standing::database_standing_step::writer_birth",
-          "151": "rtdb_cell_registers::records::database_standing::database_standing_step::replace_live",
-          "173": "rtdb_cell_registers::records::database_standing::database_standing_step::retention",
-          "196": "rtdb_cell_registers::records::database_standing::database_standing_step::complete_move",
-          "209": "rtdb_cell_registers::records::database_standing::database_standing_step::may_refuse_move",
-          "220": "rtdb_cell_registers::records::database_standing::database_standing_step::move_clear",
-          "228": "rtdb_cell_registers::records::database_standing::database_standing_step::same_seating_basis"
+          "31": "rtdb_cell_registers::records::database_standing::database_standing_step::needs",
+          "44": "rtdb_cell_registers::records::database_standing::database_standing_step::takes",
+          "52": "rtdb_cell_registers::records::database_standing::database_standing_step::proves_loss",
+          "60": "rtdb_cell_registers::records::database_standing::database_standing_step::is_evidenced",
+          "72": "rtdb_cell_registers::records::database_standing::database_standing_step::next_revision",
+          "80": "rtdb_cell_registers::records::database_standing::database_standing_step::is_addressed",
+          "88": "rtdb_cell_registers::records::database_standing::database_standing_step::may_reserve",
+          "94": "rtdb_cell_registers::records::database_standing::database_standing_step::has_seat",
+          "103": "rtdb_cell_registers::records::database_standing::database_standing_step::is_parked_at",
+          "111": "rtdb_cell_registers::records::database_standing::database_standing_step::may_seat",
+          "127": "rtdb_cell_registers::records::database_standing::database_standing_step::writer_birth",
+          "147": "rtdb_cell_registers::records::database_standing::database_standing_step::replace_live",
+          "168": "rtdb_cell_registers::records::database_standing::database_standing_step::retention",
+          "190": "rtdb_cell_registers::records::database_standing::database_standing_step::complete_move",
+          "203": "rtdb_cell_registers::records::database_standing::database_standing_step::may_refuse_move",
+          "214": "rtdb_cell_registers::records::database_standing::database_standing_step::move_clear",
+          "222": "rtdb_cell_registers::records::database_standing::database_standing_step::same_seating_basis"
         },
         "rust/crates/cell-registers/src/records/domain_media/domain_media_w45_step.rs": {
           "40": "rtdb_cell_registers::records::domain_media::domain_media_w45_step::move_step"
@@ -2575,11 +2575,11 @@
           "10": "rtdb_cell_registers::records::founder_step::continues_history",
           "32": "rtdb_cell_registers::records::founder_step::successor_to_check",
           "41": "rtdb_cell_registers::records::founder_step::renewed_signature",
-          "77": "rtdb_cell_registers::records::founder_step::rotating",
-          "89": "rtdb_cell_registers::records::founder_step::went_back",
-          "121": "rtdb_cell_registers::records::founder_step::raise_action",
-          "133": "rtdb_cell_registers::records::founder_step::live_decision",
-          "157": "rtdb_cell_registers::records::founder_step::decided"
+          "76": "rtdb_cell_registers::records::founder_step::rotating",
+          "88": "rtdb_cell_registers::records::founder_step::went_back",
+          "120": "rtdb_cell_registers::records::founder_step::raise_action",
+          "132": "rtdb_cell_registers::records::founder_step::live_decision",
+          "155": "rtdb_cell_registers::records::founder_step::decided"
         },
         "rust/crates/cell-registers/src/records/history_window.rs": {
           "27": "rtdb_cell_registers::records::history_window::window_admitted",
@@ -2600,10 +2600,10 @@
           "122": "rtdb_cell_registers::records::key_page::KeyPage::into_place"
         },
         "rust/crates/cell-registers/src/records/last_restore_step.rs": {
-          "30": "rtdb_cell_registers::records::last_restore::last_restore_step::project",
-          "43": "rtdb_cell_registers::records::last_restore::last_restore_step::may_give_up",
-          "51": "rtdb_cell_registers::records::last_restore::last_restore_step::surviving_mark",
-          "67": "rtdb_cell_registers::records::last_restore::last_restore_step::give_up"
+          "29": "rtdb_cell_registers::records::last_restore::last_restore_step::project",
+          "42": "rtdb_cell_registers::records::last_restore::last_restore_step::may_give_up",
+          "50": "rtdb_cell_registers::records::last_restore::last_restore_step::surviving_mark",
+          "65": "rtdb_cell_registers::records::last_restore::last_restore_step::give_up"
         },
         "rust/crates/cell-registers/src/records/member_end_step.rs": {
           "32": "rtdb_cell_registers::records::member_end_step::ending"
@@ -2623,7 +2623,7 @@
           "129": "rtdb_cell_registers::records::move_claim::left_move"
         },
         "rust/crates/cell-registers/src/records/names/create_step.rs": {
-          "62": "rtdb_cell_registers::records::names::create_step::create_over"
+          "60": "rtdb_cell_registers::records::names::create_step::create_over"
         },
         "rust/crates/cell-registers/src/records/names/name_bind_run.rs": {
           "161": "rtdb_cell_registers::records::names::name_bind_run::begin",
@@ -2631,24 +2631,24 @@
           "216": "rtdb_cell_registers::records::names::name_bind_run::BindRun::step"
         },
         "rust/crates/cell-registers/src/records/names/names_step.rs": {
-          "82": "rtdb_cell_registers::records::names::names_step::next_generation_u64",
-          "95": "rtdb_cell_registers::records::names::names_step::bind_name_blocked",
-          "104": "rtdb_cell_registers::records::names::names_step::bind_conflict_taken",
-          "113": "rtdb_cell_registers::records::names::names_step::local_bound_replaceable",
-          "127": "rtdb_cell_registers::records::names::names_step::succession_bound_replaceable",
-          "140": "rtdb_cell_registers::records::names::names_step::unserved_database_ended",
-          "153": "rtdb_cell_registers::records::names::names_step::drop_target_unserved_admitted",
-          "166": "rtdb_cell_registers::records::names::names_step::claim_error_releases_reservation",
-          "183": "rtdb_cell_registers::records::names::names_step::succeed_name_action",
-          "202": "rtdb_cell_registers::records::names::names_step::named_move_action",
-          "234": "rtdb_cell_registers::records::names::names_step::directory_move_step",
-          "275": "rtdb_cell_registers::records::names::names_step::forget_route_name_action"
+          "76": "rtdb_cell_registers::records::names::names_step::next_generation_u64",
+          "89": "rtdb_cell_registers::records::names::names_step::bind_name_blocked",
+          "98": "rtdb_cell_registers::records::names::names_step::bind_conflict_taken",
+          "107": "rtdb_cell_registers::records::names::names_step::local_bound_replaceable",
+          "121": "rtdb_cell_registers::records::names::names_step::succession_bound_replaceable",
+          "134": "rtdb_cell_registers::records::names::names_step::unserved_database_ended",
+          "147": "rtdb_cell_registers::records::names::names_step::drop_target_unserved_admitted",
+          "160": "rtdb_cell_registers::records::names::names_step::claim_error_releases_reservation",
+          "177": "rtdb_cell_registers::records::names::names_step::succeed_name_action",
+          "196": "rtdb_cell_registers::records::names::names_step::named_move_action",
+          "228": "rtdb_cell_registers::records::names::names_step::directory_move_step",
+          "269": "rtdb_cell_registers::records::names::names_step::forget_route_name_action"
         },
         "rust/crates/cell-registers/src/records/pending_move_step.rs": {
-          "26": "rtdb_cell_registers::records::pending_move::pending_move_step::same_move_order",
-          "40": "rtdb_cell_registers::records::pending_move::pending_move_step::begin",
-          "49": "rtdb_cell_registers::records::pending_move::pending_move_step::takes_event",
-          "72": "rtdb_cell_registers::records::pending_move::pending_move_step::writer_admission"
+          "25": "rtdb_cell_registers::records::pending_move::pending_move_step::same_move_order",
+          "39": "rtdb_cell_registers::records::pending_move::pending_move_step::begin",
+          "48": "rtdb_cell_registers::records::pending_move::pending_move_step::takes_event",
+          "69": "rtdb_cell_registers::records::pending_move::pending_move_step::writer_admission"
         },
         "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs": {
           "56": "rtdb_cell_registers::records::principal_receipt_births::births_step::hex_digit",
@@ -2748,18 +2748,18 @@
           "20": "rtdb_cell_registers::records::records_w41_step::known_is_next"
         },
         "rust/crates/cell-registers/src/records/replace_step.rs": {
-          "66": "rtdb_cell_registers::records::replace_step::may_follow",
-          "93": "rtdb_cell_registers::records::replace_step::parking",
-          "122": "rtdb_cell_registers::records::replace_step::key_time",
-          "137": "rtdb_cell_registers::records::replace_step::before_end",
-          "147": "rtdb_cell_registers::records::replace_step::legacy_evidence",
-          "170": "rtdb_cell_registers::records::replace_step::inspect_key",
-          "183": "rtdb_cell_registers::records::replace_step::legacy_terminal"
+          "65": "rtdb_cell_registers::records::replace_step::may_follow",
+          "92": "rtdb_cell_registers::records::replace_step::parking",
+          "121": "rtdb_cell_registers::records::replace_step::key_time",
+          "136": "rtdb_cell_registers::records::replace_step::before_end",
+          "146": "rtdb_cell_registers::records::replace_step::legacy_evidence",
+          "168": "rtdb_cell_registers::records::replace_step::inspect_key",
+          "181": "rtdb_cell_registers::records::replace_step::legacy_terminal"
         },
         "rust/crates/cell-registers/src/records/retained_history_step.rs": {
-          "29": "rtdb_cell_registers::records::retained_history::retained_history_step::raise",
-          "62": "rtdb_cell_registers::records::retained_history::retained_history_step::release",
-          "87": "rtdb_cell_registers::records::retained_history::retained_history_step::stamp"
+          "28": "rtdb_cell_registers::records::retained_history::retained_history_step::raise",
+          "60": "rtdb_cell_registers::records::retained_history::retained_history_step::release",
+          "84": "rtdb_cell_registers::records::retained_history::retained_history_step::stamp"
         },
         "rust/crates/cell-registers/src/records/revocations_step.rs": {
           "52": "rtdb_cell_registers::records::terminal_principal_revocations::revocations_step::distinct_page",
@@ -2793,16 +2793,16 @@
           "40": "rtdb_cell_registers::records::routes::feed::feed_step::covered_mark"
         },
         "rust/crates/cell-registers/src/records/routes/phase_step.rs": {
-          "93": "rtdb_cell_registers::records::routes::phase_step::phase_after",
-          "116": "rtdb_cell_registers::records::routes::phase_step::counted",
-          "128": "rtdb_cell_registers::records::routes::phase_step::pool_takes",
-          "139": "rtdb_cell_registers::records::routes::phase_step::in_scope",
-          "150": "rtdb_cell_registers::records::routes::phase_step::confirms",
-          "159": "rtdb_cell_registers::records::routes::phase_step::page_position",
-          "222": "rtdb_cell_registers::records::routes::phase_step::cursor_expired",
-          "232": "rtdb_cell_registers::records::routes::phase_step::deliver",
-          "252": "rtdb_cell_registers::records::routes::phase_step::take_entry",
-          "288": "rtdb_cell_registers::records::routes::phase_step::resume"
+          "90": "rtdb_cell_registers::records::routes::phase_step::phase_after",
+          "113": "rtdb_cell_registers::records::routes::phase_step::counted",
+          "125": "rtdb_cell_registers::records::routes::phase_step::pool_takes",
+          "136": "rtdb_cell_registers::records::routes::phase_step::in_scope",
+          "147": "rtdb_cell_registers::records::routes::phase_step::confirms",
+          "156": "rtdb_cell_registers::records::routes::phase_step::page_position",
+          "217": "rtdb_cell_registers::records::routes::phase_step::cursor_expired",
+          "227": "rtdb_cell_registers::records::routes::phase_step::deliver",
+          "247": "rtdb_cell_registers::records::routes::phase_step::take_entry",
+          "282": "rtdb_cell_registers::records::routes::phase_step::resume"
         },
         "rust/crates/cell-registers/src/records/routes/routes_step.rs": {
           "35": "rtdb_cell_registers::records::routes::routes_step::import_reference_admitted",
@@ -2865,10 +2865,10 @@
           "50": "rtdb_cell_registers::standing::carried_step::carries"
         },
         "rust/crates/cell-registers/src/standing/lawful_step.rs": {
-          "76": "rtdb_cell_registers::standing::lawful_step::same",
-          "90": "rtdb_cell_registers::standing::lawful_step::retires",
-          "114": "rtdb_cell_registers::standing::lawful_step::may_follow",
-          "153": "rtdb_cell_registers::standing::lawful_step::annex_keeps"
+          "73": "rtdb_cell_registers::standing::lawful_step::same",
+          "87": "rtdb_cell_registers::standing::lawful_step::retires",
+          "111": "rtdb_cell_registers::standing::lawful_step::may_follow",
+          "150": "rtdb_cell_registers::standing::lawful_step::annex_keeps"
         },
         "rust/crates/cell-registers/src/standing/life_step.rs": {
           "13": "rtdb_cell_registers::standing::life_step::names_its_writer",
@@ -2894,26 +2894,26 @@
           "276": "rtdb_cell_registers::standing::next_step::proves_fence"
         },
         "rust/crates/cell-registers/src/standing/parked_step.rs": {
-          "124": "rtdb_cell_registers::standing::parked_step::latest",
-          "129": "rtdb_cell_registers::standing::parked_step::first_non_erase",
-          "140": "rtdb_cell_registers::standing::parked_step::erase_step",
-          "156": "rtdb_cell_registers::standing::parked_step::resume_step"
+          "120": "rtdb_cell_registers::standing::parked_step::latest",
+          "125": "rtdb_cell_registers::standing::parked_step::first_non_erase",
+          "136": "rtdb_cell_registers::standing::parked_step::erase_step",
+          "152": "rtdb_cell_registers::standing::parked_step::resume_step"
         },
         "rust/crates/cell-registers/src/standing/restore_step.rs": {
-          "215": "rtdb_cell_registers::standing::restore_step::AdmittedRestore::database",
-          "219": "rtdb_cell_registers::standing::restore_step::AdmittedRestore::ends_suspension",
-          "223": "rtdb_cell_registers::standing::restore_step::AdmittedRestore::covers_scope",
-          "233": "rtdb_cell_registers::standing::restore_step::AdmittedRestore::covers",
-          "243": "rtdb_cell_registers::standing::restore_step::same_bytes",
-          "266": "rtdb_cell_registers::standing::restore_step::same_time",
-          "275": "rtdb_cell_registers::standing::restore_step::same",
-          "287": "rtdb_cell_registers::standing::restore_step::lifts",
-          "299": "rtdb_cell_registers::standing::restore_step::undoes",
-          "309": "rtdb_cell_registers::standing::restore_step::refused_for_good",
-          "323": "rtdb_cell_registers::standing::restore_step::relies",
-          "346": "rtdb_cell_registers::standing::restore_step::admit_restore",
-          "378": "rtdb_cell_registers::standing::restore_step::admit_resume",
-          "395": "rtdb_cell_registers::standing::restore_step::resume_answers"
+          "205": "rtdb_cell_registers::standing::restore_step::AdmittedRestore::database",
+          "209": "rtdb_cell_registers::standing::restore_step::AdmittedRestore::ends_suspension",
+          "213": "rtdb_cell_registers::standing::restore_step::AdmittedRestore::covers_scope",
+          "223": "rtdb_cell_registers::standing::restore_step::AdmittedRestore::covers",
+          "233": "rtdb_cell_registers::standing::restore_step::same_bytes",
+          "256": "rtdb_cell_registers::standing::restore_step::same_time",
+          "265": "rtdb_cell_registers::standing::restore_step::same",
+          "277": "rtdb_cell_registers::standing::restore_step::lifts",
+          "289": "rtdb_cell_registers::standing::restore_step::undoes",
+          "299": "rtdb_cell_registers::standing::restore_step::refused_for_good",
+          "313": "rtdb_cell_registers::standing::restore_step::relies",
+          "336": "rtdb_cell_registers::standing::restore_step::admit_restore",
+          "368": "rtdb_cell_registers::standing::restore_step::admit_resume",
+          "385": "rtdb_cell_registers::standing::restore_step::resume_answers"
         },
         "rust/crates/cell-registers/src/standing/standing_step.rs": {
           "33": "rtdb_cell_registers::standing::standing_step::receipt_key_clamped_millis",

@@ -324,7 +324,7 @@ pub struct Committed {
 
 /// The digest of the exact sections a decision emitted, set once they are encoded. `None` binds it to no entry.
 #[derive(Clone, Default)]
-pub struct Binding(Arc<std::sync::OnceLock<Option<[u8; 32]>>>);
+struct Binding(Arc<std::sync::OnceLock<Option<[u8; 32]>>>);
 
 impl Binding {
     fn of(digest: Option<[u8; 32]>) -> Self {
