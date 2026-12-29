@@ -63,17 +63,20 @@ proof fn a_resume_rests_on_one_head(version: u64, other: u64, expected: u64, col
 {
 }
 
-/// A page that has room and allowance left always asks for a row, so it makes progress.
-proof fn an_open_page_asks_for_a_row(limit: int, held: int, strict: bool, left: int)
-    requires 0 <= held < limit, 0 < left,
-    ensures answer_step::batch(limit, held, strict, left) >= 1,
+/// With work left, even a full page asks for its lookahead row.
+proof fn an_open_page_asks_for_a_row(limit: int, held: int, left: int)
+    requires 0 <= held <= limit, 0 < left,
+    ensures answer_step::batch(limit, held, left) >= 1,
 {
 }
 
-/// A strict page never reads past its end.
-proof fn a_strict_page_stops_at_its_end(limit: int, held: int, left: int)
-    requires 0 <= held <= limit,
-    ensures held + answer_step::batch(limit, held, true, left) <= limit,
+/// Lookahead costs work and never extends past the first extra row.
+proof fn a_page_budgets_one_lookahead(limit: int, held: int, left: int)
+    requires 0 <= held <= limit, 0 <= left,
+    ensures
+        held + answer_step::batch(limit, held, left) <= limit + 1,
+        answer_step::batch(limit, held, left) <= left,
+        answer_step::batch(limit, held, left) <= 32,
 {
 }
 

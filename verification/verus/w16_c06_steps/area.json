@@ -9,6 +9,8 @@
     "rust/crates/cell/src/lifecycle/seats/restore.rs",
     "rust/crates/query/src/sections/read/spatial_filter.rs",
     "rust/crates/query/src/sections/read/answers.rs",
+    "rust/crates/query/src/sections/read/expiry_rows.rs",
+    "rust/crates/query/src/sections/read/primary.rs",
     "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
@@ -84,6 +86,8 @@
     "proof::answer_step::capture_step": "rust/crates/query/src/sections/read/answer_step.rs",
     "proof::answer_step::admits_spatial_row": "rust/crates/query/src/sections/read/answer_step.rs",
     "proof::answer_step::batch_rows": "rust/crates/query/src/sections/read/answer_step.rs",
+    "proof::answer_step::needs_logical_id": "rust/crates/query/src/sections/read/answer_step.rs",
+    "proof::answer_step::logical_id_cell": "rust/crates/query/src/sections/read/answer_step.rs",
     "proof::answer_step::selector_fits": "rust/crates/query/src/sections/read/answer_step.rs",
     "proof::answer_step::column_admits": "rust/crates/query/src/sections/read/answer_step.rs",
     "proof::answer_step::is_narrowed": "rust/crates/query/src/sections/read/answer_step.rs",
@@ -105,7 +109,7 @@
     "proof::laws::an_unanswered_lease_may_stand": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::a_resume_rests_on_one_head": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::an_open_page_asks_for_a_row": "verification/verus/w16_c06_steps/laws.rs",
-    "proof::laws::a_strict_page_stops_at_its_end": "verification/verus/w16_c06_steps/laws.rs",
+    "proof::laws::a_page_budgets_one_lookahead": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::a_first_window_is_kept": "verification/verus/w16_c06_steps/laws.rs",
     "proof::answer_step::registry_matches": "rust/crates/query/src/sections/read/answer_step.rs",
     "proof::page_policy::output_limit": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -126,6 +130,31 @@
     "proof::restore_step::recheck": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs"
   },
   "controls": {
+    "skip_prefix_id_decoding": {
+      "defect": "A prefix predicate sees the storage prefix instead of the logical ID.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "find": "    compare_id || in_id || prefix_id\n", "replace": "    compare_id || in_id\n"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "function": "needs_logical_id", "category": "postcondition not satisfied"}]
+    },
+    "missing_id_suffix_is_null": {
+      "defect": "A malformed non-null key silently becomes a null cell.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "find": "(false, None) => Err(()),", "replace": "(false, None) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "function": "logical_id_cell", "category": "postcondition not satisfied"}]
+    },
+    "skip_full_page_lookahead": {
+      "defect": "The caller counts the lookahead row as already held.",
+      "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "answer_step::batch(limit, held, left) >= 1", "replace": "answer_step::batch(limit, held + 1, left) >= 1"}],
+      "expect": [{"file": "verification/verus/w16_c06_steps/laws.rs", "function": "an_open_page_asks_for_a_row", "category": "postcondition not satisfied"}]
+    },
+    "reserve_lookahead_twice": {
+      "defect": "The caller extends the limit before asking a batch that already includes lookahead.",
+      "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "held + answer_step::batch(limit, held, left)", "replace": "held + answer_step::batch(limit + 1, held, left)"}],
+      "expect": [{"file": "verification/verus/w16_c06_steps/laws.rs", "function": "a_page_budgets_one_lookahead", "category": "postcondition not satisfied"}]
+    },
+    "free_lookahead": {
+      "defect": "A scan with exhausted work still reads a lookahead row.",
+      "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "answer_step::batch(limit, held, left) <= left", "replace": "answer_step::batch(limit, held, left + 1) <= left"}],
+      "expect": [{"file": "verification/verus/w16_c06_steps/laws.rs", "function": "a_page_budgets_one_lookahead", "category": "postcondition not satisfied"}]
+    },
     "w16_c06_steps_scan_costs": {
       "defect": "A restricted scan discloses rejected alternatives for a table that permits costing.",
       "mutate": [
