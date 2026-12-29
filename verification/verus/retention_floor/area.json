@@ -53,6 +53,101 @@
     "proof::floor_step::readable_position": "rust/crates/writer-retention/src/retention/floor_step.rs"
   },
   "controls": {
+    "ignore_lane_time": {
+      "defect": "Consult the process pin twice and lose an older lane reader.",
+      "mutate": [{"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "if let Some(at) = lane {", "replace": "if let Some(at) = pin {"}],
+      "expect": [{"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "function": "held_time", "category": "postcondition not satisfied"}]
+    },
+    "retired_fence_still_holds": {
+      "defect": "Keep a suspension fence after the time floor has retired it.",
+      "mutate": [{"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "if unraised && !retired { Some(fence) }", "replace": "if unraised { Some(fence) }"}],
+      "expect": [{"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "function": "fenced_lane", "category": "postcondition not satisfied"}]
+    },
+    "birth_at_decision_released": {
+      "defect": "Release a child's birth cut when the parent has decided exactly through that cut.",
+      "mutate": [{"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "Some(decided) => decided <= at,", "replace": "Some(decided) => decided < at,"}],
+      "expect": [{"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "function": "lowest_lane", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "unknown_decision_releases_birth": {
+      "defect": "Skip a child's birth hold when the head has no decision evidence.",
+      "mutate": [{"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "Some(decided) => decided <= at,\n            None => true,", "replace": "Some(decided) => decided <= at,\n            None => false,"}],
+      "expect": [{"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "function": "lowest_lane", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "minimum_must_precede_reader": {
+      "defect": "Exclude a floor equal to the readable version even when no hold is lower.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "lowest(readable, holds, n) <= readable,", "replace": "lowest(readable, holds, n) < readable,"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "the_lowest_is_below_each", "category": "postcondition not satisfied"}]
+    },
+    "birth_requires_predecessor": {
+      "defect": "Demand an earlier version even when the standing birth itself is the lowest hold.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "lane(after, decided, births, n)->0 <= births[j]", "replace": "lane(after, decided, births, n)->0 < births[j]"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_standing_birth_is_held", "category": "postcondition not satisfied"}]
+    },
+    "expired_births_erase_prior_lane": {
+      "defect": "Discard an independent hold when no child still needs its birth cut.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "ensures lane(after, decided, births, n) == after,", "replace": "ensures lane(after, decided, births, n) is None,"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_later_decision_ends_every_birth_hold", "category": "postcondition not satisfied"}]
+    },
+    "lane_must_drop": {
+      "defect": "Require every scan to lower an existing lane even when it already holds the earliest version.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "lane(after, decided, births, n)->0 <= after->0", "replace": "lane(after, decided, births, n)->0 < after->0"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "the_lane_only_falls", "category": "postcondition not satisfied"}]
+    },
+    "equality_counts_as_passing_a_hold": {
+      "defect": "Require an owner raise even when the floor merely reaches a hold.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "kept(readable, holds, raised) > holds[j]", "replace": "kept(readable, holds, raised) >= holds[j]"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "only_a_raise_passes_a_hold", "category": "postcondition not satisfied"}]
+    },
+    "split_ignores_owner_raise": {
+      "defect": "Promise the closing cut survives even when the owner raises the floor to the readable version.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "kept(readable, holds, None) <= births[j]", "replace": "kept(readable, holds, Some(readable)) <= births[j]"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "the_closing_cut_of_a_split_stays", "category": "postcondition not satisfied"}]
+    },
+    "suspension_forgets_lane": {
+      "defect": "Compute the suspended floor with an empty set of holds.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "kept(readable, holds, raised) <= fence", "replace": "kept(readable, Seq::<u64>::empty(), raised) <= fence"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "the_fence_of_a_suspension_stays", "category": "postcondition not satisfied"}]
+    },
+    "merge_omits_window_reader": {
+      "defect": "Pass only the fence to the lane merge and omit the first window reader.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "window_lane(cursor, Some(version))", "replace": "window_lane(cursor, None)"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_merged_lane_keeps_the_fence_and_the_window", "category": "assertion failed"}]
+    },
+    "equal_raise_ends_fence": {
+      "defect": "Treat a raise to the fence as a raise past it.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "requires raised > fence,", "replace": "requires raised >= fence,"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "an_ordered_raise_ends_the_hold_of_a_fence", "category": "postcondition not satisfied"}]
+    },
+    "omit_raise_from_floor": {
+      "defect": "Compute the owner's guaranteed minimum using only reader holds.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "kept(readable, holds, Some(raised)) >= raised", "replace": "kept(readable, holds, None) >= raised"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_raise_stands", "category": "postcondition not satisfied"}]
+    },
+    "window_forgets_first_reader": {
+      "defect": "Advance directly to the opening without preserving the state read just after it.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "risen(floor, opening, Some(times[first])) <= times[at]", "replace": "risen(floor, opening, None) <= times[at]"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "every_state_of_the_window_can_be_read", "category": "postcondition not satisfied"}]
+    },
+    "deletion_keeps_oldest_commit": {
+      "defect": "Use the oldest commit instead of the commit standing at the opening when expiring deleted history.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "times[deletion] <= risen(floor, opening, Some(times[first]))", "replace": "times[deletion] <= risen(floor, opening, Some(times[0]))"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "what_a_deletion_ended_goes_with_the_window", "category": "postcondition not satisfied"}]
+    },
+    "leap_records_new_commit": {
+      "defect": "Record the leap itself as the state that stood before it.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "risen(floor, (leap - window) as i64, Some(before))", "replace": "risen(floor, (leap - window) as i64, Some(leap))"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_leap_keeps_the_state_before_it", "category": "postcondition not satisfied"}]
+    },
+    "leap_keeps_predecessor_forever": {
+      "defect": "Keep the predecessor after a full window has elapsed since the leap.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "risen(floor, (later - window) as i64, Some(leap))", "replace": "risen(floor, (later - window) as i64, Some(before))"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_leap_is_forgotten_a_window_later", "category": "postcondition not satisfied"}]
+    },
+    "window_resets_previous_floor": {
+      "defect": "Start the next window from the minimum timestamp and allow the floor to retreat.",
+      "mutate": [{"file": "verification/verus/retention_floor/laws.rs", "find": "floor <= risen(floor, opening, recorded)", "replace": "floor <= risen(i64::MIN, opening, recorded)"}],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_standing_commit_lowers_no_floor", "category": "postcondition not satisfied"}]
+    },
     "an_undated_suspension_is_retired": {
       "defect": "Releases the fence when its recording time is absent.",
       "mutate": [
