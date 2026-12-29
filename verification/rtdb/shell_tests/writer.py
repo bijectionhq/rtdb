@@ -137,8 +137,9 @@ class WriterShellTests(ShellCase):
     def test_parked_projection_uses_the_movement_fence_and_checked_deadlines(self):
         floor = "the parked floor respects the move and suspension fences on its checked cold head"
         for law, original, mutant in (
-            (floor, "step::floor(moving, witnessed)", "step::floor(false, witnessed)"),
-            (floor, "log.suspension_fence(head).await.map_err(log_error)?", "None"),
+            (floor, "Some((suspended_at, moving.is_some()))", "Some((suspended_at, false))"),
+            (floor, "Some((suspended_at, moving.is_some()))", "Some((None, moving.is_some()))"),
+            (floor, "Phase::Ended(_) => None,", "Phase::Ended(_) => Some((None, false)),"),
             (floor, "snapshot.held_lane(through, window)", "snapshot.held_lane(Timestamp::MIN, window)"),
         ):
             self.check_rejected_replacements("floor-raise", law, original, (mutant,))
