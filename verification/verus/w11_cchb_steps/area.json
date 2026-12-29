@@ -6,7 +6,7 @@
     "rust/crates/budget/src/memory/transfer.rs",
     "rust/crates/cell/src/residency.rs",
     "rust/crates/cell/src/lifecycle/seats.rs",
-    "rust/crates/host/src/config/mod.rs",
+    "rust/crates/host-config/src/config/mod.rs",
     "rust/crates/telemetry/src/settings.rs",
     "rust/crates/cell-registers/src/standing/mod.rs",
     "rust/crates/cell/src/lifecycle/acts/terminal.rs",
@@ -62,20 +62,20 @@
     "proof::seats_step::hygiene_releases_seat": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::erase_only_grant_has_scope": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::writer_wrote_nothing_status": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-    "proof::config_step::positive_i64": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::default_compaction_threads_for": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::analytical_endpoint_text_valid": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::analytical_endpoint_parts_valid": "rust/crates/host/src/config/config_step.rs",
+    "proof::config_step::positive_i64": "rust/crates/host-config/src/config/config_step.rs",
+    "proof::config_step::default_compaction_threads_for": "rust/crates/host-config/src/config/config_step.rs",
+    "proof::config_step::analytical_endpoint_text_valid": "rust/crates/host-config/src/config/config_step.rs",
+    "proof::config_step::analytical_endpoint_parts_valid": "rust/crates/host-config/src/config/config_step.rs",
     "proof::settings_step::otlp_uri_valid": "rust/crates/telemetry/src/settings_step.rs",
     "proof::settings_step::otlp_interval_nanos_valid": "rust/crates/telemetry/src/settings_step.rs",
-    "proof::config_step::duration_is_positive": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::ca_bundle_size_valid": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::statement_timeout_kept": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::duration_components_present": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::duration_fraction_scale": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::flight_sql_presence": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::non_negative_duration_nanos_parts": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::ratio_bounds_valid": "rust/crates/host/src/config/config_step.rs",
+    "proof::config_step::duration_is_positive": "rust/crates/host-config/src/config/config_step.rs",
+    "proof::config_step::ca_bundle_size_valid": "rust/crates/host-config/src/config/config_step.rs",
+    "proof::config_step::statement_timeout_kept": "rust/crates/host-config/src/config/config_step.rs",
+    "proof::config_step::duration_components_present": "rust/crates/host-config/src/config/config_step.rs",
+    "proof::config_step::duration_fraction_scale": "rust/crates/host-config/src/config/config_step.rs",
+    "proof::config_step::flight_sql_presence": "rust/crates/host-config/src/config/config_step.rs",
+    "proof::config_step::non_negative_duration_nanos_parts": "rust/crates/host-config/src/config/config_step.rs",
+    "proof::config_step::ratio_bounds_valid": "rust/crates/host-config/src/config/config_step.rs",
     "proof::standing_step::receipt_key_clamped_millis": "rust/crates/cell-registers/src/standing/standing_step.rs",
     "proof::standing_step::live_standing_place_valid": "rust/crates/cell-registers/src/standing/standing_step.rs",
     "proof::standing_step::completed_resume_belongs_to_head": "rust/crates/cell-registers/src/standing/standing_step.rs",
@@ -854,14 +854,14 @@
       "defect": "Allows zero in positive_i64.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "    if value > 0 {\n        Some(value as u64)",
           "replace": "    if value >= 0 {\n        Some(value as u64)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "positive_i64",
           "category": "postcondition not satisfied"
         }
@@ -871,14 +871,14 @@
       "defect": "Allows 0 default compaction threads when parallelism < 2.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "    if half >= 1 {\n        half\n    } else {\n        1\n    }",
           "replace": "    if half >= 1 {\n        half\n    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "default_compaction_threads_for",
           "category": "postcondition not satisfied"
         }
@@ -888,14 +888,14 @@
       "defect": "Admits endpoint URI with surrounding whitespace.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "    !is_empty && trimmed_eq\n}",
           "replace": "    !is_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "analytical_endpoint_text_valid",
           "category": "postcondition not satisfied"
         }
@@ -905,14 +905,14 @@
       "defect": "Admits endpoint URI carrying query parameters.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "    scheme_ok && has_host && username_empty && !has_password && !has_query && !has_fragment\n}",
           "replace": "    scheme_ok && has_host && username_empty && !has_password && !has_fragment\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "analytical_endpoint_parts_valid",
           "category": "postcondition not satisfied"
         }
@@ -956,14 +956,14 @@
       "defect": "Rejects sub-second positive durations.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "    secs > 0 || subsec_nanos > 0\n}",
           "replace": "    secs > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "duration_is_positive",
           "category": "postcondition not satisfied"
         }
@@ -973,14 +973,14 @@
       "defect": "Admits CA bundle exceeding 64 KiB.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "    len <= MAX_CA_CERT_BYTES\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "ca_bundle_size_valid",
           "category": "postcondition not satisfied"
         }
@@ -990,14 +990,14 @@
       "defect": "Keeps zero statementTimeout instead of disabling it.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "fn statement_timeout_kept(is_zero: bool) -> bool {\n    !is_zero\n}",
           "replace": "fn statement_timeout_kept(is_zero: bool) -> bool {\n    let _ = is_zero;\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "statement_timeout_kept",
           "category": "postcondition not satisfied"
         }
@@ -1007,14 +1007,14 @@
       "defect": "Admits ISO-8601 duration with trailing T and no time fields.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "    let time_ok = !has_t || has_hours || has_mins || has_secs;\n    any && time_ok",
           "replace": "    let _time_ok = !has_t || has_hours || has_mins || has_secs;\n    any"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "duration_components_present",
           "category": "postcondition not satisfied"
         }
@@ -1024,14 +1024,14 @@
       "defect": "Returns 10_000_000 instead of 100_000_000 for 1 fractional digit.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "        1 => Some(100_000_000),",
           "replace": "        1 => Some(10_000_000),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "duration_fraction_scale",
           "category": "postcondition not satisfied"
         }
@@ -1041,14 +1041,14 @@
       "defect": "Treats flightSql: null as DefaultSettings instead of Unmounted.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "    } else if is_null {\n        FlightSqlKind::Unmounted",
           "replace": "    } else if is_null {\n        FlightSqlKind::DefaultSettings"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "flight_sql_presence",
           "category": "postcondition not satisfied"
         }
@@ -1058,14 +1058,14 @@
       "defect": "Zeros sub-second fractional nanoseconds when splitting.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "    Some((secs as u64, frac as u32))",
           "replace": "    Some((secs as u64, 0u32))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "non_negative_duration_nanos_parts",
           "category": "postcondition not satisfied"
         }
@@ -1075,14 +1075,14 @@
       "defect": "Admits cache ratio greater than 1.0.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "find": "    is_gt_zero && is_le_one\n}",
           "replace": "    is_gt_zero\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
           "function": "ratio_bounds_valid",
           "category": "postcondition not satisfied"
         }

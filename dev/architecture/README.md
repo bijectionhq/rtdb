@@ -637,6 +637,7 @@ The host supplies the peer probe implementation from `rtdb-cell` to custody.
 The cell keeps the requests, answers and ports.
 The custody adapters own keeper release passes, key rotation and the secondary bucket probe.
 `rtdb-host` owns the read-only reclaim of a follower and the readers of persisted history over the logs of a pool.
+`rtdb-cell-records::routing` carries ingress topology and connection limits so launchers can describe the edge without its listener implementation.
 `rtdb-cell-ingress` owns the TLS front, the SNI splice and per-worker upstream connections.
 It takes the `CellRouter` and `IngressDialer` ports from `rtdb-cell-records` to select and authenticate a candidate before opening a channel.
 `rtdb-cell-registers::standing` owns the head annex's seal-gating state machine, including its events, refusals and codec.
@@ -783,7 +784,7 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
 
 ## 14. Assembly
 
-**Crates.** `rtdb-deploy-config`, `rtdb-deploy`, `rtdb-engine`, `rtdb-engine-memory`, `rtdb-ffi-core`, `rtdb-host`, `rtdb-iam`.
+**Crates.** `rtdb-deploy-config`, `rtdb-deploy`, `rtdb-engine`, `rtdb-engine-memory`, `rtdb-ffi-core`, `rtdb-host`, `rtdb-host-config`, `rtdb-iam`.
 
 **Owns.** The libraries that select concrete implementations and assemble a process from them.
 
@@ -791,7 +792,7 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
   It depends on value and Serde only.
 - `rtdb-deploy` binds the document to runtime types, resolves secrets and validates the sealed `Deployment::{Cloud, Local}`.
   It opens S3 and filesystem storage providers over the process's bound AWS composition (`providers::Bound`).
-  `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
+  `rtdb-deploy` uses the filesystem provider's `AppleSync` setting in process configuration.
   `rtdb_deploy::operator` owns what an operator does to a cell: the calls to Control, the statements that go into the registers, and the look at one head.
   The host assembles memory media, and a node presents its own identity on client listeners.
 - `rtdb-iam` renders the IAM statements (`rtdb iam-policy`): those of the registers buckets from the register-family grant classes, those of RTDB's key homes from the key directories and pool key purposes of `rtdb-domain`, those of the recovery witness from `rtdb-dr-recovery` witness keys and storage acts, and those of Logkeeper's media from its `client_rights`, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each pool, `aws/terraform/rtdb-pool` (control-plane record, "Deployment roots").
@@ -802,10 +803,15 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
 - `rtdb-engine-memory` opens one database over that node, the local log of `logkeeper-local` in memory and memory objects, with its writer and its erasure and due work, for a process that has no cell.
   Only the SQL embedding and tests link it.
 - `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the node settings of a test cell over its own memory media.
-- `rtdb-host` decodes a process's engine settings, connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
+- `rtdb-host-config` owns the process specification, provider handles, key-home media and engine settings.
+  The launcher supplies the same membership parser to node and control policy through `RoleParser`.
+  The host enables `role-sql` for the SQL implementation and forwards its server and Flight SQL features.
+  Node and query options live in `rtdb-budget::options` so decoding needs no session.
+- `rtdb-host` connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
   The host reads per-opener replay counters from `rtdb-tx-contract`.
   Its direct dependency on `rtdb-tx` is restricted to tests.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
+  The host takes a direct dependency on `rtdb-crypto` for servers, memory media, deterministic fast crypto and tests.
   Memory media sit behind `rtdb-host`'s `memory` feature, which only tests enable.
   Their logs run over the in-process keepers of `logkeeper-testkit`, which the host takes only behind that feature.
   `rtdb-cell` runs its own tests over the same keepers behind `test-support`.
@@ -818,7 +824,7 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
 
-**Allowed dependencies.** Every lower band, including Provider leaves, plus `rtdb-deploy -> rtdb-deploy-config`, `rtdb-deploy -> rtdb-host`, `rtdb-deploy -> rtdb-iam` for a test, `rtdb-host -> rtdb-engine` and `rtdb-engine-memory -> rtdb-engine`.
+**Allowed dependencies.** Every lower band, including Provider leaves, plus `rtdb-deploy -> rtdb-deploy-config`, `rtdb-deploy -> rtdb-host-config`, `rtdb-host -> rtdb-host-config`, `rtdb-deploy -> rtdb-iam` for a test, `rtdb-host -> rtdb-engine` and `rtdb-engine-memory -> rtdb-engine`.
 
 ## 15. Artifacts
 
@@ -850,7 +856,7 @@ Tests of `rtdb-acceptance` and `rtdb-sim` may drive other artifacts except the C
 **Allowed dependencies.** Every band below Assembly, plus these named edges.
 
 - The bench workspace’s `rtdb-filesystem-observer` uses `rtdb-deploy-config` to read the locations of local media.
-- `rtdb-cli` and `rtdb-deploy` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
+- `rtdb-cli` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
 - The library of `rtdb-testkit` takes only `rtdb-auth`, `rtdb-cell-registers`, `rtdb-client`, `rtdb-effects`, `rtdb-host`, `rtdb-log` and `rtdb-net` in this workspace.
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-read`, `rtdb-schema`, `rtdb-storage-encoding` and `rtdb-value`, and Logkeeper's simulated disk.
 - `rtdb-cli` takes only `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
@@ -887,6 +893,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-served` | `rtdb-effects` | The clock library owns suspend-aware lease timing. |
 | `rtdb-trust` | `rtdb-effects` | Certificate expiry uses the shared clock bound. |
 | `rtdb-unit-store` | `rtdb-index` | The decoded cache stores section runs and outlines without linking projection or routing. |
+| `rtdb-deploy` | `rtdb-host` | Deployment builds process specifications and providers without linking host execution. |
 | `rtdb-deploy` | `rtdb-adapter-services` | Deployment dials Control through the operator client without linking server dispatch. |
 | `rtdb-maintenance` | `rtdb-tx` | Maintenance derives typed sections through tx-derive without linking transaction admission or the query engine. |
 | `rtdb-adapter-feeds` | `rtdb-plan` | Feed readers disclose typed plan receipts without linking the relational planner. |

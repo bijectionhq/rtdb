@@ -12,7 +12,7 @@ mod values_step;
 mod columnar_step;
 #[path = "../../../rust/crates/cell/src/control/partner_node_step.rs"]
 mod partner_node_step;
-#[path = "../../../rust/crates/host/src/config/domain_step.rs"]
+#[path = "../../../rust/crates/host-config/src/config/domain_step.rs"]
 mod domain_step;
 
 mod laws;

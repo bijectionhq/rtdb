@@ -3,17 +3,20 @@
 pub(super) mod node_step;
 
 use std::net::{IpAddr, SocketAddr};
+#[cfg(feature = "flight-sql")]
 use std::time::Duration;
 
 use rtdb_auth::AuthConfig;
-use rtdb_session::node_runtime::NodeOptions;
+use rtdb_budget::options::NodeOptions;
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_wire::analytical::AnalyticalSettings;
-use super::{FlightSettings, NodeConfiguration, invalid, setting_step::{self, ShareFault}, validate_analytical_endpoint_uri};
+use super::{NodeConfiguration, invalid, setting_step::{self, ShareFault}};
+#[cfg(feature = "flight-sql")]
+use super::{FlightSettings, validate_analytical_endpoint_uri};
 
 impl NodeConfiguration {
-    pub(crate) fn validate_client_auth(&self) -> Result<()> {
+    pub fn validate_client_auth(&self) -> Result<()> {
         let (pgwire, grpc) = (self.pgwire.as_ref(), self.grpc.as_ref());
         if matches!(self.auth, AuthConfig::Disabled) && (pgwire.is_some() || grpc.is_some()) {
             return Err(invalid("Client services require explicit authn configuration"));
@@ -21,7 +24,7 @@ impl NodeConfiguration {
         Ok(())
     }
 
-    pub(crate) fn require_bound_local_root_loopback(&self, address: Option<SocketAddr>) -> Result<()> {
+    pub fn require_bound_local_root_loopback(&self, address: Option<SocketAddr>) -> Result<()> {
         self.require_local_root_loopback(address.map(|address| address.ip()))
     }
 
@@ -66,7 +69,7 @@ impl NodeConfiguration {
     }
 
     /// Validates analytical reader mode, memory budget, parallel slices, endpoint URIs, and Flight SQL compatibility.
-    pub(crate) fn validate_analytical(&self) -> Result<()> {
+    pub fn validate_analytical(&self) -> Result<()> {
         let flight = self.grpc.as_ref().and_then(|grpc| grpc.flight_sql.as_ref()).is_some();
         if !node_step::flight_available(self.analytical.is_stateless_reader(), flight) {
             return Err(invalid("analytical.mode 'stateless_reader' requires Flight SQL to be enabled"));
@@ -74,12 +77,12 @@ impl NodeConfiguration {
         Ok(())
     }
 
-    pub(crate) fn is_stateless_analytical_reader(&self) -> bool {
+    pub fn is_stateless_analytical_reader(&self) -> bool {
         self.analytical.is_stateless_reader()
     }
 
     /// Sealed serving role (`ReadWrite` or `StatelessAnalytical`) selected by host configuration.
-    pub(crate) fn serving_role(&self) -> rtdb_database::serving::ServingRole {
+    pub fn serving_role(&self) -> rtdb_database::serving::ServingRole {
         match self.analytical {
             AnalyticalSettings::ReadWrite { .. } => rtdb_database::serving::ServingRole::ReadWrite,
             AnalyticalSettings::StatelessReader { .. } => rtdb_database::serving::ServingRole::StatelessAnalytical,
@@ -87,7 +90,7 @@ impl NodeConfiguration {
     }
 
     /// Effective isolated analytical memory budget for a `StatelessReader` node (`None` in `ReadWrite` mode).
-    pub(crate) fn analytical_memory_bytes(&self, execution_memory_bytes: usize) -> Result<Option<usize>> {
+    pub fn analytical_memory_bytes(&self, execution_memory_bytes: usize) -> Result<Option<usize>> {
         match self.analytical {
             AnalyticalSettings::ReadWrite { .. } => Ok(None),
             AnalyticalSettings::StatelessReader { analytical_memory_bytes: explicit } => {
@@ -105,7 +108,7 @@ impl NodeConfiguration {
         }
     }
 
-    #[cfg(feature = "servers")]
+    #[cfg(feature = "flight-sql")]
     fn reader_endpoints(&self, dynamic: &[String]) -> Result<Vec<String>> {
         let mut endpoints = Vec::new();
         for uri in dynamic {
@@ -123,7 +126,7 @@ impl NodeConfiguration {
 
     /// Builds the validated `FlightTransport` carrying `AnalyticalSettings`, live + static analytical endpoints, and slice count.
     #[cfg(feature = "flight-sql")]
-    pub(crate) fn flight_transport(
+    pub fn flight_transport(
         &self,
         flight_settings: &FlightSettings,
         page_token_ttl: Duration,
@@ -152,7 +155,7 @@ impl NodeConfiguration {
 
 /// Refuses an execution budget below the largest page schema that a database admits. Every node may have to lay out a table
 /// that another node admitted, so one with less memory would start and later fail to flush or read it.
-pub(crate) fn require_page_schema(execution_memory_bytes: usize) -> Result<()> {
+pub fn require_page_schema(execution_memory_bytes: usize) -> Result<()> {
     use rtdb_format::batch::MAX_LAYOUT_BYTES;
     if !node_step::admits_page(execution_memory_bytes, MAX_LAYOUT_BYTES) {
         return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, format!(
@@ -165,7 +168,7 @@ pub(crate) fn require_page_schema(execution_memory_bytes: usize) -> Result<()> {
 
 /// The bytes that are missing to a node of `allocation_limit_bytes` for the largest reads of one erase. An erase is refused at the
 /// same sizes on every node, so a smaller node starts, and it goes beyond its limit for such an erase.
-pub(crate) fn erase_reserve_shortage(allocation_limit_bytes: usize) -> Option<usize> {
+pub fn erase_reserve_shortage(allocation_limit_bytes: usize) -> Option<usize> {
     use rtdb_budget::memory::{ERASE_PAGE_BYTES, ERASE_READ_BYTES};
     setting_step::missing_bytes(ERASE_READ_BYTES + ERASE_PAGE_BYTES, allocation_limit_bytes)
 }

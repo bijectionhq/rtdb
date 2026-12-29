@@ -15,6 +15,8 @@ default = []
 # Client-facing HTTP/gRPC server and adapter routes (`rtdb-adapter-services`, `rtdb-grpc`).
 # Disabled by lean simulation harnesses (`rtdb-sim`) that drive nodes directly through `rtdb-session`.
 servers = [
+    "dep:rtdb-crypto",
+    "rtdb-host-config/servers",
     "dep:rtdb-adapter-server",
     "dep:rtdb-adapter-services",
     "dep:rtdb-adapter-api",
@@ -26,7 +28,7 @@ servers = [
     "dep:http-body-util",
 ]
 # Optional protocol fronts mounted beside the gRPC adapter server.
-flight-sql = ["servers", "dep:rtdb-flight-sql"]
+flight-sql = ["servers", "rtdb-host-config/flight-sql", "dep:rtdb-flight-sql"]
 pgwire = ["servers", "dep:rtdb-pgwire", "rtdb-pgwire/oidc"]
 native-api = ["servers", "dep:rtdb-native-api"]
 # Deterministic sweeps only. Requires the active test-support simulation guard.
@@ -34,10 +36,10 @@ dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "rtdb-buggify/buggify"]
 cloudwatch = ["rtdb-telemetry/cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
 # With `sim` it also adds the interruptions of a seated writer (`handle::physical`).
-test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:chrono", "dep:rcgen", "dep:rtdb-submit", "dep:tempfile"]
+test-support = ["memory", "rtdb-host-config/test-support", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:chrono", "dep:rcgen", "dep:rtdb-submit", "dep:tempfile"]
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell over the keepers of the Logkeeper testkit. Only tests
 # enable it.
-memory = ["dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-testkit", "dep:rtdb-pool-feed"]
+memory = ["dep:rtdb-crypto", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-testkit", "dep:rtdb-pool-feed"]
 # `MemoryMedia::simulated`: a cell of a deterministic simulation. No production build enables it.
 sim = ["memory", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-read-tiers/sim"]
 # The host and cluster simulations share the same fault decorators and history oracle.
@@ -60,7 +62,7 @@ verus = [
     "rtdb-cell-registers/verus",
     "rtdb-cell/verus",
     "rtdb-columnar/verus",
-    "rtdb-crypto/verus",
+    "rtdb-crypto?/verus",
     "rtdb-database/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
@@ -78,7 +80,7 @@ verus = [
     "rtdb-identity-records/verus",
     "rtdb-identity/verus",
     "rtdb-keys/verus",
-    "rtdb-lang/verus",
+    "rtdb-host-config/verus",
     "rtdb-log/verus",
     "rtdb-maintenance/verus",
     "rtdb-native-api?/verus",
@@ -92,7 +94,6 @@ verus = [
     "rtdb-recovery-proof/verus",
     "rtdb-served/verus",
     "rtdb-session/verus",
-    "rtdb-sql/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-store/verus",
     "rtdb-submit?/verus",
@@ -134,7 +135,7 @@ rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
-rtdb-sql.workspace = true
+rtdb-host-config = { workspace = true, features = ["role-sql"] }
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-unit-store = { workspace = true, features = ["key-home"] }
 parking_lot.workspace = true
@@ -174,9 +175,7 @@ rtdb-served.workspace = true
 rtdb-session.workspace = true
 rtdb-grpc = { workspace = true, optional = true }
 rtdb-pgwire = { workspace = true, optional = true }
-rtdb-lang.workspace = true
 rtdb-flight-sql = { workspace = true, optional = true }
-regex.workspace = true
 uuid.workspace = true
 bytes.workspace = true
 http.workspace = true
@@ -189,16 +188,16 @@ tokio-util.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
 sha2.workspace = true
-url.workspace = true
 futures.workspace = true
-fs2.workspace = true
 tracing.workspace = true
-rtdb-crypto.workspace = true
+rtdb-crypto = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["thread"] }
 
 [dev-dependencies]
+rtdb-lang.workspace = true
+url.workspace = true
 rtdb-bounds.workspace = true
 rtdb-changes.workspace = true
 rtdb-series.workspace = true

@@ -15,7 +15,7 @@ pub mod register {
     pub use crate::exchange::Ruling;
 }
 
-#[path = "../../../rust/crates/cell-registers/src/records/bounds_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/name/bounds_step.rs"]
 mod bounds_step;
 
 mod laws;

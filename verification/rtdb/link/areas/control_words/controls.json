@@ -1,21 +1,21 @@
 [
   {
     "name": "advertisement_requires_a_miss_certificate",
-    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
     "find": "ensures out == (present || certified_miss)",
     "replace": "ensures out == certified_miss",
     "theorem": "link_member_read_settles"
   },
   {
     "name": "last_page_erases_omissions",
-    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
     "find": "ensures out == (terminal && !missing_names)",
     "replace": "ensures out == terminal",
     "theorem": "link_completes_listing"
   },
   {
     "name": "unread_member_allows_absence",
-    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
     "find": "ensures out == (exhaustive && unreadable_names == 0 && unread_members == 0)",
     "replace": "ensures out == (exhaustive && unreadable_names == 0)",
     "theorem": "link_proves_absence"
@@ -106,35 +106,35 @@
   },
   {
     "name": "another_caller_lifts_a_freeze",
-    "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+    "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
     "find": "by_cell || (!cell_freeze && !relied && same_caller)",
     "replace": "by_cell || (!cell_freeze && !relied)",
     "theorem": "link_lift_allowed"
   },
   {
     "name": "a_hosted_restore_ends_a_relied_on_freeze",
-    "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+    "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
     "find": "by_cell || (!cell_freeze && !relied)\n",
     "replace": "by_cell || !cell_freeze\n",
     "theorem": "link_undo_allowed"
   },
   {
     "name": "a_fold_loses_its_revocation",
-    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
     "find": "Family::RevocationFolds => how == Disposed::CarriedOn,",
     "replace": "Family::RevocationFolds => how != Disposed::Fenced,",
     "theorem": "link_disposal_permitted"
   },
   {
     "name": "a_holder_may_be_retired",
-    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
     "find": "Family::Lifecycle => how == Disposed::Fenced,",
     "replace": "Family::Lifecycle => how != Disposed::CarriedOn,",
     "theorem": "link_disposal_permitted"
   },
   {
     "name": "a_missing_proof_covers_the_cut",
-    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
     "find": "    proved && match family {",
     "replace": "    true && match family {",
     "theorem": "link_disposal_permitted"

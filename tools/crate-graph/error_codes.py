@@ -55,6 +55,8 @@ VOCABULARY = {
         'the identity of the database that a head names'),
     'rtdb-history': (('rtdb-frame-evidence',),
         'the refusals of a history that evidence from a log fails to extend'),
+    'rtdb-host-config': (('rtdb-host',),
+        'the node configuration and execution memory refusals shared by decoding and assembly'),
     'rtdb-index': (('rtdb-text-epochs',),
         'the sections that text statistics decode'),
     'rtdb-ipc': (('rtdb-format',),

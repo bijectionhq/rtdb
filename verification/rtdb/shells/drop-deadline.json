@@ -221,7 +221,7 @@
         "rust/crates/deploy/src/config.rs"
       ],
       "require": {
-        "the control process parses the bound its deployment states, and no other (K11)": "let\\s+legal_erasure_bound\\s*=\\s*rtdb_host::config::parse_duration\\(&self\\.legal_erasure_bound\\)",
+        "the control process parses the bound its deployment states, and no other (K11)": "let\\s+legal_erasure_bound\\s*=\\s*rtdb_host_config::config::parse_duration\\(&self\\.legal_erasure_bound\\)",
         "the control process refuses a zero bound (K11)": "if\\s+legal_erasure_bound\\.is_zero\\(\\)\\s*\\{\\s*return\\s+Err\\(",
         "the control process's bound is a required field with no default (K11)": "\\n\\s*pub\\s+legal_erasure_bound:\\s*String,"
       }
@@ -257,6 +257,7 @@
         "rust/crates/cell/src/maintenance/**/*.rs",
         "rust/crates/adapter-services/src/**/*.rs",
         "rust/crates/host/src/**/*.rs",
+        "rust/crates/host-config/src/**/*.rs",
         "rust/crates/deploy/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/restore-plan/src/**/*.rs",
@@ -277,7 +278,7 @@
         "rust/crates/deploy-config/src/lib.rs",
         "rust/crates/deploy/src/config.rs",
         "rust/crates/host/src/control.rs",
-        "rust/crates/host/src/spec.rs",
+        "rust/crates/host-config/src/spec.rs",
         "rust/crates/cell/src/control.rs",
         "rust/crates/cell/src/lifecycle/desk/admission.rs",
         "rust/crates/cell/src/lifecycle/desk.rs"

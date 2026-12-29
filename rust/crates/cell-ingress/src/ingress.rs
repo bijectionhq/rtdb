@@ -2,7 +2,6 @@
 
 use std::{collections::BTreeMap, future::Future};
 use std::sync::Arc;
-use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_net::{tls::PendingTls, BoundListener, NetStream, Network, dial_name, timeout};
@@ -13,6 +12,7 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_records::routing::{Candidate, CellRouter};
+pub use rtdb_cell_records::routing::{IngressOptions, IngressTopology};
 
 use super::front::{GRPC_ALPN, PGWIRE_ALPN};
 use super::opening_step::{admissible_limits, reserve_connection};
@@ -47,58 +47,6 @@ async fn handshake(client: NetStream, tls: Arc<rustls::ServerConfig>) -> Result<
         }
         Some(GRPC_ALPN) => Ok(Connection::Http2(pending.terminate(tls).await?)),
         _ => Err(Anomaly::from_code(crate::errors::CLIENT_HELLO, "Offer exactly one ALPN: postgresql or h2")),
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum IngressTopology {
-    #[default]
-    Shared,
-    ThreadPerCore(std::num::NonZeroUsize),
-}
-
-
-impl IngressTopology {
-    /// Stable worker index for an already numbered logical shard.
-    /// TCP flow selection itself belongs to the kernel.
-    pub fn worker_for_shard(self, shard: u64) -> usize {
-        match self {
-            Self::Shared => 0,
-            Self::ThreadPerCore(count) => (shard % count.get() as u64) as usize,
-        }
-    }
-}
-
-#[derive(Clone)]
-pub struct IngressOptions {
-    pub topology: IngressTopology,
-    /// Candidates offered the connection before the client is closed (O5: `k = 3`).
-    pub k: usize,
-    /// Deadline for the ClientHello and, for HTTP/2, the rest of the handshake.
-    pub hello_within: Duration,
-    /// How long a node may take to answer the ClientHello.
-    pub node_within: Duration,
-    /// How long established connections may finish after the listener stops.
-    pub shutdown_grace: Duration,
-    pub maximum_connections: usize,
-    /// Bounds spliced pgwire connections that name the same pool.
-    pub maximum_connections_per_pool: usize,
-    /// How long the edge reuses a pool’s ranked candidates.
-    pub route_ttl: Duration,
-}
-
-impl Default for IngressOptions {
-    fn default() -> Self {
-        Self {
-            topology: IngressTopology::Shared,
-            k: 3,
-            hello_within: Duration::from_secs(10),
-            node_within: Duration::from_secs(10),
-            shutdown_grace: Duration::ZERO,
-            maximum_connections: 4096,
-            maximum_connections_per_pool: 4096,
-            route_ttl: Duration::from_secs(2),
-        }
     }
 }
 

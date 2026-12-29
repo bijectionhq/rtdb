@@ -14,11 +14,33 @@ use rtdb_value::error::Result;
 use rtdb_domain::typed_tables::TableName;
 use super::{invalid, stated_grant::{self, Access, Stated}};
 
-pub(super) fn decode(value: Yaml) -> Result<AuthConfig> {
+/// The launcher supplies the membership grammar. The same parser handles node and control policy.
+pub type RoleParser = fn(&str) -> Result<Vec<MembershipEdit>>;
+
+pub enum MembershipEdit {
+    Grant { role: String, member: String },
+    Revoke { role: String, member: String },
+}
+
+#[cfg(any(test, feature = "role-sql"))]
+pub fn sql_roles(script: &str) -> Result<Vec<MembershipEdit>> {
+    use rtdb_sql::{RoleChange, RoleScriptRefusal, parse_role_script};
+
+    let edits = parse_role_script(script, &rtdb_budget::memory::MemoryBudget::new(8 << 20)).map_err(|refusal| invalid(match refusal {
+        RoleScriptRefusal::Syntax => "Invalid role membership SQL",
+        RoleScriptRefusal::NotARoleEdit => "Expected GRANT role TO user or REVOKE role FROM user",
+    }))?;
+    Ok(edits.into_iter().map(|edit| match edit.change {
+        RoleChange::Add => MembershipEdit::Grant { role: edit.role, member: edit.member },
+        RoleChange::Remove => MembershipEdit::Revoke { role: edit.role, member: edit.member },
+    }).collect())
+}
+
+pub(super) fn decode(value: Yaml, parse_roles: RoleParser) -> Result<AuthConfig> {
     let (tag, mut fields) = YamlFields::tagged(value, "authn")?;
     let config = match tag.as_str() {
         "!SingleRootUser" => single_root(&mut fields)?,
-        "!UserList" => user_list(&mut fields)?,
+        "!UserList" => user_list(&mut fields, parse_roles)?,
         "!OpenIdConnect" => open_id_connect(&mut fields)?,
         _ => return Err(invalid(format!("Unknown authentication configuration tag '{tag}'"))),
     };
@@ -37,13 +59,13 @@ fn single_root(fields: &mut YamlFields) -> Result<AuthConfig> {
     })
 }
 
-fn user_list(fields: &mut YamlFields) -> Result<AuthConfig> {
+fn user_list(fields: &mut YamlFields, parse_roles: RoleParser) -> Result<AuthConfig> {
     let mut users = BTreeMap::new();
     for (name, value) in YamlFields::new(fields.require("users")?, "users")?.into_entries() {
         let account = local_account(YamlFields::new(value, format!("users.{name}"))?)?;
         users.insert(name, account);
     }
-    let grants = configured_roles(fields, &users)?;
+    let grants = configured_roles(fields, &users, parse_roles)?;
     let config = AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?)?, grants };
     names_only_accounts(&config)?;
     Ok(config)
@@ -168,17 +190,12 @@ fn local_account(mut fields: YamlFields) -> Result<LocalAccount> {
 }
 
 /// Compile the operator's complete membership script before publishing any account policy.
-fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccount>) -> Result<Grants> {
-    use rtdb_sql::{RoleScriptRefusal, parse_role_script};
+fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccount>, parse_roles: RoleParser) -> Result<Grants> {
     let mut grants = decode_grants(fields.take("grants"))?;
     let roles = decode_grants(fields.take("roles"))?;
     let Some(script) = fields.string("memberships")? else { return Ok(grants); };
-    let edits = parse_role_script(&script, &rtdb_budget::memory::MemoryBudget::new(8 << 20)).map_err(|refusal| invalid(match refusal {
-        RoleScriptRefusal::Syntax => "Invalid role membership SQL",
-        RoleScriptRefusal::NotARoleEdit => "Expected GRANT role TO user or REVOKE role FROM user",
-    }))?;
     let mut members = BTreeSet::new();
-    for edit in edits {
+    for edit in parse_roles(&script)? {
         edit_membership(edit, users, &roles, &mut members)?;
     }
     merge_roles(&mut grants, &roles, members)?;
@@ -200,15 +217,17 @@ fn merge_roles(grants: &mut Grants, roles: &Grants, members: BTreeSet<(String, S
 }
 
 fn edit_membership(
-    edit: rtdb_sql::RoleEdit, users: &BTreeMap<String, LocalAccount>,
+    edit: MembershipEdit, users: &BTreeMap<String, LocalAccount>,
     roles: &Grants, members: &mut BTreeSet<(String, String)>,
 ) -> Result<()> {
-    let rtdb_sql::RoleEdit { role, member, change } = edit;
-    if !users.contains_key(&member) { return Err(invalid("Unknown local role member")); }
-    if !roles.contains_key(&role) { return Err(invalid("Unknown configured role")); }
-    match change {
-        rtdb_sql::RoleChange::Add => { members.insert((member, role)); }
-        rtdb_sql::RoleChange::Remove => { members.remove(&(member, role)); }
+    let (member, role) = match &edit {
+        MembershipEdit::Grant { member, role } | MembershipEdit::Revoke { member, role } => (member, role),
+    };
+    if !users.contains_key(member) { return Err(invalid("Unknown local role member")); }
+    if !roles.contains_key(role) { return Err(invalid("Unknown configured role")); }
+    match edit {
+        MembershipEdit::Grant { member, role } => { members.insert((member, role)); }
+        MembershipEdit::Revoke { member, role } => { members.remove(&(member, role)); }
     }
     Ok(())
 }
@@ -425,7 +444,7 @@ grants:
         };
         let realm = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
         let revision = |extra| crate::config::configured_access(Some(policy(extra))).unwrap().policy_digest(&realm).unwrap();
-        let node = decode(policy(", erase: true")).unwrap();
+        let node = decode(policy(", erase: true"), sql_roles).unwrap();
         assert_eq!(node.policy_digest(&realm).unwrap(), revision(", erase: true"));
         assert_eq!(revision(""), revision(", erase: false"));
         assert_ne!(revision(""), revision(", erase: true"));
@@ -445,7 +464,7 @@ grants:
     fn a_grant_that_contradicts_itself_or_names_no_account_is_refused_by_its_reason() {
         let list = |rules: &str, subject: &str, grant: &str| decode(serde_yaml::from_str(&format!(
             "!UserList {{users: {{kernel: {{incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt x}}}}, rules: [{rules}], grants: {{{subject}: {{db: {grant}}}}}}}"
-        )).unwrap());
+        )).unwrap(), sql_roles);
         assert!(list("", "kernel", "{access: READ, labels: [a]}").is_err());
         let plain = "{access: READ}";
         assert!(list("{method: PASSWORD, user: kernel}", "kernel", plain).is_ok());

@@ -13,16 +13,16 @@
     "laws"
   ],
   "required_functions": {
-    "proof::witness_step::owns_birth": "rust/crates/cell-registers/src/records/witness_step.rs",
-    "proof::witness_step::held_until": "rust/crates/cell-registers/src/records/witness_step.rs",
-    "proof::witness_step::asked_at": "rust/crates/cell-registers/src/records/witness_step.rs",
-    "proof::witness_step::member_read_settles": "rust/crates/cell-registers/src/records/witness_step.rs",
-    "proof::witness_step::completes_listing": "rust/crates/cell-registers/src/records/witness_step.rs",
-    "proof::witness_step::proves_absence": "rust/crates/cell-registers/src/records/witness_step.rs",
-    "proof::witness_step::disposes": "rust/crates/cell-registers/src/records/witness_step.rs",
-    "proof::witness_step::fence_covers": "rust/crates/cell-registers/src/records/witness_step.rs",
-    "proof::witness_step::resume_covers": "rust/crates/cell-registers/src/records/witness_step.rs",
-    "proof::witness_step::suspension_holds": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "proof::witness_step::owns_birth": "rust/crates/cell-registers/src/standing/witness_step.rs",
+    "proof::witness_step::held_until": "rust/crates/cell-registers/src/standing/witness_step.rs",
+    "proof::witness_step::asked_at": "rust/crates/cell-registers/src/standing/witness_step.rs",
+    "proof::witness_step::member_read_settles": "rust/crates/cell-registers/src/standing/witness_step.rs",
+    "proof::witness_step::completes_listing": "rust/crates/cell-registers/src/standing/witness_step.rs",
+    "proof::witness_step::proves_absence": "rust/crates/cell-registers/src/standing/witness_step.rs",
+    "proof::witness_step::disposes": "rust/crates/cell-registers/src/standing/witness_step.rs",
+    "proof::witness_step::fence_covers": "rust/crates/cell-registers/src/standing/witness_step.rs",
+    "proof::witness_step::resume_covers": "rust/crates/cell-registers/src/standing/witness_step.rs",
+    "proof::witness_step::suspension_holds": "rust/crates/cell-registers/src/standing/witness_step.rs",
     "proof::laws::another_principal_owns_nothing": "verification/verus/record_witness/laws.rs",
     "proof::laws::the_time_of_a_birth_reads_back": "verification/verus/record_witness/laws.rs",
     "proof::laws::an_unread_member_proves_nothing": "verification/verus/record_witness/laws.rs",
@@ -35,14 +35,14 @@
       "defect": "Any caller goes on with a birth whose id another chose.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "    same_key || (held && same_principal)\n}",
           "replace": "    same_key || held\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "owns_birth",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +52,14 @@
       "defect": "A hold that cannot be stored ends at once.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "if until > i64::MAX as i128 { i64::MAX }",
           "replace": "if until > i64::MAX as i128 { i64::MIN }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "held_until",
           "category": "postcondition not satisfied"
         }
@@ -69,14 +69,14 @@
       "defect": "A birth that is held from before the first time seems asked at the last.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "else if asked < i64::MIN as i128 { i64::MIN }",
           "replace": "else if asked < i64::MIN as i128 { i64::MAX }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "asked_at",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "A terminal page establishes complete coverage even when an earlier page omitted names.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "    terminal && !missing_names\n}",
           "replace": "    terminal\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "completes_listing",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "A provider that cannot certify a miss settles the member key.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "    present || certified_miss\n}",
           "replace": "    present || !certified_miss\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "member_read_settles",
           "category": "postcondition not satisfied"
         }
@@ -120,14 +120,14 @@
       "defect": "A listing that stopped halfway proves that a member is absent.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "    exhaustive && unreadable_names == 0 && unread_members == 0\n}",
           "replace": "    unreadable_names == 0 && unread_members == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "proves_absence",
           "category": "postcondition not satisfied"
         }
@@ -137,14 +137,14 @@
       "defect": "A cut drops a revocation, and the principal is admitted again.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "        Disposed::Retired => !holder && !terminal,\n        Disposed::CarriedOn => !holder,\n    }\n}",
           "replace": "        Disposed::Retired => !holder,\n        Disposed::CarriedOn => !holder,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "disposes",
           "category": "postcondition not satisfied"
         }
@@ -154,14 +154,14 @@
       "defect": "A fence counts that lies after the head which states it.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "    own && fence.version <= head.version && fence.position <= head.position\n}",
           "replace": "    own && fence.version <= head.version\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "fence_covers",
           "category": "postcondition not satisfied"
         }
@@ -171,14 +171,14 @@
       "defect": "A Resume goes on although the head committed after its cut.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "    own && cut.position == head.position && cut.version < head.version\n}",
           "replace": "    own && cut.position <= head.position && cut.version < head.version\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "resume_covers",
           "category": "postcondition not satisfied"
         }
@@ -188,14 +188,14 @@
       "defect": "A reader is held at a place that nobody verified.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": " && fence.position <= at.position && at.position <= verified_through\n}",
           "replace": " && fence.position <= at.position\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "suspension_holds",
           "category": "postcondition not satisfied"
         }
@@ -205,14 +205,14 @@
       "defect": "Allows retiring both a terminal revocation and its fold.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "Family::Revocations | Family::RevocationFolds => (false, true),",
           "replace": "Family::Revocations | Family::RevocationFolds => (false, false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "disposes",
           "category": "postcondition not satisfied"
         }
@@ -222,14 +222,14 @@
       "defect": "Allows a holder to carry its authority over the cut.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "Disposed::CarriedOn => !holder,",
           "replace": "Disposed::CarriedOn => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "disposes",
           "category": "postcondition not satisfied"
         }
@@ -239,14 +239,14 @@
       "defect": "Accepts a missing proof of fencing.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "find": "    proved && match how {",
           "replace": "    match how {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/witness_step.rs",
           "function": "disposes",
           "category": "postcondition not satisfied"
         }

@@ -19,6 +19,9 @@ pub mod scratch_step;
 
 pub use local::LocalDirectory;
 
+/// Local filesystem root selected by the embedded and hosted Unix assemblies.
+pub const SCRATCH_PARENT: &str = "/tmp";
+
 use std::{
     fs::File,
     io::{self, Read, Seek, SeekFrom, Write},

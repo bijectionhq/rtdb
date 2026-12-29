@@ -255,7 +255,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
             "listen": addresses.listen.iter().map(ToString::to_string).collect::<Vec<_>>(),
         }),
     };
-    let spec = config.spec(now(&effects))?;
+    let spec = config.spec(now(&effects), rtdb_host::config::sql_roles)?;
     let providers = providers::providers(&config.deployment, &config.process, effects, &log_bootstraps).await?;
     let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
     let mut running = tokio::spawn(driver.run());
@@ -287,7 +287,7 @@ async fn run_local(
     log_bootstraps: &[&Path], ready: Option<&Path>, cancellation: CancellationToken,
 ) -> Result<()> {
     let wall = std::sync::Arc::clone(effects.wall());
-    let (control_spec, node_spec) = process.specs(deployment, now(&effects))?;
+    let (control_spec, node_spec) = process.specs(deployment, now(&effects), rtdb_host::config::sql_roles)?;
     let (control_providers, node_providers) = providers::local_providers(deployment, process, effects, log_bootstraps).await?;
     let (control, control_driver) = rtdb_host::assemble::assemble(control_spec, control_providers).await?;
     let (node, node_driver) = match rtdb_host::assemble::assemble(node_spec, node_providers).await {

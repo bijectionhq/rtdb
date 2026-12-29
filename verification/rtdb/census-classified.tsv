@@ -3909,7 +3909,7 @@ rust/crates/cell-ingress/src/front.rs	chosen	shell	projects ALPN membership for 
 rust/crates/cell-ingress/src/front.rs	dispatch	shell	hands the negotiated stream to the selected ingress and maps absence to FRONT_REFUSED
 rust/crates/cell-ingress/src/front.rs	serve	shell	configures the TLS listener and forwards each accepted stream to dispatch
 rust/crates/cell-ingress/src/ingress.rs	admit_pool	shell	under the pool map lock applies reserve_connection and hands the permit to the stream guard
-rust/crates/cell-ingress/src/ingress.rs	default	shell	Supplies the shared listener defaults and the connection and offer limits
+rust/crates/cell-records/src/routing.rs	default	shell	Supplies the shared listener defaults and the connection and offer limits
 rust/crates/cell-ingress/src/ingress.rs	drop	shell	Applies released under the pool lock and removes the entry only when vacant
 rust/crates/cell-ingress/src/ingress.rs	handshake	shell	Reads the bounded hello and dispatches a single supported ALPN to the splice or TLS terminator
 rust/crates/cell-ingress/src/ingress.rs	hello_timeout	shell	constructs HELLO_TIMEOUT for client opening
@@ -3917,7 +3917,7 @@ rust/crates/cell-ingress/src/ingress.rs	new	shell	constructs Splice only with li
 rust/crates/cell-ingress/src/ingress.rs	offer	shell	Tries ranked clients up to k and propagates the first answer or fatal offer_result
 rust/crates/cell-ingress/src/ingress.rs	sni_pool	shell	Lowercases the first label selected by label_end and passes it to PoolName validation
 rust/crates/cell-ingress/src/ingress.rs	splice	shell	holds the pool permit while offering the hello and forwarding the answered stream
-rust/crates/cell-ingress/src/ingress.rs	worker_for_shard	shell	Maps a shard to worker zero or its residue modulo the nonzero worker count
+rust/crates/cell-records/src/routing.rs	worker_for_shard	shell	Maps a shard to worker zero or its residue modulo the nonzero worker count
 rust/crates/cell-ingress/src/pool_connections.rs	connect	shell	dials the ranked members in order up to the limit and takes the first that connects; open callees: slot, dial (this file)
 rust/crates/cell-ingress/src/pool_connections.rs	dial	shell	dials the member as the cell ingress and binds the relay member and close guard to the opened channel
 rust/crates/cell-ingress/src/pool_connections.rs	for_worker	shell	clones the shared dependencies with an empty connection map
@@ -19456,131 +19456,131 @@ rust/crates/host/src/assemble.rs	start	shell	invokes the role-specific process c
 rust/crates/host/src/assemble.rs	started_as	shell	names the process kind of a matching role and providers and refuses a mismatch
 rust/crates/host/src/assemble.rs	validate_configuration	shell	runs the analytical and storage checks selected for this role
 rust/crates/host/src/assemble.rs	validate_listeners	shell	asks each serving configuration to validate authentication and bound addresses
-rust/crates/host/src/config/authentication.rs	accepted_clients	shell	collects the client ids; names_a_client refuses a blank or repeated one
-rust/crates/host/src/config/authentication.rs	administrator_selector	shell	Parses a typed local or issuer identity from YAML.
-rust/crates/host/src/config/authentication.rs	administrator_selectors	shell	Collects principals and validates a nonempty set through DatabaseAudience.
-rust/crates/host/src/config/authentication.rs	authorize	shell	Checks typed installation principals for the requested administration action.
-rust/crates/host/src/config/authentication.rs	check_local_methods	shell	Applies local_method to the configured login rules.
-rust/crates/host/src/config/authentication.rs	configured_roles	shell	Applies the edits of the membership script and merges only disjoint database policies.
-rust/crates/host/src/config/authentication.rs	database_administrators	shell	Builds the database administration authority when either selector set is populated.
-rust/crates/host/src/config/authentication.rs	decode	shell	selects the reader of the tagged method and refuses the fields that it left
-rust/crates/host/src/config/authentication.rs	decode_grant	shell	Routes named tables through table_grant or collects the rights from stated_grant::give and applies control.
-rust/crates/host/src/config/authentication.rs	decode_grants	shell	Reads subject and database mappings from YAML.
-rust/crates/host/src/config/authentication.rs	edit_membership	shell	Looks up the member and the role and applies the edit to the set.
-rust/crates/host/src/config/authentication.rs	endpoint_host	shell	parses one exact host name or IP literal
-rust/crates/host/src/config/authentication.rs	grant_access	shell	Maps the six YAML access spellings to the grant enum.
-rust/crates/host/src/config/authentication.rs	issuer_anchors	shell	reads the pinned certificates; bundle_fits bounds them
-rust/crates/host/src/config/authentication.rs	issuer_url	shell	parses the issuer URL and passes its parts to issuer_admitted
-rust/crates/host/src/config/authentication.rs	local_account	shell	Parses the incarnation and constructs the password hash selected by password_kind.
-rust/crates/host/src/config/authentication.rs	login_method	shell	maps the four method names
-rust/crates/host/src/config/authentication.rs	login_rule	shell	reads one login rule; trust_is_bounded refuses a TRUST rule without an address
-rust/crates/host/src/config/authentication.rs	merge_roles	shell	inserts the databases of configured memberships only when disjoint permits each grant
-rust/crates/host/src/config/authentication.rs	names_only_accounts	shell	Looks up the subjects of grants and login rules in the configured account list.
-rust/crates/host/src/config/authentication.rs	open_id_connect	shell	reads the issuer, its clients, rules and grants; proof_age bounds the age of a proof
-rust/crates/host/src/config/authentication.rs	required_audience	shell	refuses a blank audience
-rust/crates/host/src/config/authentication.rs	rules	shell	reads each login rule in its order
-rust/crates/host/src/config/authentication.rs	single_root	shell	Reads insecureLocal and the optional password, refusing conflicting settings or a missing credential.
-rust/crates/host/src/config/authentication.rs	table_grant	shell	checks read-only authority through table_reader_step and parses qualified names
-rust/crates/host/src/config/authentication.rs	user_list	shell	reads the local accounts, their grants and rules; names_only_accounts refuses a foreign name
-rust/crates/host/src/config/domain.rs	authorize	shell	EnabledRetirement::authorize decides; open callees: authorize (host/src/config/authentication.rs)
-rust/crates/host/src/config/domain.rs	build_validated_policy	shell	validates row counts and patch budget before building the maintenance policy
-rust/crates/host/src/config/domain.rs	cache_size	shell	parses optional positive cache byte counts
-rust/crates/host/src/config/domain.rs	decode	shell	reads the settings of one section in order; the steps of domain_step and domain_w29_step and the policies decide what is admitted
-rust/crates/host/src/config/domain.rs	default	shell	constructs the configured deployment defaults
-rust/crates/host/src/config/domain.rs	erase_inflight_of	shell	EraseInflight::new decides; its refusal is told as one of the setting
-rust/crates/host/src/config/domain.rs	erase_ledger_bytes	shell	translates ledger budget refusals and supplies the capped default
-rust/crates/host/src/config/domain.rs	group_rows	shell	parses a positive row group size or retains the default
-rust/crates/host/src/config/domain.rs	ledger_bytes	shell	parses an optional positive byte count
-rust/crates/host/src/config/domain.rs	patch_budget	shell	parses a patch ratio in basis points or retains the default
-rust/crates/host/src/config/domain.rs	refused_by	shell	puts the name of the setting before the message of a refusal
-rust/crates/host/src/config/domain.rs	require_paces	shell	domain_w29_step::unpaced decides; one refusal for each loop without a pause
-rust/crates/host/src/config/domain.rs	rewrite_throughput	shell	reads one setting; domain_w29_step::signed_rate and stated_rate decide
-rust/crates/host/src/config/domain.rs	to_policy	shell	validates the cold tier policy before selecting it when enabled
-rust/crates/host/src/config/hosted.rs	check	shell	passes the document and the embedded contract to check_value; open callees: check_value (this file)
-rust/crates/host/src/config/hosted.rs	check_field	shell	extends the path and looks up the field; entry prefers its own entry to the one for any name
-rust/crates/host/src/config/hosted.rs	check_tagged	shell	looks up the entry that the tag selects and refuses a tag that is not listed
-rust/crates/host/src/config/hosted.rs	check_value	shell	passes shape and rule to check of the step and goes on with what it answers
-rust/crates/host/src/config/hosted.rs	malformed	shell	words the refusal with the path and without the value
-rust/crates/host/src/config/hosted.rs	rule	shell	names each kind of table entry and hands on what it holds
-rust/crates/host/src/config/hosted.rs	shape	shell	names each shape of a YAML value and hands on what it holds
-rust/crates/host/src/config/mod.rs	accumulate_duration_parts	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	analytical	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	analytical_reader	shell	parses the analytical mode before setting_step checks the mode-specific settings
-rust/crates/host/src/config/mod.rs	bool_or	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	cache_size	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
-rust/crates/host/src/config/mod.rs	compactor	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
-rust/crates/host/src/config/mod.rs	configured_access	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	control_modules	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
-rust/crates/host/src/config/mod.rs	decode_flight_sql	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/mod.rs	decode_serving_config	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 6 <= 8)
-rust/crates/host/src/config/mod.rs	decode_serving_modules	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/mod.rs	decode_serving_services	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
-rust/crates/host/src/config/mod.rs	decode_shared_fields	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 5 <= 8)
-rust/crates/host/src/config/mod.rs	default	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
-rust/crates/host/src/config/mod.rs	default_compaction_threads	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	default_node_id	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	disk_cache	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
-rust/crates/host/src/config/mod.rs	duration	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	duration_fraction_nanos	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/mod.rs	duration_nanos	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/mod.rs	duration_range_error	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
-rust/crates/host/src/config/mod.rs	empty	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
-rust/crates/host/src/config/mod.rs	flight	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
-rust/crates/host/src/config/mod.rs	from_engine	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	garbage	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/mod.rs	grpc	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/mod.rs	integer	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	memory_cache	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
-rust/crates/host/src/config/mod.rs	module	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/mod.rs	nullable_i64	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
-rust/crates/host/src/config/mod.rs	otlp	shell	reads the endpoint, anchors and interval and delegates validation to OtlpSettings::new
-rust/crates/host/src/config/mod.rs	outbound_anchors	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	parse_analytical_endpoints	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	parse_analytical_u32	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	parse_analytical_u64	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	parse_duration	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
-rust/crates/host/src/config/mod.rs	parse_signed_duration	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
-rust/crates/host/src/config/mod.rs	peer_cache	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 5 <= 8)
-rust/crates/host/src/config/mod.rs	pgwire	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	positive	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	query_spill_limit	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	ratio	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/mod.rs	reject_retired_compactor_setting	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	search	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/mod.rs	string_or	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	tracing	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	validate_analytical_endpoint_uri	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/node.rs	analytical_memory_bytes	shell	maps node_step reader budget and addressability checks to configuration errors
-rust/crates/host/src/config/node.rs	erase_reserve_shortage	shell	passes the combined erase reservation to setting_step
-rust/crates/host/src/config/node.rs	execution_memory	shell	builds the budget of node_options after require_page_schema, which decides; open callees: node_options (this file), require_page_schema (this file)
-rust/crates/host/src/config/node.rs	flight_transport	shell	assembles the validated Flight settings and node_step slice count
-rust/crates/host/src/config/node.rs	is_stateless_analytical_reader	shell	forwards the analytical configuration mode
-rust/crates/host/src/config/node.rs	node_options	shell	builds session options from node_step limits and the setting_step execution share
-rust/crates/host/src/config/node.rs	node_timezone	shell	borrows the configured time zone or the session default
-rust/crates/host/src/config/node.rs	pgwire_timezone	shell	passes through the effective node time zone
-rust/crates/host/src/config/node.rs	reader_endpoints	shell	validates endpoint strings and collects distinct live then configured URIs
-rust/crates/host/src/config/node.rs	require_bound_local_root_loopback	shell	passes the address to require_local_root_loopback, which decides; open callees: require_local_root_loopback (this file)
-rust/crates/host/src/config/node.rs	require_local_root_loopback	shell	enforces the shell-locked literal loopback requirement for insecure root
-rust/crates/host/src/config/node.rs	require_page_schema	shell	reports both budget values when node_step refuses the schema
-rust/crates/host/src/config/node.rs	serving_role	shell	translates the analytical configuration enum to its serving role
-rust/crates/host/src/config/node.rs	validate_analytical	shell	validates analytical settings and maps node_step Flight admission to an anomaly
-rust/crates/host/src/config/node.rs	validate_client_auth	shell	enforces the shell-locked authentication requirement on client listeners
-rust/crates/host/src/config/yaml.rs	boolean	shell	maps exact spellings through the boolean decoder
-rust/crates/host/src/config/yaml.rs	finish	shell	reports the first unconsumed key
-rust/crates/host/src/config/yaml.rs	integer	shell	parses signed text and checks the configuration width
-rust/crates/host/src/config/yaml.rs	mapping	shell	collects scalar keys and checks tag payloads and duplicate fields
-rust/crates/host/src/config/yaml.rs	new	shell	passes an untagged value to the mapping decoder
-rust/crates/host/src/config/yaml.rs	nullable_string	shell	takes the field and passes it to scalar_string; open callees: take_nullable (this file), scalar_string (this file)
-rust/crates/host/src/config/yaml.rs	parse_yaml	shell	one serde_yaml call
-rust/crates/host/src/config/yaml.rs	remove	shell	removes one key and applies the nullable field policy
-rust/crates/host/src/config/yaml.rs	require	shell	reports a missing required key
-rust/crates/host/src/config/yaml.rs	required_string	shell	takes the field and passes it to scalar_string; open callees: scalar_string (this file), require (this file)
-rust/crates/host/src/config/yaml.rs	scalar_string	shell	copies strings and renders boolean and numeric scalars
-rust/crates/host/src/config/yaml.rs	sequence	shell	unwraps a sequence or reports a field error
-rust/crates/host/src/config/yaml.rs	string	shell	converts an optional scalar to text
-rust/crates/host/src/config/yaml.rs	tagged	shell	unpacks the provider tag and reads its mapping
-rust/crates/host/src/config/yaml.rs	take	shell	removes one named value
-rust/crates/host/src/config/yaml.rs	take_nullable	shell	filters an explicit null after removing a field
+rust/crates/host-config/src/config/authentication.rs	accepted_clients	shell	collects the client ids; names_a_client refuses a blank or repeated one
+rust/crates/host-config/src/config/authentication.rs	administrator_selector	shell	Parses a typed local or issuer identity from YAML.
+rust/crates/host-config/src/config/authentication.rs	administrator_selectors	shell	Collects principals and validates a nonempty set through DatabaseAudience.
+rust/crates/host-config/src/config/authentication.rs	authorize	shell	Checks typed installation principals for the requested administration action.
+rust/crates/host-config/src/config/authentication.rs	check_local_methods	shell	Applies local_method to the configured login rules.
+rust/crates/host-config/src/config/authentication.rs	configured_roles	shell	Applies the edits of the membership script and merges only disjoint database policies.
+rust/crates/host-config/src/config/authentication.rs	database_administrators	shell	Builds the database administration authority when either selector set is populated.
+rust/crates/host-config/src/config/authentication.rs	decode	shell	selects the reader of the tagged method and refuses the fields that it left
+rust/crates/host-config/src/config/authentication.rs	decode_grant	shell	Routes named tables through table_grant or collects the rights from stated_grant::give and applies control.
+rust/crates/host-config/src/config/authentication.rs	decode_grants	shell	Reads subject and database mappings from YAML.
+rust/crates/host-config/src/config/authentication.rs	edit_membership	shell	Looks up the member and the role and applies the edit to the set.
+rust/crates/host-config/src/config/authentication.rs	endpoint_host	shell	parses one exact host name or IP literal
+rust/crates/host-config/src/config/authentication.rs	grant_access	shell	Maps the six YAML access spellings to the grant enum.
+rust/crates/host-config/src/config/authentication.rs	issuer_anchors	shell	reads the pinned certificates; bundle_fits bounds them
+rust/crates/host-config/src/config/authentication.rs	issuer_url	shell	parses the issuer URL and passes its parts to issuer_admitted
+rust/crates/host-config/src/config/authentication.rs	local_account	shell	Parses the incarnation and constructs the password hash selected by password_kind.
+rust/crates/host-config/src/config/authentication.rs	login_method	shell	maps the four method names
+rust/crates/host-config/src/config/authentication.rs	login_rule	shell	reads one login rule; trust_is_bounded refuses a TRUST rule without an address
+rust/crates/host-config/src/config/authentication.rs	merge_roles	shell	inserts the databases of configured memberships only when disjoint permits each grant
+rust/crates/host-config/src/config/authentication.rs	names_only_accounts	shell	Looks up the subjects of grants and login rules in the configured account list.
+rust/crates/host-config/src/config/authentication.rs	open_id_connect	shell	reads the issuer, its clients, rules and grants; proof_age bounds the age of a proof
+rust/crates/host-config/src/config/authentication.rs	required_audience	shell	refuses a blank audience
+rust/crates/host-config/src/config/authentication.rs	rules	shell	reads each login rule in its order
+rust/crates/host-config/src/config/authentication.rs	single_root	shell	Reads insecureLocal and the optional password, refusing conflicting settings or a missing credential.
+rust/crates/host-config/src/config/authentication.rs	table_grant	shell	checks read-only authority through table_reader_step and parses qualified names
+rust/crates/host-config/src/config/authentication.rs	user_list	shell	reads the local accounts, their grants and rules; names_only_accounts refuses a foreign name
+rust/crates/host-config/src/config/domain.rs	authorize	shell	EnabledRetirement::authorize decides; open callees: authorize (host-config/src/config/authentication.rs)
+rust/crates/host-config/src/config/domain.rs	build_validated_policy	shell	validates row counts and patch budget before building the maintenance policy
+rust/crates/host-config/src/config/domain.rs	cache_size	shell	parses optional positive cache byte counts
+rust/crates/host-config/src/config/domain.rs	decode	shell	reads the settings of one section in order; the steps of domain_step and domain_w29_step and the policies decide what is admitted
+rust/crates/host-config/src/config/domain.rs	default	shell	constructs the configured deployment defaults
+rust/crates/host-config/src/config/domain.rs	erase_inflight_of	shell	EraseInflight::new decides; its refusal is told as one of the setting
+rust/crates/host-config/src/config/domain.rs	erase_ledger_bytes	shell	translates ledger budget refusals and supplies the capped default
+rust/crates/host-config/src/config/domain.rs	group_rows	shell	parses a positive row group size or retains the default
+rust/crates/host-config/src/config/domain.rs	ledger_bytes	shell	parses an optional positive byte count
+rust/crates/host-config/src/config/domain.rs	patch_budget	shell	parses a patch ratio in basis points or retains the default
+rust/crates/host-config/src/config/domain.rs	refused_by	shell	puts the name of the setting before the message of a refusal
+rust/crates/host-config/src/config/domain.rs	require_paces	shell	domain_w29_step::unpaced decides; one refusal for each loop without a pause
+rust/crates/host-config/src/config/domain.rs	rewrite_throughput	shell	reads one setting; domain_w29_step::signed_rate and stated_rate decide
+rust/crates/host-config/src/config/domain.rs	to_policy	shell	validates the cold tier policy before selecting it when enabled
+rust/crates/host-config/src/config/hosted.rs	check	shell	passes the document and the embedded contract to check_value; open callees: check_value (this file)
+rust/crates/host-config/src/config/hosted.rs	check_field	shell	extends the path and looks up the field; entry prefers its own entry to the one for any name
+rust/crates/host-config/src/config/hosted.rs	check_tagged	shell	looks up the entry that the tag selects and refuses a tag that is not listed
+rust/crates/host-config/src/config/hosted.rs	check_value	shell	passes shape and rule to check of the step and goes on with what it answers
+rust/crates/host-config/src/config/hosted.rs	malformed	shell	words the refusal with the path and without the value
+rust/crates/host-config/src/config/hosted.rs	rule	shell	names each kind of table entry and hands on what it holds
+rust/crates/host-config/src/config/hosted.rs	shape	shell	names each shape of a YAML value and hands on what it holds
+rust/crates/host-config/src/config/mod.rs	accumulate_duration_parts	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
+rust/crates/host-config/src/config/mod.rs	analytical	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
+rust/crates/host-config/src/config/mod.rs	analytical_reader	shell	parses the analytical mode before setting_step checks the mode-specific settings
+rust/crates/host-config/src/config/mod.rs	bool_or	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	cache_size	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
+rust/crates/host-config/src/config/mod.rs	compactor	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
+rust/crates/host-config/src/config/mod.rs	configured_access	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	control_modules	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
+rust/crates/host-config/src/config/mod.rs	decode_flight_sql	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
+rust/crates/host-config/src/config/mod.rs	decode_serving_config	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 6 <= 8)
+rust/crates/host-config/src/config/mod.rs	decode_serving_modules	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
+rust/crates/host-config/src/config/mod.rs	decode_serving_services	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
+rust/crates/host-config/src/config/mod.rs	decode_shared_fields	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 5 <= 8)
+rust/crates/host-config/src/config/mod.rs	default	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
+rust/crates/host-config/src/config/mod.rs	default_compaction_threads	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	default_node_id	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	disk_cache	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
+rust/crates/host-config/src/config/mod.rs	duration	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
+rust/crates/host-config/src/config/mod.rs	duration_fraction_nanos	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
+rust/crates/host-config/src/config/mod.rs	duration_nanos	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
+rust/crates/host-config/src/config/mod.rs	duration_range_error	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
+rust/crates/host-config/src/config/mod.rs	empty	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
+rust/crates/host-config/src/config/mod.rs	flight	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
+rust/crates/host-config/src/config/mod.rs	from_engine	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	garbage	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
+rust/crates/host-config/src/config/mod.rs	grpc	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
+rust/crates/host-config/src/config/mod.rs	integer	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
+rust/crates/host-config/src/config/mod.rs	memory_cache	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
+rust/crates/host-config/src/config/mod.rs	module	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
+rust/crates/host-config/src/config/mod.rs	nullable_i64	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
+rust/crates/host-config/src/config/mod.rs	otlp	shell	reads the endpoint, anchors and interval and delegates validation to OtlpSettings::new
+rust/crates/host-config/src/config/mod.rs	outbound_anchors	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	parse_analytical_endpoints	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	parse_analytical_u32	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	parse_analytical_u64	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	parse_duration	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
+rust/crates/host-config/src/config/mod.rs	parse_signed_duration	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
+rust/crates/host-config/src/config/mod.rs	peer_cache	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 5 <= 8)
+rust/crates/host-config/src/config/mod.rs	pgwire	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
+rust/crates/host-config/src/config/mod.rs	positive	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
+rust/crates/host-config/src/config/mod.rs	query_spill_limit	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
+rust/crates/host-config/src/config/mod.rs	ratio	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
+rust/crates/host-config/src/config/mod.rs	reject_retired_compactor_setting	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	search	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
+rust/crates/host-config/src/config/mod.rs	string_or	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
+rust/crates/host-config/src/config/mod.rs	tracing	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
+rust/crates/host-config/src/config/mod.rs	validate_analytical_endpoint_uri	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
+rust/crates/host-config/src/config/node.rs	analytical_memory_bytes	shell	maps node_step reader budget and addressability checks to configuration errors
+rust/crates/host-config/src/config/node.rs	erase_reserve_shortage	shell	passes the combined erase reservation to setting_step
+rust/crates/host-config/src/config/node.rs	execution_memory	shell	builds the budget of node_options after require_page_schema, which decides; open callees: node_options (this file), require_page_schema (this file)
+rust/crates/host-config/src/config/node.rs	flight_transport	shell	assembles the validated Flight settings and node_step slice count
+rust/crates/host-config/src/config/node.rs	is_stateless_analytical_reader	shell	forwards the analytical configuration mode
+rust/crates/host-config/src/config/node.rs	node_options	shell	builds session options from node_step limits and the setting_step execution share
+rust/crates/host-config/src/config/node.rs	node_timezone	shell	borrows the configured time zone or the session default
+rust/crates/host-config/src/config/node.rs	pgwire_timezone	shell	passes through the effective node time zone
+rust/crates/host-config/src/config/node.rs	reader_endpoints	shell	validates endpoint strings and collects distinct live then configured URIs
+rust/crates/host-config/src/config/node.rs	require_bound_local_root_loopback	shell	passes the address to require_local_root_loopback, which decides; open callees: require_local_root_loopback (this file)
+rust/crates/host-config/src/config/node.rs	require_local_root_loopback	shell	enforces the shell-locked literal loopback requirement for insecure root
+rust/crates/host-config/src/config/node.rs	require_page_schema	shell	reports both budget values when node_step refuses the schema
+rust/crates/host-config/src/config/node.rs	serving_role	shell	translates the analytical configuration enum to its serving role
+rust/crates/host-config/src/config/node.rs	validate_analytical	shell	validates analytical settings and maps node_step Flight admission to an anomaly
+rust/crates/host-config/src/config/node.rs	validate_client_auth	shell	enforces the shell-locked authentication requirement on client listeners
+rust/crates/host-config/src/config/yaml.rs	boolean	shell	maps exact spellings through the boolean decoder
+rust/crates/host-config/src/config/yaml.rs	finish	shell	reports the first unconsumed key
+rust/crates/host-config/src/config/yaml.rs	integer	shell	parses signed text and checks the configuration width
+rust/crates/host-config/src/config/yaml.rs	mapping	shell	collects scalar keys and checks tag payloads and duplicate fields
+rust/crates/host-config/src/config/yaml.rs	new	shell	passes an untagged value to the mapping decoder
+rust/crates/host-config/src/config/yaml.rs	nullable_string	shell	takes the field and passes it to scalar_string; open callees: take_nullable (this file), scalar_string (this file)
+rust/crates/host-config/src/config/yaml.rs	parse_yaml	shell	one serde_yaml call
+rust/crates/host-config/src/config/yaml.rs	remove	shell	removes one key and applies the nullable field policy
+rust/crates/host-config/src/config/yaml.rs	require	shell	reports a missing required key
+rust/crates/host-config/src/config/yaml.rs	required_string	shell	takes the field and passes it to scalar_string; open callees: scalar_string (this file), require (this file)
+rust/crates/host-config/src/config/yaml.rs	scalar_string	shell	copies strings and renders boolean and numeric scalars
+rust/crates/host-config/src/config/yaml.rs	sequence	shell	unwraps a sequence or reports a field error
+rust/crates/host-config/src/config/yaml.rs	string	shell	converts an optional scalar to text
+rust/crates/host-config/src/config/yaml.rs	tagged	shell	unpacks the provider tag and reads its mapping
+rust/crates/host-config/src/config/yaml.rs	take	shell	removes one named value
+rust/crates/host-config/src/config/yaml.rs	take_nullable	shell	filters an explicit null after removing a field
 rust/crates/host/src/control.rs	presence	shell	names each state of the member record
 rust/crates/host/src/control.rs	telemetry	shell	opens the registry and the exporter with each door when exports finds a module
 rust/crates/host/src/database_runtime.rs	frame_facts	shell	projects the frame facts of the aligned interpreters
@@ -19702,7 +19702,7 @@ rust/crates/host/src/process.rs	accept_cell_ingress	shell	hands the stream to th
 rust/crates/host/src/process.rs	admit_database	shell	the pool reads, the principal and its capability decide; maps their refusals to one
 rust/crates/host/src/process.rs	admit_store	shell	observes the admission once; process_step::may_start decides
 rust/crates/host/src/process.rs	agent	shell	upgrades the held agent
-rust/crates/host/src/process.rs	analytical_reader_opener	shell	opens the domain and hands its parts to DatabaseOpener::new; open callees: service (host/src/providers.rs), open_domain (this file)
+rust/crates/host/src/process.rs	analytical_reader_opener	shell	opens the domain and hands its parts to DatabaseOpener::new; open callees: service (host-config/src/providers.rs), open_domain (this file)
 rust/crates/host/src/process.rs	build_revision	shell	reads the revision of the build
 rust/crates/host/src/process.rs	certified_follower	shell	passes the call to the mover; open callees: agent (this file)
 rust/crates/host/src/process.rs	checking_statements	shell	hands the check of control statements to the unit store; open callees: control_records (cell-registers/src/registers.rs)
@@ -19742,9 +19742,9 @@ rust/crates/host/src/process.rs	watch_node	shell	hands the watchers that the nod
 rust/crates/host/src/process.rs	worker_jobs	shell	refuses media of another key role by their type and wires the jobs
 rust/crates/host/src/process.rs	writer	shell	the principal, its capability and the mover decide; dispatches by the purpose of the writer
 rust/crates/host/src/proof_clock.rs	of	shell	Wires the monotonic clock and the host's KeeperTime floor into CredentialClock.
-rust/crates/host/src/providers.rs	role_name	shell	Projects the sealed provider variant into the diagnostic role selected by providers_step.
-rust/crates/host/src/providers.rs	service	shell	Borrows the shared service directly or through its retirement capability.
-rust/crates/host/src/providers.rs	standing	shell	Clones the fixed receiver or requests the current receiver from the renewal handle.
+rust/crates/host-config/src/providers.rs	role_name	shell	Projects the sealed provider variant into the diagnostic role selected by providers_step.
+rust/crates/host-config/src/providers.rs	service	shell	Borrows the shared service directly or through its retirement capability.
+rust/crates/host-config/src/providers.rs	standing	shell	Clones the fixed receiver or requests the current receiver from the renewal handle.
 rust/crates/host/src/reactors.rs	failure	shell	wraps the ingress error in the bind anomaly
 rust/crates/host/src/reactors.rs	pin	shell	reads the allowed CPU mask and pins this worker to its indexed CPU on Linux
 rust/crates/host/src/reactors.rs	quota	shell	maps a refused worker quota to the configuration anomaly
@@ -19757,19 +19757,19 @@ rust/crates/host/src/read_demand.rs	placement	shell	one observation of the count
 rust/crates/host/src/read_demand.rs	register_pool_read_demand	shell	Registers the shared counter with cell and pool tags and samples the atomic total.
 rust/crates/host/src/read_demand.rs	total	shell	Loads the pool read counter with relaxed ordering.
 rust/crates/host/src/read_demand.rs	width	shell	follower_width of the busier minute, as a number that is not zero
-rust/crates/host/src/resources.rs	due_signing_keys	shell	checks the three names and hands the buckets to DueSigningKeys::new
-rust/crates/host/src/resources.rs	home	shell	opens the publication key home over both storages once and keeps it
-rust/crates/host/src/resources.rs	keyrings	shell	opens the pool lineage over the publication home; open callees: home (this file)
-rust/crates/host/src/resources.rs	metrics	shell	requests live rows
-rust/crates/host/src/resources.rs	new	shell	binds the key media and runtime to the domain
-rust/crates/host/src/resources.rs	node_home	shell	pairs the opened home with the second bucket
-rust/crates/host/src/resources.rs	open_disk_cache	shell	opens and registers the cache with the chosen capacity source
-rust/crates/host/src/resources.rs	reclaim_incidents	shell	chains incident sources into the registry
-rust/crates/host/src/resources.rs	register_disk_cache	shell	reserves and registers the cache metrics provider
-rust/crates/host/src/resources.rs	rows	shell	reads gauges and projects observed counters into reserved rows
-rust/crates/host/src/resources.rs	sample_step	shell	requests rolled rows
-rust/crates/host/src/resources.rs	secondary	shell	clones the secondary bucket as a bucket port
-rust/crates/host/src/resources.rs	session_state_keys	shell	checks the three names and hands the buckets to SessionStateKeys::new
+rust/crates/host-config/src/resources.rs	due_signing_keys	shell	checks the three names and hands the buckets to DueSigningKeys::new
+rust/crates/host-config/src/resources.rs	home	shell	opens the publication key home over both storages once and keeps it
+rust/crates/host-config/src/resources.rs	keyrings	shell	opens the pool lineage over the publication home; open callees: home (this file)
+rust/crates/host-config/src/resources.rs	metrics	shell	requests live rows
+rust/crates/host-config/src/resources.rs	new	shell	binds the key media and runtime to the domain
+rust/crates/host-config/src/resources.rs	node_home	shell	pairs the opened home with the second bucket
+rust/crates/host-config/src/resources.rs	open_disk_cache	shell	opens and registers the cache with the chosen capacity source
+rust/crates/host-config/src/resources.rs	reclaim_incidents	shell	chains incident sources into the registry
+rust/crates/host-config/src/resources.rs	register_disk_cache	shell	reserves and registers the cache metrics provider
+rust/crates/host-config/src/resources.rs	rows	shell	reads gauges and projects observed counters into reserved rows
+rust/crates/host-config/src/resources.rs	sample_step	shell	requests rolled rows
+rust/crates/host-config/src/resources.rs	secondary	shell	clones the secondary bucket as a bucket port
+rust/crates/host-config/src/resources.rs	session_state_keys	shell	checks the three names and hands the buckets to SessionStateKeys::new
 rust/crates/host/src/runtime.rs	assemble	shell	Pairs listener and exporter handles with the drivers owned by the server.
 rust/crates/host/src/runtime.rs	assign_slice_uris	shell	cycles through selected and distinct static URIs
 rust/crates/host/src/runtime.rs	close	shell	closes each configured exporter
@@ -19798,8 +19798,8 @@ rust/crates/host/src/runtime.rs	remember	shell	stores the first reportable task 
 rust/crates/host/src/runtime.rs	resolved_analytical_endpoints	shell	runtime_step::include_endpoint and runtime_step::include_static decide
 rust/crates/host/src/runtime.rs	shutdown	shell	one cancellation
 rust/crates/host/src/runtime.rs	validated_options	shell	Validates authentication and analytics, checks runtime_w50_step::execution_budget and reports any missing erase reserve.
-rust/crates/host/src/spec.rs	name	shell	Forwards each process role to the corresponding diagnostic name in providers_step, ignoring the role's configuration.
-rust/crates/host/src/spec.rs	new	shell	listener_step::judge rules on both addresses with their loopback flags, and each ruling has one answer
+rust/crates/host-config/src/spec.rs	name	shell	Forwards each process role to the corresponding diagnostic name in providers_step, ignoring the role's configuration.
+rust/crates/host-config/src/spec.rs	new	shell	listener_step::judge rules on both addresses with their loopback flags, and each ruling has one answer
 rust/crates/host/src/worker.rs	telemetry	shell	Opens no registry unless has_reader holds, else registers the cache, accept and incident series and opens the exporter.
 rust/crates/iam/src/key_home.rs	allow	shell	puts each value in the field of an allowing statement
 rust/crates/iam/src/key_home.rs	arns	shell	joins the buckets of the home that home_of names with a pattern; needs_pool tells whether a pool is due
@@ -27532,7 +27532,7 @@ rust/crates/session/src/node_runtime.rs	scan_fragment	shell	fragment_basis decid
 rust/crates/session/src/node_runtime.rs	session_keyring_from	shell	draws one secret from the entropy
 rust/crates/session/src/node_runtime.rs	shutdown	shell	passes the call on with its own arguments
 rust/crates/session/src/node_runtime.rs	try_reserve_attachment_open	shell	ensure_open decides; then the placement reserves; open callees: ensure_open (this file), try_reserve_open (database/src/attached/driver.rs)
-rust/crates/session/src/node_runtime/config.rs	default	shell	states the fixed default of each option and decides nothing
+rust/crates/budget/src/options.rs	default	shell	states the fixed default of each option and decides nothing
 rust/crates/session/src/node_runtime/database.rs	cache_bytes	shell	reads the storage pool retained byte count
 rust/crates/session/src/node_runtime/database.rs	cancel	shell	passes the call on with its own arguments
 rust/crates/session/src/node_runtime/database.rs	closed	shell	constructs DATABASE_CLOSED with fixed wording
@@ -30333,7 +30333,7 @@ rust/crates/telemetry/src/metric_export/mod.rs	open_cloudwatch	shell	opens the c
 rust/crates/telemetry/src/metric_export/mod.rs	publish_due	shell	takes_turn answers for each destination whether to start it
 rust/crates/telemetry/src/metric_export/mod.rs	report	shell	logs a failed publication
 rust/crates/telemetry/src/metric_export/mod.rs	roll	shell	step_of decides the step; moves the next roll past now and rolls the registry
-rust/crates/telemetry/src/metric_export/mod.rs	run	shell	runs the step loop and every cumulative stream together; open callees: take (host/src/config/yaml.rs), run_steps (this file)
+rust/crates/telemetry/src/metric_export/mod.rs	run	shell	runs the step loop and every cumulative stream together; open callees: take (host-config/src/config/yaml.rs), run_steps (this file)
 rust/crates/telemetry/src/metric_export/mod.rs	run_steps	shell	exports decides; hands the desk to the stepping loop
 rust/crates/telemetry/src/metric_export/mod.rs	sources	shell	is_closing decides the source of the close; names each source with the instant that it waits for
 rust/crates/telemetry/src/metric_export/mod.rs	start	shell	starts the publication of one destination

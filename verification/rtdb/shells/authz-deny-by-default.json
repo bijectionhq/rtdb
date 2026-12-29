@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/config/authentication.rs"
+        "rust/crates/host-config/src/config/authentication.rs"
       ],
       "require": {
         "omitted login rules match no user-list or OIDC account": "AuthConfig::UserList\\s+\\{\\s+users,\\s+rules:\\s+rules\\(fields\\.sequence\\(\"rules\"\\)\\?\\)\\?,\\s+grants\\s+\\}[\\s\\S]*?rules:\\s+rules\\(fields\\.sequence\\(\"rules\"\\)\\?\\)\\?,[\\s\\S]*?fn\\s+rules\\(values:\\s+Option<Vec<Yaml>>\\)\\s+\\->\\s+Result<Vec<MethodRule>>\\s+\\{\\s+values\\.unwrap_or_default\\(\\)\\.into_iter\\(\\)",
@@ -107,7 +107,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/config/node.rs"
+        "rust/crates/host-config/src/config/node.rs"
       ],
       "require": {
         "disabled authentication refuses startup with any client service": "if\\s+matches!\\(self\\.auth,\\s+AuthConfig::Disabled\\)\\s+\\&\\&\\s+\\(pgwire\\.is_some\\(\\)\\s+\\|\\|\\s+grpc\\.is_some\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\"Client\\s+services\\s+require\\s+explicit\\s+authn\\s+configuration\"\\)\\);\\s+\\}",
@@ -141,16 +141,16 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/config/mod.rs"
+        "rust/crates/host-config/src/config/mod.rs"
       ],
       "require": {
-        "omitting authn leaves client authentication disabled": "let auth = setting_step::authentication_step\\(fields\\.take\\(\"authn\"\\)\\.map\\(authentication::decode\\)\\.transpose\\(\\)\\?, AuthConfig::Disabled\\);"
+        "omitting authn leaves client authentication disabled": "let auth = setting_step::authentication_step\\(fields\\.take\\(\"authn\"\\)\\.map\\(\\|value\\| authentication::decode\\(value, parse_roles\\)\\)\\.transpose\\(\\)\\?, AuthConfig::Disabled\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/host/src/config/mod.rs",
-        "rust/crates/host/src/config/hosted-fields.json"
+        "rust/crates/host-config/src/config/mod.rs",
+        "rust/crates/host-config/src/config/hosted-fields.json"
       ],
       "forbid": {
         "the retired global attachment policy is absent from configuration": "openUnprovisionedAttachments|UnprovisionedAccess"

@@ -2,7 +2,7 @@
 //!
 //! The deployment names the real media ([`Deployment`]) and the cloud nodes' CloudWatch destination.
 //! The process names the role and its settings, including the `engine` mapping decoded by
-//! `NodeConfiguration::from_engine`.
+//! `NodeConfiguration::from_engine_with_roles`.
 
 use std::net::SocketAddr;
 #[cfg(test)]
@@ -11,12 +11,12 @@ use std::time::{Duration, SystemTime};
 
 use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
 use rtdb_cell::lifecycle::desk::GenesisDatabase;
-use rtdb_cell_ingress::ingress::IngressOptions;
+use rtdb_cell_records::routing::{IngressOptions, IngressTopology};
 use rtdb_telemetry::settings::ModuleSettings;
-use rtdb_host::config::NodeConfiguration;
+use rtdb_host_config::config::{NodeConfiguration, RoleParser};
 #[cfg(test)]
 use serde_yaml::Value as Yaml;
-use rtdb_host::spec::{ControlSections, FollowerSections, IngressSections, LogLimits, NodeSections, ProcessSpec, Role, WorkerSections};
+use rtdb_host_config::spec::{ControlSections, FollowerSections, IngressSections, LogLimits, NodeSections, ProcessSpec, Role, WorkerSections};
 use rtdb_store::register::Cell;
 use rtdb_trust::access::AssignmentRoot;
 use rtdb_value::error::{Anomaly, Result};
@@ -86,13 +86,13 @@ impl ResolvedConfig {
     pub fn is_local(&self) -> bool { matches!(self.deployment, Deployment::Local(_)) }
 
     /// The spec for a single host role. A combined local process supplies two specs through `LocalProcess::specs`.
-    pub fn spec(&self, wall: SystemTime) -> Result<ProcessSpec> {
+    pub fn spec(&self, wall: SystemTime, parse_roles: RoleParser) -> Result<ProcessSpec> {
         match &self.process {
-            Process::Node(node) => node.spec(&self.deployment, wall),
-            Process::Worker(worker) => worker.spec(&self.deployment, wall),
-            Process::Follower(follower) => follower.spec(&self.deployment, wall),
+            Process::Node(node) => node.spec(&self.deployment, wall, parse_roles),
+            Process::Worker(worker) => worker.spec(&self.deployment, wall, parse_roles),
+            Process::Follower(follower) => follower.spec(&self.deployment, wall, parse_roles),
             Process::Ingress(ingress) => Ok(ingress.spec()),
-            Process::Control(control) => control.spec(&self.deployment),
+            Process::Control(control) => control.spec(&self.deployment, parse_roles),
             Process::Local(_) => Err(invalid("process.local has both a control spec and a node spec")),
         }
     }
@@ -147,7 +147,7 @@ fn validate_listener(listen: SocketAddr, advertise_host: Option<&str>, local: bo
 pub trait LocalSpec {
     fn validate_listeners(&self, local: bool) -> Result<()>;
     fn probe_address(&self) -> Result<Option<SocketAddr>>;
-    fn specs(&self, deployment: &Deployment, wall: SystemTime) -> Result<(ProcessSpec, ProcessSpec)>;
+    fn specs(&self, deployment: &Deployment, wall: SystemTime, parse_roles: RoleParser) -> Result<(ProcessSpec, ProcessSpec)>;
 }
 
 impl LocalSpec for LocalProcess<Runtime> {
@@ -171,21 +171,21 @@ impl LocalSpec for LocalProcess<Runtime> {
     }
 
     /// The Control and Node specs, in that order.
-    fn specs(&self, deployment: &Deployment, wall: SystemTime) -> Result<(ProcessSpec, ProcessSpec)> {
+    fn specs(&self, deployment: &Deployment, wall: SystemTime, parse_roles: RoleParser) -> Result<(ProcessSpec, ProcessSpec)> {
         if !matches!(deployment, Deployment::Local(_)) {
             return Err(invalid("process.local requires deployment.local"));
         }
-        let mut node = self.node.spec(deployment, wall)?;
+        let mut node = self.node.spec(deployment, wall, parse_roles)?;
         node.probe = self.probe_address()?;
-        Ok((self.control.spec(deployment)?, node))
+        Ok((self.control.spec(deployment, parse_roles)?, node))
     }
 }
 
 pub(crate) trait NodeSpec {
     fn settle_pgwire(&self, configuration: &mut NodeConfiguration) -> Result<()>;
-    fn local_listener(&self, local: bool) -> Result<Option<rtdb_host::spec::LocalListener>>;
+    fn local_listener(&self, local: bool) -> Result<Option<rtdb_host_config::spec::LocalListener>>;
     fn agent(&self, memory: u64, job_every: Duration) -> AgentOptions;
-    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec>;
+    fn spec(&self, deployment: &Deployment, wall: SystemTime, parse_roles: RoleParser) -> Result<ProcessSpec>;
 }
 
 impl NodeSpec for NodeProcess<Runtime> {
@@ -199,14 +199,14 @@ impl NodeSpec for NodeProcess<Runtime> {
         Ok(())
     }
 
-    fn local_listener(&self, local: bool) -> Result<Option<rtdb_host::spec::LocalListener>> {
+    fn local_listener(&self, local: bool) -> Result<Option<rtdb_host_config::spec::LocalListener>> {
         let pgwire = self.local.and_then(|listener| listener.pgwire);
         let grpc = self.local.and_then(|listener| listener.grpc);
         match config_step::local_stand(self.local.is_some(), local, pgwire.is_some(), self.pgwire == Pgwire::Served) {
             LocalStand::Absent => Ok(None),
             LocalStand::Foreign => Err(invalid("Only a local deployment's node serves a local listener")),
             LocalStand::WithoutPgwire => Err(invalid("A local listener serves pgwire only for a node with pgwire served")),
-            LocalStand::Served => rtdb_host::spec::LocalListener::new(pgwire, grpc).map(Some),
+            LocalStand::Served => rtdb_host_config::spec::LocalListener::new(pgwire, grpc).map(Some),
         }
     }
 
@@ -229,9 +229,9 @@ impl NodeSpec for NodeProcess<Runtime> {
     }
 
     /// The node's process spec, under `deployment`'s keepers.
-    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
+    fn spec(&self, deployment: &Deployment, wall: SystemTime, parse_roles: RoleParser) -> Result<ProcessSpec> {
         let local = matches!(deployment, Deployment::Local(_));
-        let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+        let mut configuration = NodeConfiguration::from_engine_with_roles(self.engine.clone(), wall, parse_roles)?;
         self.settle_pgwire(&mut configuration)?;
         let local_listener = self.local_listener(local)?;
         configure_metrics(&mut configuration, deployment);
@@ -248,7 +248,7 @@ impl NodeSpec for NodeProcess<Runtime> {
             advertise_host: self.advertise_host.clone(),
             cache_dir: self.cache.clone(),
             local_compaction: self.local_compaction,
-            drain_within: chosen(config_step::short_drain(local).map(Duration::from_secs), rtdb_host::process::DRAIN_WITHIN),
+            drain_within: chosen(config_step::short_drain(local).map(Duration::from_secs), rtdb_host_config::spec::DRAIN_WITHIN),
             agent,
             history_policy: rtdb_cell_registers::records::HistoryPolicy::default(),
             pool_class: self.pool_class.clone(),
@@ -267,13 +267,13 @@ fn configure_metrics(configuration: &mut NodeConfiguration, deployment: &Deploym
 }
 
 pub(crate) trait FollowerSpec {
-    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec>;
+    fn spec(&self, deployment: &Deployment, wall: SystemTime, parse_roles: RoleParser) -> Result<ProcessSpec>;
 }
 
 impl FollowerSpec for FollowerProcess {
     /// The follower's process spec, under `deployment`.
-    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
-        let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+    fn spec(&self, deployment: &Deployment, wall: SystemTime, parse_roles: RoleParser) -> Result<ProcessSpec> {
+        let mut configuration = NodeConfiguration::from_engine_with_roles(self.engine.clone(), wall, parse_roles)?;
         configure_metrics(&mut configuration, deployment);
         let allocation_limit_bytes = chosen(self.memory_limit_bytes, usize::MAX);
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
@@ -292,16 +292,16 @@ impl FollowerSpec for FollowerProcess {
 }
 
 pub(crate) trait WorkerSpec {
-    fn configuration(&self, wall: SystemTime) -> Result<NodeConfiguration>;
-    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec>;
+    fn configuration(&self, wall: SystemTime, parse_roles: RoleParser) -> Result<NodeConfiguration>;
+    fn spec(&self, deployment: &Deployment, wall: SystemTime, parse_roles: RoleParser) -> Result<ProcessSpec>;
 }
 
 impl WorkerSpec for WorkerProcess {
     /// The worker's engine settings, with its disk cache.
-    fn configuration(&self, wall: SystemTime) -> Result<NodeConfiguration> {
-        let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+    fn configuration(&self, wall: SystemTime, parse_roles: RoleParser) -> Result<NodeConfiguration> {
+        let mut configuration = NodeConfiguration::from_engine_with_roles(self.engine.clone(), wall, parse_roles)?;
         if config_step::takes_cache(configuration.disk_cache.is_some(), self.cache.is_some()) && let Some(path) = &self.cache {
-            configuration.disk_cache = Some(rtdb_host::config::DiskCacheSettings {
+            configuration.disk_cache = Some(rtdb_host_config::config::DiskCacheSettings {
                 path: path.clone(), maximum_bytes: Some(WORKER_CACHE_BYTES), maximum_ratio: 0.5,
             });
         }
@@ -309,8 +309,8 @@ impl WorkerSpec for WorkerProcess {
     }
 
     /// The worker's process spec.
-    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
-        let mut configuration = self.configuration(wall)?;
+    fn spec(&self, deployment: &Deployment, wall: SystemTime, parse_roles: RoleParser) -> Result<ProcessSpec> {
+        let mut configuration = self.configuration(wall, parse_roles)?;
         configure_metrics(&mut configuration, deployment);
         let memory = configuration.execution_memory(chosen(self.memory_limit_bytes, usize::MAX))?;
         let zone = chosen(self.zone.clone(), "local".to_owned());
@@ -343,7 +343,7 @@ impl IngressSpec for IngressProcess {
     fn options(&self) -> IngressOptions {
         let defaults = IngressOptions::default();
         IngressOptions {
-            topology: self.ingress_workers.map_or(defaults.topology, rtdb_cell_ingress::ingress::IngressTopology::ThreadPerCore),
+            topology: self.ingress_workers.map_or(defaults.topology, IngressTopology::ThreadPerCore),
             k: chosen(self.k, defaults.k),
             maximum_connections: chosen(self.max_connections, defaults.maximum_connections),
             maximum_connections_per_pool: chosen(self.max_connections_per_pool, defaults.maximum_connections_per_pool),
@@ -368,7 +368,7 @@ impl IngressSpec for IngressProcess {
 trait ControlSpec {
     fn validate_listeners(&self, local: bool) -> Result<()>;
     fn resolve_secrets(&mut self, environment: &Environment) -> Result<()>;
-    fn spec(&self, deployment: &Deployment) -> Result<ProcessSpec>;
+    fn spec(&self, deployment: &Deployment, parse_roles: RoleParser) -> Result<ProcessSpec>;
 }
 
 impl ControlSpec for ControlProcess<Runtime> {
@@ -389,8 +389,8 @@ impl ControlSpec for ControlProcess<Runtime> {
     }
 
     /// The control process's spec.
-    fn spec(&self, deployment: &Deployment) -> Result<ProcessSpec> {
-        let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound)
+    fn spec(&self, deployment: &Deployment, parse_roles: RoleParser) -> Result<ProcessSpec> {
+        let legal_erasure_bound = rtdb_host_config::config::parse_duration(&self.legal_erasure_bound)
             .map_err(|error| invalid(format!("Invalid control legalErasureBound: {}", error.message.unwrap_or_default())))?;
         if legal_erasure_bound.is_zero() {
             return Err(invalid("The control legalErasureBound must be positive"));
@@ -406,8 +406,8 @@ impl ControlSpec for ControlProcess<Runtime> {
                 genesis_databases: self.genesis_databases.clone(),
                 clock_bounds,
                 legal_erasure_bound,
-                modules: rtdb_host::config::control_modules(self.engine.clone())?,
-                configured_access: rtdb_host::config::configured_access(self.configured_access.clone())?,
+                modules: rtdb_host_config::config::control_modules(self.engine.clone())?,
+                configured_access: rtdb_host_config::config::configured_access_with_roles(self.configured_access.clone(), parse_roles)?,
             }),
         })
     }

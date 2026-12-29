@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for issuer and login admission, windowed sums, scoped change pages, text score inputs and frame offsets.",
   "caller_sources": [
-    "rust/crates/host/src/config/authentication.rs",
+    "rust/crates/host-config/src/config/authentication.rs",
     "rust/crates/index-section/src/section.rs",
     "rust/crates/query/src/sections/text.rs",
     "rust/crates/storage-encoding/src/aligned.rs"
@@ -14,11 +14,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::authentication_w35_step::issuer_admitted": "rust/crates/host/src/config/authentication_w35_step.rs",
-    "proof::authentication_w35_step::bundle_fits": "rust/crates/host/src/config/authentication_w35_step.rs",
-    "proof::authentication_w35_step::proof_age": "rust/crates/host/src/config/authentication_w35_step.rs",
-    "proof::authentication_w35_step::names_a_client": "rust/crates/host/src/config/authentication_w35_step.rs",
-    "proof::authentication_w35_step::trust_is_bounded": "rust/crates/host/src/config/authentication_w35_step.rs",
+    "proof::authentication_w35_step::issuer_admitted": "rust/crates/host-config/src/config/authentication_w35_step.rs",
+    "proof::authentication_w35_step::bundle_fits": "rust/crates/host-config/src/config/authentication_w35_step.rs",
+    "proof::authentication_w35_step::proof_age": "rust/crates/host-config/src/config/authentication_w35_step.rs",
+    "proof::authentication_w35_step::names_a_client": "rust/crates/host-config/src/config/authentication_w35_step.rs",
+    "proof::authentication_w35_step::trust_is_bounded": "rust/crates/host-config/src/config/authentication_w35_step.rs",
     "proof::section_w35_step::sums_answer": "rust/crates/index-section/src/section/section_w35_step.rs",
     "proof::text_w35_step::document_length": "rust/crates/query/src/sections/text/text_w35_step.rs",
     "proof::text_w35_step::lookup_charge": "rust/crates/query/src/sections/text/text_w35_step.rs",
@@ -34,14 +34,14 @@
       "defect": "An issuer URL with credentials is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_w35_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_w35_step.rs",
           "find": "https && host && !credentials && !query",
           "replace": "https && host && credentials && !query"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_w35_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_w35_step.rs",
           "function": "issuer_admitted",
           "category": "postcondition not satisfied"
         }
@@ -51,14 +51,14 @@
       "defect": "A bundle of exactly 64 KiB is refused.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_w35_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_w35_step.rs",
           "find": "bytes <= 65_536\n}",
           "replace": "bytes < 65_536\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_w35_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_w35_step.rs",
           "function": "bundle_fits",
           "category": "postcondition not satisfied"
         }
@@ -68,14 +68,14 @@
       "defect": "A proof may be older than a day.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_w35_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_w35_step.rs",
           "find": "seconds <= 86_400 {",
           "replace": "seconds <= 86_401 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_w35_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_w35_step.rs",
           "function": "proof_age",
           "category": "postcondition not satisfied"
         }
@@ -85,14 +85,14 @@
       "defect": "A repeated client id is taken.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_w35_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_w35_step.rs",
           "find": "!blank && new\n",
           "replace": "!blank\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_w35_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_w35_step.rs",
           "function": "names_a_client",
           "category": "postcondition not satisfied"
         }
@@ -102,14 +102,14 @@
       "defect": "A trust rule without an address is taken.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_w35_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_w35_step.rs",
           "find": "!trusts || addressed\n",
           "replace": "trusts || addressed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_w35_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_w35_step.rs",
           "function": "trust_is_bounded",
           "category": "postcondition not satisfied"
         }

@@ -10,14 +10,16 @@ use std::time::Duration;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::AgentOptions;
 use rtdb_cell_registers::records::HistoryPolicy;
-use rtdb_cell_ingress::ingress::IngressOptions;
-pub(crate) use rtdb_cell_ingress::ingress::IngressTopology;
+pub use rtdb_cell_records::routing::{IngressOptions, IngressTopology};
 use rtdb_store::register::Cell;
 
 use crate::config::NodeConfiguration;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod listener_step;
+
+/// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
+pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 
 /// One process, as `assemble` builds it.
 pub struct ProcessSpec {
@@ -56,7 +58,7 @@ impl Role {
 pub struct LocalListener {
     pgwire: Option<SocketAddr>,
     grpc: Option<SocketAddr>,
-    pub(crate) grpc_topology: IngressTopology,
+    grpc_topology: IngressTopology,
 }
 
 impl LocalListener {
@@ -73,8 +75,10 @@ impl LocalListener {
         }
     }
 
+    pub fn grpc_topology(&self) -> IngressTopology { self.grpc_topology }
+
     /// Keep each local HTTP/2 session on its accepting reactor.
-    pub(crate) fn with_grpc_topology(mut self, topology: IngressTopology) -> Self {
+    pub fn with_grpc_topology(mut self, topology: IngressTopology) -> Self {
         self.grpc_topology = topology;
         self
     }

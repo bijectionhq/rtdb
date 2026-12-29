@@ -1070,7 +1070,7 @@
       "model": "HostLifecycle",
       "test": "rust/crates/host/src/reactors.rs::concurrent_connections_stay_on_accepting_threads_until_shutdown"
     },
-    "rust/crates/host/src/resources.rs::roll_step": {
+    "rust/crates/host-config/src/resources.rs::roll_step": {
       "model": "Stepping",
       "test": "rust/crates/telemetry/src/metrics/step.rs::an_observed_counter_steps_by_what_its_total_grew"
     },
@@ -1717,7 +1717,7 @@
       "reason": "Transit codec: only pgwire uses it outside tests (rust/crates/pgwire/Cargo.toml:24), so it is excluded on the same deployment choice as pgwire"
     },
     {
-      "prefix": "rust/crates/cell-registers/src/receipt_watermark.rs",
+      "prefix": "rust/crates/cell-registers/src/records/receipt_watermark.rs",
       "tier": "out-of-scope",
       "reason": "compiled only under a test feature (rust/crates/cell-registers/src/lib.rs:14)"
     },

@@ -51,7 +51,7 @@ pub(crate) async fn bind(
     if local.pgwire().is_some() {
         return Err(unserved("pgwire"));
     }
-    let grpc = match (local.grpc(), local.grpc_topology) {
+    let grpc = match (local.grpc(), local.grpc_topology()) {
         (Some(address), IngressTopology::ThreadPerCore(count)) => Some(bind_dedicated(address, count, server, network, config).await?),
         (Some(address), IngressTopology::Shared) => Some(bind_shared(address, server, network, config).await?),
         (None, _) => None,

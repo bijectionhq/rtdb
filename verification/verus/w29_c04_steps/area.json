@@ -2,7 +2,7 @@
   "summary": "Pure decisions for head selection at a drop, the publication that a family turn owes, the timer of a fork, the paces of a domain and the markers of failed index sections.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/acts/terminal.rs",
-    "rust/crates/host/src/config/domain.rs",
+    "rust/crates/host-config/src/config/domain.rs",
     "rust/crates/maintenance/src/jobs/domain.rs"
   ],
   "flags": [
@@ -16,9 +16,9 @@
     "proof::terminal_w29_step::selects_head": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
     "proof::terminal_w29_step::owes_loss_finish": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
     "proof::terminal_w29_step::timer_end": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
-    "proof::host_domain_w29_step::unpaced": "rust/crates/host/src/config/domain_w29_step.rs",
-    "proof::host_domain_w29_step::signed_rate": "rust/crates/host/src/config/domain_w29_step.rs",
-    "proof::host_domain_w29_step::stated_rate": "rust/crates/host/src/config/domain_w29_step.rs",
+    "proof::host_domain_w29_step::unpaced": "rust/crates/host-config/src/config/domain_w29_step.rs",
+    "proof::host_domain_w29_step::signed_rate": "rust/crates/host-config/src/config/domain_w29_step.rs",
+    "proof::host_domain_w29_step::stated_rate": "rust/crates/host-config/src/config/domain_w29_step.rs",
     "proof::domain_w29_step::failure_marker": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
     "proof::domain_w29_step::is_settled_history": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
     "proof::domain_w29_step::judges_rate": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
@@ -68,14 +68,14 @@
       "defect": "Lets the job loop run without a pause.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_w29_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_w29_step.rs",
           "find": "        Some(Pace::Jobs)\n    } else {",
           "replace": "        None\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_w29_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_w29_step.rs",
           "function": "unpaced",
           "category": "postcondition not satisfied"
         }
@@ -85,14 +85,14 @@
       "defect": "Gives no rate where the signed setting has no room.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_w29_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_w29_step.rs",
           "find": "{ rate as i64 } else { i64::MAX }",
           "replace": "{ rate as i64 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_w29_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_w29_step.rs",
           "function": "signed_rate",
           "category": "postcondition not satisfied"
         }
@@ -102,14 +102,14 @@
       "defect": "Takes a negative rate for zero.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_w29_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_w29_step.rs",
           "find": "{ Some(setting as u64) } else { None }",
           "replace": "{ Some(setting as u64) } else { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_w29_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_w29_step.rs",
           "function": "stated_rate",
           "category": "postcondition not satisfied"
         }

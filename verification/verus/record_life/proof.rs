@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell-registers/src/records/life_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/standing/life_step.rs"]
 mod life_step;
 #[path = "../../../rust/crates/cell-registers/src/records/database_standing_step.rs"]
 mod database_standing_step;

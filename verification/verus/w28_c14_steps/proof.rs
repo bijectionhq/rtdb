@@ -20,7 +20,7 @@ mod admission_floor_step;
 mod store_admission_step;
 #[path = "../../../rust/crates/history/src/change_positions/positions_step.rs"]
 mod positions_step;
-#[path = "../../../rust/crates/host/src/spec/listener_step.rs"]
+#[path = "../../../rust/crates/host-config/src/spec/listener_step.rs"]
 mod listener_step;
 
 mod laws;

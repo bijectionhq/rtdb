@@ -16,7 +16,7 @@
       }
     },
     {
-      "paths": ["rust/crates/host/src/config/authentication.rs"],
+      "paths": ["rust/crates/host-config/src/config/authentication.rs"],
       "require": {
         "database authority compares typed actors and keeps the creator verb separate": "(?s)struct DatabaseAdministrators \\{\\s*administrators: BTreeSet<rtdb_domain::tenant::PrincipalIdentity>,\\s*creators: BTreeSet<rtdb_domain::tenant::PrincipalIdentity>,.*?if self\\.administrators\\.contains\\(actor\\)\\s*\\|\\| matches!\\(action, rtdb_adapter_services::admin::database::DatabaseAdminAction::Create \\{ \\.\\. \\}\\) && self\\.creators\\.contains\\(actor\\)"
       }

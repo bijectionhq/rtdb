@@ -9,6 +9,7 @@
         "rust/crates/cell/src/maintenance/**/*.rs",
         "rust/crates/database/src/**/*.rs",
         "rust/crates/host/src/**/*.rs",
+        "rust/crates/host-config/src/**/*.rs",
         "rust/crates/cell-ingress/src/**/*.rs"
       ],
       "forbid": {

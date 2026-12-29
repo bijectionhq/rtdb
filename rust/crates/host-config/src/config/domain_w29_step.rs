@@ -1,6 +1,6 @@
 //! Which pace of a domain is missing, and how a rate passes through a signed setting.
 //!
-//! `verification/verus/w29_c04_steps` mounts this file and `rust/crates/host` verifies it in place.
+//! `verification/verus/w29_c04_steps` mounts this file and `rust/crates/host-config` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/budget/src/memory/memory_step.rs"]
 mod memory_step;
-#[path = "../../../rust/crates/host/src/config/config_step.rs"]
+#[path = "../../../rust/crates/host-config/src/config/config_step.rs"]
 mod config_step;
 #[path = "../../../rust/crates/telemetry/src/settings_step.rs"]
 mod settings_step;

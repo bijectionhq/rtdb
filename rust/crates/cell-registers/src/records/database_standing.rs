@@ -19,7 +19,17 @@ use crate::standing::{Standing, StandingEvent, StandingRefusal, TerminalDecision
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_standing_step;
 use database_standing_step::{self as step, Replacement, Retention, WriterBirth};
-pub(crate) use database_standing_step::EndNeeds;
+use database_standing_step::EndNeeds;
+
+impl TerminalDecision {
+    fn needs(&self) -> EndNeeds {
+        match self {
+            Self::Unborn => EndNeeds::None,
+            Self::Dropped { .. } | Self::Sealed { .. } => EndNeeds::Order,
+            Self::Lost { .. } => EndNeeds::Proof,
+        }
+    }
+}
 
 /// A retry must resume the same order if the backend did not answer.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

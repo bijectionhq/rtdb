@@ -80,8 +80,7 @@ use rtdb_cell::zone_peers;
 mod process_step;
 use process_step as step;
 
-/// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
-pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
+pub use crate::spec::DRAIN_WITHIN;
 
 /// A node's place in its pool, which its storage domain's databases report to and read from: the pool's registers,
 /// the pool with its log, the node, and the cell whose terminal decisions retain roots.

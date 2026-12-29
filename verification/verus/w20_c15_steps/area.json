@@ -5,7 +5,7 @@
     "rust/crates/query/src/join_statistics.rs",
     "rust/crates/telemetry/src/metrics/meter.rs",
     "rust/crates/query/src/sections/count_contributors.rs",
-    "rust/crates/host/src/config/authentication.rs",
+    "rust/crates/host-config/src/config/authentication.rs",
     "rust/crates/sql/src/role_membership.rs",
     "rust/crates/lang/src/regex.rs"
   ],
@@ -53,14 +53,14 @@
     "proof::count_contributors_step::frame_bytes": "rust/crates/read/src/count_contributors_step.rs",
     "proof::count_contributors_step::push_frame": "rust/crates/read/src/count_contributors_step.rs",
     "proof::count_contributors_step::decode_frames": "rust/crates/read/src/count_contributors_step.rs",
-    "proof::authentication_step::table_reader_step": "rust/crates/host/src/config/authentication_step.rs",
-    "proof::authentication_step::local_method": "rust/crates/host/src/config/authentication_step.rs",
-    "proof::authentication_step::password_kind": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::authentication_step::table_reader_step": "rust/crates/host-config/src/config/authentication_step.rs",
+    "proof::authentication_step::local_method": "rust/crates/host-config/src/config/authentication_step.rs",
+    "proof::authentication_step::password_kind": "rust/crates/host-config/src/config/authentication_step.rs",
     "proof::role_membership_step::role_edit": "rust/crates/sql/src/role_membership_step.rs",
-    "proof::authentication_step::disjoint": "rust/crates/host/src/config/authentication_step.rs",
-    "proof::authentication_step::enabled": "rust/crates/host/src/config/authentication_step.rs",
-    "proof::authentication_step::held_right": "rust/crates/host/src/config/authentication_step.rs",
-    "proof::authentication_step::database_admin_enabled": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::authentication_step::disjoint": "rust/crates/host-config/src/config/authentication_step.rs",
+    "proof::authentication_step::enabled": "rust/crates/host-config/src/config/authentication_step.rs",
+    "proof::authentication_step::held_right": "rust/crates/host-config/src/config/authentication_step.rs",
+    "proof::authentication_step::database_admin_enabled": "rust/crates/host-config/src/config/authentication_step.rs",
     "proof::regex_step::capture_span_step": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::bytes_like": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::split_starts": "rust/crates/lang/src/regex_step.rs",
@@ -164,14 +164,14 @@
       "defect": "Allow a named-table reader to request erase authority.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "find": "    read && !control && !erase\n}",
           "replace": "    read && !control\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "function": "table_reader_step",
           "category": "postcondition not satisfied"
         }
@@ -737,14 +737,14 @@
       "defect": "Accepts client credentials without an issuer.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "find": "    !device && !client\n",
           "replace": "    !device\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "function": "local_method",
           "category": "postcondition not satisfied"
         }
@@ -754,14 +754,14 @@
       "defect": "Selects bcrypt for an unknown password tag.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "find": "    if argon { Some(PasswordKind::Argon2id) } else if bcrypt { Some(PasswordKind::BCrypt) } else { None }\n",
           "replace": "    if argon { Some(PasswordKind::Argon2id) } else if !bcrypt { Some(PasswordKind::BCrypt) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "function": "password_kind",
           "category": "postcondition not satisfied"
         }
@@ -788,14 +788,14 @@
       "defect": "Merges a role with an existing wildcard grant.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "find": "    !named && !blanket && !wildcard\n",
           "replace": "    !named && !wildcard\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "function": "disjoint",
           "category": "postcondition not satisfied"
         }
@@ -805,14 +805,14 @@
       "defect": "Enables an omitted grant flag.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "find": "        None => false,\n",
           "replace": "        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "function": "enabled",
           "category": "postcondition not satisfied"
         }
@@ -822,14 +822,14 @@
       "defect": "Includes rights the grant did not confer.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "find": "    if held { Some(right) } else { None }\n",
           "replace": "    if !held { Some(right) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "function": "held_right",
           "category": "postcondition not satisfied"
         }
@@ -839,14 +839,14 @@
       "defect": "Disables database administration with only creator grants.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "find": "    administrators != 0 || creators != 0\n",
           "replace": "    administrators != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "function": "database_admin_enabled",
           "category": "postcondition not satisfied"
         }

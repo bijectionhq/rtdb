@@ -1,5 +1,5 @@
 //! The YAML reader node configuration decodes with: a mapping's fields taken one by one, so a leftover key is refused.
-//! A node's engine settings enter as a parsed [`Yaml`] value ([`super::NodeConfiguration::from_engine`]).
+//! A node's engine settings enter as a parsed [`Yaml`] value ([`super::NodeConfiguration::from_engine_with_roles`]).
 
 #[path = "yaml_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

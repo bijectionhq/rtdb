@@ -8,17 +8,13 @@ pub(crate) const ATTACH_ROLE: Code = Code::new("rtdb.host/attach-role", Kind::In
 pub(crate) const CELL_TRUST: Code = Code::new("rtdb.host/cell-trust", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const COMPONENT: Code = Code::new("rtdb.host/component", Kind::Fault(FaultKind::Internal));
 pub(crate) const COMPONENT_STOPPED: Code = Code::new("rtdb.server/component-stopped", Kind::Fault(FaultKind::Internal));
-pub(crate) const DATABASE_ADMIN_PRINCIPAL: Code = Code::new("rtdb/database-admin-principal", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub(crate) const DISK_CACHE: Code = Code::new("rtdb.server/disk-cache", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A read follower was asked for a write or a change feed, which stay on the database's writer.
 pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const HEALTH_INVALID_CONFIG: Code = Code::new("rtdb.health/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
 #[allow(dead_code)]
 pub(crate) const HOST_INVALID_CONFIG: Code = Code::new("rtdb.host/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const INSTALLED: Code = Code::new("rtdb.logging/installed", Kind::Fault(FaultKind::Internal));
-pub(crate) const INVALID_MEMORY_BUDGET: Code = Code::new("rtdb.server/invalid-memory-budget", Kind::Incorrect(IncorrectKind::Invalid));
-/// A node's configuration cannot be applied.
-pub const INVALID_NODE_CONFIG: Code = Code::new("rtdb.host/invalid-node-config", Kind::Incorrect(IncorrectKind::Invalid));
+pub use rtdb_host_config::errors::INVALID_NODE_CONFIG;
 pub(crate) const KEEPER_HINTS: Code = Code::new("rtdb.multi/keeper-hints", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The process's `Keys` arm does not match its role (cross-pass X13-p).
 pub const KEY_RETIREMENT_ROLE: Code = Code::new("rtdb.host/key-retirement-role", Kind::Incorrect(IncorrectKind::Invalid));

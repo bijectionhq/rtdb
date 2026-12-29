@@ -1,4 +1,4 @@
-//! Pure verified decision steps and state machines for `rtdb-host::config`.
+//! Pure verified decision steps and state machines for `rtdb-host-config::config`.
 //!
 //! Covers positive count validation, default compaction thread calculation,
 //! analytical mode and endpoint URI validation,
@@ -6,7 +6,7 @@
 //! filtering, ISO-8601 duration component presence and fraction scaling, Flight SQL
 //! mount presence, non-negative duration splitting, and cache ratio bounds.
 //!
-//! `verification/verus/w11_cchb_steps` mounts this file and `rust/crates/host` verifies it in place.
+//! `verification/verus/w11_cchb_steps` mounts this file and `rust/crates/host-config` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

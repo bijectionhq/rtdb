@@ -18,7 +18,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{ReadCpuAllowance, StatementAdmission};
 
-mod config;
 mod database;
 mod interactive_conflicts;
 mod metrics;
@@ -26,7 +25,7 @@ mod metrics;
 mod node_step;
 pub mod registry;
 
-pub use config::NodeOptions;
+pub use rtdb_budget::options::NodeOptions;
 pub use database::{Database, WriteResolverContext};
 pub use interactive_conflicts::InteractiveConflicts;
 use database::{DatabaseFactory, HostedServingAttachment};

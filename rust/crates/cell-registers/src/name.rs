@@ -3,7 +3,9 @@ use std::fmt;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::records::bounds_step::{database_letter, database_name_fits};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod bounds_step;
+use bounds_step::{database_letter, database_name_fits};
 
 /// One validated database name, parsed once at admission.
 ///

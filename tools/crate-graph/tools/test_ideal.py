@@ -178,6 +178,10 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.MAP['rtdb-adapter-server'], 'Protocols')
         self.assertEqual(ideal.MAP['rtdb-grpc'], 'Protocols')
         self.assertTrue(ideal.permits('rtdb-deploy', 'rtdb-deploy-config', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-deploy', 'rtdb-host-config', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-host', 'rtdb-host-config', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-deploy', 'rtdb-host', 'normal'))
+        self.assertIn(('rtdb-deploy', 'rtdb-host'), ideal.FORBIDDEN)
         self.assertFalse(ideal.permits('rtdb-deploy-config', 'rtdb-s3', 'normal'))
         self.assertIn('rtdb-grpc-flight', third_party.purity.DECIDING)
         self.assertFalse(ideal.permits('rtdb-grpc-flight', 'rtdb-grpc', 'normal'))
@@ -573,6 +577,57 @@ class Architecture(unittest.TestCase):
 
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
+            ('rtdb-adapter-server', 'rtdb-grpc'),
+            ('rtdb-aws-dr', 'rtdb-dr-recovery'),
+            ('rtdb-aws-dr', 'rtdb-keys'),
+            ('rtdb-cell-bridge', 'rtdb-store'),
+            ('rtdb-cell-bridge', 'rtdb-unit-store'),
+            ('rtdb-cell-bridge', 'rtdb-writer'),
+            ('rtdb-cell-custody', 'rtdb-catalog'),
+            ('rtdb-cell-custody', 'rtdb-erase-ledger'),
+            ('rtdb-cell-custody', 'rtdb-erasure'),
+            ('rtdb-cell-custody', 'rtdb-fold-persisted'),
+            ('rtdb-cell-custody', 'rtdb-store'),
+            ('rtdb-cell-custody', 'rtdb-unit-store'),
+            ('rtdb-cell-ingress', 'rtdb-identity'),
+            ('rtdb-cell-records', 'rtdb-bounds'),
+            ('rtdb-cell-records', 'rtdb-changes'),
+            ('rtdb-cell-records', 'rtdb-series'),
+            ('rtdb-cell-records', 'rtdb-submit'),
+            ('rtdb-cell-records', 'rtdb-typed-plan'),
+            ('rtdb-deploy', 'rtdb-adapter-services'),
+            ('rtdb-deploy', 'rtdb-host'),
+            ('rtdb-dr-export', 'rtdb-tx'),
+            ('rtdb-dr-recovery', 'rtdb-history'),
+            ('rtdb-effects', 'rtdb-domain'),
+            ('rtdb-erasure', 'rtdb-schema'),
+            ('rtdb-fold-core', 'rtdb-history'),
+            ('rtdb-format', 'rtdb-history'),
+            ('rtdb-gc', 'rtdb-fold-persisted'),
+            ('rtdb-guidance', 'rtdb-effects'),
+            ('rtdb-iam', 'rtdb-dr-recovery'),
+            ('rtdb-iam', 'rtdb-keys'),
+            ('rtdb-journal', 'rtdb-value'),
+            ('rtdb-lineage', 'rtdb-value'),
+            ('rtdb-maintenance', 'rtdb-tx'),
+            ('rtdb-plan', 'rtdb-read'),
+            ('rtdb-plan', 'rtdb-schema'),
+            ('rtdb-plan', 'rtdb-submit'),
+            ('rtdb-read-token', 'rtdb-index'),
+            ('rtdb-record-payload', 'rtdb-unit-store'),
+            ('rtdb-resolve', 'rtdb-database'),
+            ('rtdb-restore-plan', 'rtdb-effects'),
+            ('rtdb-s3', 'rtdb-identity-records'),
+            ('rtdb-seal-history', 'rtdb-history'),
+            ('rtdb-seal-history', 'rtdb-store'),
+            ('rtdb-served', 'rtdb-effects'),
+            ('rtdb-token-issuer', 'rtdb-store'),
+            ('rtdb-token-issuer', 'rtdb-unit-store'),
+            ('rtdb-trust', 'rtdb-effects'),
+            ('rtdb-typed-index', 'rtdb-read'),
+            ('rtdb-unit-store', 'rtdb-index'),
+            ('rtdb-writer-index', 'rtdb-tx'),
+            ('rtdb-writer-retention', 'rtdb-tx'),
             ('rtdb-adapter-feeds', 'rtdb-plan'),
             ('rtdb-client-api', 'rtdb-budget'),
             ('rtdb-client-api', 'rtdb-plan'),
@@ -720,6 +775,9 @@ class Architecture(unittest.TestCase):
                 packages[src] = {'dependencies': [dict(name=dst, kind=kind, optional=False, target=None)]}
                 found = ideal.inversions(packages) | ideal.forbidden_edges(packages)
                 edge = (kind or 'normal', src, dst)
+                if edge == ('dev', 'rtdb-writer-index', 'rtdb-tx'):
+                    self.assertEqual(ideal.forbidden_edges(packages), set())
+                    continue
                 self.assertEqual(ideal.forbidden_edges(packages), {edge})
                 reason = ideal.FORBIDDEN[(src, dst)]
                 self.assertEqual(ideal.check(packages, found, {}), [

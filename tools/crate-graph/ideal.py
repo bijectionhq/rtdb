@@ -32,7 +32,7 @@ BANDS = {
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight grpc-transport native-api operator-client pgwire',
     'Provider leaves': 'aws-dr identity-aws keys-fs s3 store-fs telemetry',
-    'Assembly': 'deploy deploy-config engine engine-memory ffi-core host iam',
+    'Assembly': 'deploy deploy-config engine engine-memory ffi-core host host-config iam',
     'Artifacts': 'acceptance cli conformance ffi ffi-ephemeral ffi-sql identity-issuer sim testkit',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
@@ -153,9 +153,9 @@ USES = {
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc': 'grpc-transport net',  # Stream transport.
     'native-api': 'adapter-feeds grpc grpc-flight trust',
-    'deploy': 'deploy-config host iam',  # A test holds the registers that a provider writes against the policy.
+    'deploy': 'deploy-config host-config iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
-    'host': 'engine',
+    'host': 'engine host-config',
     'ffi-core': 'engine engine-memory',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
@@ -197,6 +197,7 @@ FORBIDDEN = {
     ('rtdb-typed-index', 'rtdb-read'): 'Query evaluates covered predicates over the postings that typed indexes produce.',
     **PRODUCTION_ONLY_BANS,
     ('rtdb-maintenance', 'rtdb-tx'): 'Maintenance derives typed sections through tx-derive without linking transaction admission or the query engine.',
+    ('rtdb-deploy', 'rtdb-host'): 'Deployment builds process specifications and providers without linking host execution.',
     ('rtdb-deploy', 'rtdb-adapter-services'): 'Deployment dials Control through the operator client without linking server dispatch.',
     ('rtdb-unit-store', 'rtdb-index'): 'The decoded cache stores section runs and outlines without linking projection or routing.',
     ('rtdb-trust', 'rtdb-effects'): 'Certificate expiry uses the shared clock bound.',

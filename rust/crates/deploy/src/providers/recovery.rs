@@ -15,7 +15,7 @@ use rtdb_cell::lifecycle::region_recovery::{
     barrier::BarrierPlacement,
     enrollment::ShippedCuts,
 };
-use rtdb_host::KeyHomeMedia;
+use rtdb_host_config::KeyHomeMedia;
 use rtdb_identity_records::PoolAddress;
 use rtdb_domain::names::CellName;
 use bijection_effects::WallClock;

@@ -1,7 +1,6 @@
 //! Canonical unpadded URL-safe Base64 for cell register byte fields.
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use crate::standing::EvidenceDigest;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use uuid::Uuid;
 
@@ -22,6 +21,14 @@ impl ByteText for Vec<u8> {
 impl ByteText for [u8; 32] {
     fn to_text(&self) -> Option<String> { Some(URL_SAFE_NO_PAD.encode(self)) }
     fn from_text(text: Option<String>) -> Option<Self> { Vec::from_text(text)?.try_into().ok() }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub struct EvidenceDigest([u8; 32]);
+
+impl EvidenceDigest {
+    pub fn stored(bytes: [u8; 32]) -> Self { Self(bytes) }
+    pub fn bytes(&self) -> &[u8; 32] { &self.0 }
 }
 
 impl ByteText for EvidenceDigest {
@@ -82,6 +89,15 @@ mod tests {
         digest: Option<[u8; 32]>,
         #[serde(with = "crate::byte_text::children")]
         children: Vec<(Uuid, [u8; 32])>,
+    }
+
+    #[test]
+    fn evidence_uses_the_canonical_fixed_width_digest_encoding() {
+        let bytes = [7; 32];
+        let digest = EvidenceDigest::stored(bytes);
+        assert_eq!(digest.to_text(), bytes.to_text());
+        assert_eq!(EvidenceDigest::from_text(bytes.to_text()), Some(digest));
+        assert_eq!(EvidenceDigest::from_text(vec![7; 31].to_text()), None);
     }
 
     #[test]

@@ -28,7 +28,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct Frozen<'a> {
+pub(crate) struct Frozen<'a> {
     pub epoch: u64,
     pub retry_key: &'a [u8],
     pub position: u64,
@@ -39,7 +39,7 @@ pub(super) struct Frozen<'a> {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Ground<'a> {
+pub(crate) enum Ground<'a> {
     /// The suspension `named` stands, and `by` orders the restore that ends it.
     Suspension { named: Frozen<'a>, by: Party<'a> },
     /// An operator of the cell restores a database that serves, and names the last commit that the operator saw.
@@ -50,7 +50,7 @@ pub(super) enum Ground<'a> {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Stand<'a> {
+pub(crate) enum Stand<'a> {
     Serving { last_commit: u64 },
     Suspended { database: u128, standing: Frozen<'a>, began_by: Party<'a>, relied_on: bool },
     /// A suspension or a resume is under way, or the database has ended.
@@ -60,7 +60,7 @@ pub(super) enum Stand<'a> {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Refusal {
+pub(crate) enum Refusal {
     OtherDatabase,
     OtherStanding,
     /// The last commit is not the one that the operator saw.
@@ -140,14 +140,14 @@ pub struct AdmittedRestore {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn same_suspension(a: Frozen, b: Frozen) -> bool {
+pub(crate) open spec fn same_suspension(a: Frozen, b: Frozen) -> bool {
     &&& a.epoch == b.epoch
     &&& a.retry_key@ == b.retry_key@
     &&& a.position == b.position
     &&& a.time_micros == b.time_micros
 }
 
-pub(super) open spec fn holds_good(database: u128, ground: Ground, stand: Stand) -> bool {
+pub(crate) open spec fn holds_good(database: u128, ground: Ground, stand: Stand) -> bool {
     match (ground, stand) {
         (Ground::Suspension { named, by }, Stand::Suspended { database: held, standing, began_by, relied_on }) => {
             held == database && same_suspension(named, standing) && may_undo(by, began_by, relied_on)
@@ -305,7 +305,7 @@ fn undoes(by: Party<'_>, began_by: Party<'_>, relied_on: bool) -> bool {
 
 /// Whether a refused restore is given up under its key, so that every repeat gets a final answer ([`ends`]).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ends(under_suspension, refusal)))]
-pub(super) fn refused_for_good(under_suspension: bool, refusal: RestoreRefusal) -> bool {
+pub(crate) fn refused_for_good(under_suspension: bool, refusal: RestoreRefusal) -> bool {
     match refusal {
         RestoreRefusal::Passing => false,
         RestoreRefusal::OtherDatabase | RestoreRefusal::PastHead | RestoreRefusal::NoCut => {
@@ -342,7 +342,7 @@ pub(crate) fn relies(order: SuspensionOrder) -> bool {
             _ => false,
         },
 ))]
-pub(super) fn admit_restore(
+pub(crate) fn admit_restore(
     restored: u128, database: u128, ground: Ground<'_>, stand: Stand<'_>,
 ) -> Result<AdmittedRestore, Refusal> {
     if restored != database {

@@ -69,7 +69,12 @@ DEFAULT_EXCLUSIONS = {
     "rtdb-operator-client": {"rtdb-adapter-api"},
     "rtdb-cell-custody": {"rtdb-log", "rtdb-cell-registers"},
     "rtdb-effects": {"rtdb-buggify"},
-    "rtdb-deploy": {"rtdb-flight-sql", "rtdb-native-api", "rtdb-pgwire"},
+    **{root: RELATIONAL_ENGINE | {
+        "rtdb-cell-ingress", "rtdb-engine", "rtdb-host", "rtdb-query-scan", "rtdb-resolve", "rtdb-session", "rtdb-sql",
+        "rtdb-sql-ident", "rtdb-sql-indexes", "rtdb-sql-syntax", "rtdb-xtql",
+        "rtdb-flight-sql", "rtdb-native-api", "rtdb-pgwire",
+    } for root in ("rtdb-deploy", "rtdb-host-config")},
+    "rtdb-host": set(),
 }
 for root in ("rtdb-query", "rtdb-adapter-feeds", "rtdb-tx", "rtdb-writer", "rtdb-embedded", "rtdb-ffi-core", "rtdb-ffi", "rtdb-ffi-sql"):
     DEFAULT_EXCLUSIONS.setdefault(root, set()).update(RELATIONAL_ENGINE | {"regex"})
@@ -184,8 +189,8 @@ def problems(meta):
             for codec in ("lz4", "zstd"):
                 if ("rtdb-arrow-ipc", codec) in links.requests:
                     found.append(f"{root} enables rtdb-arrow-ipc/{codec} by default")
-        if root == "rtdb-deploy" and ("rtdb-host", "servers") in links.requests:
-            found.append("rtdb-deploy enables rtdb-host/servers")
+        if root == "rtdb-host" and (root, "rtdb-crypto") in links.active:
+            found.append("rtdb-host directly links rtdb-crypto by default")
     for package in sorted(packages):
         if packages.get(package, {}).get("features", {}).get("default"):
             found.append(f"{package} has nonempty default features")

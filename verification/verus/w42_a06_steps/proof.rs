@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell-registers/src/records/witness_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/standing/witness_step.rs"]
 mod witness_step;
 #[path = "../../../rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs"]
 mod authority_cut_w42_step;

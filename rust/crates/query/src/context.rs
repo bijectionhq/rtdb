@@ -11,6 +11,7 @@ pub(crate) use snapshot::authorization_catalog_unavailable;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+pub use rtdb_budget::options::QueryOptions;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::TableBinding;
 use rtdb_query_operators::{expression_execution::ExpressionContext, spill::{SpillFile, SpillReader, SpillRegion}};
@@ -31,40 +32,6 @@ use rtdb_query_operators::expression_execution::outer_bindings_size;
 #[derive(Clone, Default)]
 pub struct SystemProviders {
     pub metrics: Option<Arc<dyn rtdb_observe::CatalogMetrics>>,
-}
-
-#[derive(Clone, Debug)]
-pub struct QueryOptions {
-    pub batch_rows: usize,
-    pub list_batch_rows: usize,
-    /// Bytes a sort may hold, ordering scratch included, before it spills its block as a sorted run.
-    pub sort_memory_bytes: usize,
-    /// The largest limit a sort answers by keeping only its candidates; a larger one sorts blocks and spills them.
-    pub top_k_rows: usize,
-    /// Build-row threshold for join Bloom/IID filters; exceeding it disables the filters.
-    pub join_build_rows: i64,
-    /// Disk bytes one query's spill files may hold at once; zero refuses the first spilled byte.
-    /// [`QueryOptions::UNLIMITED_SPILL`], the default, sets no limit, as XTDB sets none; a node may configure one.
-    pub spill_limit_bytes: u64,
-    pub materialized_spill_rows: usize,
-    /// Bytes a materialized binding may buffer before it writes its pages to disk instead.
-    pub materialized_memory_bytes: usize,
-    pub bypass_temporal_pruning: bool,
-    /// SQL GENERATE_SERIES excludes its endpoint when the process compatibility setting is enabled.
-    pub generate_series_end_exclusive: bool,
-}
-impl QueryOptions {
-    /// The spill limit that refuses no bytes: every node's default, embedded or server.
-    pub const UNLIMITED_SPILL: u64 = u64::MAX;
-}
-impl Default for QueryOptions {
-    fn default() -> Self {
-        Self {
-            batch_rows: 1024, list_batch_rows: 1024, sort_memory_bytes: 64 << 20, top_k_rows: 12_800,
-            join_build_rows: 100_000, spill_limit_bytes: Self::UNLIMITED_SPILL, materialized_spill_rows: 100_000,
-            materialized_memory_bytes: 64 << 20, bypass_temporal_pruning: false, generate_series_end_exclusive: false,
-        }
-    }
 }
 
 /// How a statement is observed, stated when its context is built (Pass J §3.1 `Execution`; coordinator ruling

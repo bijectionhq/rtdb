@@ -211,7 +211,7 @@ For a cold restore that LSN identifies the restore marker; the requested histori
 Admin.RestoreDatabase decodes the suspended scope, same-database target, retry key, the suspension's retry key and fence and the optional kept name before lifecycle dispatch.
 A restore undoes commits, and a pin that the caller placed can be one of them.
 The caller therefore suspends the database, looks at what the restore would undo, and orders it for exactly that suspension. The order says nothing about holds.
-[`admit_restore`](../../rust/crates/cell-registers/src/records/restore_step.rs) compares the whole suspension under the database's turn, before the kept fork and before the record, and only its token reaches the seal.
+[`admit_restore`](../../rust/crates/cell-registers/src/standing/restore_step.rs) compares the whole suspension under the database's turn, before the kept fork and before the record, and only its token reaches the seal.
 It also asks who began the suspension, because an operator freezes a database to look at something.
 A hosted caller does not restore under that. It restores under the suspension of any hosted caller, because the service that freezes a database and reads it need not be the one that restores it.
 The configured operator restores under any.
@@ -1159,14 +1159,14 @@ An Attach without a name is always allowed, and a grant over the cell binds any 
 
 `SuspensionId.began_by` keeps the lifecycle principal that began a suspension, because the receipt of the order expires after a day and the suspension does not.
 The principal is made from the first delegated key and the account, so a renewed chain or another process of the same workload is the same caller.
-[`admit_resume`](../../rust/crates/cell-registers/src/records/restore_step.rs) compares it with the principal of the Resume, together with the epoch and the retry key (`ResumeRequest.suspension_retry_key`).
+[`admit_resume`](../../rust/crates/cell-registers/src/standing/restore_step.rs) compares it with the principal of the Resume, together with the epoch and the retry key (`ResumeRequest.suspension_retry_key`).
 The epoch and the key alone would not do, because ReadSuspension tells them to every member of the audience.
 The configured operator presents no capability and lifts any suspension that it names.
-[`resume_answers`](../../rust/crates/cell-registers/src/records/restore_step.rs) decides whether a finished Resume answers an order under another key.
+[`resume_answers`](../../rust/crates/cell-registers/src/standing/restore_step.rs) decides whether a finished Resume answers an order under another key.
 So a caller whose key expired before it learned the outcome orders again under a new one and changes nothing.
 The expired key itself stays refused.
 The host supplies authenticated receipts and administrative authority, including admission of the caller.
-[`admit_restore`](../../rust/crates/cell-registers/src/records/restore_step.rs) asks a hosted `Restore` only for the kind of the beginner: a hosted caller, and not the operator or Control.
+[`admit_restore`](../../rust/crates/cell-registers/src/standing/restore_step.rs) asks a hosted `Restore` only for the kind of the beginner: a hosted caller, and not the operator or Control.
 
 No Resume and no Restore of a hosted caller ends a suspension on which a Drop relies (`Service::Suspended.relied_on`).
 A freeze alone relies on none. The caller reads the legal holds after it, and gives the database back if one stands.

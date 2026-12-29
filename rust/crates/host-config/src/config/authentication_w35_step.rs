@@ -1,6 +1,6 @@
 //! What an issuer, its clients and a login rule have to state before a node lets anybody in.
 //!
-//! `verification/verus/w35_c09_steps` mounts this file and `rust/crates/host` verifies it in place.
+//! `verification/verus/w35_c09_steps` mounts this file and `rust/crates/host-config` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

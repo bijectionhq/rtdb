@@ -7,8 +7,7 @@ use process_runtime_step::Cleanup;
 /// A worker reserves enough stack for the configurable SQL and Arrow operator nesting.
 pub const WORKER_STACK_BYTES: usize = 16 << 20;
 
-/// Local filesystem root selected by the embedded and hosted Unix assemblies.
-pub const SCRATCH_PARENT: &str = "/tmp";
+pub use rtdb_scratch::SCRATCH_PARENT;
 
 /// Private storage for one embedded opening. Dropping it removes only that opening's files.
 pub fn private_scratch() -> std::io::Result<rtdb_scratch::LocalDirectory> {

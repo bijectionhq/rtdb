@@ -16,6 +16,7 @@ mod fair_share;
 pub mod future;
 pub mod lru;
 pub mod memory;
+pub mod options;
 pub mod paid;
 pub mod qos;
 pub mod row_bytes;

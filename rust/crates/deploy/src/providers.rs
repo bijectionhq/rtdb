@@ -8,8 +8,8 @@ use std::sync::Arc;
 use rtdb_cell_registers::registers::Registers;
 use bijection_effects::{Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_effects::Effects;
-use rtdb_host::KeyHomeMedia;
-use rtdb_host::providers::{
+use rtdb_host_config::KeyHomeMedia;
+use rtdb_host_config::providers::{
     Certification, ControlProviders, DomainMedia, FollowerProviders, IngressProviders, Keys, NodeProviders,
     OpenedObjects, Providers, StorageMedia, WorkerProviders,
 };

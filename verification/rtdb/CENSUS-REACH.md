@@ -35,7 +35,7 @@ A node also runs work no client asks for: admission, the served log, recovery an
 | Surface | State in a node by RTDB's defaults | In scope |
 | --- | --- | --- |
 | `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1`, `rtdb.admin.v1`, maintenance and peer protocols | open | yes |
-| Flight SQL | open: `rust/crates/host/src/config/mod.rs:416` turns it on when the setting is absent, and `aws/terraform/rtdb-pool/main.tf` sets none | yes |
+| Flight SQL | open: `rust/crates/host-config/src/config/mod.rs:416` turns it on when the setting is absent, and `aws/terraform/rtdb-pool/main.tf` sets none | yes |
 | `rtdb.v1` (SQL over gRPC) | open: `rust/crates/host/src/runtime.rs:341` registers it with no setting | yes |
 | pgwire | open: `rust/crates/deploy/src/config.rs:138` serves it unless `process.node.pgwire` is `off` | no: a deployment choice, see below |
 

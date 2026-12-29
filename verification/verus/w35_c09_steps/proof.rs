@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/host/src/config/authentication_w35_step.rs"]
+#[path = "../../../rust/crates/host-config/src/config/authentication_w35_step.rs"]
 mod authentication_w35_step;
 #[path = "../../../rust/crates/index-section/src/section/section_w35_step.rs"]
 mod section_w35_step;

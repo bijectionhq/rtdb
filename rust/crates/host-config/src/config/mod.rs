@@ -1,4 +1,7 @@
 mod authentication;
+pub use authentication::{MembershipEdit, RoleParser};
+#[cfg(any(test, feature = "role-sql"))]
+pub use authentication::sql_roles;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod config_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -19,7 +22,7 @@ use setting_step::SizeFault;
 use yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_value::error::{Anomaly, Result};
 
-pub(crate) use node::{erase_reserve_shortage, require_page_schema};
+pub use node::{erase_reserve_shortage, require_page_schema};
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 pub use domain::{DomainSettings, EraseRetirementSettings, PlaintextCacheSettings};
 
@@ -50,7 +53,7 @@ impl Default for FlightSettings {
     fn default() -> Self { Self { transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60) } }
 }
 
-pub(crate) fn validate_analytical_endpoint_uri(uri: &str) -> Result<()> {
+fn validate_analytical_endpoint_uri(uri: &str) -> Result<()> {
     if !config_step::analytical_endpoint_text_valid(uri.is_empty(), uri.trim() == uri) {
         return Err(invalid("analytical.analyticalEndpoints entries must be non-empty URIs without surrounding whitespace"));
     }
@@ -93,9 +96,9 @@ pub struct GarbageSettings { pub enabled: bool }
 /// A cell node's trust: the cell it serves and its observation of that cell's grant-root stream. Capability chains
 /// admit under it, and the node's configured access holds only while the cell records the node's policy in it.
 #[derive(Clone)]
-pub(crate) struct CellTrust {
-    pub(crate) realm: rtdb_domain::names::CellName,
-    pub(crate) roots: std::sync::Arc<dyn rtdb_auth::PolicyLookup>,
+pub struct CellTrust {
+    pub realm: rtdb_domain::names::CellName,
+    pub roots: std::sync::Arc<dyn rtdb_auth::PolicyLookup>,
 }
 
 #[derive(Clone)]
@@ -107,12 +110,12 @@ pub struct NodeConfiguration {
     /// The gRPC services, absent only for an ingest configuration, which serves nothing.
     pub grpc: Option<GrpcSettings>,
     #[cfg(feature = "servers")]
-    pub(crate) database_admin: Option<std::sync::Arc<dyn rtdb_adapter_services::admin::database::DatabaseAdminAuthority>>,
+    pub database_admin: Option<std::sync::Arc<dyn rtdb_adapter_services::admin::database::DatabaseAdminAuthority>>,
     #[cfg(feature = "servers")]
-    pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_services::cell::lifecycle::PoolLifecycle>>,
+    pub adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_services::cell::lifecycle::PoolLifecycle>>,
     #[cfg(feature = "servers")]
-    pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_services::cell::heads::route::NodeHeads>>,
-    pub(crate) cell_trust: Option<CellTrust>,
+    pub adapter_heads: Option<std::sync::Arc<rtdb_adapter_services::cell::heads::route::NodeHeads>>,
+    pub cell_trust: Option<CellTrust>,
     pub memory_cache: MemoryCacheSettings,
     pub disk_cache: Option<DiskCacheSettings>,
     pub peer_cache: PeerCacheSettings,
@@ -128,13 +131,13 @@ pub struct NodeConfiguration {
     pub tracing: TracingSettings,
     pub modules: Vec<ModuleSettings>,
     /// The bound AWS use a CloudWatch module publishes through, joined from the process's providers; never decoded.
-    pub(crate) cloudwatch: Option<rtdb_outbound::AwsScope>,
+    pub cloudwatch: Option<rtdb_outbound::AwsScope>,
     pub read_only_databases: bool,
     pub node_id: String,
     /// Overrides the per-query spill limit: `query.spillLimitBytes`.
     pub query_spill_limit_bytes: Option<u64>,
     pub domain_storage: DomainSettings,
-    pub(crate) analytical: AnalyticalSettings<Option<u64>>,
+    pub analytical: AnalyticalSettings<Option<u64>>,
 }
 impl std::fmt::Debug for NodeConfiguration {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -151,7 +154,7 @@ impl NodeConfiguration {
     }
 
     /// Joins the process's bound CloudWatch use to the configured CloudWatch module.
-    pub(crate) fn with_cloudwatch(mut self, scope: Option<rtdb_outbound::AwsScope>) -> Self {
+    pub fn with_cloudwatch(mut self, scope: Option<rtdb_outbound::AwsScope>) -> Self {
         self.cloudwatch = scope;
         self
     }
@@ -167,13 +170,19 @@ impl NodeConfiguration {
     /// the deployment does, and `rtdb-deploy` resolves secret references on secret fields before calling here. No ambient
     /// process environment variable is consulted (Pass O §3.3, N18). A null mapping takes every default.
     /// CloudWatch export comes from the deployment document.
-    pub fn from_engine(mut value: Yaml, _wall: std::time::SystemTime) -> Result<Self> {
+    #[cfg(any(test, feature = "role-sql"))]
+    pub fn from_engine(value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
+        Self::from_engine_with_roles(value, wall, sql_roles)
+    }
+
+    /// Decodes engine settings using the launcher's role membership parser.
+    pub fn from_engine_with_roles(mut value: Yaml, _wall: std::time::SystemTime, parse_roles: RoleParser) -> Result<Self> {
         if value.is_null() { value = Yaml::Mapping(Default::default()); }
         reject_retired_compactor_setting(&value)?;
         hosted::check(&value)?;
         let mut fields = YamlFields::new(value, "node")?;
         let shared = decode_shared_fields(&mut fields)?;
-        let configuration = decode_serving_config(&mut fields, shared)?;
+        let configuration = decode_serving_config(&mut fields, shared, parse_roles)?;
         fields.finish()?;
         Ok(configuration)
     }
@@ -226,7 +235,7 @@ fn decode_serving_services(fields: &mut YamlFields) -> Result<(Option<PgwireSett
     let typed_read_time = duration(fields, "typedReadTimeout", TYPED_READ_SECONDS)?;
     let grpc = Some(grpc(fields.take("paging"), fields.take("flightSql"), typed_read_time)?);
     let analytical = analytical(fields.take_nullable("analytical"))?;
-    let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
+    let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_storage_encoding::zone::ZoneId::parse).transpose()?.map(|zone| zone.to_string());
     let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?
         .filter(|timeout| config_step::statement_timeout_kept(timeout.is_zero()));
     Ok((pgwire, grpc, analytical, default_timezone, statement_timeout))
@@ -246,13 +255,13 @@ fn decode_serving_modules(fields: &mut YamlFields) -> Result<(Vec<ModuleSettings
 }
 
 fn decode_serving_config(
-    fields: &mut YamlFields, shared: SharedConfigFields,
+    fields: &mut YamlFields, shared: SharedConfigFields, parse_roles: RoleParser,
 ) -> Result<NodeConfiguration> {
     let (pgwire, grpc, analytical, default_timezone, statement_timeout) = decode_serving_services(fields)?;
     let compactor = compactor(fields.take("compactor"))?;
     let garbage = garbage(fields.take("garbageCollector"))?;
     let search = search(fields.take("search"))?;
-    let auth = setting_step::authentication_step(fields.take("authn").map(authentication::decode).transpose()?, AuthConfig::Disabled);
+    let auth = setting_step::authentication_step(fields.take("authn").map(|value| authentication::decode(value, parse_roles)).transpose()?, AuthConfig::Disabled);
     #[cfg(feature = "servers")]
     let database_admin = authentication::database_administrators(
         fields.sequence("databaseAdminPrincipals")?, fields.sequence("databaseCreatePrincipals")?,
@@ -262,7 +271,7 @@ fn decode_serving_config(
     let tracing = tracing(fields.take("tracer"))?;
     let (modules, read_only_databases) = decode_serving_modules(fields)?;
     let config = NodeConfiguration {
-        scratch_parent: fields.string("scratchParent")?.map(PathBuf::from).unwrap_or_else(|| rtdb_engine::process_runtime::SCRATCH_PARENT.into()),
+        scratch_parent: fields.string("scratchParent")?.map(PathBuf::from).unwrap_or_else(|| rtdb_scratch::SCRATCH_PARENT.into()),
         playground: false, pgwire, grpc,
         #[cfg(feature = "servers")]
         database_admin,
@@ -519,9 +528,15 @@ fn duration(fields: &mut YamlFields, key: &str, seconds: u64) -> Result<Duration
 /// a node engine's `authn` section, whose digest Control records in the grant-root stream. `rtdb-deploy` resolves its
 /// secret references first; no ambient process environment variable is consulted. Omission is the default engine
 /// `authn` under the same rule, which configures no account.
+#[cfg(any(test, feature = "role-sql"))]
 pub fn configured_access(value: Option<Yaml>) -> Result<AuthConfig> {
+    configured_access_with_roles(value, sql_roles)
+}
+
+/// Decodes control policy with the same parser as the node engine.
+pub fn configured_access_with_roles(value: Option<Yaml>, parse_roles: RoleParser) -> Result<AuthConfig> {
     match value {
-        Some(value) => authentication::decode(value),
+        Some(value) => authentication::decode(value, parse_roles),
         None => Ok(AuthConfig::Disabled),
     }
 }

@@ -147,16 +147,20 @@ class ProductionFeatures(unittest.TestCase):
         packages = clean()
         packages["rtdb-sql"] = ([dep("rtdb-lang"), dep("arrow-schema", kind="dev")], {})
         packages["rtdb-lang"] = ([dep("regex", optional=True)], {"eval": ["dep:regex"]})
-        packages["rtdb-deploy"] = ([dep("rtdb-host")], {})
+        packages["rtdb-deploy"] = ([dep("rtdb-host-config")], {})
+        packages["rtdb-host-config"] = ([dep("rtdb-sql", optional=True)], {"role-sql": ["dep:rtdb-sql"]})
+        packages["rtdb-host"][0].append(dep("rtdb-host-config", ["role-sql"]))
         packages["rtdb-history"] = ([dep("prost", kind="dev")], {})
         packages["rtdb-cli"][0].append(dep("rtdb-lang", ["eval"]))
         self.assertEqual(production_features.problems(meta(**packages)), [])
         packages["rtdb-sql"][0][0]["features"].append("eval")
+        packages["rtdb-deploy"][0].append(dep("rtdb-host"))
         packages["rtdb-host"][1].update(servers=[], default=["servers"])
         packages["rtdb-history"][0].append(dep("prost"))
         self.assertCountEqual(production_features.problems(meta(**packages)), [
             "rtdb-sql links regex by default", "rtdb-host has nonempty default features",
-            "rtdb-deploy enables rtdb-host/servers", "rtdb-history links prost by default",
+            "rtdb-deploy links rtdb-host by default", "rtdb-deploy links rtdb-sql by default",
+            "rtdb-deploy links rtdb-lang by default", "rtdb-history links prost by default",
         ])
 
     def test_format_and_transport_are_checked_at_each_library_default(self):
@@ -214,11 +218,21 @@ class ProductionFeatures(unittest.TestCase):
         self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature logkeeper-local/sim", found)
         self.assertFalse(any(problem.startswith("rtdb-cli") for problem in found))
 
+    def test_host_crypto_is_direct_only_for_servers_or_memory(self):
+        packages = production_features.workspace_packages(metadata(production_features.REPO))
+        host = "rtdb-host"
+        for features, direct in [((), False), (("verus",), False), (("servers",), True), (("memory",), True),
+                                 (("sim", "dst-fast-crypto"), True)]:
+            with self.subTest(features=features):
+                links = production_features.closure(packages, host, root_features=features)
+                self.assertEqual((host, "rtdb-crypto") in links.active, direct)
+
     def test_fast_crypto_is_a_simulation_feature(self):
         packages = clean()
         packages["rtdb-host"][0].append(dep("rtdb-crypto", ["dst-fast-crypto"]))
         packages["rtdb-crypto"] = ([], {"dst-fast-crypto": ["test-support"], "test-support": []})
         self.assertEqual(production_features.problems(meta(**packages)), [
+            "rtdb-host directly links rtdb-crypto by default",
             "rtdb-cli reaches simulation or test feature rtdb-crypto/dst-fast-crypto",
             "rtdb-cli reaches simulation or test feature rtdb-crypto/test-support",
         ])

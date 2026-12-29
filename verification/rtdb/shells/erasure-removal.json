@@ -274,7 +274,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/config/domain.rs"
+        "rust/crates/host-config/src/config/domain.rs"
       ],
       "require": {
         "the legal erasure bound is read from the domain storage settings (K11)": "let\\ legal_erasure_bound\\ =\\ duration\\(\\&mut\\ fields,\\ \"legalErasureBound\",\\ LEGAL_ERASURE_BOUND_SECS\\)\\?;"

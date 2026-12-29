@@ -1,0 +1,116 @@
+[package]
+name = "rtdb-host-config"
+description = "RTDB process settings, specifications, provider handles and shared resources"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+role-sql = ["dep:rtdb-sql"]
+servers = ["dep:rtdb-adapter-services"]
+flight-sql = ["servers", "dep:rtdb-flight-sql"]
+test-support = ["dep:chrono"]
+verus = [
+    "bijection-effects/verus",
+    "bijection-object-store/verus",
+    "rtdb-adapter-services?/verus",
+    "rtdb-auth/verus",
+    "rtdb-blob/verus",
+    "rtdb-budget/verus",
+    "rtdb-cell/verus",
+    "rtdb-cell-custody/verus",
+    "rtdb-cell-records/verus",
+    "rtdb-cell-membership/verus",
+    "rtdb-cell-registers/verus",
+    "rtdb-database/verus",
+    "rtdb-domain/verus",
+    "rtdb-effects/verus",
+    "rtdb-erase-ledger/verus",
+    "rtdb-flight-sql?/verus",
+    "rtdb-fold-core/verus",
+    "rtdb-format/verus",
+    "rtdb-identity/verus",
+    "rtdb-identity-records/verus",
+    "rtdb-keys/verus",
+    "rtdb-maintenance/verus",
+    "rtdb-net/verus",
+    "rtdb-observe/verus",
+    "rtdb-outbound/verus",
+    "rtdb-read-tiers/verus",
+    "rtdb-reclaim/verus",
+    "rtdb-reclaim-ledger/verus",
+    "rtdb-scratch/verus",
+    "rtdb-sql?/verus",
+    "rtdb-storage-encoding/verus",
+    "rtdb-store/verus",
+    "rtdb-telemetry/verus",
+    "rtdb-trust/verus",
+    "rtdb-unit-store/verus",
+    "rtdb-value/verus",
+    "rtdb-wire/verus",
+    "rtdb-writer/verus",
+]
+
+[dependencies]
+async-trait.workspace = true
+bijection-effects.workspace = true
+bijection-object-store.workspace = true
+chrono = { workspace = true, optional = true }
+fs2.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+rtdb-adapter-services = { workspace = true, optional = true }
+rtdb-auth = { workspace = true, features = ["oidc"] }
+rtdb-blob.workspace = true
+rtdb-budget.workspace = true
+rtdb-cell.workspace = true
+rtdb-cell-custody = { workspace = true, features = ["keeper"] }
+rtdb-cell-records.workspace = true
+rtdb-cell-membership.workspace = true
+rtdb-cell-registers.workspace = true
+rtdb-database.workspace = true
+rtdb-domain.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-erase-ledger.workspace = true
+rtdb-flight-sql = { workspace = true, optional = true }
+rtdb-fold-core.workspace = true
+rtdb-format.workspace = true
+rtdb-identity = { workspace = true, features = ["issuance"] }
+rtdb-identity-records.workspace = true
+rtdb-keys = { workspace = true, features = ["key-home"] }
+rtdb-maintenance.workspace = true
+rtdb-net = { workspace = true, features = ["tls"] }
+rtdb-observe.workspace = true
+rtdb-outbound = { workspace = true, features = ["aws"] }
+rtdb-read-tiers.workspace = true
+rtdb-reclaim.workspace = true
+rtdb-reclaim-ledger.workspace = true
+rtdb-scratch.workspace = true
+rtdb-sql = { workspace = true, optional = true }
+rtdb-storage-encoding.workspace = true
+rtdb-store.workspace = true
+rtdb-telemetry.workspace = true
+rtdb-trust.workspace = true
+rtdb-unit-store = { workspace = true, features = ["key-home"] }
+rtdb-value.workspace = true
+rtdb-wire.workspace = true
+rtdb-writer.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+rtdb-auth = { workspace = true, features = ["test-support"] }
+rtdb-sql.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

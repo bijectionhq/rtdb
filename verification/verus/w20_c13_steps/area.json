@@ -1,7 +1,7 @@
 {
   "summary": "Node memory settings, Flight admission and gRPC framing.",
   "caller_sources": [
-    "rust/crates/host/src/config/node.rs",
+    "rust/crates/host-config/src/config/node.rs",
     "rust/crates/grpc-transport/src/request_body.rs"
   ],
   "flags": [
@@ -19,14 +19,14 @@
     "proof::request_body_step::charge_for": "rust/crates/grpc-transport/src/request_body_step.rs",
     "proof::request_body_step::fragment": "rust/crates/grpc-transport/src/request_body_step.rs",
     "proof::request_body_step::after_fragment": "rust/crates/grpc-transport/src/request_body_step.rs",
-    "proof::node_step::cache_limit": "rust/crates/host/src/config/node_step.rs",
-    "proof::node_step::spill_limit": "rust/crates/host/src/config/node_step.rs",
-    "proof::node_step::flight_available": "rust/crates/host/src/config/node_step.rs",
-    "proof::node_step::reader_bytes": "rust/crates/host/src/config/node_step.rs",
-    "proof::node_step::addressable": "rust/crates/host/src/config/node_step.rs",
-    "proof::node_step::valid_budget": "rust/crates/host/src/config/node_step.rs",
-    "proof::node_step::slice_count": "rust/crates/host/src/config/node_step.rs",
-    "proof::node_step::admits_page": "rust/crates/host/src/config/node_step.rs",
+    "proof::node_step::cache_limit": "rust/crates/host-config/src/config/node_step.rs",
+    "proof::node_step::spill_limit": "rust/crates/host-config/src/config/node_step.rs",
+    "proof::node_step::flight_available": "rust/crates/host-config/src/config/node_step.rs",
+    "proof::node_step::reader_bytes": "rust/crates/host-config/src/config/node_step.rs",
+    "proof::node_step::addressable": "rust/crates/host-config/src/config/node_step.rs",
+    "proof::node_step::valid_budget": "rust/crates/host-config/src/config/node_step.rs",
+    "proof::node_step::slice_count": "rust/crates/host-config/src/config/node_step.rs",
+    "proof::node_step::admits_page": "rust/crates/host-config/src/config/node_step.rs",
     "proof::request_body_step::small_budget": "rust/crates/grpc-transport/src/request_body_step.rs",
     "proof::request_body_step::large_budget": "rust/crates/grpc-transport/src/request_body_step.rs",
     "proof::request_body_step::large_message": "rust/crates/grpc-transport/src/request_body_step.rs",
@@ -270,14 +270,14 @@
       "defect": "Drops the ratio-derived cache limit.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "find": "    match explicit { Some(bytes) => bytes, None => ratio_bytes }",
           "replace": "    match explicit { Some(bytes) => bytes, None => 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "function": "cache_limit",
           "category": "postcondition not satisfied"
         }
@@ -287,14 +287,14 @@
       "defect": "Ignores an explicit spill limit.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "find": "    match explicit { Some(limit) => limit, None => default_bytes }",
           "replace": "    match explicit { Some(limit) => default_bytes, None => default_bytes }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "function": "spill_limit",
           "category": "postcondition not satisfied"
         }
@@ -304,14 +304,14 @@
       "defect": "Rejects a stateless reader with Flight SQL.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "find": "    flight || !stateless",
           "replace": "    flight && !stateless"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "function": "flight_available",
           "category": "postcondition not satisfied"
         }
@@ -321,14 +321,14 @@
       "defect": "Drops the inherited execution budget.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "find": "    match explicit { Some(bytes) => bytes, None => execution as u64 }",
           "replace": "    match explicit { Some(bytes) => bytes, None => 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "function": "reader_bytes",
           "category": "postcondition not satisfied"
         }
@@ -338,14 +338,14 @@
       "defect": "Rejects the largest addressable budget.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "find": "    if bytes > usize::MAX as u64 { None } else { Some(bytes as usize) }",
           "replace": "    if bytes >= usize::MAX as u64 { None } else { Some(bytes as usize) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "function": "addressable",
           "category": "postcondition not satisfied"
         }
@@ -355,14 +355,14 @@
       "defect": "Rejects a one-byte inherited budget.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "find": "    match explicit { Some(bytes) => bytes > 0, None => execution > 0 }",
           "replace": "    match explicit { Some(bytes) => bytes > 0, None => execution > 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "function": "valid_budget",
           "category": "postcondition not satisfied"
         }
@@ -372,14 +372,14 @@
       "defect": "Disables slicing when the count is omitted.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "find": "    match stated { Some(count) => count, None => 1 }",
           "replace": "    match stated { Some(count) => count, None => 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "function": "slice_count",
           "category": "postcondition not satisfied"
         }
@@ -389,14 +389,14 @@
       "defect": "Rejects an exact page budget.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "find": "    budget >= layout",
           "replace": "    budget > layout"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/node_step.rs",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
           "function": "admits_page",
           "category": "postcondition not satisfied"
         }

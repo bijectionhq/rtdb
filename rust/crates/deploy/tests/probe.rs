@@ -1,4 +1,5 @@
 use std::time::UNIX_EPOCH;
+use rtdb_host_config::config::sql_roles;
 
 use rtdb_deploy::config::{LocalSpec, ResolvedConfig};
 use rtdb_deploy_config::Process;
@@ -30,8 +31,8 @@ fn each_role_accepts_one_optional_process_probe() {
         ("ingress", "cell: test-cell, listen: '[::1]:6432'"),
     ] {
         let config = |extra: &str| ResolvedConfig::decode(&local(&format!("{role}: {{{fields}{extra}}}")));
-        assert!(config("").unwrap().spec(UNIX_EPOCH).unwrap().probe.is_none());
-        let spec = config(", probe: '[::1]:8080'").unwrap().spec(UNIX_EPOCH).unwrap();
+        assert!(config("").unwrap().spec(UNIX_EPOCH, sql_roles).unwrap().probe.is_none());
+        let spec = config(", probe: '[::1]:8080'").unwrap().spec(UNIX_EPOCH, sql_roles).unwrap();
         assert_eq!(spec.probe, Some("[::1]:8080".parse().unwrap()), "{role}");
         for invalid in ["'[::]:8080'", "'[::1]:65536'", "{port: 8080}", "['[::1]:8080', '[::1]:8081']"] {
             assert!(config(&format!(", probe: {invalid}")).is_err(), "{role} {invalid}");
@@ -48,7 +49,7 @@ fn combined_local_process_owns_one_probe_on_its_node() {
     node: {{{NODE}}}"));
     let config = ResolvedConfig::decode(&document).unwrap();
     let Process::Local(process) = config.process else { panic!("expected local process") };
-    let (control, node) = process.specs(&config.deployment, UNIX_EPOCH).unwrap();
+    let (control, node) = process.specs(&config.deployment, UNIX_EPOCH, sql_roles).unwrap();
     assert!(control.probe.is_none());
     assert_eq!(node.probe, Some("[::1]:0".parse().unwrap()));
     for fields in [NODE, CONTROL] {
@@ -60,7 +61,7 @@ fn combined_local_process_owns_one_probe_on_its_node() {
 fn hosted_engine_refuses_listener_keys() {
     for field in ["healthz: null", "healthz: {port: 0}", "probe: '[::1]:8081'"] {
         let document = local(&format!("node: {{{NODE}, engine: {{{field}}}}}"));
-        assert!(ResolvedConfig::decode(&document).and_then(|config| config.spec(UNIX_EPOCH)).is_err(), "{field}");
+        assert!(ResolvedConfig::decode(&document).and_then(|config| config.spec(UNIX_EPOCH, sql_roles)).is_err(), "{field}");
     }
 }
 

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/format/src/fsst.rs",
     "rust/crates/read-tiers/src/read_tiers.rs",
-    "rust/crates/host/src/config/yaml.rs",
+    "rust/crates/host-config/src/config/yaml.rs",
     "rust/crates/read/src/count_contributors/row.rs",
     "rust/crates/grpc/src/server.rs",
     "rust/crates/unit-store/src/lineage/fork_retention.rs"
@@ -40,14 +40,14 @@
     "proof::read_tiers_step::keep_object": "rust/crates/read-tiers/src/read_tiers_step.rs",
     "proof::read_tiers_step::cache_effects": "rust/crates/read-tiers/src/read_tiers_step.rs",
     "proof::read_tiers_step::local_hit": "rust/crates/read-tiers/src/read_tiers_step.rs",
-    "proof::yaml_step::boolean": "rust/crates/host/src/config/yaml_step.rs",
-    "proof::yaml_step::in_range": "rust/crates/host/src/config/yaml_step.rs",
-    "proof::yaml_step::integer": "rust/crates/host/src/config/yaml_step.rs",
-    "proof::yaml_step::retain_field": "rust/crates/host/src/config/yaml_step.rs",
-    "proof::yaml_step::empty_mapping": "rust/crates/host/src/config/yaml_step.rs",
-    "proof::yaml_step::mapping_allowed": "rust/crates/host/src/config/yaml_step.rs",
-    "proof::yaml_step::fresh": "rust/crates/host/src/config/yaml_step.rs",
-    "proof::yaml_step::negative": "rust/crates/host/src/config/yaml_step.rs",
+    "proof::yaml_step::boolean": "rust/crates/host-config/src/config/yaml_step.rs",
+    "proof::yaml_step::in_range": "rust/crates/host-config/src/config/yaml_step.rs",
+    "proof::yaml_step::integer": "rust/crates/host-config/src/config/yaml_step.rs",
+    "proof::yaml_step::retain_field": "rust/crates/host-config/src/config/yaml_step.rs",
+    "proof::yaml_step::empty_mapping": "rust/crates/host-config/src/config/yaml_step.rs",
+    "proof::yaml_step::mapping_allowed": "rust/crates/host-config/src/config/yaml_step.rs",
+    "proof::yaml_step::fresh": "rust/crates/host-config/src/config/yaml_step.rs",
+    "proof::yaml_step::negative": "rust/crates/host-config/src/config/yaml_step.rs",
     "proof::row_step::selected": "rust/crates/read/src/count_contributors/row_step.rs",
     "proof::row_step::flag": "rust/crates/read/src/count_contributors/row_step.rs",
     "proof::row_step::fits_count": "rust/crates/read/src/count_contributors/row_step.rs",
@@ -317,14 +317,14 @@
       "defect": "Decodes unknown spellings as false.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "find": "    if yes { Some(true) } else { negative(no) }\n",
           "replace": "    if yes { Some(true) } else { Some(false) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "function": "boolean",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Refuses the smallest signed setting.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "find": "    value >= i32::MIN as i64 && value <= i32::MAX as i64\n",
           "replace": "    value > i32::MIN as i64 && value <= i32::MAX as i64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "function": "in_range",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "Loses nonzero settings.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "find": "    if in_range(value) { Some(value as i32) } else { None }\n",
           "replace": "    if in_range(value) { Some(0) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "function": "integer",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "Drops null even for a non-nullable field.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "find": "    !(nullable && null)\n",
           "replace": "    !null\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "function": "retain_field",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "Discards every tagged mapping.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "find": "    null && tagged\n",
           "replace": "    tagged\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "function": "empty_mapping",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +402,14 @@
       "defect": "Rejects a null tag payload.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "find": "    mapping || empty_mapping(tagged, null)\n",
           "replace": "    mapping\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "function": "mapping_allowed",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "Accepts duplicate field names.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "find": "    !replaced\n",
           "replace": "    replaced\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "function": "fresh",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +436,14 @@
       "defect": "Rejects the negative boolean spelling.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "find": "    if no { Some(false) } else { None }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
           "function": "negative",
           "category": "postcondition not satisfied"
         }

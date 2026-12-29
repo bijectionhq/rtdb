@@ -14,7 +14,7 @@ use crate::config::NodeConfiguration;
 use rtdb_cell_custody::second_key_bucket::SecondKeyBucket;
 
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
-pub(crate) fn open_disk_cache(
+pub fn open_disk_cache(
     config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, monotonic: Arc<dyn bijection_effects::Monotonic>,
 ) -> Result<(Option<Arc<DiskCache>>, Vec<rtdb_observe::registry::MetricRegistration>)> {
     let Some(settings) = &config.disk_cache else { return Ok((None, Vec::new())) };
@@ -48,7 +48,7 @@ struct DiskCacheMetrics {
     _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
-pub(crate) fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<rtdb_observe::registry::MetricRegistration> {
+pub fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<rtdb_observe::registry::MetricRegistration> {
     let reservation = registry.memory().reserve(step::reservation(step::Storage::Provider))?;
     let now = registry.now_ms();
     registry.register_provider(Arc::new(DiskCacheMetrics {
@@ -113,7 +113,7 @@ impl rtdb_observe::CatalogMetrics for DiskCacheMetrics {
     async fn sample_step(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { self.rows(step::Sample::Step) }
 }
 
-pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_observe::IncidentSink>> {
+pub fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_observe::IncidentSink>> {
     registry.register_incidents(
         rtdb_reclaim::physical::METRICS.into_iter().chain(rtdb_writer::incidents::METRICS)
             .chain(rtdb_maintenance::incidents::REWRITE_METRICS).chain(rtdb_maintenance::incidents::PLANNING_METRICS)

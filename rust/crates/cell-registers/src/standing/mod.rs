@@ -22,6 +22,13 @@ mod standing_w50_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carried_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod life_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod restore_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod witness_step;
 pub mod errors;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod longest;
@@ -39,6 +46,7 @@ mod standing_w41_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standing_w43_step;
 
+pub use crate::byte_text::EvidenceDigest;
 use bytes::Bytes;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, TerminalCut, Version};
@@ -47,7 +55,7 @@ use rtdb_store::register::ScopeRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::records::{life_step::{ResumeNumbers, resume_holds_together, suspension_began}, restore_step::{SuspensionOrder, relies},
+use self::{life_step::{ResumeNumbers, resume_holds_together, suspension_began}, restore_step::{SuspensionOrder, relies},
     witness_step::{HeadPlace, fence_covers, resume_covers, suspension_holds}};
 use carried_step::{Carried, carries};
 use lawful_step::{Place, Stand, annex_keeps, may_follow};
@@ -100,8 +108,8 @@ impl SuspensionParty {
 
     pub fn operator(principal: &str) -> Self { Self::Operator { principal: principal.to_owned() } }
 
-    pub(crate) fn judged(&self) -> crate::records::restore_step::Party<'_> {
-        use crate::records::restore_step::Party;
+    pub(crate) fn judged(&self) -> restore_step::Party<'_> {
+        use restore_step::Party;
 
         match self {
             Self::Caller { principal } => Party::Caller(principal.as_bytes()),
@@ -134,7 +142,7 @@ impl SuspensionId {
     pub fn admit_resume(
         &self, database: Db, target: &ResumeTarget, relied_on: bool, retired_through: u64, fence: &SuspensionCut, pool: &Pool, cell: &Cell,
     ) -> Result<()> {
-        use crate::records::restore_step::{Named, ResumeRefusal, admit_resume};
+        use restore_step::{Named, ResumeRefusal, admit_resume};
 
         let held = Named { database: self.database_id.as_u128(), epoch: self.writer_epoch, retry_key: &self.retry_key };
         let named = Named { database: database.0.as_u128(), epoch: target.writer_epoch, retry_key: &target.retry_key };
@@ -199,14 +207,6 @@ pub struct SuspensionCut {
     pub time_micros: Option<i64>,
     #[serde(with = "crate::byte_text")]
     pub frame_digest: Option<[u8; 32]>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
-pub struct EvidenceDigest([u8; 32]);
-
-impl EvidenceDigest {
-    pub fn stored(bytes: [u8; 32]) -> Self { Self(bytes) }
-    pub fn bytes(&self) -> &[u8; 32] { &self.0 }
 }
 
 /// The receipt of the packet that ends at a cut: where the packet begins, and the proof of its commit.
@@ -408,7 +408,7 @@ impl CompletedResume {
     /// Whether an order to resume `target` in `database` at `expected` gets this Resume as its answer, whatever its key: it
     /// names the suspension that this Resume ended, at the cut that it resumed, and its party could have ended it.
     pub fn answers(&self, database: Db, target: &ResumeTarget, expected: TerminalCut) -> bool {
-        use crate::records::restore_step::{Named, resume_answers};
+        use restore_step::{Named, resume_answers};
 
         let SuspensionId { database_id, writer_epoch, retry_key, began_by } = &self.identity;
         resume_answers(
@@ -524,18 +524,6 @@ pub enum TerminalDecision {
         evidence_digest: [u8; 32],
     },
     Lost { successor: Uuid, end_position: u64 },
-}
-
-impl TerminalDecision {
-    pub(crate) fn needs(&self) -> crate::records::EndNeeds {
-        use crate::records::EndNeeds;
-
-        match self {
-            Self::Unborn => EndNeeds::None,
-            Self::Dropped { .. } | Self::Sealed { .. } => EndNeeds::Order,
-            Self::Lost { .. } => EndNeeds::Proof,
-        }
-    }
 }
 
 /// Seal-gating control state stored in the cell standing register.

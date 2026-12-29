@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/storage-encoding/src/hash.rs",
     "rust/crates/cell/src/control/store_admission.rs",
-    "rust/crates/host/src/providers.rs",
-    "rust/crates/host/src/spec.rs",
+    "rust/crates/host-config/src/providers.rs",
+    "rust/crates/host-config/src/spec.rs",
     "rust/crates/tx-contract/src/slot_order.rs"
   ],
   "flags": [
@@ -34,14 +34,14 @@
     "proof::store_admission_step::advance": "rust/crates/cell/src/control/store_admission_step.rs",
     "proof::store_admission_step::hold_until": "rust/crates/cell/src/control/store_admission_step.rs",
     "proof::store_admission_step::unwitnessed": "rust/crates/cell/src/control/store_admission_step.rs",
-    "proof::providers_step::node_name": "rust/crates/host/src/providers_step.rs",
-    "proof::providers_step::worker_name": "rust/crates/host/src/providers_step.rs",
-    "proof::providers_step::follower_name": "rust/crates/host/src/providers_step.rs",
-    "proof::providers_step::ingress_name": "rust/crates/host/src/providers_step.rs",
-    "proof::providers_step::control_name": "rust/crates/host/src/providers_step.rs",
-    "proof::providers_step::storage_name": "rust/crates/host/src/providers_step.rs",
-    "proof::providers_step::routing_name": "rust/crates/host/src/providers_step.rs",
-    "proof::providers_step::name": "rust/crates/host/src/providers_step.rs",
+    "proof::providers_step::node_name": "rust/crates/host-config/src/providers_step.rs",
+    "proof::providers_step::worker_name": "rust/crates/host-config/src/providers_step.rs",
+    "proof::providers_step::follower_name": "rust/crates/host-config/src/providers_step.rs",
+    "proof::providers_step::ingress_name": "rust/crates/host-config/src/providers_step.rs",
+    "proof::providers_step::control_name": "rust/crates/host-config/src/providers_step.rs",
+    "proof::providers_step::storage_name": "rust/crates/host-config/src/providers_step.rs",
+    "proof::providers_step::routing_name": "rust/crates/host-config/src/providers_step.rs",
+    "proof::providers_step::name": "rust/crates/host-config/src/providers_step.rs",
     "proof::slot_order_step::named_bytes": "rust/crates/tx-contract/src/slot_order_step.rs",
     "proof::slot_order_step::same_width": "rust/crates/tx-contract/src/slot_order_step.rs",
     "proof::slot_order_step::same_scope_kind": "rust/crates/tx-contract/src/slot_order_step.rs",
@@ -386,14 +386,14 @@
       "defect": "Identify a node as a worker.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "find": "    \"node\"\n",
           "replace": "    \"worker\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "function": "node_name",
           "category": "postcondition not satisfied"
         }
@@ -403,14 +403,14 @@
       "defect": "Identify a worker as a follower.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "find": "    \"worker\"\n",
           "replace": "    \"follower\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "function": "worker_name",
           "category": "postcondition not satisfied"
         }
@@ -420,14 +420,14 @@
       "defect": "Identify a follower as a node.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "find": "    \"follower\"\n",
           "replace": "    \"node\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "function": "follower_name",
           "category": "postcondition not satisfied"
         }
@@ -437,14 +437,14 @@
       "defect": "Identify ingress as control.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "find": "    \"ingress\"\n",
           "replace": "    \"control\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "function": "ingress_name",
           "category": "postcondition not satisfied"
         }
@@ -454,14 +454,14 @@
       "defect": "Identify control as ingress.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "find": "    \"control\"\n",
           "replace": "    \"ingress\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "function": "control_name",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +471,14 @@
       "defect": "Give workers the node diagnostic.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "find": "StorageRole::Worker => worker_name(),",
           "replace": "StorageRole::Worker => node_name(),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "function": "storage_name",
           "category": "postcondition not satisfied"
         }
@@ -488,14 +488,14 @@
       "defect": "Give ingress the control diagnostic.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "find": "RoutingRole::Ingress => ingress_name(),",
           "replace": "RoutingRole::Ingress => control_name(),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "function": "routing_name",
           "category": "postcondition not satisfied"
         }
@@ -505,14 +505,14 @@
       "defect": "Report routing providers as storage workers.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "find": "Role::Routing(routing) => routing_name(routing),",
           "replace": "Role::Routing(routing) => worker_name(),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/providers_step.rs",
+          "file": "rust/crates/host-config/src/providers_step.rs",
           "function": "name",
           "category": "postcondition not satisfied"
         }

@@ -32,7 +32,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::standing::{EvidenceDigest, KeptSeal, SuspensionCut, SuspensionId};
+use crate::byte_text::EvidenceDigest;
+use crate::standing::{KeptSeal, SuspensionCut, SuspensionId};
 use crate::pool_class::PoolClass;
 use crate::timing::ReadBefore;
 
@@ -41,8 +42,7 @@ mod control_members;
 pub use control_members::{ControlRoster, MemberStanding, MemberTag, SeatRegistration};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission_floor_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod bounds_step;
+pub(crate) use crate::name::bounds_step;
 mod authority_cut;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
@@ -52,12 +52,14 @@ pub use damaged::{Undecoded, undecoded};
 mod founder_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kek_order_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod life_step;
+pub(crate) use crate::standing::life_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_end_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_write_step;
+#[cfg(any(test, feature = "test-fixtures"))]
+#[allow(clippy::unwrap_used, reason = "The test fixture requires the memory leaf and its watermark write to succeed.")]
+pub(crate) mod receipt_watermark;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod records_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -69,8 +71,7 @@ use replace_step::{KeyTime, NameState, NewerPark, before_end, key_time, may_foll
 mod roster_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sweep_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod witness_step;
+pub(crate) use crate::standing::witness_step;
 use receipt_write_step::{HeldReceipt, finishing, repeating, reserving};
 pub use authority_cut::AuthorityEpoch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -124,9 +125,7 @@ pub use rebuildable::Rebuildable;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raise_step;
 mod restore;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod restore_step;
+pub(crate) use crate::standing::restore_step;
 pub use restore_step::{AdmittedRestore, RestoreRefusal, SuspensionOrder};
 mod ordering;
 pub use ordering::{DatabaseOrdering, ReservationLimits};
@@ -153,7 +152,6 @@ pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAp
 pub use names::RoutePublication;
 pub use routes::{MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
 mod database_standing;
-pub(crate) use database_standing::EndNeeds;
 mod ending_order;
 pub use ending_order::{DropOrder, EndingOrder};
 pub use database_standing::{LossIntent, Opening, ParkedEnd, Recorded, RetentionEdit, SeatedWriter, StandingRecord};

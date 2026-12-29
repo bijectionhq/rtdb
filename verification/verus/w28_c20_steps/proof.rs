@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/cell/src/head_access/floors_step.rs"]
 mod floors_step;
-#[path = "../../../rust/crates/host/src/config/hosted_step.rs"]
+#[path = "../../../rust/crates/host-config/src/config/hosted_step.rs"]
 mod hosted_step;
 #[path = "../../../rust/crates/host/src/control_step.rs"]
 mod control_step;

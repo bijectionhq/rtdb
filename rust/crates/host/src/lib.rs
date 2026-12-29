@@ -29,8 +29,8 @@ pub mod memory;
 #[cfg(feature = "test-fixtures")]
 #[path = "../tests/support/mod.rs"]
 pub mod simulation;
-pub mod providers;
-pub mod spec;
+pub use rtdb_host_config::{config, providers, spec, KeyHomeMedia, NodeKeyHome};
+use rtdb_host_config::resources;
 pub mod process;
 mod keeper_time;
 mod proof_clock;
@@ -47,13 +47,10 @@ pub mod driver;
 pub mod health;
 mod maintenance;
 pub mod host_effects;
-pub mod config;
 mod meters;
 mod runtime;
 #[cfg(feature = "servers")]
 mod local_listener;
 mod reactors;
 mod read_only_reclaim;
-mod resources;
 pub use runtime::{ServerDriver, ServerHandle, HostedOptions};
-pub use resources::{KeyHomeMedia, NodeKeyHome};

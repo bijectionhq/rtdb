@@ -7,7 +7,7 @@
     "rust/crates/columnar/src/iid.rs",
     "rust/crates/tx-derive/src/typed/cells/columnar.rs",
     "rust/crates/cell/src/control/partner_node.rs",
-    "rust/crates/host/src/config/domain.rs"
+    "rust/crates/host-config/src/config/domain.rs"
   ],
   "flags": [
     "--edition",
@@ -55,15 +55,15 @@
     "proof::partner_node_step::destroyed": "rust/crates/cell/src/control/partner_node_step.rs",
     "proof::partner_node_step::spent": "rust/crates/cell/src/control/partner_node_step.rs",
     "proof::partner_node_step::given_up": "rust/crates/cell/src/control/partner_node_step.rs",
-    "proof::domain_step::row_count": "rust/crates/host/src/config/domain_step.rs",
-    "proof::domain_step::patch_ratio": "rust/crates/host/src/config/domain_step.rs",
-    "proof::domain_step::warm_seconds": "rust/crates/host/src/config/domain_step.rs",
-    "proof::domain_step::active_policy": "rust/crates/host/src/config/domain_step.rs",
-    "proof::domain_step::retirement_windows": "rust/crates/host/src/config/domain_step.rs",
-    "proof::domain_step::cache_bytes": "rust/crates/host/src/config/domain_step.rs",
-    "proof::domain_step::spill_bound": "rust/crates/host/src/config/domain_step.rs",
-    "proof::domain_step::default_ledger": "rust/crates/host/src/config/domain_step.rs",
-    "proof::domain_step::stated_ledger": "rust/crates/host/src/config/domain_step.rs",
+    "proof::domain_step::row_count": "rust/crates/host-config/src/config/domain_step.rs",
+    "proof::domain_step::patch_ratio": "rust/crates/host-config/src/config/domain_step.rs",
+    "proof::domain_step::warm_seconds": "rust/crates/host-config/src/config/domain_step.rs",
+    "proof::domain_step::active_policy": "rust/crates/host-config/src/config/domain_step.rs",
+    "proof::domain_step::retirement_windows": "rust/crates/host-config/src/config/domain_step.rs",
+    "proof::domain_step::cache_bytes": "rust/crates/host-config/src/config/domain_step.rs",
+    "proof::domain_step::spill_bound": "rust/crates/host-config/src/config/domain_step.rs",
+    "proof::domain_step::default_ledger": "rust/crates/host-config/src/config/domain_step.rs",
+    "proof::domain_step::stated_ledger": "rust/crates/host-config/src/config/domain_step.rs",
     "proof::laws::a_region_is_selected_exactly_when_represented": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::a_run_end_is_readable_only_before_the_final_run": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::iid_storage_and_logical_emptiness": "verification/verus/w21_c11_steps/laws.rs",
@@ -444,14 +444,14 @@
       "defect": "Accepts a zero-sized row group.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "find": "    rows != 0\n}",
           "replace": "    rows == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "function": "row_count",
           "category": "postcondition not satisfied"
         }
@@ -461,14 +461,14 @@
       "defect": "Rejects a full patch budget.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "find": "    bps <= 10_000\n}",
           "replace": "    bps < 10_000\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "function": "patch_ratio",
           "category": "postcondition not satisfied"
         }
@@ -478,14 +478,14 @@
       "defect": "Counts each day as one hour.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "find": "    (days as u64) * 86_400\n}",
           "replace": "    (days as u64) * 3_600\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "function": "warm_seconds",
           "category": "postcondition not satisfied"
         }
@@ -495,14 +495,14 @@
       "defect": "Publishes a disabled policy.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "find": "    if enabled { Some(policy) } else { None }\n}",
           "replace": "    if !enabled { Some(policy) } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "function": "active_policy",
           "category": "postcondition not satisfied"
         }
@@ -512,14 +512,14 @@
       "defect": "Allows a zero decision lease.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "find": "    !witness_zero && !lease_zero\n}",
           "replace": "    !witness_zero || !lease_zero\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "function": "retirement_windows",
           "category": "postcondition not satisfied"
         }
@@ -529,14 +529,14 @@
       "defect": "Rejects a one-byte cache.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "find": "    bytes > 0\n}",
           "replace": "    bytes > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "function": "cache_bytes",
           "category": "postcondition not satisfied"
         }
@@ -546,14 +546,14 @@
       "defect": "Accepts an unpaired spill path.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "find": "    path == (bytes != 0)\n}",
           "replace": "    path || bytes == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "function": "spill_bound",
           "category": "postcondition not satisfied"
         }
@@ -563,14 +563,14 @@
       "defect": "Gives the default ledger up to half of memory.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "find": "let quarter = memory / 4;",
           "replace": "let quarter = memory / 2;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "function": "default_ledger",
           "category": "postcondition not satisfied"
         }
@@ -580,14 +580,14 @@
       "defect": "Rejects a ledger of exactly half of execution memory.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "find": "    bytes <= memory / 2\n}",
           "replace": "    bytes < memory / 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/domain_step.rs",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
           "function": "stated_ledger",
           "category": "postcondition not satisfied"
         }

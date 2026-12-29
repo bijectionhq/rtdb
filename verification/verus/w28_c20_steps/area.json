@@ -2,7 +2,7 @@
   "summary": "Restore chain pages, hosted engine settings and control readiness.",
   "caller_sources": [
     "rust/crates/cell/src/head_access/floors.rs",
-    "rust/crates/host/src/config/hosted.rs",
+    "rust/crates/host-config/src/config/hosted.rs",
     "rust/crates/host/src/control.rs"
   ],
   "flags": [
@@ -14,13 +14,13 @@
   ],
   "required_functions": {
     "proof::floors_step::following": "rust/crates/cell/src/head_access/floors_step.rs",
-    "proof::hosted_step::by_tag": "rust/crates/host/src/config/hosted_step.rs",
-    "proof::hosted_step::as_scalar": "rust/crates/host/src/config/hosted_step.rs",
-    "proof::hosted_step::as_mapping": "rust/crates/host/src/config/hosted_step.rs",
-    "proof::hosted_step::as_sequence": "rust/crates/host/src/config/hosted_step.rs",
-    "proof::hosted_step::as_absent": "rust/crates/host/src/config/hosted_step.rs",
-    "proof::hosted_step::check": "rust/crates/host/src/config/hosted_step.rs",
-    "proof::hosted_step::entry": "rust/crates/host/src/config/hosted_step.rs",
+    "proof::hosted_step::by_tag": "rust/crates/host-config/src/config/hosted_step.rs",
+    "proof::hosted_step::as_scalar": "rust/crates/host-config/src/config/hosted_step.rs",
+    "proof::hosted_step::as_mapping": "rust/crates/host-config/src/config/hosted_step.rs",
+    "proof::hosted_step::as_sequence": "rust/crates/host-config/src/config/hosted_step.rs",
+    "proof::hosted_step::as_absent": "rust/crates/host-config/src/config/hosted_step.rs",
+    "proof::hosted_step::check": "rust/crates/host-config/src/config/hosted_step.rs",
+    "proof::hosted_step::entry": "rust/crates/host-config/src/config/hosted_step.rs",
     "proof::control_step::exports": "rust/crates/host/src/control_step.rs",
     "proof::control_step::readiness": "rust/crates/host/src/control_step.rs",
     "proof::laws::an_accepted_setting_is_empty_or_scalar": "verification/verus/w28_c20_steps/laws.rs",
@@ -49,14 +49,14 @@
       "defect": "Accepts an empty value where a tag must select the fields.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "find": "        Shape::Null | Shape::Scalar | Shape::Mapping(_) | Shape::Sequence(_) => Check::Refuse,\n",
           "replace": "        Shape::Null => Check::Accept,\n        Shape::Scalar | Shape::Mapping(_) | Shape::Sequence(_) => Check::Refuse,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "function": "by_tag",
           "category": "postcondition not satisfied"
         }
@@ -66,14 +66,14 @@
       "defect": "Accepts a list where one value belongs.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "find": "        Shape::Null | Shape::Scalar => Check::Accept,\n        Shape::Mapping(_) | Shape::Sequence(_) | Shape::Tagged(_) => Check::Refuse,\n",
           "replace": "        Shape::Null | Shape::Scalar | Shape::Sequence(_) => Check::Accept,\n        Shape::Mapping(_) | Shape::Tagged(_) => Check::Refuse,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "function": "as_scalar",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "Accepts a mapping without checking its fields.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "find": "Shape::Mapping(values) => Check::Fields(values, fields),",
           "replace": "Shape::Mapping(_) => Check::Accept,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "function": "as_mapping",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "Accepts a list without checking its items.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "find": "Shape::Sequence(values) => Check::Items(values, item),",
           "replace": "Shape::Sequence(_) => Check::Accept,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "function": "as_sequence",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "Accepts a value for an entry that takes none.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "find": "Shape::Scalar | Shape::Mapping(_) | Shape::Sequence(_) | Shape::Tagged(_) => Check::Refuse,",
           "replace": "Shape::Scalar | Shape::Mapping(_) | Shape::Sequence(_) | Shape::Tagged(_) => Check::Accept,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "function": "as_absent",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "Checks an entry that takes no value as if it took one.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "find": "Rule::Nothing => as_absent(value),",
           "replace": "Rule::Nothing => as_scalar(value),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "function": "check",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "Prefers the entry for any name to the field's own.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "find": "Some(own) => Some(own),",
           "replace": "Some(_) => any,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/hosted_step.rs",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
           "function": "entry",
           "category": "postcondition not satisfied"
         }

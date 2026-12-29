@@ -17,34 +17,34 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::restore_step::AdmittedRestore::database": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::AdmittedRestore::ends_suspension": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::same_bytes": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::same_time": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::same": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::admit_restore": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::AdmittedRestore::covers": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::admit_resume": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::resume_answers": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::lifts": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::undoes": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::relies": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::refused_for_good": "rust/crates/cell-registers/src/records/restore_step.rs",
-    "proof::restore_step::AdmittedRestore::covers_scope": "rust/crates/cell-registers/src/records/restore_step.rs"
+    "proof::restore_step::AdmittedRestore::database": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::AdmittedRestore::ends_suspension": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::same_bytes": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::same_time": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::same": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::admit_restore": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::AdmittedRestore::covers": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::admit_resume": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::resume_answers": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::lifts": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::undoes": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::relies": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::refused_for_good": "rust/crates/cell-registers/src/standing/restore_step.rs",
+    "proof::restore_step::AdmittedRestore::covers_scope": "rust/crates/cell-registers/src/standing/restore_step.rs"
   },
   "controls": {
     "another_database_supplies_a_suspension": {
       "defect": "A matching epoch, retry key and fence authorize restore under a different database's suspension.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "if held != database { return Err(Refusal::OtherStanding); }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_restore",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "A stale operator decision loses the head-moved refusal and its remedy.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "                Err(Refusal::OtherCommit)\n",
           "replace": "                Err(Refusal::OtherStanding)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_restore",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +71,14 @@
       "defect": "An order that names a suspension runs after a resume and undoes what was committed since.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "        _ => Err(Refusal::OtherStanding),",
           "replace": "        _ => Ok(AdmittedRestore { database, ends_suspension: false, last_commit: None }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_restore",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "An order runs under a later suspension, whose holds nobody judged.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "            if same(named, standing) && undoes(by, began_by, relied_on) {",
           "replace": "            if undoes(by, began_by, relied_on) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_restore",
           "category": "postcondition not satisfied"
         }
@@ -105,14 +105,14 @@
       "defect": "Two suspensions of one epoch and one cut are taken for the same one.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "\n        && same_bytes(a.retry_key, b.retry_key)",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -122,14 +122,14 @@
       "defect": "A hold decision about another database allows the restore.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "    if restored != database {",
           "replace": "    if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_restore",
           "category": "postcondition not satisfied"
         }
@@ -139,14 +139,14 @@
       "defect": "The admission of a suspended database does not say that it ends the suspension.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "Ok(AdmittedRestore { database, ends_suspension: true, last_commit: None })",
           "replace": "Ok(AdmittedRestore { database, ends_suspension: false, last_commit: None })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_restore",
           "category": "postcondition not satisfied"
         }
@@ -156,14 +156,14 @@
       "defect": "An operator's delayed order undoes a hold that was committed after the operator looked.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "            if seen == last_commit {",
           "replace": "            if true {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_restore",
           "category": "postcondition not satisfied"
         }
@@ -173,14 +173,14 @@
       "defect": "A commit between the admission and the park is undone.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "            Some(seen) => seen != last_commit,",
           "replace": "            Some(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }
@@ -190,14 +190,14 @@
       "defect": "A caller lifts the freeze of another caller, whose epoch and retry key it read.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "        (Party::Caller(asks), Party::Caller(began)) => !relied_on && same_bytes(asks, began),",
           "replace": "        (Party::Caller(_), Party::Caller(_)) => !relied_on,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "lifts",
           "category": "postcondition not satisfied"
         }
@@ -207,14 +207,14 @@
       "defect": "A resume that names another epoch lifts the suspension that stands.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": " && named.epoch == held.epoch",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_resume",
           "category": "postcondition not satisfied"
         }
@@ -224,14 +224,14 @@
       "defect": "A resume lifts a suspension that another order of the same caller began.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "\n        && same_bytes(named.retry_key, held.retry_key)\n",
           "replace": "\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_resume",
           "category": "postcondition not satisfied"
         }
@@ -241,14 +241,14 @@
       "defect": "An epoch that no resume retired is told to be gone for good.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "    if named.epoch <= retired_through { Err(ResumeRefusal::Retired) }",
           "replace": "    if true { Err(ResumeRefusal::Retired) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_resume",
           "category": "postcondition not satisfied"
         }
@@ -258,14 +258,14 @@
       "defect": "An order that expected another cut is told that its Resume took place.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "        Ok(()) => asked.0 == resumed.0 && same_time(asked.1, resumed.1),",
           "replace": "        Ok(()) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "resume_answers",
           "category": "postcondition not satisfied"
         }
@@ -275,14 +275,14 @@
       "defect": "An order that names another suspension, or whose party could not have ended this one, gets the receipt.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "        Ok(()) => asked.0 == resumed.0 && same_time(asked.1, resumed.1),\n        Err(_) => false,",
           "replace": "        _ => asked.0 == resumed.0 && same_time(asked.1, resumed.1),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "resume_answers",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "A caller's restore undoes commits under a freeze that an operator or Control began.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "            if same(named, standing) && undoes(by, began_by, relied_on) {",
           "replace": "            if same(named, standing) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "admit_restore",
           "category": "postcondition not satisfied"
         }
@@ -309,14 +309,14 @@
       "defect": "A caller's restore ends the freeze under which an operator looks at the database.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "        (Party::Caller(_), Party::Caller(_)) => !relied_on,\n        (Party::Caller(_), Party::Cell) => false,",
           "replace": "        (Party::Caller(_), _) => !relied_on,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "undoes",
           "category": "postcondition not satisfied"
         }
@@ -326,14 +326,14 @@
       "defect": "A caller resumes the database while an ordered Drop or a rebuild relies on the suspension that it began.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": " => !relied_on && same_bytes(asks, began),",
           "replace": " => same_bytes(asks, began),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "lifts",
           "category": "postcondition not satisfied"
         }
@@ -343,14 +343,14 @@
       "defect": "A freeze counts as relied on at once, so a caller that then finds a legal hold leaves the database stopped for ever.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "        SuspensionOrder::Freeze => false,",
           "replace": "        SuspensionOrder::Freeze => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "relies",
           "category": "postcondition not satisfied"
         }
@@ -360,14 +360,14 @@
       "defect": "A caller resumes the database under a Drop that was judged and is about to end it.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "        SuspensionOrder::Drop => true,",
           "replace": "        SuspensionOrder::Drop => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "relies",
           "category": "postcondition not satisfied"
         }
@@ -377,14 +377,14 @@
       "defect": "`database` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "pub fn database(&self) -> u128 { self.database }",
           "replace": "pub fn database(&self) -> u128 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "database",
           "category": "postcondition not satisfied"
         }
@@ -394,14 +394,14 @@
       "defect": "`ends_suspension` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "pub fn ends_suspension(&self) -> bool { self.ends_suspension }",
           "replace": "pub fn ends_suspension(&self) -> bool { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "ends_suspension",
           "category": "postcondition not satisfied"
         }
@@ -411,14 +411,14 @@
       "defect": "`same_time` compares `a == b` with `!=` in place of `==`.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "(Some(a), Some(b)) => a == b,",
           "replace": "(Some(a), Some(b)) => a != b,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "same_time",
           "category": "postcondition not satisfied"
         }
@@ -428,14 +428,14 @@
       "defect": "A node that is only busy uses up the key of a restore.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "        RestoreRefusal::Passing => false,",
           "replace": "        RestoreRefusal::Passing => under_suspension,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "refused_for_good",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +445,14 @@
       "defect": "A passing refusal is permanent.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "RestoreRefusal::Passing => false,",
           "replace": "RestoreRefusal::Passing => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "refused_for_good",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +462,14 @@
       "defect": "`same_bytes` omits the check `a.len() != b.len()`.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "if a.len() != b.len() {",
           "replace": "if false && a.len() != b.len() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "same_bytes",
           "category": "invariant not satisfied before loop"
         }
@@ -479,14 +479,14 @@
       "defect": "Matching suspension status admits a restore for a different database.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "find": "database == self.database && suspended == self.ends_suspension\n    }",
           "replace": "suspended == self.ends_suspension\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/restore_step.rs",
           "function": "covers_scope",
           "category": "postcondition not satisfied"
         }

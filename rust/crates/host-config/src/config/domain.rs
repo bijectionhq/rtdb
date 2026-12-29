@@ -45,7 +45,7 @@ pub struct DomainSettings {
     /// Older feed cursors and guards expire with it ([`EraseRetirementSettings`]).
     pub erase_retirement: Option<EraseRetirementSettings>,
     pub plaintext_cache: Option<PlaintextCacheSettings>,
-    pub(crate) cold_tier: ColdTierSettings,
+    pub cold_tier: ColdTierSettings,
     /// Cold-tier Parquet promotion policy active when `domainStorage.coldTier.enabled` is true.
     pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
 }
@@ -76,7 +76,7 @@ const DEFAULT_COLD_WARM_WINDOW_DAYS: u32 = 14;
 
 /// `domainStorage.coldTier`: cold-tier Parquet promotion settings for aged historical `r<date>` runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ColdTierSettings {
+pub struct ColdTierSettings {
     pub enabled: bool,
     pub warm_window_days: u32,
     pub indexed_row_group_rows: usize,
@@ -158,7 +158,7 @@ impl ColdTierSettings {
         Ok(policy)
     }
 
-    pub(crate) fn to_policy(&self) -> Result<Option<rtdb_maintenance::ColdTierPolicy>> {
+    pub fn to_policy(&self) -> Result<Option<rtdb_maintenance::ColdTierPolicy>> {
         let policy = self.build_validated_policy()?;
         Ok(step::active_policy(self.enabled, policy))
     }
@@ -191,7 +191,7 @@ impl EraseRetirementSettings {
         Ok(Self { witness_window, decision_lease, skew })
     }
 
-    pub(crate) fn authorize(&self) -> Result<rtdb_erase_ledger::retirement::EnabledRetirement> {
+    pub fn authorize(&self) -> Result<rtdb_erase_ledger::retirement::EnabledRetirement> {
         use rtdb_erase_ledger::retirement::{EnabledRetirement, Windows};
         EnabledRetirement::authorize(Windows {
             witness: self.witness_window, decision: self.decision_lease, skew: self.skew,
@@ -270,7 +270,7 @@ impl DomainSettings {
 impl DomainSettings {
     /// The bytes that one database's erases may fill on a node of `execution_memory` bytes. A stated value above half of it is
     /// refused: a chain that filled it would leave the node too little memory to serve the reads that need the ledgers.
-    pub(crate) fn erase_ledger_bytes(&self, execution_memory: usize) -> Result<u64> {
+    pub fn erase_ledger_bytes(&self, execution_memory: usize) -> Result<u64> {
         let execution_memory = execution_memory as u64;
         let Some(stated) = self.erase_ledger_bytes else {
             return Ok(step::default_ledger(execution_memory, rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES));

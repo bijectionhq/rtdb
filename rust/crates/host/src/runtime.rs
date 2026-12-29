@@ -269,7 +269,7 @@ fn validated_options(
     config.validate_analytical()?;
     let options = config.node_options(allocation_limit_bytes)?;
     let execution_memory_bytes = runtime_w50_step::execution_budget(memory.limit_bytes(), options.execution_memory_bytes)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET,
+        .ok_or_else(|| Anomaly::from_code(rtdb_host_config::errors::INVALID_MEMORY_BUDGET,
             "Supplied execution budget differs from the configured allocation split"))?;
     crate::config::require_page_schema(execution_memory_bytes)?;
     if let Some(missing) = crate::config::erase_reserve_shortage(allocation_limit_bytes) {

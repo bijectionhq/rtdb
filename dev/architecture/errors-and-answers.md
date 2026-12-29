@@ -267,7 +267,7 @@ A row can name several functions that ask one question.
 | `session/src/connection/control.rs` | `arrow_contains_regclass` | `let Ok else false` | Does the result hold a `regclass`? | safe | Changes only how a value is displayed. |
 | `cell-custody/src/logkeeper_logs.rs` | `reconcile` | `Err(_) => Pending` | Is the key gone? | safe | `Pending` is its own answer. |
 | `host/src/maintenance.rs` | `authenticate` | `.ok()?` | Who is the caller? | safe | No one. The call is denied. |
-| `host/src/config/*`, `logging/*`, `metrics/*`, `otlp.rs`, `process.rs` | settings and telemetry | `.ok()`, `unwrap_or` | none | safe | On none of these paths. |
+| `host-config/src/config/*`, `logging/*`, `metrics/*`, `otlp.rs`, `process.rs` | settings and telemetry | `.ok()`, `unwrap_or` | none | safe | On none of these paths. |
 
 ### Served answers: `adapter-services`
 

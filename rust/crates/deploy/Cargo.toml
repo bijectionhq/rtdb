@@ -20,7 +20,7 @@ verus = [
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-custody/verus",
-    "rtdb-cell-ingress/verus",
+    "rtdb-cell-records/verus",
     "rtdb-cell-registers/verus",
     "rtdb-cell/verus",
     "rtdb-crypto/verus",
@@ -29,7 +29,7 @@ verus = [
     "rtdb-dr-recovery/verus",
     "rtdb-effects/verus",
     "rtdb-head-look/verus",
-    "rtdb-host/verus",
+    "rtdb-host-config/verus",
     "rtdb-identity-aws/verus",
     "rtdb-identity-records/verus",
     "rtdb-identity/verus",
@@ -56,7 +56,7 @@ rtdb-identity-records.workspace = true
 bijection-object-store = { workspace = true, features = ["s3", "fs", "gcs", "azure"] }
 rtdb-cell-custody = { workspace = true, features = ["keeper"] }
 rtdb-pool-feed.workspace = true
-rtdb-cell-ingress.workspace = true
+rtdb-cell-records.workspace = true
 rtdb-deploy-config.workspace = true
 rtdb-aws-dr.workspace = true
 rtdb-telemetry.workspace = true
@@ -82,7 +82,7 @@ rtdb-cell.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
-rtdb-host.workspace = true
+rtdb-host-config.workspace = true
 rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-identity-aws.workspace = true
 rtdb-keys = { workspace = true, features = ["aws"] }
@@ -111,8 +111,8 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-host-config = { workspace = true, features = ["role-sql"] }
 aws-config.workspace = true
-rtdb-cell-records.workspace = true
 rtdb-outbound = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-store = { workspace = true, features = ["test-support"] }

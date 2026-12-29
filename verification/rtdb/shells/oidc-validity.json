@@ -17,7 +17,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/config/authentication.rs"
+        "rust/crates/host-config/src/config/authentication.rs"
       ],
       "require": {
         "OIDC YAML refuses an omitted or empty audience": "let audience = fields\\.required_string\\(\"audience\"\\)\\?;\\s*if audience\\.trim\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(invalid\\(\"OIDC requires a nonempty audience\"\\)\\);\\s*\\}"

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bijection_object_store::Versioning;
 use rtdb_keys::custody::DomainKey;
 use bijection_object_store::s3::S3Objects;
-use rtdb_host::KeyHomeMedia;
+use rtdb_host_config::KeyHomeMedia;
 use rtdb_identity_aws::network::{Aws, AwsService};
 use rtdb_keys::{BucketKeyService, KeyBucket, keyrings::{HomeMedium, custody_error}};
 use rtdb_domain::storage_domain::StorageDomain;

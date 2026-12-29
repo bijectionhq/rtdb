@@ -28,6 +28,7 @@
     {
       "paths": [
         "rust/crates/host/src/**/*.rs",
+        "rust/crates/host-config/src/**/*.rs",
         "rust/crates/deploy/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/restore-plan/src/**/*.rs",

@@ -5,7 +5,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 /// Control and ingress pools cannot host databases.
 pub fn data_pool(pool: &str) -> Result<rtdb_store::register::Pool> {
-    if !crate::records::bounds_step::data_pool_allowed(pool == CONTROL_POOL, pool == INGRESS_POOL) {
+    if !crate::name::bounds_step::data_pool_allowed(pool == CONTROL_POOL, pool == INGRESS_POOL) {
         return Err(Anomaly::from_code(crate::errors::RESERVED_POOL, format!("{pool} is a reserved pool name, not a data pool")));
     }
     Ok(rtdb_store::register::Pool::new(pool))

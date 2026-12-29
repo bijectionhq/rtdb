@@ -18,7 +18,7 @@ impl TryFrom<String> for PoolClass {
 
     fn try_from(class: String) -> Result<Self> {
         rtdb_register_schema::register::check_component(&class)?;
-        if !crate::records::bounds_step::pool_class_fits(class.len()) {
+        if !crate::name::bounds_step::pool_class_fits(class.len()) {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CONFIGURATION, "A pool class is at most 64 bytes"));
         }
         Ok(Self(class))

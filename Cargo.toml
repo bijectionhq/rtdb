@@ -67,6 +67,7 @@ default-members = [
     "rust/crates/guidance",
     "rust/crates/history",
     "rust/crates/host",
+    "rust/crates/host-config",
     "rust/crates/iam",
     "rust/crates/identity",
     "rust/crates/identity-records",
@@ -264,6 +265,7 @@ rtdb-pgwire = { path = "rust/crates/pgwire" }
 rtdb-engine = { path = "rust/crates/engine" }
 rtdb-engine-memory = { path = "rust/crates/engine-memory" }
 rtdb-host = { path = "rust/crates/host" }
+rtdb-host-config = { path = "rust/crates/host-config" }
 rtdb-iam = { path = "rust/crates/iam" }
 rtdb-grpc = { path = "rust/crates/grpc" }
 rtdb-grpc-transport = { path = "rust/crates/grpc-transport" }

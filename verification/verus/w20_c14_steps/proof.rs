@@ -6,7 +6,7 @@ mod stream;
 mod fsst_step;
 #[path = "../../../rust/crates/read-tiers/src/read_tiers_step.rs"]
 mod read_tiers_step;
-#[path = "../../../rust/crates/host/src/config/yaml_step.rs"]
+#[path = "../../../rust/crates/host-config/src/config/yaml_step.rs"]
 mod yaml_step;
 #[path = "../../../rust/crates/read/src/count_contributors/row_step.rs"]
 mod row_step;

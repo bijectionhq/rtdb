@@ -1,7 +1,7 @@
 {
   "summary": "The rights that one database grant of the configuration gives. A right is given only where the grant states it, Control adds the footprint read alone, and a grant that states a right which it can never use is refused. The shell keeps how the YAML is read, that an unknown field is refused, that a grant and a login rule name a listed account, and how the rights enter the policy.",
   "caller_sources": [
-    "rust/crates/host/src/config/authentication.rs"
+    "rust/crates/host-config/src/config/authentication.rs"
   ],
   "flags": [
     "--edition",
@@ -11,8 +11,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::stated_grant::Contradiction::reason": "rust/crates/host/src/config/stated_grant.rs",
-    "proof::stated_grant::give": "rust/crates/host/src/config/stated_grant.rs",
+    "proof::stated_grant::Contradiction::reason": "rust/crates/host-config/src/config/stated_grant.rs",
+    "proof::stated_grant::give": "rust/crates/host-config/src/config/stated_grant.rs",
     "proof::laws::only_erase_erases": "verification/verus/stated_grant/laws.rs",
     "proof::laws::control_adds_the_footprint_alone": "verification/verus/stated_grant/laws.rs",
     "proof::laws::a_denial_gives_nothing": "verification/verus/stated_grant/laws.rs",
@@ -23,14 +23,14 @@
       "defect": "Reports a denied erase grant as a refusal of erase: false.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "find": "Self::EraseDenied => \"A grant with access: DENY cannot have erase: true\",",
           "replace": "Self::EraseDenied => \"A grant with access: DENY cannot have erase: false\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "function": "reason",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "Control with write access grants erase without an explicit request.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "find": "erase: stated.erase || matches!(stated.access, Access::Erase),",
           "replace": "erase: stated.erase || matches!(stated.access, Access::Erase) || (stated.control && write),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "function": "give",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "Control with write access brings the handoff of a writer.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "find": "        handoff,\n        footprint",
           "replace": "        handoff: handoff || (stated.control && write),\n        footprint"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "function": "give",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "A Control grant that denies access reads footprints.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "find": "footprint: stated.control && read",
           "replace": "footprint: stated.control"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "function": "give",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "ERASE access loses its right unless the separate flag is set.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "find": "erase: stated.erase || matches!(stated.access, Access::Erase),",
           "replace": "erase: stated.erase,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "function": "give",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "Control overrides the contradiction between DENY and an explicit erase request.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "find": "if stated.erase && matches!(stated.access, Access::Deny) {",
           "replace": "if stated.erase && matches!(stated.access, Access::Deny) && !stated.control {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "function": "give",
           "category": "postcondition not satisfied"
         }
@@ -125,14 +125,14 @@
       "defect": "READ also grants write access.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "find": "Access::Read => (true, false, false),",
           "replace": "Access::Read => (true, true, false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "function": "give",
           "category": "postcondition not satisfied"
         }
@@ -142,14 +142,14 @@
       "defect": "ERASE also grants read access.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "find": "Access::Deny | Access::Erase => (false, false, false),",
           "replace": "Access::Deny => (false, false, false),\n        Access::Erase => (true, false, false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "function": "give",
           "category": "postcondition not satisfied"
         }
@@ -159,14 +159,14 @@
       "defect": "ADMIN loses the write right granted to READ_WRITE.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "find": "Access::ReadWrite | Access::Admin => (true, true, false),",
           "replace": "Access::ReadWrite => (true, true, false),\n        Access::Admin => (true, false, false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "function": "give",
           "category": "postcondition not satisfied"
         }
@@ -176,14 +176,14 @@
       "defect": "READ_AND_HANDOFF_WRITER loses its handoff right.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "find": "Access::ReadAndHandoffWriter => (true, false, true),",
           "replace": "Access::ReadAndHandoffWriter => (true, false, false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
           "function": "give",
           "category": "postcondition not satisfied"
         }
