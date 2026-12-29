@@ -18464,6 +18464,202 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "cell_rotation_skips_generation": {
+          "function": "rtdb_cell::control::kek_rotation::ending",
+          "file": "rust/crates/cell/src/control/kek_rotation.rs",
+          "find": "by - replaces == 1 { Ending::Stands }",
+          "replace": "by - replaces == 2 { Ending::Stands }",
+          "defect": "Recognize a replacement two generations ahead as the immediate successor."
+        },
+        "cell_rotation_self_predecessor": {
+          "function": "rtdb_cell::control::kek_rotation::replaced_by",
+          "file": "rust/crates/cell/src/control/kek_rotation.rs",
+          "find": "Some(generation - 1)",
+          "replace": "Some(generation)",
+          "defect": "Return the new generation as its own predecessor."
+        },
+        "cell_unanswered_act_retries": {
+          "function": "rtdb_cell::control::repeat_ask::act_fate",
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "ActHeard::Unanswered => Fate::Unknown { recourse: Recourse::Resolve }",
+          "replace": "ActHeard::Unanswered => Fate::Unknown { recourse: Recourse::SameKey }",
+          "defect": "Retry an unanswered act with the same key instead of resolving its outcome."
+        },
+        "cell_duplicate_evidence_accepted": {
+          "function": "rtdb_cell::decide::evidence_step::each_once",
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "find": "assert(ids@[i] == ids@[at as int]);\n            }\n            return false;",
+          "replace": "assert(ids@[i] == ids@[at as int]);\n            }\n            return true;",
+          "defect": "Accept the first repeated evidence ID."
+        },
+        "cell_earlier_expectation_matches": {
+          "function": "rtdb_cell::decide::terminal_step::expected_time_holds",
+          "file": "rust/crates/cell/src/decide/terminal_step.rs",
+          "find": "(Some(expected), Some(recorded)) => expected == recorded",
+          "replace": "(Some(expected), Some(recorded)) => expected <= recorded",
+          "defect": "Accept an expected time earlier than the recorded cut."
+        },
+        "cell_fork_excludes_cut_time": {
+          "function": "rtdb_cell::decide::terminal_step::forks_at",
+          "file": "rust/crates/cell/src/decide/terminal_step.rs",
+          "find": "(Some(as_of), Some(time)) => as_of >= time",
+          "replace": "(Some(as_of), Some(time)) => as_of > time",
+          "defect": "Reject a fork exactly at the matching cut time."
+        },
+        "cell_lost_head_unsealed": {
+          "function": "rtdb_cell::lifecycle::acts::loss_run::begin",
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "LossRun { planned, successor, stage: Stage::Finishing { named, unsealed: false } }",
+          "replace": "LossRun { planned, successor, stage: Stage::Finishing { named, unsealed: true } }",
+          "defect": "Treat an already recorded loss as unsealed when finishing it."
+        },
+        "cell_loss_cleanup_reversed": {
+          "function": "rtdb_cell::lifecycle::acts::loss_run::refuse",
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "if unsealed {\n        Next::Ask(Act::GiveUp",
+          "replace": "if !unsealed {\n        Next::Ask(Act::GiveUp",
+          "defect": "Give up the successor only when the loss is sealed."
+        },
+        "cell_loss_seal_waits_for_birth": {
+          "function": "rtdb_cell::lifecycle::acts::loss_run::LossRun::on",
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "Act::Seal { over: planned, named: successor, born }, LossRun { planned, successor, stage: Stage::Sealing }",
+          "replace": "Act::Seal { over: planned, named: successor, born }, LossRun { planned, successor, stage: Stage::Birthing }",
+          "defect": "Wait for another birth response after requesting a seal."
+        },
+        "cell_takeover_excludes_head": {
+          "function": "rtdb_cell::lifecycle::acts::pending_resume::withdrawal",
+          "file": "rust/crates/cell/src/lifecycle/acts/pending_resume.rs",
+          "find": "epoch < held_epoch || epoch > head_epoch",
+          "replace": "epoch < held_epoch || epoch >= head_epoch",
+          "defect": "Block a takeover at the last writer epoch even with a distinct key."
+        },
+        "cell_resume_reselects": {
+          "function": "rtdb_cell::lifecycle::acts::resume_run::begin",
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "Found::Selected { version } => Next::Ask(Act::Seat { over: version }, ResumeRun { looks, stage: Stage::Seating })",
+          "replace": "Found::Selected { version } => Next::Ask(Act::Select { over: version }, ResumeRun { looks, stage: Stage::Selecting })",
+          "defect": "Repeat selection when the resume already has a selected version."
+        },
+        "cell_resume_lookup_reversed": {
+          "function": "rtdb_cell::lifecycle::acts::resume_run::fail",
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "if looks {\n        Next::Ask(Act::Look",
+          "replace": "if !looks {\n        Next::Ask(Act::Look",
+          "defect": "Skip the requested lookup for a completion on another node and look only when disabled."
+        },
+        "cell_receipt_watermark_open": {
+          "function": "rtdb_cell::lifecycle::receipt_step::admit_receipt_step",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "if issued_at_millis <= watermark_millis {\n        return ReceiptAdmissionStep::Expired;",
+          "replace": "if issued_at_millis < watermark_millis {\n        return ReceiptAdmissionStep::Expired;",
+          "defect": "Let a key issued exactly at the watermark pass the expiry check."
+        },
+        "cell_receipt_loser_recorded": {
+          "function": "rtdb_cell::lifecycle::receipt_step::finish_receipt_step",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "Some(winner) => FinishReceiptStep::ReplayWinner(winner.clone())",
+          "replace": "Some(winner) => FinishReceiptStep::Recorded(winner.clone())",
+          "defect": "Report a replayed winner as a successful local finish."
+        },
+        "cell_unrouted_receipts_inverted": {
+          "function": "rtdb_cell::lifecycle::receipt_step::keeps_every_receipt",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "ReceiptRoute::Unrouted { bears } => bears",
+          "replace": "ReceiptRoute::Unrouted { bears } => !bears",
+          "defect": "Reverse the receipt locality decision for an unrouted database."
+        },
+        "cell_refire_without_arm": {
+          "function": "rtdb_cell::maintenance::arm_step::fires_again_now",
+          "file": "rust/crates/cell/src/maintenance/arm_step.rs",
+          "find": "pays_all: bool, rearmed: bool) -> bool {\n    rearmed && (every_end || (succeeded && pays_all))",
+          "replace": "pays_all: bool, rearmed: bool) -> bool {\n    every_end || (rearmed && succeeded && pays_all)",
+          "defect": "Fire again when every end counts even if no arm met the claim."
+        },
+        "cell_unindex_forgets_disposal": {
+          "function": "rtdb_cell::maintenance::due_queue::unindex_run::begin",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
+          "find": "Next::Ask(Act::Read, UnindexRun { disposing, stage: Stage::Reading })",
+          "replace": "Next::Ask(Act::Read, UnindexRun { disposing: false, stage: Stage::Reading })",
+          "defect": "Start a disposal with ordinary invitation cleanup ordering."
+        },
+        "cell_unindex_rearmed_gone": {
+          "function": "rtdb_cell::maintenance::due_queue::unindex_run::UnindexRun::on",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
+          "find": "(Stage::Reading, Told::Rearmed) => Next::Done(Ok(Cleared::Rearmed))",
+          "replace": "(Stage::Reading, Told::Rearmed) => Next::Done(Ok(Cleared::Gone))",
+          "defect": "Report a rearmed item as absent from the index."
+        },
+        "cell_condemn_as_destroy": {
+          "function": "rtdb_cell::maintenance::marker_token::erase_token",
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "hex_from(token, 19, 32) && token[17] == 99 {\n        Some(EraseToken::Condemn)",
+          "replace": "hex_from(token, 19, 32) && token[17] == 99 {\n        Some(EraseToken::Destroy)",
+          "defect": "Decode a condemned-row rewrite as frame destruction."
+        },
+        "cell_hex_rejects_zero": {
+          "function": "rtdb_cell::maintenance::marker_token::hex_from",
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "if !is_hex(bytes[start + i]) {",
+          "replace": "if !is_hex(bytes[start + i]) || bytes[start + i] == 48 {",
+          "defect": "Reject ASCII zero inside a valid hexadecimal run."
+        },
+        "cell_hex_wrong_length_accepted": {
+          "function": "rtdb_cell::maintenance::marker_token::hex_token",
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "if part.len() != len {\n        return false;",
+          "replace": "if part.len() != len {\n        return true;",
+          "defect": "Accept a token of the wrong length without reading its digits."
+        },
+        "cell_issuer_equality_reversed": {
+          "function": "rtdb_cell::maintenance::marker_token::same_from",
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "if bytes[first + i] != bytes[second + i] {",
+          "replace": "if bytes[first + i] == bytes[second + i] {",
+          "defect": "Report a mismatch on an equal pair of issuer bytes."
+        },
+        "cell_scope_issuer_short": {
+          "function": "rtdb_cell::maintenance::marker_token::scope_job_id",
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "same_from(id, 0, 61, 32)",
+          "replace": "same_from(id, 0, 61, 31)",
+          "defect": "Ignore the last byte of the repeated issuer."
+        },
+        "cell_marker_splits_at_dash": {
+          "function": "rtdb_cell::maintenance::marker_token::token_dot",
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "if id[at] == 46 {",
+          "replace": "if id[at] == 45 {",
+          "defect": "Split a marker at a hyphen instead of its first dot."
+        },
+        "cell_marker_binary_zero": {
+          "function": "rtdb_cell::maintenance::marker_token::zeros_from",
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "if bytes[start + i] != 48 {",
+          "replace": "if bytes[start + i] != 0 {",
+          "defect": "Require binary zero bytes in an ASCII zero field."
+        },
+        "cell_certificate_insufficient": {
+          "function": "rtdb_cell::peer::order_step::admitted",
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "(Needs::Certificate, _) => true",
+          "replace": "(Needs::Certificate, _) => false",
+          "defect": "Deny requests for which the certificate alone suffices."
+        },
+        "cell_refusal_absolute_time": {
+          "function": "rtdb_cell::peer::refusal_step::passed",
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "find": "fn passed(from: u64, now: u64) -> u64 { if now > from { now - from }",
+          "replace": "fn passed(from: u64, now: u64) -> u64 { if now > from { now }",
+          "defect": "Measure refusal time from node startup instead of the supplied start."
+        },
+        "cell_refusal_survives_expiry": {
+          "function": "rtdb_cell::peer::refusal_step::Refused::stands",
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "find": "passed(self.last, now) < FORGOTTEN_AFTER",
+          "replace": "passed(self.last, now) <= FORGOTTEN_AFTER",
+          "defect": "Keep a refusal at the instant it should be forgotten."
+        },
         "cell_control_balancer_balance_rest_again": {
           "function": "rtdb_cell::control::balancer::balance_rest::again",
           "file": "rust/crates/cell/src/control/balancer/balance_rest.rs",
