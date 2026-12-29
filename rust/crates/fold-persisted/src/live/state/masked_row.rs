@@ -8,9 +8,8 @@ use vstd::prelude::*;
 use rtdb_fold_core::erasure::EventMask;
 
 /// What stands in the place of a row under a mask.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MaskedRow {
     /// The row as it is.
     Kept,

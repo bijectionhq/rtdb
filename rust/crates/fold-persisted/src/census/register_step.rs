@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// Where a stored birth starts.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EntryStart {
     At { position: u64, time: i64 },
     NoPosition,
@@ -17,9 +16,8 @@ pub(super) enum EntryStart {
 }
 
 /// The live totals of one stored table. A refusal names the first field that is absent.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum StoredTotals {
     Whole { live_keys: u64, key_bytes: u64, value_bytes: u64, index_bytes: u64 },
     NoLiveKeys,

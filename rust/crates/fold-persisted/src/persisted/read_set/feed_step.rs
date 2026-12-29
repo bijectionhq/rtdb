@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// What a page does with a row that was opened by its id.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Addressed {
     Keep,
     /// It has no readable put, or it lies outside and nobody placed it inside.

@@ -15,9 +15,8 @@ const MOST_ROWS: usize = 16384;
 const MOST_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The rows of some blocks, and the bytes that decoding them takes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Load { pub(super) rows: usize, pub(super) bytes: u64 }
 
 /// Where the next block of a series goes.

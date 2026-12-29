@@ -314,9 +314,8 @@ pub(super) fn settles_from(ends: bool, other_tenure: bool, due_micros: i64, atte
 pub(super) fn closed(due: i64, floor: i64) -> bool { due <= floor }
 
 /// What a page does with a pending counter.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stand {
     /// It is closed, and the page gives it.
     Closed,
@@ -419,9 +418,8 @@ pub(super) struct Owed {
 }
 
 /// What a settlement does to the counter.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Settled {
     /// It was made for another image of the counter.
     OtherRevision,
@@ -460,9 +458,8 @@ pub(super) fn settled(owed: Owed, named: u64, retry: Option<(u32, u64)>, floor: 
 }
 
 /// What a settlement asks to do with the counter.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Ask {
     Retire,
     Park,
@@ -470,9 +467,8 @@ pub(super) enum Ask {
 }
 
 /// The next image of a counter after a settlement, or why the settlement is refused.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum NextImage {
     OtherRevision,
     Refused,

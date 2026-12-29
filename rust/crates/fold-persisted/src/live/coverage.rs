@@ -28,9 +28,8 @@ use rtdb_storage_encoding::coord::DatabaseId;
 use vstd::prelude::*;
 
 /// One table at a cut: the oldest row it still holds live, and the position its files reach.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Extent {
     /// A position at or below every live row, and at or below the cut only if some live row is. None without a row.
     pub oldest: Option<u64>,

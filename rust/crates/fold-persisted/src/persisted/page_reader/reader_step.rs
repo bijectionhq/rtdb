@@ -163,9 +163,8 @@ pub fn trie_inferred_arrow(has_known_format: bool, level: u32, has_run_index: bo
 }
 
 /// Fast-path vs magic-peek decision for `PageReader::detect_format`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FormatProbeAction {
     ArrowOpened,
     ParquetOpened,
@@ -217,9 +216,8 @@ pub fn magic_prefix_len(file_size: u64) -> u64 {
 }
 
 /// Precheck for `PageReader::ensure_parquet`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParquetEnsureAction {
     AlreadyOpen,
     SkipArrow,
@@ -326,9 +324,8 @@ pub fn metadata_charge_bytes(
 }
 
 /// Slot state for an erasure audit row check.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EraseSlotKind {
     None,
     Erased,
@@ -356,9 +353,8 @@ pub fn erased_row_held(
 }
 
 /// Page routing mode for `erased_pages_of`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErasedRouteMode {
     ParquetAll,
     RoutedIndex,
@@ -382,9 +378,8 @@ pub fn erased_route_mode(is_parquet: bool, routed: bool) -> ErasedRouteMode {
 }
 
 /// Projection mode for `held_versions_of`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeldVersionMode {
     PostingId,
     UnitColumns,

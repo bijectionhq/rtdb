@@ -22,9 +22,8 @@ pub fn count_range_unbounded(has_lower: bool, has_upper: bool) -> bool {
 }
 
 /// Validation verdict for `CountRange::check`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CountRangeVerdict {
     Ok,
     InvalidBounds,
@@ -87,9 +86,8 @@ pub fn defined_carry_index(prev_dropped: bool, curr_dropped: bool, same_index: b
 }
 
 /// Wire encoding variant for `Defined -> DefinedWire`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DefinedWireKind {
     Carrying,
     Timed,
@@ -184,9 +182,8 @@ pub fn closing_in_resolved_window(named: Option<u64>, at: u64, last: u64) -> boo
 }
 
 /// Sighting classification mode for `GroupedCount::sighted`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SightingMode {
     ReadGroup,
     Outside,
@@ -237,9 +234,8 @@ pub fn register_limit_exceeded(count: usize, limit: usize) -> bool {
     count > limit
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapLimit {
     Tables,
     ScopedHolds,
@@ -263,9 +259,8 @@ pub fn map_limit(tables: usize, table_cap: usize, holds: usize, hold_cap: usize)
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinLimit {
     Read,
     Durable,

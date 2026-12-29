@@ -7,18 +7,16 @@ use vstd::prelude::*;
 
 /// The commits that one page of a feed tells of, `(since, through]`. Of an older commit the page needs what stood at `since`:
 /// the images that its changes replaced, and what an erase in the window left.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FeedWindow {
     pub since: u64,
     pub through: u64,
 }
 
 /// What a page does with one version of a row.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Part {
     /// It is held: the page tells of it, or it is an erase, which hides older versions wherever it lies.
     Told,
@@ -54,9 +52,8 @@ impl FeedWindow {
 }
 
 /// What a page does with an older version that no longer stands at the start of its window.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Fallen {
     /// It is held as the put that the reader of labels could read.
     Read,

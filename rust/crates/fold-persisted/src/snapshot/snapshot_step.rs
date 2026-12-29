@@ -62,9 +62,8 @@ pub fn snapshot_contains_table(in_catalog: bool, has_applied: bool, has_layered:
 }
 
 /// Transition for `Snapshot::with_lineage_erasures`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MaskInstallAction {
     KeepUnchanged,
     RecordAdmittedOnly,
@@ -101,9 +100,8 @@ pub fn with_masks_noop(
 }
 
 /// Transition for `Snapshot::with_erase_history`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EraseHistoryAction {
     SamePtrNoop,
     KeepMasksUpdateHistory,
@@ -144,9 +142,8 @@ pub fn drops_update_needed(existing_some: bool, incoming_some: bool) -> bool {
 }
 
 /// Admission verdict for applying a committed group of writes onto a snapshot.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppliedGroupGate {
     Admit,
     HasStagedOverlay,
@@ -171,9 +168,8 @@ pub fn applied_group_gate(layered_empty: bool, predecessors_match: bool) -> Appl
 }
 
 /// Dispatch shape for `Snapshot::with_staged`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StagedShape {
     Empty,
     Single,

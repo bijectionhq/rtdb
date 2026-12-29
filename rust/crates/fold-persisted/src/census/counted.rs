@@ -56,9 +56,8 @@ pub fn census_counts(event: CensusEvent, generation: u64) -> bool {
 }
 
 /// What the birth census of a fork takes of one event of a row that the parent erased above the fork's cut.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: cut_census
 pub enum Returned {
     Out,
@@ -68,9 +67,8 @@ pub enum Returned {
 }
 
 /// What the newest image of such a row says of its count.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: cut_census
 pub enum NewestImage {
     /// It has its content, and the census counts it.

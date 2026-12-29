@@ -16,9 +16,8 @@ use crate::section_status::{marked_spec, segment_covers_spec};
 use vstd::prelude::*;
 
 /// One section of a live segment, without its entries.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Mark {
     /// Every write of rows of the table in the generation derived the section.
     pub(super) complete: bool,

@@ -198,9 +198,8 @@ pub fn block_pages_reuse_sources(recency: bool, all_schema_match: bool) -> bool 
 }
 
 /// Error handling disposition when fast-path block-page copying fails.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CopyFallback {
     ExhaustedFallback,
     PropagateError,
@@ -221,9 +220,8 @@ pub fn copy_error_fallback(memory_exhausted: bool) -> CopyFallback {
 }
 
 /// Per-field alignment disposition during `BlockPages::align_chunk`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AlignFieldAction {
     ReuseColumn,
     AlignOp,

@@ -10,9 +10,8 @@ use super::slot_end::SlotEnd;
 use vstd::prelude::*;
 
 /// What the edits of the floor say of one sample in a settled block.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Settled {
     /// It is a sample of the floor, and `written` where an edit of the floor put just this one.
     AtFloor { written: bool },
@@ -21,9 +20,8 @@ pub enum Settled {
 }
 
 /// Why a settled sample is not what the edits left.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unsettled {
     NotWritten,
     NotSealed,

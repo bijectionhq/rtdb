@@ -9,9 +9,8 @@ use rtdb_value::timestamp::Timestamp;
 use {rtdb_history::history_pin::owned, vstd::prelude::*};
 
 /// What the register does with the record.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Placing {
     /// The refusal of this request is known. The pin takes no slot, and the fence of the request lasts as long as the pin would.
     Fenced([u8; 32]),

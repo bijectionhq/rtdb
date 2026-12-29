@@ -16,9 +16,8 @@ pub(super) fn stands(sequence: u64, lapse: i64, now: Timestamp, incarnation: u64
 }
 
 /// What the book answers to a redemption.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Redeemed {
     /// No one redeemed the conflict: a first grant may be recorded.
     Fresh,

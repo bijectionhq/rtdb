@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// Which root of the parent a birth inherits.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Inherited {
     /// The files of the birth are not those of one root of the parent.
     Nothing,
@@ -19,9 +18,8 @@ pub(super) enum Inherited {
 }
 
 /// What a fork cut says of the losses on the path to its parent.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Losses { Declared { admitted: bool }, Undeclared }
 
 #[cfg(verus_keep_ghost)]

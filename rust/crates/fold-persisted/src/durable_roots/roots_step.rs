@@ -19,9 +19,8 @@ pub const TAG_OWING: u8 = 6;
 pub const TAG_ROOT: u8 = 8;
 
 /// Stored lineage policy of an empty birth root; an immutable lineage admits no loss successor.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EmptyBirthKind {
     Mutable,
     Successor,
@@ -49,9 +48,8 @@ pub fn empty_birth_lineage(has_lost: bool, is_immutable: bool) -> EmptyBirthKind
 }
 
 /// Validation of a witnessed floor against the bare root header.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkValidation {
     Valid,
     InvalidWitnessedFloor,
@@ -78,9 +76,8 @@ pub fn mark_kind_valid(
 }
 
 /// Classification of the bare root tag byte.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BareRootTag {
     Empty,
     Root,
@@ -177,9 +174,8 @@ pub fn cold_root_time_valid(time_micros: Option<i64>, min_sentinel: i64) -> Opti
 }
 
 /// Root kind discriminator for `ColdImage::cut` basis checking.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RootKindTag {
     Own,
     Empty,
@@ -188,9 +184,8 @@ pub enum RootKindTag {
 }
 
 /// Basis kind discriminator for `ColdImage::cut` basis checking.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BasisKindTag {
     Own,
     Empty,
@@ -198,9 +193,8 @@ pub enum BasisKindTag {
 }
 
 /// Decision for pairing a `ColdRoot` with its `RootBasis`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CutBasisDecision {
     OwnedCut,
     EmptyBirth,
@@ -231,9 +225,8 @@ pub fn cut_basis_kind(root_kind: RootKindTag, basis_kind: BasisKindTag) -> CutBa
 }
 
 /// Validation outcome for `ColdImage::parked_publication`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParkedCheck {
     Valid,
     NeedsOwnCut,
@@ -312,9 +305,8 @@ pub fn key_within_through(key_pos: Option<u64>, limit: Option<u64>) -> bool {
 }
 
 /// Action for an unsettled admission key when collecting keys at `through`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdmittedKeyAction {
     Skip,
     ProbeHead,
@@ -356,9 +348,8 @@ pub fn birth_source_required(settled: bool, is_imported_or_empty_loss: bool) -> 
 }
 
 /// Whether `registered_fork_version` agrees on obligations and frontier.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkObligationCheck {
     Valid,
     OwedChanged,

@@ -13,9 +13,8 @@ use rtdb_storage_encoding::coord::Version;
 use vstd::prelude::*;
 
 /// What the samples are now that an edit displaced.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Displaced {
     /// One is in the history, and no erase reached it.
     Standing,

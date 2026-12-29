@@ -10,18 +10,16 @@
 use vstd::prelude::*;
 
 /// A version of the parent and its recorded system time.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Point {
     pub(super) position: u64,
     pub(super) time: i64,
 }
 
 /// What the birth reads of its parent.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CutFacts {
     Head,
     Exact(Point),
@@ -30,9 +28,8 @@ pub(super) enum CutFacts {
 }
 
 /// A catalog that another owner capped at `time`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SharedFacts {
     pub(super) time: i64,
     pub(super) of_parent: bool,
@@ -40,9 +37,8 @@ pub(super) struct SharedFacts {
 
 /// What a fork root says of its catalog. `at` is the position of the inherited root in the log of the parent, and no version
 /// of the parent lies below its position. The child's versions follow `frontier`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CatalogFacts {
     pub(super) at: u64,
     pub(super) frontier: u64,
@@ -52,9 +48,8 @@ pub(super) struct CatalogFacts {
 }
 
 /// Why a fork root names no catalog that its child can read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Unsound {
     /// The frontier lies below the log position or below a cut that the child reads.
     Frontier,

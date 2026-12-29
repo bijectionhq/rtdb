@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Something a head opens: a file of its catalog, or a manifest of its cold archive.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Held {
     /// The coordinate a cap compares. A manifest gives the highest of its runs.
     pub capped_at: u64,

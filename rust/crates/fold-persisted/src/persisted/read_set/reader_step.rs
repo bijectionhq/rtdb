@@ -221,9 +221,8 @@ pub fn feed_probe_required(identity_len: usize, has_mask_slot: bool) -> bool {
 }
 
 /// Routing for constructing the effective zone-map query in `seek_projecting_with_zone_map`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeekQueryMode {
     AugmentQuery,
     BorrowQuery,
@@ -259,9 +258,8 @@ pub fn effective_seek_query_mode(
 }
 
 /// Version-selection mode for `SeekVersions::decided_on`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeekVersionsMode {
     VisibleAt,
     VisibleAll,
