@@ -105,11 +105,12 @@ proof fn repeated_handoff_preserves_search_order(a: Seq<String>, b: Seq<String>,
     }
 }
 
-/// Visiting two successive fields preserves both associations and their iteration order.
-proof fn ordered_fields_keep_their_values<K, V>(fields: Seq<(K, V)>, a: K, x: V, b: K, y: V)
-    ensures
-        leaf_step::appended(leaf_step::appended(fields, a, x), b, y)
-            =~= fields + seq![(a, x), (b, y)],
+fn decision_leaves_preserve_row_and_event_bytes<'a>(
+    row: &'a [u8], event: &'a [u8; 16],
+) -> (out: (&'a [u8], &'a [u8; 16]))
+    ensures out.0@ == row@ && out.1@ == event@,
 {
+    (leaf_step::row_bytes(row), leaf_step::event_bytes(event))
 }
+
 }

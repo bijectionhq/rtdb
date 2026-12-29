@@ -5,11 +5,12 @@ use vstd::prelude::*;
 
 verus! {
 
-proof fn binding_a_put_removes_hold_authority()
-    ensures
-        client_write_step::permitted(gate::Owner::Hold, client_write_step::put_action(false)),
-        !client_write_step::permitted(gate::Owner::Hold, client_write_step::put_action(true)),
+fn a_bound_table_refuses_a_typed_put(named: gate::Named) -> (allowed: bool)
+    requires named.bound,
+    ensures !allowed,
 {
+    let owner = gate::owner_of(named);
+    client_write_step::typed_permission(owner, gate::Act::Put)
 }
 
 proof fn a_branch_extends_to_a_legal_depth(depth: usize)

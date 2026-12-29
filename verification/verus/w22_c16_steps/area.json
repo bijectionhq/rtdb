@@ -60,7 +60,7 @@
     "proof::client_write_step::put": "rust/crates/query/src/client_write_step.rs",
     "proof::client_write_step::typed_permission": "rust/crates/query/src/client_write_step.rs",
     "proof::client_write_step::clear": "rust/crates/query/src/client_write_step.rs",
-    "proof::laws::binding_a_put_removes_hold_authority": "verification/verus/w22_c16_steps/laws.rs",
+    "proof::laws::a_bound_table_refuses_a_typed_put": "verification/verus/w22_c16_steps/laws.rs",
     "proof::laws::a_branch_extends_to_a_legal_depth": "verification/verus/w22_c16_steps/laws.rs",
     "proof::laws::a_shared_prefix_is_symmetric": "verification/verus/w22_c16_steps/laws.rs",
     "proof::laws::begin_is_checked_exactly_when_reported": "verification/verus/w22_c16_steps/laws.rs",
@@ -812,6 +812,23 @@
         {
           "file": "rust/crates/session/src/connection/control/set_step.rs",
           "function": "inspection_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_put_bypasses_the_binding": {
+      "defect": "Lets a typed put write a table reserved for bounds.",
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c16_steps/laws.rs",
+          "find": "ensures !allowed,",
+          "replace": "ensures allowed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c16_steps/laws.rs",
+          "function": "a_bound_table_refuses_a_typed_put",
           "category": "postcondition not satisfied"
         }
       ]

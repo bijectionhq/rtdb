@@ -5,6 +5,12 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_guard_only_submission_counts_every_guard(guards: usize) -> (records: usize)
+    ensures records == guards,
+{
+    crate::submit_step::decision_record_total(guards, 0)
+}
+
 /// A final stage failure is never displaced by a waiting or absent failure.
 pub proof fn final_stage_failure_is_sticky(held: FailureSeverity, next: FailureSeverity)
     requires held is Final,

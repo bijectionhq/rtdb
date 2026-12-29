@@ -64,7 +64,7 @@
     "proof::laws::spans_of_two_rows_never_meet": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::a_repeated_cycle_has_answered": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::repeated_handoff_preserves_search_order": "verification/verus/w26_c08_steps/laws.rs",
-    "proof::laws::ordered_fields_keep_their_values": "verification/verus/w26_c08_steps/laws.rs"
+    "proof::laws::decision_leaves_preserve_row_and_event_bytes": "verification/verus/w26_c08_steps/laws.rs"
   },
   "controls": {
     "inline_misses_an_operand": {
@@ -726,6 +726,23 @@
         {
           "file": "rust/crates/submit/src/submit/decision/leaf_step.rs",
           "function": "event_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_row_key_is_the_event_id": {
+      "defect": "Substitutes the event identifier for the row key.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c08_steps/laws.rs",
+          "find": "out.0@ == row@",
+          "replace": "out.0@ == event@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c08_steps/laws.rs",
+          "function": "decision_leaves_preserve_row_and_event_bytes",
           "category": "postcondition not satisfied"
         }
       ]

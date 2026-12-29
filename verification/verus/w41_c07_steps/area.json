@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the staging of a group, the start of a suspension, the charge of a policy and its named tables, the guards of a submission, the head of a restore, the names of signing domains, the state of a family key, the nodes of an analysis, the blocks of a series and the registry of interests.",
+  "summary": "Pure decisions for the staging of a group, the start of a suspension, the charge of a policy and its named tables, valid-time bounds on puts, the head of a restore, the names of signing domains, the state of a family key, the nodes of an analysis, the blocks of a series and the registry of interests.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/submission.rs",
     "rust/crates/cell-registers/src/standing/mod.rs",
@@ -37,7 +37,6 @@
     "proof::laws::one_order_suspends": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::a_charge_has_no_order": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::a_charge_only_grows": "verification/verus/w41_c07_steps/laws.rs",
-    "proof::laws::a_plain_submission_counts_its_own_guards": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::a_bound_leaves_a_doubt": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::a_restore_stands_on_one_version": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::names_that_begin_each_other_are_as_long": "verification/verus/w41_c07_steps/laws.rs",
@@ -283,6 +282,23 @@
         {
           "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
           "function": "charge_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_end_ignores_the_lower_bound": {
+      "defect": "Treats a put with a lower bound as unbounded when its upper bound is absent.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c07_steps/laws.rs",
+          "find": "!submit_w41_step::unbounded(true, other)",
+          "replace": "!submit_w41_step::unbounded(false, other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c07_steps/laws.rs",
+          "function": "a_bound_leaves_a_doubt",
           "category": "postcondition not satisfied"
         }
       ]

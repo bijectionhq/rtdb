@@ -50,13 +50,6 @@ proof fn an_overflowing_table_saturates(bytes: int, schema: int, table: int)
 {
 }
 
-/// A condition without guards leaves the count of the submission.
-proof fn a_plain_submission_counts_its_own_guards(common: int)
-    requires 0 <= common <= usize::MAX,
-    ensures submit_w41_step::selecting(common, 0) == common,
-{
-}
-
 /// A put is live for certain only where no bound of either side can say otherwise.
 proof fn a_bound_leaves_a_doubt(other: bool)
     ensures !submit_w41_step::unbounded(true, other), !submit_w41_step::unbounded(other, true),
