@@ -38,6 +38,56 @@
     "proof::laws::no_erase_is_overwritten": "verification/verus/page_chain/laws.rs"
   },
   "controls": {
+    "a_hidden_drop_leaves_the_schema_quiet": {
+      "defect": "Claim that a changed drop stamp tells the reader of no schema event.",
+      "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "assert(!told <==> old == new && dropped == gone && same_visibility);", "replace": "assert(!told <==> old == new && same_visibility);"}],
+      "expect": [{"file": "verification/verus/page_chain/laws.rs", "function": "an_unchanged_presentation_cannot_hide_a_new_declaration", "category": "assertion failed"}]
+    },
+    "a_schema_event_repeats_at_the_start": {
+      "defect": "Place a schema event of the commit already taken whole on the next page.",
+      "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "assert(event is Some <==> after < at.0 && at.0 <= through);", "replace": "assert(event is Some <==> after <= at.0 && at.0 <= through);"}],
+      "expect": [{"file": "verification/verus/page_chain/laws.rs", "function": "a_schema_event_between_whole_commits", "category": "assertion failed"}]
+    },
+    "two_boundaries_always_shorten_a_page": {
+      "defect": "Claim that a second generation boundary shortens every page.",
+      "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "assert(ab <= left && ab <= right);", "replace": "assert(ab < left && ab <= right);"}],
+      "expect": [{"file": "verification/verus/page_chain/laws.rs", "function": "drops_commute", "category": "assertion failed"}]
+    },
+    "a_drop_supplies_the_missing_definition": {
+      "defect": "Take the stamp of a drop for an agreement between two definitions.",
+      "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "crate::page_span::schema_touch(None)", "replace": "crate::page_span::schema_touch(dropped)"}],
+      "expect": [{"file": "verification/verus/page_chain/laws.rs", "function": "a_drop_remains_visible_without_a_registered_definition", "category": "assertion failed"}]
+    },
+    "neighbouring_pages_share_no_receipt": {
+      "defect": "Claim that the receipt named by the cursor lies on only one of the two pages.",
+      "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "assert(first && second ==> at.0 == middle.stands_in().0 && middle.taken() is Some && middle.taken()->0@ == receipt@);", "replace": "assert(!(first && second));"}],
+      "expect": [{"file": "verification/verus/page_chain/laws.rs", "function": "no_event_falls_between_two_pages", "category": "assertion failed"}]
+    },
+    "a_whole_commit_end_excludes_its_commit": {
+      "defect": "Leave the final commit out of a page that ends with it whole.",
+      "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "assert(first == (at.0 <= through));", "replace": "assert(first == (at.0 < through));"}],
+      "expect": [{"file": "verification/verus/page_chain/laws.rs", "function": "a_page_without_a_last_event_takes_its_commit_whole", "category": "assertion failed"}]
+    },
+    "a_floor_forgets_the_home_history": {
+      "defect": "Compute the floor of the feed without the history of its home.",
+      "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "floor_of(least, series, owner, home, named)", "replace": "floor_of(least, series, owner, owner, named)"}],
+      "expect": [{"file": "verification/verus/page_chain/laws.rs", "function": "an_open_page_reads_whole_histories", "category": "assertion failed"}]
+    },
+    "a_restore_is_told_without_its_history": {
+      "defect": "Claim that a restore is told even where the history before it is gone.",
+      "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "assert(!given.is_unread() ==> opening is Restored);", "replace": "assert(opening is Restored);"}],
+      "expect": [{"file": "verification/verus/page_chain/laws.rs", "function": "a_restore_is_never_passed_over", "category": "assertion failed"}]
+    },
+    "a_passed_version_is_read_as_the_head": {
+      "defect": "Take the head for the last version that the time floor passed.",
+      "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "last_passed(Some(first), head)", "replace": "last_passed(None, head)"}],
+      "expect": [{"file": "verification/verus/page_chain/laws.rs", "function": "a_passed_version_ends_the_feed", "category": "assertion failed"}]
+    },
+    "a_joined_erase_invents_no_repair": {
+      "defect": "Claim that a second erase at one version cannot add a repair to the first.",
+      "mutate": [{"file": "verification/verus/page_chain/laws.rs", "find": "assert(one.repair ==> notes@[at].repair);", "replace": "assert(one.repair == notes@[at].repair);"}],
+      "expect": [{"file": "verification/verus/page_chain/laws.rs", "function": "no_erase_is_overwritten", "category": "assertion failed"}]
+    },
     "feed_schema_skips_start": {
       "defect": "A schema event from before the page start is repeated.",
       "mutate": [{

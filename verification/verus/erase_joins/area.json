@@ -36,6 +36,56 @@
     "proof::an_unwalked_owner_proves_nothing": "verification/verus/erase_joins/proof.rs"
   },
   "controls": {
+    "retire_through_another_cut": {
+      "defect": "Accept evidence opened at an address other than the cut of the answer.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "assert(result == if imaged && recorded && cut == address { checked }", "replace": "assert(result == if imaged && recorded { checked }"}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "only_a_checked_miss_survives", "category": "assertion failed"}]
+    },
+    "trust_an_unbound_birth_claim": {
+      "defect": "Accept a claim that the walk proved this root without binding it to the walk.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "        held == proved.contains(root),\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "an_accepted_birth_is_clean", "category": "assertion failed"}]
+    },
+    "infer_a_birth_at_the_newest_position": {
+      "defect": "Treat another root at the position of the walked one as published after it.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "assert((newest matches Some(top) ==> top < birth.0) ==> !covered(birth));", "replace": "assert((newest matches Some(top) ==> top <= birth.0) ==> !covered(birth));"}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "a_collected_walk_proves_clean_births", "category": "assertion failed"}]
+    },
+    "skipped_listing_proves_unresolved_root": {
+      "defect": "Claim that a walk without a listing proves something of an unresolved root.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "assert(result.is_some() == opened.resolved);", "replace": "assert(result.is_some());"}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "skipping_the_listing_names_no_root", "category": "assertion failed"}]
+    },
+    "coverage_must_pass_the_newest_root": {
+      "defect": "Require coverage strictly above the newest covered root before a pass can rest.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "assert(covered matches Some(covered) && covered >= through);", "replace": "assert(covered matches Some(covered) && covered > through);"}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "a_pass_that_is_not_due_judged_every_root", "category": "assertion failed"}]
+    },
+    "replacement_excludes_the_same_position": {
+      "defect": "Claim that a root judged unopened lies strictly below the newest published one.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "assert(newest matches Some(newest) && at <= newest);", "replace": "assert(newest matches Some(newest) && at < newest);"}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "a_judged_root_was_opened_or_replaced", "category": "assertion failed"}]
+    },
+    "a_walk_tells_of_debts_above_it": {
+      "defect": "Claim that the walk knew an owed root above the position it was asked for.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "requires 0 <= first < owed@.len(), owed@[first].at <= at,", "replace": "requires 0 <= first < owed@.len(),"}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "a_walk_that_tells_knew_the_first_owed_root", "category": "assertion failed"}]
+    },
+    "an_unclosed_image_needs_staging": {
+      "defect": "Require a clean staging read even where the image closed no unit.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "(closed == 0 || carries == Ok::<bool, u8>(false))", "replace": "carries == Ok::<bool, u8>(false)"}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "resolved_images_exclude_closed_staging", "category": "assertion failed"}]
+    },
+    "a_known_debt_blocks_inference": {
+      "defect": "Demand direct evidence of a root although the walk knew the debt below it.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "requires 0 <= i < owed@.len(), owed@[i].at <= at, !owed@[i].known,", "replace": "requires 0 <= i < owed@.len(), owed@[i].at <= at,"}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "a_missed_debt_requires_direct_evidence", "category": "assertion failed"}]
+    },
+    "a_held_claim_stands_for_a_walk": {
+      "defect": "Let a claimed root name stand for the walk of its owner.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "production::starts_clean(false, newest, held, at)", "replace": "production::starts_clean(held, newest, held, at)"}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "an_unwalked_owner_proves_nothing", "category": "assertion failed"}]
+    },
     "skip_the_listing_of_a_published_database": {
       "mutate": [{
         "file": "rust/crates/erasure/src/joins.rs",
