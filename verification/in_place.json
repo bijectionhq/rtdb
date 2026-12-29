@@ -37332,6 +37332,27 @@
           "replace": "                None => false,\n",
           "defect": "Refuses each piece that reads no element."
         },
+        "run_ends_starts_with_one_row": {
+          "function": "rtdb_columnar::run_ends::RunEnds::new",
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "RunEnds { closed: Vec::new(), rows: 0 }",
+          "replace": "RunEnds { closed: Vec::new(), rows: 1 }",
+          "defect": "Count a row before the first offer."
+        },
+        "unnest_count_reports_rows": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::count",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "{ self.groups.count() }",
+          "replace": "{ self.groups.rows() }",
+          "defect": "Count output rows instead of parent runs."
+        },
+        "unnest_rows_reports_runs": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::rows",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "{ self.groups.rows() }",
+          "replace": "{ self.groups.count() }",
+          "defect": "Count each run as one row regardless of its length."
+        },
         "the_only_run_is_not_the_last": {
           "function": "rtdb_columnar::unnest_runs::UnnestRuns::last",
           "file": "rust/crates/columnar/src/unnest_runs.rs",
@@ -97497,6 +97518,174 @@
           "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    start == 0 && count == total && last == end\n",
           "replace": "    start == 0 && count == total\n"
+        },
+        "footer_in_includes_tail": {
+          "function": "rtdb_ipc::arrow_tail::footer_in",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
+          "find": "Ok(footer.start as usize..end)",
+          "replace": "Ok(footer.start as usize..bytes.len())",
+          "defect": "Include the length field and magic bytes in the footer."
+        },
+        "footer_place_rejects_exact_fit": {
+          "function": "rtdb_ipc::arrow_tail::footer_place",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
+          "find": "if length < 10 + size as u64 {",
+          "replace": "if length <= 10 + size as u64 {",
+          "defect": "Reject a footer that starts at byte zero."
+        },
+        "raw_content_counts_prefix": {
+          "function": "rtdb_ipc::buffer_layout::content",
+          "file": "rust/crates/ipc/src/buffer_layout.rs",
+          "find": "return Ok((length - 8, false));",
+          "replace": "return Ok((length, false));",
+          "defect": "Count the length prefix as raw content."
+        },
+        "buffer_count_rejects_zero": {
+          "function": "rtdb_ipc::buffer_layout::count",
+          "file": "rust/crates/ipc/src/buffer_layout.rs",
+          "find": "Ok(count) => Some(count),",
+          "replace": "Ok(count) => if count == 0 { None } else { Some(count) },",
+          "defect": "Reject zero as a buffer count."
+        },
+        "decoded_after_rejects_final_block": {
+          "function": "rtdb_ipc::buffer_layout::decoded_after",
+          "file": "rust/crates/ipc/src/buffer_layout.rs",
+          "find": "if next <= expected { Some(next) }",
+          "replace": "if next < expected { Some(next) }",
+          "defect": "Reject the block that completes the expected length."
+        },
+        "placed_includes_body_suffix": {
+          "function": "rtdb_ipc::buffer_layout::placed",
+          "file": "rust/crates/ipc/src/buffer_layout.rs",
+          "find": "Ok(place) => Ok(place),",
+          "replace": "Ok(place) => Ok(place.start..body),",
+          "defect": "Extend the buffer to the end of the message body."
+        },
+        "prefixed_rejects_eight_bytes": {
+          "function": "rtdb_ipc::buffer_layout::prefixed",
+          "file": "rust/crates/ipc/src/buffer_layout.rs",
+          "find": "if length < 8 { Err(LayoutFault::MissingPrefix) }",
+          "replace": "if length <= 8 { Err(LayoutFault::MissingPrefix) }",
+          "defect": "Reject a compressed buffer containing just its prefix."
+        },
+        "dense_union_omits_legacy_bitmap": {
+          "function": "rtdb_ipc::column_shape::ColumnShape::buffers",
+          "file": "rust/crates/ipc/src/column_shape.rs",
+          "find": "Self::DenseUnion => Some(if legacy { 3 } else { 2 }),",
+          "replace": "Self::DenseUnion => Some(2),",
+          "defect": "Omit the validity bitmap of a legacy dense union."
+        },
+        "null_column_reports_no_nulls": {
+          "function": "rtdb_ipc::column_shape::ColumnShape::nulls_without_bitmap",
+          "file": "rust/crates/ipc/src/column_shape.rs",
+          "find": "Self::Null => Some(rows),",
+          "replace": "Self::Null => Some(0),",
+          "defect": "Report zero nulls for a nonempty null column."
+        },
+        "list_views_lose_sizes": {
+          "function": "rtdb_ipc::column_shape::ColumnShape::of_kind",
+          "file": "rust/crates/ipc/src/column_shape.rs",
+          "find": "ColumnKind::ListView | ColumnKind::LargeListView => Self::ListViews,",
+          "replace": "ColumnKind::ListView | ColumnKind::LargeListView => Self::Lists,",
+          "defect": "Treat list views as lists without a sizes buffer."
+        },
+        "body_length_counts_metadata": {
+          "function": "rtdb_ipc::file_block::FileBlock::body_length",
+          "file": "rust/crates/ipc/src/file_block.rs",
+          "find": "{ self.end - self.body }",
+          "replace": "{ self.end - self.start }",
+          "defect": "Include metadata in the body length."
+        },
+        "metadata_includes_body": {
+          "function": "rtdb_ipc::file_block::FileBlock::metadata",
+          "file": "rust/crates/ipc/src/file_block.rs",
+          "find": "{ self.start..self.body }",
+          "replace": "{ self.start..self.end }",
+          "defect": "Return the whole block as metadata."
+        },
+        "metadata_length_counts_body": {
+          "function": "rtdb_ipc::file_block::FileBlock::metadata_length",
+          "file": "rust/crates/ipc/src/file_block.rs",
+          "find": "{ self.body - self.start }",
+          "replace": "{ self.end - self.start }",
+          "defect": "Include the body in the metadata length."
+        },
+        "file_block_allows_early_start": {
+          "function": "rtdb_ipc::file_block::FileBlock::new",
+          "file": "rust/crates/ipc/src/file_block.rs",
+          "find": "if start < region.start || end > region.end {",
+          "replace": "if end > region.end {",
+          "defect": "Accept a block starting before its region."
+        },
+        "block_range_skips_metadata": {
+          "function": "rtdb_ipc::file_block::FileBlock::range",
+          "file": "rust/crates/ipc/src/file_block.rs",
+          "find": "{ self.start..self.end }",
+          "replace": "{ self.body..self.end }",
+          "defect": "Start the block range at the body."
+        },
+        "block_within_rejects_exact_fit": {
+          "function": "rtdb_ipc::file_block::FileBlock::within",
+          "file": "rust/crates/ipc/src/file_block.rs",
+          "find": "if self.end > total as u64 {",
+          "replace": "if self.end >= total as u64 {",
+          "defect": "Reject a block ending exactly at the file boundary."
+        },
+        "page_after_accepts_empty_page": {
+          "function": "rtdb_ipc::file_block::page_after",
+          "file": "rust/crates/ipc/src/file_block.rs",
+          "find": "if page.start < page.end && end <= page.start {",
+          "replace": "if page.start <= page.end && end <= page.start {",
+          "defect": "Allow a zero-length page to advance the cursor."
+        },
+        "bitmap_ignores_future_nulls": {
+          "function": "rtdb_ipc::patch_room::stores_bitmap",
+          "file": "rust/crates/ipc/src/patch_room.rs",
+          "find": "nulls: usize, gains_nulls: bool) -> bool { nulls > 0 || gains_nulls }",
+          "replace": "nulls: usize, gains_nulls: bool) -> bool { nulls > 0 }",
+          "defect": "Omit the bitmap when an erase can introduce the first null."
+        },
+        "cleaned_byte_retains_padding": {
+          "function": "rtdb_ipc::slice_rules::cleaned_last_byte",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
+          "find": "if clean == last { None } else { Some(clean) }",
+          "replace": "if clean == last { None } else { Some(last) }",
+          "defect": "Return the original byte when padding needs clearing."
+        },
+        "union_leg_spans_reversed": {
+          "function": "rtdb_ipc::slice_rules::leg_spans",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
+          "find": "Some((starts, ends))\n}",
+          "replace": "Some((ends, starts))\n}",
+          "defect": "Swap the start and end tables for dense union legs."
+        },
+        "moved_offset_rejects_origin": {
+          "function": "rtdb_ipc::slice_rules::moved_offset",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
+          "find": "if offset < first { return None; }",
+          "replace": "if offset <= first { return None; }",
+          "defect": "Reject the first offset of the slice."
+        },
+        "partial_bitmap_ignores_start_byte": {
+          "function": "rtdb_ipc::slice_rules::partial_bitmap_span",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
+          "find": "Some((first, first + rows / 8))",
+          "replace": "Some((first, rows / 8))",
+          "defect": "Measure the last byte from the buffer origin."
+        },
+        "span_accepts_missing_last_byte": {
+          "function": "rtdb_ipc::slice_rules::span_bitmap_matches",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
+          "find": "if last >= buffer.len() { return false; }",
+          "replace": "if last >= buffer.len() { return true; }",
+          "defect": "Accept a bitmap missing its partial final byte."
+        },
+        "null_rows_counts_valid_bits": {
+          "function": "rtdb_ipc::validity::null_rows",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "    Some(nulls)\n}",
+          "replace": "    Some(rows - nulls)\n}",
+          "defect": "Count set bits instead of clear bits."
         },
         "w22_c04_pages_tail_start": {
           "function": "rtdb_ipc::arrow_tail::tail_start",
