@@ -1479,6 +1479,12 @@ class SystemShellTests(ShellCase):
              ("end.event_key.cmp(&start.event_key), start.interest, end.interest",
               "start.event_key.cmp(&end.event_key), end.interest, start.interest")),
             ("owner-page-handoff", "OP6 an ended stream is opened through its checked terminal",
+             "Some(_) => database.installed_root().await?.1,",
+             ("Some(_) => other.installed_root().await?.1,",)),
+            ("owner-page-handoff", "OP6 an ended stream is opened through its checked terminal",
+             "database.store.as_ref(), database.options.database, Some(end),\n                ).await?.or_older()",
+             ("database.store.as_ref(), database.options.database, None,\n                ).await?.or_older()",)),
+            ("owner-page-handoff", "OP6 an ended stream is opened through its checked terminal",
              "if !seat_step::terminal_complete(database.require_prefix()?.head.0, end.0) {",
              ("if false {", "if !seat_step::terminal_complete(end.0, end.0) {")),
         ):
