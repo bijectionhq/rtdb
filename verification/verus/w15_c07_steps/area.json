@@ -25,6 +25,9 @@
     "proof::pages_step::refuses_latest": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::tellable": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::earlier_restore": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::restore_marker": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::first_restore": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::restore_window": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::names_one_key": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::states_transition": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::last_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -63,10 +66,12 @@
     "proof::pages_step::read_page_fits": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::bounded_read": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::scan_cursor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::scan_advances": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::in_window": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::deliver_touch": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::project_touch": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::any_place": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::touch_audience": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::deliver_marker": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::deliver_interest": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::transition_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -175,6 +180,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "restore_loses_cap_time": {
+      "defect": "Discard the cap time when constructing a restore marker.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "find": "RestoreMarker { cap, at, cap_time_micros: cap_time }", "replace": "RestoreMarker { cap, at, cap_time_micros: None }"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "function": "restore_marker", "category": "postcondition not satisfied"}]
+    },
+    "restore_tie_overwrites_first_marker": {
+      "defect": "Replace the first scan's marker when another scan reports the same restore commit.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "find": "if earlier_restore(Some(first.at), candidate.at)", "replace": "if candidate.at <= first.at"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "function": "first_restore", "category": "postcondition not satisfied"}]
+    },
+    "restore_published_with_one_touch_scan": {
+      "defect": "Publish a restore alongside a single touch scan instead of retrying.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "find": "Some(_) if touch_scans > 0 => RestoreWindow::Retry,", "replace": "Some(_) if touch_scans > 1 => RestoreWindow::Retry,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "function": "restore_window", "category": "postcondition not satisfied"}]
     },
     "w15_c07_pages_earlier_restore": {
       "defect": "Tells the later of two restores.",
@@ -766,10 +786,35 @@
       "expect": [
         {
           "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
-          "function": "in_window",
+          "function": "scan_advances",
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "repeat_scan_cursor": {
+      "defect": "Treat the previous key as progress within the same commit.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "find": "Some((first, later_key)) => at > first || (at == first && later_key),", "replace": "Some((first, _)) => at >= first,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "function": "scan_advances", "category": "postcondition not satisfied"}]
+    },
+    "window_ignores_start": {
+      "defect": "Deliver events before the cursor even though the scan has a lower bound.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "find": "let after_start = scan_advances(at, start);", "replace": "let after_start = scan_advances(at, None);"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "function": "in_window", "category": "postcondition not satisfied"}]
+    },
+    "window_includes_uncovered_frontier_key": {
+      "defect": "Deliver every key at the frontier commit even when only a prefix is covered.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "find": "after_start && (at < end || (at == end && covered_key))", "replace": "after_start && at <= end"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "function": "in_window", "category": "postcondition not satisfied"}]
+    },
+    "broadcast_keyed_erase": {
+      "defect": "Send an unplaced erase to the entire table even when the scan names one interest.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "find": "Some(interest) => TouchAudience::Keyed(interest),", "replace": "Some(interest) => if unplaced { TouchAudience::Table } else { TouchAudience::Keyed(interest) },"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "function": "touch_audience", "category": "postcondition not satisfied"}]
+    },
+    "restrict_unplaced_erase": {
+      "defect": "Limit an unkeyed erase without a place to a single place.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "find": "None if unplaced => TouchAudience::Table,", "replace": "None if unplaced => TouchAudience::Place,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs", "function": "touch_audience", "category": "postcondition not satisfied"}]
     },
     "repeat_delivered_touch": {
       "defect": "A visible touch is delivered again when no delivery is owed.",
