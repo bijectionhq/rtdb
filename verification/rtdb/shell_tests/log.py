@@ -919,6 +919,8 @@ class LogShellTests(ShellCase):
             (raise_floor, "Ok(Some(floor_of(&standing)))", "Ok(Some(floor))"),
             (map_, "self.stream.own_lsn(version)", "Ok(Lsn(version.0))"),
             (parked, "root.digest() == *digest,", "true,"),
+            (parked, "error.code == crate::errors::ROOT_DAMAGED,", "true,"),
+            (parked, "self.parked_floor_candidate(db, root).await?", "Some(seen.floor())"),
             (parked, "archive.home(position, through)", "archive.home(position, Lsn(u64::MAX))"),
             (parked, "RaisedFloor { position, time_micros: candidate.time_micros, frame }",
              "RaisedFloor { position, time_micros: candidate.time_micros, frame: Lsn(candidate.position) }"),

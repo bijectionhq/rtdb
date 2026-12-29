@@ -1977,18 +1977,24 @@ impl Reclamation<'_> {
         Ok(Some(SeenDatabase { database, standing, state, root }))
     }
 
+    async fn parked_floor_candidate(&self, db: Uuid, root: &DurableRoot) -> Result<Option<RestorableFloor>> {
+        let Some(witnessed) = self.witnessed_lower(db).await else { return Ok(None) };
+        match self.storage.parked_retention_floor(self.time.as_ref(), db, root, witnessed).await {
+            Ok(candidate) => Ok(Some(candidate)),
+            Err(error) if collection_w50_step::defer_parked_floor(
+                error.code == rtdb_fold_persisted::errors::ROOT_MALFORMED,
+                error.code == crate::errors::ROOT_DAMAGED,
+            ) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Raises the floor of a parked database as far as its root and a witness permit. The archive must hold the packet of the
     /// commit that the floor stands at, because its position is the boundary that the raise is judged at.
     async fn raise_parked_floor(&self, seen: SeenDatabase) -> Result<SeenDatabase> {
         let db = seen.database;
         let Some(root) = seen.parked_root() else { return Ok(seen) };
-        let Some(witnessed) = self.witnessed_lower(db).await else { return Ok(seen) };
-        let candidate = match self.storage.parked_retention_floor(self.time.as_ref(), db, root, witnessed).await {
-            Ok(candidate) => candidate,
-            Err(error) if error.code == rtdb_fold_persisted::errors::ROOT_MALFORMED
-                || error.code == crate::errors::ROOT_DAMAGED => return Ok(seen),
-            Err(error) => return Err(error),
-        };
+        let Some(candidate) = self.parked_floor_candidate(db, root).await? else { return Ok(seen) };
         if !collection_step::raises_floor(candidate.position, seen.floor().position) { return Ok(seen); }
         let through = root.cursor().through();
         let position = rtdb_storage_encoding::coord::Version(candidate.position);

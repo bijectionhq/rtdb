@@ -119,6 +119,12 @@ pub(super) fn root_generation(found: Option<Option<u64>>) -> Option<u64> {
     }
 }
 
+/// Only malformed or damaged roots defer a parked floor read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (malformed || damaged)))]
+pub(super) fn defer_parked_floor(malformed: bool, damaged: bool) -> bool {
+    malformed || damaged
+}
+
 /// Whether the durable root read after a parked state is the root that the state named.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (database && position && digest)))]
 pub(super) fn same_parked_root(database: bool, position: bool, digest: bool) -> bool {
@@ -198,6 +204,13 @@ mod tests {
         assert_eq!(root_generation(None), None);
         assert_eq!(root_generation(Some(None)), Some(0));
         assert_eq!(root_generation(Some(Some(7))), Some(7));
+    }
+
+    #[test]
+    fn parked_floor_reads_propagate_unrelated_failures() {
+        assert!(!defer_parked_floor(false, false));
+        assert!(defer_parked_floor(true, false));
+        assert!(defer_parked_floor(false, true));
     }
 
     #[test]

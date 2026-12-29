@@ -34,6 +34,12 @@ pub(super) fn departed(holding: bool, clear: bool) -> bool {
     !(holding || clear)
 }
 
+/// A lost cut supplies its exact end only with final retirement for declared loss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if declared { Some(end) } else { None })))]
+pub(super) fn loss_credit(end: u64, declared: bool) -> Option<u64> {
+    if declared { Some(end) } else { None }
+}
+
 /// An interrupted birth may acquire an image again until its disposal has begun.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (admitted || settled)))]
 // lean-link: erase_review = RTDB.Erase.Review.CanRetire
@@ -253,6 +259,8 @@ mod tests {
 
     #[test]
     fn a_departed_member_needs_disposal_and_both_late_readings() {
+        assert_eq!(loss_credit(13, false), None);
+        assert_eq!(loss_credit(13, true), Some(13));
         assert!(departed(false, false));
         assert!(!departed(true, false));
         assert!(!departed(false, true));

@@ -11139,6 +11139,7 @@ rust/crates/erasure/src/passes/collection.rs	page_kept_suspension	shell	thin asy
 rust/crates/erasure/src/passes/collection.rs	page_unfinished_drop	shell	passes the call to the collector; open callees: page_unfinished_drop (erasure/src/passes/collector.rs)
 rust/crates/erasure/src/passes/collection.rs	page_unneeded	shell	asks the reach kernel about one unclaimed page
 rust/crates/erasure/src/passes/collection.rs	pages	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	parked_floor_candidate	shell	Reads a witnessed floor and defers only the root errors selected by collection_w50_step::defer_parked_floor
 rust/crates/erasure/src/passes/collection.rs	parked_root	shell	keeps the durable root only where same_parked_root finds it equal to the parked state of the same reading
 rust/crates/erasure/src/passes/collection.rs	parked_trim_basis	shell	Uses trim_basis to validate the parked root and leaves retirement pending for unnamed, unregistered or damaged roots.
 rust/crates/erasure/src/passes/collection.rs	passes	shell	Supplies the walk and both observations to page_gap under reverse-birth.
@@ -11448,6 +11449,7 @@ rust/crates/erasure/src/passes/erasure.rs	archive_stands	shell	Projects both evi
 rust/crates/erasure/src/passes/erasure.rs	arm_reviews	shell	Arms frame reviews for reached and lost members and rewrite dues for readers of condemned files.
 rust/crates/erasure/src/passes/erasure.rs	audit_work	shell	Audits reached members and records failed, unfinished and unread positions before returning the judged roots.
 rust/crates/erasure/src/passes/erasure.rs	begin_rewrite	shell	Records joins of walkable members and binds the prior walks and mask to a fresh pass.
+rust/crates/erasure/src/passes/erasure.rs	check_departures	shell	Reads admission, final retirement and settlement in order for erasure_step::can_retire under owner-mask-fence
 rust/crates/erasure/src/passes/erasure.rs	check_disposed_archive	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	claim_window	shell	Collects root and staging readings and asks departed then can_retire about each missing member under owner-mask-fence
 rust/crates/erasure/src/passes/erasure.rs	cleared_disposals	shell	clears the late writes of each settled member and records only what disposal_credit returns
@@ -11517,6 +11519,7 @@ rust/crates/erasure/src/passes/erasure.rs	resume_archive	shell	reads the entry o
 rust/crates/erasure/src/passes/erasure.rs	resume_archived	shell	Resumes an archived receipt without rebuilding and withdraws a stale proposal when an audit is owed.
 rust/crates/erasure/src/passes/erasure.rs	resume_unread	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	retained_may_hold_units	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	retired_loss_end	shell	Reads the lost cut and final ending for erasure_step::loss_credit under owner-mask-fence
 rust/crates/erasure/src/passes/erasure.rs	retirement_successors	shell	passes the claims to follow_successors; open callees: follow_successors (this file)
 rust/crates/erasure/src/passes/erasure.rs	review_members	shell	Extends reached members with prior coverage when follow_up_reviews_need_prior requests it.
 rust/crates/erasure/src/passes/erasure.rs	rewrite_condemned_owed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
@@ -11524,7 +11527,7 @@ rust/crates/erasure/src/passes/erasure.rs	run_erasures	shell	Loads the ordered i
 rust/crates/erasure/src/passes/erasure.rs	settle_archived	shell	Checks the archived mask and search, joins offers with confirmation and rereads the cut for archive_stands after lease expiry.
 rust/crates/erasure/src/passes/erasure.rs	settle_recovery	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	settled_answers	shell	Names the writes answered by this pass only when its audit passed.
-rust/crates/erasure/src/passes/erasure.rs	settled_family_disposals	shell	Reads every settled receipt and lease before both sweeps and records only the member and end returned by disposal_credit under owner-mask-fence
+rust/crates/erasure/src/passes/erasure.rs	settled_family_disposals	shell	Credits final declared losses through retired_loss_end and checks every receipt lease before clearing late writes under owner-mask-fence
 rust/crates/erasure/src/passes/erasure.rs	staged_holding	shell	Reads each staging image and pages live and lost payload records through staging_hit, propagating read failures and preserving the owning member
 rust/crates/erasure/src/passes/erasure.rs	successor_objects	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	swept	shell	Projects all four work counters, the claim and lost pages through record_sweep and preserves the same pass and loss in the progress record

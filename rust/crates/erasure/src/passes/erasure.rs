@@ -1717,9 +1717,14 @@ impl Collector {
         window.retired = earlier.iter().copied()
             .filter(|database| erasure_step::departed(window.holding.contains(database), window.clear.contains(database)))
             .collect();
-        // An interrupted birth may acquire an image on retry. Do not permanently classify it as retired.
+        self.check_departures(&window.retired).await?;
+        Ok(window)
+    }
+
+    /// An interrupted birth may acquire an image on retry until disposal begins.
+    async fn check_departures(&self, retired: &BTreeSet<[u8; 16]>) -> Result<()> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        for database in &window.retired {
+        for database in retired {
             let member = Uuid::from_bytes(*database);
             let admitted = records.disposal_admitted(member).await? || records.has_final_retirement(member).await?;
             let settled = !admitted && records.disposal_settled(member).await?.is_some();
@@ -1728,7 +1733,7 @@ impl Collector {
                     format!("Custody member {member} has neither an image nor disposal admission")));
             }
         }
-        Ok(window)
+        Ok(())
     }
 
     /// Checks each member's staging root and its protected payload keys, plus any unretired hot-epoch
@@ -1843,13 +1848,10 @@ impl Collector {
         for &database in retired {
             if let Some(receipt) = records.disposal_settled(database).await? {
                 receipts.push((database, receipt));
-            } else if let Some(lost) = records.lost_cut(database).await?
-                && records.final_retirement(database).await?.is_some_and(|r| r.ending == rtdb_reclaim_ledger::collection::DisposalEnd::DeclaredLoss)
-            {
-                covered.insert(database, lost.end_at);
-            } else {
-                return Ok(None);
+                continue;
             }
+            let Some(end) = Self::retired_loss_end(&records, database).await? else { return Ok(None) };
+            covered.insert(database, end);
         }
         if receipts.is_empty() { return Ok(Some(covered)) }
         let now = self.time.observe().await?;
@@ -1857,6 +1859,13 @@ impl Collector {
         let Some(mut cleared) = self.cleared_disposals(receipts, now).await? else { return Ok(None) };
         cleared.extend(covered);
         Ok(Some(cleared))
+    }
+
+    async fn retired_loss_end(records: &CollectionRecords<'_>, database: Uuid) -> Result<Option<u64>> {
+        let Some(lost) = records.lost_cut(database).await? else { return Ok(None) };
+        let declared = records.final_retirement(database).await?
+            .is_some_and(|r| r.ending == rtdb_reclaim_ledger::collection::DisposalEnd::DeclaredLoss);
+        Ok(erasure_step::loss_credit(lost.end_at, declared))
     }
 
     /// Clears what each ended member can still store and credits its disposal, or `None` while one is not clear.
