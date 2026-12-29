@@ -53,6 +53,7 @@
     "proof::ipc_file_step::sparse_read_in_bounds": "rust/crates/format/src/ipc/file_step.rs",
     "proof::ipc_file_step::discard_ranges": "rust/crates/format/src/ipc/file_step.rs",
     "proof::ipc_file_step::relative_seek": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_file_step::retained_block_len": "rust/crates/format/src/ipc/file_step.rs",
     "proof::ipc_file_step::sparse_offset": "rust/crates/format/src/ipc/file_step.rs",
     "proof::ipc_file_step::sparse_range_covers": "rust/crates/format/src/ipc/file_step.rs",
     "proof::ipc_read_step::block_slice_accepted": "rust/crates/ipc/src/read_step.rs",
@@ -159,6 +160,23 @@
         {
           "file": "rust/crates/format/src/ipc/file_step.rs",
           "function": "relative_seek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "format_ipc_file_step_retained_block_len": {
+      "defect": "Refuses a block whose last byte is the last byte of the file.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "if end > available { return None; }",
+          "replace": "if end >= available { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "function": "retained_block_len",
           "category": "postcondition not satisfied"
         }
       ]

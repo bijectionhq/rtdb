@@ -72,6 +72,17 @@ pub(super) fn sparse_offset(start: u64, length: usize, position: u64) -> Option<
     }
 }
 
+/// The length of a view into the retained file, including an empty view at EOF.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> start <= end <= available,
+        out matches Some(len) ==> start as int + len as int == end && end <= available,
+))]
+pub(super) fn retained_block_len(start: usize, end: usize, available: usize) -> Option<usize> {
+    if end > available { return None; }
+    end.checked_sub(start)
+}
+
 /// Whether an open `ArrowFile` matches the published `PageDirectory` footer inventory.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -17043,7 +17043,8 @@ rust/crates/format/src/ipc/event_projection.rs	select_decoded	shell	projects dec
 rust/crates/format/src/ipc/event_projection.rs	selected_column	shell	Uses reading to borrow or rebuild the operation union with its original tags and offsets.
 rust/crates/format/src/ipc/event_projection.rs	selected_leg	shell	Uses reading to borrow a leg or rebuild the selected put children with their original validity and row count.
 rust/crates/format/src/ipc/file.rs	add	shell	Appends a fetched byte range under the shared lock.
-rust/crates/format/src/ipc/file.rs	block_slice	shell	read_step decides
+rust/crates/format/src/ipc/file.rs	as_ref	shell	BlockView borrows the retained Arrow buffer's byte slice.
+rust/crates/format/src/ipc/file.rs	block_slice	shell	Wraps the view sized by file_step::retained_block_len in an owning Bytes buffer.
 rust/crates/format/src/ipc/file.rs	decode_event_page	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	decode_file_page	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	decode_file_page_direct	shell	read_step decides

@@ -117,12 +117,22 @@ impl RetainedReader for BufferedReader {
         impl AsRef<[u8]> for BlockView {
             fn as_ref(&self) -> &[u8] { self.0.as_slice() }
         }
-        Ok((range.end <= self.buffer.len()).then(|| {
-            let view = self.buffer.slice_with_length(range.start, range.len());
+        Ok(file_step::retained_block_len(range.start, range.end, self.buffer.len()).map(|len| {
+            let view = self.buffer.slice_with_length(range.start, len);
             // Report only the block's capacity while retaining the whole file without copying.
             Buffer::from(Bytes::from_owner(BlockView(view)))
         }))
     }
+}
+
+#[test]
+fn retained_block_views_end_at_or_before_eof() {
+    let mut reader = BufferedReader { buffer: Buffer::from(vec![1u8, 2, 3, 4]), position: 0 };
+    let view = reader.block_slice(1..4, true, FILE_BLOCK_ALIGNMENT).unwrap().unwrap();
+    assert_eq!(view.as_slice(), &[2, 3, 4]);
+    assert!(reader.block_slice(4..4, true, FILE_BLOCK_ALIGNMENT).unwrap().unwrap().is_empty());
+    assert!(reader.block_slice(1..5, true, FILE_BLOCK_ALIGNMENT).unwrap().is_none());
+    assert_eq!(file_step::retained_block_len(3, 2, 4), None);
 }
 
 impl ArrowFile {

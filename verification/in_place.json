@@ -62136,6 +62136,7 @@
         "rtdb_format::ipc::file::file_step::narrow_put_matches": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::discard_ranges": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::relative_seek": "rust/crates/format/src/ipc/file_step.rs",
+        "rtdb_format::ipc::file::file_step::retained_block_len": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::sparse_offset": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::sparse_range_covers": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::sparse_read_in_bounds": "rust/crates/format/src/ipc/file_step.rs",
@@ -63077,6 +63078,13 @@
           "find": "base.checked_add_signed(delta)",
           "replace": "base.checked_add(delta as u64)",
           "defect": "Treats a backward seek as an unsigned advance."
+        },
+        "format_ipc_file_step_retained_block_len": {
+          "function": "rtdb_format::ipc::file::file_step::retained_block_len",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "end.checked_sub(start)",
+          "replace": "Some(end)",
+          "defect": "Uses the absolute end offset as the length of a retained file view."
         },
         "format_ipc_file_step_sparse_offset": {
           "function": "rtdb_format::ipc::file::file_step::sparse_offset",
