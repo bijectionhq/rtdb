@@ -71940,6 +71940,188 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "page_equal_gaps_diverge": {
+          "function": "rtdb_format::series_pack::page_codes::one_row_follows",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a != b,",
+          "defect": "Require equal wrapped gaps from the same predecessor to produce distinct rows."
+        },
+        "page_delta_returns_origin": {
+          "function": "rtdb_format::series_pack::page_codes::a_difference_leads_there",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "ensures wrapped(from + wrapped(to - from)) == to,",
+          "replace": "ensures wrapped(from + wrapped(to - from)) == from,",
+          "defect": "Return the starting row after applying the delta to the destination."
+        },
+        "page_step_subtracted_backwards": {
+          "function": "rtdb_format::series_pack::page_codes::a_step_is_the_difference",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "ensures wrapped(wrapped(from + step) - from) == step,",
+          "replace": "ensures wrapped(from - wrapped(from + step)) == step,",
+          "defect": "Recover the step by subtracting the new row from the old row."
+        },
+        "trie_unsigned_excludes_zero": {
+          "function": "rtdb_format::trie::laws::unsigned_bytes_fits",
+          "file": "rust/crates/format/src/trie/laws.rs",
+          "find": "ensures 0 <= unsigned_bytes(bytes) < pow256(bytes.len()),",
+          "replace": "ensures 0 < unsigned_bytes(bytes) < pow256(bytes.len()),",
+          "defect": "Exclude zero from the range of unsigned byte sequences."
+        },
+        "trie_unsigned_reverses_bytes": {
+          "function": "rtdb_format::trie::laws::unsigned_bytes_preserves_order",
+          "file": "rust/crates/format/src/trie/laws.rs",
+          "find": "(unsigned_bytes(left) < unsigned_bytes(right)) == (byte_order(left, right) == core::cmp::Ordering::Less),",
+          "replace": "(unsigned_bytes(left) > unsigned_bytes(right)) == (byte_order(left, right) == core::cmp::Ordering::Less),",
+          "defect": "Give the lexicographically smaller byte sequence the larger unsigned value."
+        },
+        "trie_suffix_before_prefix": {
+          "function": "rtdb_format::trie::leaf_merge_step::append_sorted",
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "ensures ordered(prefix + suffix, rank),",
+          "replace": "ensures ordered(suffix + prefix, rank),",
+          "defect": "Prepend the higher-ranked suffix and still claim sorted order."
+        },
+        "trie_rank_ignores_ordinal": {
+          "function": "rtdb_format::trie::leaf_merge_step::iid_rank_exposes_the_row_key",
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "ensures iid_rank(iid_at)(row) == super::laws::row_rank(iid_at(row), row),",
+          "replace": "ensures iid_rank(iid_at)(row) == super::laws::row_rank(iid_at(row), 0),",
+          "defect": "Rank every row as ordinal zero within its IID."
+        },
+        "trie_other_before_minimum": {
+          "function": "rtdb_format::trie::leaf_merge_step::push_minimum",
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "before(prefix.push(chosen[0]), other, rank),",
+          "replace": "before(other, prefix.push(chosen[0]), rank),",
+          "defect": "Put the other run before the newly selected minimum."
+        },
+        "trie_error_left_only": {
+          "function": "rtdb_format::trie::leaf_merge_step::record_iid_error",
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "ensures declined_row(left, right, reader, error),",
+          "replace": "ensures declined_row(left, Seq::empty(), reader, error),",
+          "defect": "Require a failing row from either run to occur in the left run."
+        },
+        "trie_short_iid": {
+          "function": "rtdb_format::trie::leaf_merge_step::total_iid_reads",
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "forall |row: u32| (#[trigger] iid_at_of(read_iid)(row)).len() == 16,",
+          "replace": "forall |row: u32| (#[trigger] iid_at_of(read_iid)(row)).len() == 15,",
+          "defect": "Project a 16-byte IID as a 15-byte sequence."
+        },
+        "trie_read_uses_row_zero": {
+          "function": "rtdb_format::trie::leaf_merge_step::total_read_projects",
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "read_iid.ensures((row,), out) ==> out == read_of(read_iid)(row),",
+          "replace": "read_iid.ensures((row,), out) ==> out == read_of(read_iid)(0),",
+          "defect": "Use the result of reading row zero for every row."
+        },
+        "trie_merge_duplicates_head": {
+          "function": "rtdb_format::trie::leaf_merge_step::transfer_head",
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "total_bag(prefix.push(chosen[0]), chosen.drop_first(), other)\n            == total_bag(prefix, chosen, other),",
+          "replace": "total_bag(prefix.push(chosen[0]), chosen, other)\n            == total_bag(prefix, chosen, other),",
+          "defect": "Keep the chosen head in its run after copying it to the prefix."
+        },
+        "trie_error_requires_original_right": {
+          "function": "rtdb_format::trie::leaf_merge_step::widen_iid_error",
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "ensures declined_row(allowed, Seq::empty(), reader, error),",
+          "replace": "ensures declined_row(right, Seq::empty(), reader, error),",
+          "defect": "Restrict the error witness to the original right run instead of the allowed rows."
+        },
+        "trie_projection_changes_bag": {
+          "function": "rtdb_format::trie::leaf_sort_step::matching_bags_preserve_ordinal_multiplicity",
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "ensures row_projection(before).to_multiset() == row_projection(after).to_multiset(),",
+          "replace": "ensures row_projection(before).to_multiset() != row_projection(after).to_multiset(),",
+          "defect": "Require a permutation of keyed rows to change projected ordinal multiplicities."
+        },
+        "trie_merge_omits_right_source": {
+          "function": "rtdb_format::trie::leaf_sort_step::merge_uses_original_rows",
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "result is Ok ==> result->Ok_0@.to_multiset() == (left_source + right_source).to_multiset(),",
+          "replace": "result is Ok ==> result->Ok_0@.to_multiset() == left_source.to_multiset(),",
+          "defect": "Drop the right source from the successful merge result."
+        },
+        "trie_project_extra_ordinal": {
+          "function": "rtdb_format::trie::leaf_sort_step::stable_projection_count",
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "ensures row_projection(keys).to_multiset().count(wanted.1) == keys.to_multiset().count(wanted),",
+          "replace": "ensures row_projection(keys).to_multiset().count(wanted.1) == keys.to_multiset().count(wanted) + 1,",
+          "defect": "Count one extra occurrence of the projected ordinal."
+        },
+        "trie_join_requires_recursive_fit": {
+          "function": "rtdb_format::trie::leaf_split_step::append_valid_leaves",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "fits_split_mode(left + right, root.len(), page_limit, recursive),",
+          "replace": "fits_split_mode(left + right, root.len(), page_limit, true),",
+          "defect": "Impose the recursive page limit on leaves joined in nonrecursive mode."
+        },
+        "trie_bucket_invents_nonmember": {
+          "function": "rtdb_format::trie::leaf_split_step::bucket_output_preserves_the_run",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "input.rows.to_multiset().count(wanted)\n            } else { 0 },",
+          "replace": "input.rows.to_multiset().count(wanted)\n            } else { 1 },",
+          "defect": "Count a row once even when it belongs to a different bucket."
+        },
+        "trie_count_omits_right": {
+          "function": "rtdb_format::trie::leaf_split_step::counts_add",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "ensures count_rows(left + right, wanted) == count_rows(left, wanted) + count_rows(right, wanted),",
+          "replace": "ensures count_rows(left + right, wanted) == count_rows(left, wanted),",
+          "defect": "Ignore occurrences in the right sequence of stored runs."
+        },
+        "trie_filter_reverses_origins": {
+          "function": "rtdb_format::trie::leaf_split_step::filter_keeps_relative_positions",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "ensures exists |first: int, second: int| 0 <= first < second < rows.len()",
+          "replace": "ensures exists |first: int, second: int| 0 <= second < first < rows.len()",
+          "defect": "Require the earlier filtered row to come from a later position in the input."
+        },
+        "trie_filter_skips_origin_zero": {
+          "function": "rtdb_format::trie::leaf_split_step::filtered_position_origin",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "ensures exists |origin: int| 0 <= origin < rows.len()",
+          "replace": "ensures exists |origin: int| 0 < origin < rows.len()",
+          "defect": "Exclude the first input position as a possible source of a filtered row."
+        },
+        "trie_filter_keeps_rejected": {
+          "function": "rtdb_format::trie::leaf_split_step::filtering_keeps_every_selected_occurrence",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "if keep(row) { rows.to_multiset().count(row) } else { 0 },",
+          "replace": "if keep(row) { rows.to_multiset().count(row) } else { 1 },",
+          "defect": "Retain one occurrence of every rejected row."
+        },
+        "trie_filter_forbids_ties": {
+          "function": "rtdb_format::trie::leaf_split_step::filtering_preserves_rank_order",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "rank(#[trigger] rows.filter(keep)[i]) <= rank(#[trigger] rows.filter(keep)[j]),",
+          "replace": "rank(#[trigger] rows.filter(keep)[i]) < rank(#[trigger] rows.filter(keep)[j]),",
+          "defect": "Require strictly increasing ranks after filtering a run that permits ties."
+        },
+        "trie_wider_root_adds_digit": {
+          "function": "rtdb_format::trie::leaf_split_step::leaves_extend_root",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "ensures valid_leaves(runs, wider, model),",
+          "replace": "ensures valid_leaves(runs, wider.push(0), model),",
+          "defect": "Require all leaf paths to continue through child zero of the wider root."
+        },
+        "trie_sum_repeats_third": {
+          "function": "rtdb_format::trie::leaf_split_step::sum_bucket_counts",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "+ third.to_multiset().count(row) + fourth.to_multiset().count(row) == input.rows.to_multiset().count(row),",
+          "replace": "+ third.to_multiset().count(row) + third.to_multiset().count(row) == input.rows.to_multiset().count(row),",
+          "defect": "Count the third bucket twice and omit the fourth."
+        },
+        "trie_append_on_digit_mismatch": {
+          "function": "rtdb_format::trie::partition_step::bucket_rows_advance",
+          "file": "rust/crates/format/src/trie/partition_step.rs",
+          "find": "bucket_rows(input, depth, count + 1, bucket) == if digit == bucket {",
+          "replace": "bucket_rows(input, depth, count + 1, bucket) == if digit != bucket {",
+          "defect": "Append a row to the bucket only when its IID digit differs from the bucket."
+        },
         "existing_event_column_missing": {
           "function": "rtdb_format::batch::event_columns::one_place",
           "file": "rust/crates/format/src/batch/event_columns.rs",
