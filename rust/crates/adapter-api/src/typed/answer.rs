@@ -1061,9 +1061,9 @@ mod tests {
             .with_field(Arc::new(Field::new("item", DataType::Binary, false)));
         units.values().append_value(b"u1");
         units.append(true);
+        let row_key = row.key();
         let columns: Vec<ArrayRef> = vec![
-            Arc::new(BinaryArray::from(vec![b"item-1".as_slice()])),
-            Arc::new(BinaryArray::from(vec![b"us".as_slice()])),
+            Arc::new(BinaryArray::from(vec![row_key.as_slice()])),
             Arc::new(units.finish()),
             Arc::new(TimestampMicrosecondArray::from(vec![Some(100)]).with_timezone("UTC")),
             Arc::new(TimestampMicrosecondArray::from(vec![Some(200)]).with_timezone("UTC")),

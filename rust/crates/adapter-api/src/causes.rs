@@ -182,14 +182,23 @@ fn retry_reason(reason: causes_w50_step::Retry) -> Reason {
     }
 }
 
-fn service_reason(reason: causes_w50_step::Service, overload: Option<i32>) -> Reason {
+fn service_reason(reason: causes_w50_step::Service, overload: Option<i32>, busy_code: Option<&str>) -> Reason {
     use causes_w50_step::Service;
     match reason {
         Service::Unavailable => Reason::Unavailable(Empty {}),
         Service::Forbidden => Reason::Forbidden(Empty {}),
         Service::UnknownTable => Reason::UnknownTable(Default::default()),
         Service::NameTaken => Reason::NameTaken(Default::default()),
-        Service::Overloaded => Reason::Overloaded(Overloaded { dimension: overload.unwrap_or_default() }),
+        Service::Overloaded => match (overload, busy_code) {
+            (None, Some(code))
+                if !code.is_empty()
+                    && code != rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy).name()
+                    && code != rtdb_value::error::public::SPAN_BUSY.name() =>
+            {
+                Reason::Busy(Busy { code: code.to_owned(), class: 0 })
+            }
+            _ => Reason::Overloaded(Overloaded { dimension: overload.unwrap_or_default() }),
+        },
     }
 }
 
@@ -222,7 +231,7 @@ fn unwitnessed_reason(class: ErrorKind, error: &rtdb_wire::error::v1::Error) -> 
     let key = key_tag(error.key_state());
     match causes_w50_step::fallback(class, key, error.fork_id_spent, error.receipt_position, error.feature.is_some())? {
         Fallback::Retry(reason) => Some(retry_reason(reason)),
-        Fallback::Service(reason) => Some(service_reason(reason, error.overload)),
+        Fallback::Service(reason) => Some(service_reason(reason, error.overload, error.busy_code.as_deref())),
         Fallback::Request(reason) => request_reason(reason, &error.feature),
     }
 }

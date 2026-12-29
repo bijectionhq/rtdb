@@ -421,16 +421,25 @@ mod tests {
     #[test]
     fn writer_changes_are_retryable_and_preserve_uncertainty() {
         use rtdb_value::error::{HeldScope, public};
-        for reason in [
-            Reason::Fenced(rtdb_adapter_api::v1::tables::Fenced { epoch: Some(19) }),
-            Reason::WriterEpochStale(Default::default()),
-            Reason::Gone(refusal::Gone { current_scope: Some(Default::default()), ..Default::default() }),
-            Reason::NotWriter(Default::default()),
-            Reason::Busy(rtdb_adapter_api::v1::tables::Busy { code: public::PARK_UNSETTLED.name().into(), ..Default::default() }),
+        for (reason, wire_unapplied) in [
+            (Reason::Fenced(rtdb_adapter_api::v1::tables::Fenced { epoch: Some(19) }), false),
+            (Reason::WriterEpochStale(Default::default()), false),
+            (Reason::Gone(refusal::Gone { current_scope: Some(Default::default()), ..Default::default() }), true),
+            (Reason::NotWriter(Default::default()), false),
+            (Reason::Busy(rtdb_adapter_api::v1::tables::Busy { code: public::PARK_UNSETTLED.name().into(), ..Default::default() }), true),
         ] {
+            let scoped = matches!(&reason, Reason::Gone(gone) if gone.current_scope.is_some());
+            let local = logical_refusal(status::anomaly_of_reason(&reason), scoped);
+            assert!(crate::retry::may_repeat(&local));
+            assert_eq!(local.effect(), OutcomeEffect::NotApplied);
+            assert!(local.epoch_in_force().is_none());
+            assert!(local.held_scope().is_none());
+            assert_eq!(logical_refusal(status::anomaly_of_reason(&reason).with_prior_use_unknown(), scoped).effect(), OutcomeEffect::MayHaveApplied);
+
             let error = rejection(&proto::Refusal::new(reason.clone(), RefusalEffect::NotApplied));
             assert!(crate::retry::may_repeat(&error));
-            assert_eq!(error.effect(), OutcomeEffect::NotApplied);
+            let expected = if wire_unapplied { OutcomeEffect::NotApplied } else { OutcomeEffect::MayHaveApplied };
+            assert_eq!(error.effect(), expected);
             assert!(error.epoch_in_force().is_none());
             assert!(error.held_scope().is_none());
             assert_eq!(rejection(&proto::Refusal::new(reason, RefusalEffect::MayHaveApplied)).effect(), OutcomeEffect::MayHaveApplied);

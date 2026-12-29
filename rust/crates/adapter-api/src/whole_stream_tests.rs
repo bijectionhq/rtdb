@@ -74,7 +74,7 @@ async fn a_client_takes_an_answer_for_whole_only_after_its_status() {
             }), said))).await;
             let end = end.expect("a cut answer is refused");
             assert_eq!((pages, end.code()), (2, Code::Unavailable));
-            assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&end).unwrap().kind, Kind::Unavailable(UnavailableKind::PeerIo));
+            assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&end).unwrap().kind, Kind::Unavailable(UnavailableKind::Unavailable));
         }
     }
 }
@@ -116,6 +116,6 @@ async fn a_service_takes_a_request_for_whole_only_where_its_client_ended_it() {
         let (messages, end) = received(cut).await;
         let end = end.expect("a cut request is refused");
         assert_eq!((messages, end.code()), (2, Code::Unavailable));
-        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&end).unwrap().kind, Kind::Unavailable(UnavailableKind::PeerIo));
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&end).unwrap().kind, Kind::Unavailable(UnavailableKind::Unavailable));
     }
 }

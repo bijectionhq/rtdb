@@ -7,18 +7,18 @@
   "receipts": {
     "restorable_floors": {
       "unsigned_proto_base64url": "CAMSFgoQBwcHBwcHBwcHBwcHBwcHBxAZGDIaHAoCEDIaFgoQBwcHBwcHBwcHBwcHBwcHBxAZGDIaNgoCCgASGAgyEhQKEAcHBwcHBwcHBwcHBwcHBwcQHhoWChAHBwcHBwcHBwcHBwcHBwcHEBkYMiIQAQEBAQEBAQEBAQEBAQEBAQ",
-      "digest_base64url": "W_i2Ue6dERY3MgmlzeSNjVrGuPNgWBoU5OevbgXNUMc",
-      "cose_sign1_base64url": "0oRYJ6IBJwN4IXJ0ZGIuZGF0YS52MS9yZXN0b3JhYmxlLWZsb29ycy92MaBYLoQBZGNlbGxkcG9vbFggW_i2Ue6dERY3MgmlzeSNjVrGuPNgWBoU5OevbgXNUMdYQAss9Gg4BB1Sty-Zo9RhJ3ZioxiT7dzAQzZfXgJm30q2OaNLudg1JKeHCtrP06j1RlDJNcRvIOI_aQVXoe2ckwk"
+      "digest_base64url": "nuIGmc5dcKyrGnR8GtqliLLwnQu7aEzBccciBK6M6KU",
+      "cose_sign1_base64url": "0oRYJ6IBJwN4IXJ0ZGIuZGF0YS52MS9yZXN0b3JhYmxlLWZsb29ycy92MaBYLoQBZGNlbGxkcG9vbFggnuIGmc5dcKyrGnR8GtqliLLwnQu7aEzBccciBK6M6KVYQCN-Vrfc7TkS24GdEM-mVWB-kIn0p_Q9S2bFKYsFq4eK4LFnPrKRoZFBlu0jfPfKhXVzOGLyGm5KZzpKcc8NIQM"
     },
     "raised_floor": {
       "unsigned_proto_base64url": "CCgQHhoWChAHBwcHBwcHBwcHBwcHBwcHEB4YPCIECAEQHg",
-      "digest_base64url": "qTUaTbf8ADAoSqLEyd5ySxgoRcPJurWHbYBFukjEh0A",
-      "cose_sign1_base64url": "0oRYIqIBJwN4HHJ0ZGIuZGF0YS52MS9yYWlzZWQtZmxvb3IvdjGgWC6EAWRjZWxsZHBvb2xYIKk1Gk23_AAwKEqixMnecksYKEXDybq1h22ARbpIxIdAWECNa0hpOLjyJNo_JBOmY0Rm3B2bt0UUQqf2p9rVjtH31gzK4jflnPcktaIfGx3J2PrVEfl_OBMe1EZjinYRdGYN"
+      "digest_base64url": "lQvyEgOmCPVgBhodOsCyTi2VCxM5Zmft8f5FNiVGsoM",
+      "cose_sign1_base64url": "0oRYIqIBJwN4HHJ0ZGIuZGF0YS52MS9yYWlzZWQtZmxvb3IvdjGgWC6EAWRjZWxsZHBvb2xYIJUL8hIDpgj1YAYaHTrAsk4tlQsTOWZn7fH-RTYlRrKDWECjKBAEpqahqradfO8E00lGDJcYCH-e24vRqNoNndR5_o6o1s0qx2Uw1sNVWn_nY-bpmDpmoLELSHgHj_9sA5YD"
     },
     "retained_floor": {
       "unsigned_proto_base64url": "ChYKEAcHBwcHBwcHBwcHBwcHBwcQGRgyEBE",
-      "digest_base64url": "Rqn7mFLZ1GYvSa-7qWaKNExjyhf5yHLPjLOOZFOOUGg",
-      "cose_sign1_base64url": "0oRYJKIBJwN4HnJ0ZGIuZGF0YS52MS9yZXRhaW5lZC1mbG9vci92MaBYLoQBZGNlbGxkcG9vbFggRqn7mFLZ1GYvSa-7qWaKNExjyhf5yHLPjLOOZFOOUGhYQDtq4--gh-xozNKjFBW7DTJIucGhYqqjhRZeshj0Qpkjziun92O3g_H_UKUifaaOA6uXw4Ig-MAf0FV3rjHg3g0"
+      "digest_base64url": "y1ciPH8umfeyQAaUnqHBj0Bxwf6DaVXR1Z7nAo-TJs8",
+      "cose_sign1_base64url": "0oRYJKIBJwN4HnJ0ZGIuZGF0YS52MS9yZXRhaW5lZC1mbG9vci92MaBYLoQBZGNlbGxkcG9vbFggy1ciPH8umfeyQAaUnqHBj0Bxwf6DaVXR1Z7nAo-TJs9YQPBZwW5yFPPAW9pA-Aww-vZin702MQA9dnoh6ja0JaY6dc_XY8ZHoiCcSAadZN88Hox7P6BOXQGTC3eyep4aLg4"
     }
   },
   "signer_spki_base64url": "MCowBQYDK2VwAyEA6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"

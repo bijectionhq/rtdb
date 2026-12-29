@@ -73,7 +73,7 @@ fn a_walk_covers_what_prost_allocates() {
     for count in (0..70).chain([127, 128, 129, 1023, 1024, 1025, 4097, 20_000]) {
         covers::<rtdb_adapter_api::v1::TransactRequest>("empty mutations", fields(5, &[], count));
         covers::<rtdb_adapter_api::v1::TransactRequest>("empty guards", fields(4, &[], count));
-        covers::<rtdb_adapter_api::v1::TransactRequest>("mutations with debits", fields(5, &fields(26, &[], count % 9), count));
+        covers::<rtdb_adapter_api::v1::TransactRequest>("mutations with terms", fields(5, &fields(3, &fields(3, &[], count % 9), 1), count));
         covers::<rtdb_adapter_api::v1::TransactRequest>("rows", fields(10, &fields(2, &[7; 40], 1), count));
         covers::<rtdb_adapter_api::v1::QueryRequest>("empty queries", fields(3, &[], count));
         covers::<native::Otherwise>("packed numbers", fields(1, &vec![1; count], 1));

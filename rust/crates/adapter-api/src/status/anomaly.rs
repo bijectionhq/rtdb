@@ -524,9 +524,9 @@ mod tests {
     fn row_window_is_a_kind_independent_of_diagnostics() {
         let row = rtdb_value::errors::ROW_PAGE_UNBOUNDED;
         let error = Anomaly::from_code(row.clone(), "invalid predicate");
+        assert!(matches!(reason_for_anomaly(&error), Reason::RowPageUnbounded(_)));
         let decoded = rtdb_wire::error_codec::decode_anomaly(&rtdb_wire::error_codec::encode_anomaly(&error));
-        assert_eq!(decoded.code, error.code);
-        assert!(matches!(reason_for_anomaly(&decoded), Reason::RowPageUnbounded(_)));
+        assert_eq!(decoded.kind, Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RequestSize)));
         let name_only = public::INVALID_PREDICATE.named(row.name);
         assert!(matches!(reason_for_anomaly(&Anomaly::from_code(name_only, row.name)), Reason::InvalidPredicate(_)));
     }

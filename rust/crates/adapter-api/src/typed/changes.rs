@@ -961,7 +961,7 @@ mod tests {
         use rtdb_changes::changes::{LossReason, LostHistory};
         let read = |page: &proto::RowChangePage| (left_out(page).ok(), from_wire(page, &BTreeMap::new(), |_| None).is_ok());
         let page = |stated| proto::RowChangePage {
-            after: 3, through: Some(proto::Cut { position: Some(9), ..Default::default() }), left_out: stated, ..Default::default()
+            after: 3, through: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: Some(9), ..Default::default() }), left_out: stated, ..Default::default()
         };
         assert_eq!(read(&page(None)), (None, false));
         let lost = |through| LeftOut::Lost(LostHistory { through: Version(through), reason: LossReason::Inherited });
@@ -1057,8 +1057,9 @@ mod tests {
         assert_eq!(wire.groups[0].events[0].rows_named_later, rows_named_later);
         assert_eq!(from_wire(&wire, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap(), [group]);
         let mut touched = wire.clone();
+        touched.groups[0].events[0].primary_key = rtdb_storage_encoding::row_key::row_key(b"home", b"key").into();
         touched.groups[0].events[0].event = Some(proto::row_event::Event::Touched(proto::Empty {}));
-        assert_eq!(from_wire(&touched, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).is_err(), rows_named_later);
+        assert_eq!(from_wire(&touched, &BTreeMap::new(), |_| Some(&ChangeProjection::Ids)).is_err(), rows_named_later);
         for change in [
             (Bytes::from_static(b"malformed"), vec![]),
             (rtdb_storage_encoding::row_key::row_key(b"home", b"key").into(), vec![]),

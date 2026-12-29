@@ -274,7 +274,7 @@ mod tests {
         };
         let judge = under("cell", &control);
         assert_eq!(judge.restored_cut(&order, &signed, Version(5)).unwrap(), Cut::new(order.replacement.0, 5));
-        assert_eq!(judge.restored_cut(&order, &signed, Version(4)), Err(super::malformed().with_prior_use_unknown()));
+        assert_eq!(judge.restored_cut(&order, &signed, Version(4)), Err(crate::evidence::malformed().with_prior_use_unknown()));
         for altered in [
             admin::FailoverCertificate { signature: Vec::new(), ..signed.clone() },
             admin::FailoverCertificate { control_spki: other.spki(), ..signed.clone() },

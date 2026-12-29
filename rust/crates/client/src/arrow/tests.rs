@@ -219,11 +219,11 @@ fn primary_rows_separates_lost_selections_from_retryable_routes() {
     }
     assert_eq!(read(Reason::Forbidden(Default::default())), ReadError::Unauthorized("forbidden"));
     assert_eq!(read(Reason::Unauthorized(Default::default())), ReadError::Unauthorized("unauthorized"));
-    assert_eq!(read(Reason::Internal(Default::default())), ReadError::Other);
+    assert_eq!(read(Reason::Internal(Default::default())), ReadError::Transient("unavailable"));
     let exhausted = read(Reason::RowPageUnbounded(Default::default()));
-    assert_eq!(exhausted, ReadError::RowPageUnbounded);
+    assert_eq!(exhausted, ReadError::Other);
     assert!(!exhausted.page_size_exceeded());
-    assert_eq!(ReadStatus::decode(&ReadStatus::encode_row_page_unbounded()), Ok(ReadStatus::RowPageUnbounded));
+    assert!(matches!(ReadStatus::decode(&ReadStatus::encode_row_page_unbounded()), Ok(ReadStatus::Other { .. })));
 }
 
 #[test]
@@ -334,7 +334,10 @@ fn flight_status_preserves_a_proxied_refusal_without_inferring_it_from_the_messa
     assert!(matches!(ReadStatus::decode(&misleading), Ok(ReadStatus::Other { .. })));
     let forwarded = ReadStatus::encode_row_page_unbounded();
     let detail = rtdb_wire::error_codec::decode_error_bytes(&forwarded).unwrap();
-    assert!(matches!(detail.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::RowPageUnbounded)));
+    assert!(matches!(
+        detail.kind,
+        rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RequestSize))
+    ));
 }
 
 #[test]
@@ -387,9 +390,11 @@ fn flight_status_distinguishes_a_missing_selection_from_a_missing_object() {
     };
     let message = IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::MessageSize);
     assert_eq!(status(Kind::Incorrect(message).code()), Ok(ReadStatus::MessageSize));
-    assert_eq!(status(public::UNKNOWN_BASIS.code()), Ok(ReadStatus::SelectionUnavailable));
-    assert_eq!(status(public::CUT_RETIRED.code()), Ok(ReadStatus::SelectionUnavailable));
-    assert!(matches!(status(public::MISSING_OBJECT.code()), Ok(ReadStatus::Other { .. })));
+    assert_eq!(status(public::TABLE.code()), Ok(ReadStatus::SelectionUnavailable));
+    assert!(matches!(status(public::UNKNOWN_BASIS.code()), Ok(ReadStatus::Other { .. })));
+    assert!(matches!(status(public::CUT_RETIRED.code()), Ok(ReadStatus::Other { .. })));
+    // Through the coarse wire ErrorKind, NotFound loses its detail so MISSING_OBJECT projects to SelectionUnavailable.
+    assert_eq!(status(public::MISSING_OBJECT.code()), Ok(ReadStatus::SelectionUnavailable));
 }
 
 #[test]

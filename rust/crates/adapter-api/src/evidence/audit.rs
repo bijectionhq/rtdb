@@ -12,7 +12,7 @@ use arrow_array::{
 use rtdb_arrow_ipc::reader::StreamReader;
 use arrow_schema::{DataType, Fields};
 use {rtdb_frame_evidence::{audit::{AuditScope, CanonicalRowEncoder, CatalogPathProof, IndexedRowAuditProof, LiveRowProof, PageRowProof, QuorumAnchor, ReadAuditEvidence, RecordOpening, ReturnedRowAudit, RowAuditProof, VerifiedAudit, verify_read_audit}, certificate::{Invalid, SealedFrame}, fence_evidence::FenceClaim}, rtdb_storage_encoding::merkle::{Hash, RangeProof, TreeRoot}};
-use rtdb_schema::model::{EXPIRES, ID, KEY_PREFIX, Row, UNITS, VALID_FROM, VALID_TO, Value};
+use rtdb_schema::model::{EXPIRES, ID, Row, UNITS, VALID_FROM, VALID_TO, Value};
 use rtdb_value::error::Result;
 
 use crate::{
@@ -294,8 +294,8 @@ fn written_columns(batch: &RecordBatch, row: usize) -> Vec<(&str, &dyn Array)> {
 
 /// Encodes one row of a wire `Rows.arrow_ipc` [`RecordBatch`] into `(origin_version, canonical_row_bytes)`.
 pub fn canonical_arrow_row_bytes(batch: &RecordBatch, row: usize) -> Result<(u64, Vec<u8>)> {
-    let id = column::<BinaryArray>(batch, ID)?.value(row);
-    let place = column::<BinaryArray>(batch, KEY_PREFIX)?.value(row);
+    let key = column::<BinaryArray>(batch, ID)?.value(row);
+    let (place, id) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(|| Invalid::Malformed.anomaly())?;
     let row_units = column::<ListArray>(batch, UNITS)?.value(row);
     let row_units = cells::<BinaryArray>(row_units.as_ref())?;
     let units: Vec<&[u8]> = (0..row_units.len()).map(|at| row_units.value(at)).collect();
@@ -306,7 +306,7 @@ pub fn canonical_arrow_row_bytes(batch: &RecordBatch, row: usize) -> Result<(u64
 
     let mut encoder = CanonicalRowEncoder::new();
     let (from, to) = (audit_step::begins_at(always, from), audit_step::stated_time(endless, to));
-    encoder.write_header(id, place, &units, from, to, audit_step::stated_time(kept, expires), origin);
+    encoder.write_header(id, &place, &units, from, to, audit_step::stated_time(kept, expires), origin);
     let declared = written_columns(batch, row);
     encoder.write_column_count(declared.len());
     for (name, col) in declared {

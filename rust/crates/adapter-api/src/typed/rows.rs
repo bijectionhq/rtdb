@@ -387,7 +387,8 @@ pub(super) fn column_type(field: &Field) -> Result<ColumnType, Status> {
 #[cfg(test)]
 mod tests {
     use arrow_array::StringArray;
-    use rtdb_budget::errors::{MEMORY_BUDGET_EXCEEDED, READ_OVER_MEMORY};
+    use rtdb_budget::errors::READ_OVER_MEMORY;
+    use rtdb_value::error::{BusyKind, Kind};
 
     use super::*;
 
@@ -402,7 +403,7 @@ mod tests {
         assert_eq!(refused(&node.scope_of_read(64)), READ_OVER_MEMORY.kind);
         let read = node.scope_of_read(1 << 20);
         let others = node.reserve((1 << 20) - 64).unwrap();
-        assert_eq!(refused(&read), MEMORY_BUDGET_EXCEEDED.kind);
+        assert_eq!(refused(&read), Kind::Busy(BusyKind::Busy));
         drop(others);
         assert!(encode_batch(&row, &read).is_ok());
     }
