@@ -147953,8 +147953,8 @@
         "w37_c06_ledger_record_db": {
           "function": "rtdb_served::served::ledger::rows::ServedRecord::db",
           "file": "rust/crates/served/src/served/ledger/rows.rs",
-          "find": "ServedRecord::Revoked { db, .. } => *db,",
-          "replace": "ServedRecord::Revoked { .. } => DatabaseId([0u8; 16]),",
+          "find": "| ServedRecord::Revoked { db, .. } => *db,",
+          "replace": "=> *db,\n            ServedRecord::Revoked { .. } => DatabaseId([0u8; 16]),",
           "defect": "A revocation always names the all-zero database."
         },
         "w37_c06_ledger_replay": {
