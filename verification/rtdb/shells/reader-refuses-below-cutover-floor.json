@@ -5,7 +5,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "The sealed read floor includes the checked reader boundary": "let mut pinned_floor = hold\\.pinned_floor;[\\s\\S]*?let position = view\\.admission\\(\\)\\.floor_in_force\\(\\);\\s*if position > pinned_floor\\.position \\{\\s*pinned_floor = RestorableFloor \\{ position, time_micros: None \\};"
+        "The sealed read floor includes the checked reader boundary": "let pinned = hold\\.pinned_floor;\\s*let view = reader\\.views\\.open_cut_view\\(DatabaseId::from\\(database\\), HeadSelector::Sealed\\(hold\\)\\)\\.await\\?;\\s*let head = view\\.admission\\(\\)\\.mask\\(&view\\.handle\\(\\)\\.applied_head\\(\\)\\.await\\?\\);\\s*let \\(position, time_micros\\) = head_evidence::cut_check_step::effective_floor\\(\\s*pinned\\.position, pinned\\.time_micros, view\\.admission\\(\\)\\.floor_in_force\\(\\),\\s*\\);\\s*let pinned_floor = RestorableFloor \\{ position, time_micros \\};"
       }
     }
   ]

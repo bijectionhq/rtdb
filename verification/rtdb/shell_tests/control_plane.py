@@ -4377,7 +4377,7 @@ class ControlPlaneShellTests(ShellCase):
              "if node_heads_w50_step::before_mark(waits_for_counters(&evidence), standing.is_relied_on())",
              ("if false", "if waits_for_counters(&evidence)")),
             ("a quarantined Drop preserves its observed revision and ordinary local writers park",
-             "Ok(Some(owed)) if refuses && owed != 0 => Err(counters_pending(db)),", ("",)),
+             "Ok(Some(owed)) if seal_check_step::counters_block(refuses, owed) => Err(counters_pending(db)),", ("",)),
             # A failure that comes again would keep the database from its end for ever.
             ("the owed counters of a Drop are unknown only where nobody opens the head or the read can not pass",
              "Err(error) if !can_pass(&error) => {", ("Err(error) if false => {", "Err(error) => {")),
@@ -4389,8 +4389,8 @@ class ControlPlaneShellTests(ShellCase):
              " if forks_at(at, as_of, version.0, evidence.cut_time_micros) => {}",
              (" => {}",)),
             ("a quarantined Drop preserves its observed revision and ordinary local writers park",
-             "if version == expected_version => Ok(self.seats.park(db).await?.version),",
-             ("if version == expected_version => Ok(version),",)),
+             "if node_heads_w41_step::stands_at(version, expected_version) => Ok(self.seats.park(db).await?.version),",
+             ("if node_heads_w41_step::stands_at(version, expected_version) => Ok(version),",)),
             ("a quarantined Drop preserves its observed revision and ordinary local writers park",
              "self.seats.park_selected(db, expected_version, &standing).await\n"
              "                .map(|parked| parked.version)",

@@ -51,7 +51,7 @@
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
-        "terminal preparation verifies the head that a held writer parks and the head End will compare": "async fn prepare_terminal_seal\\(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord\\) -> Result<u64> \\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;\\s*self\\.seats\\.verify_terminal_children\\(db, expected_version, evidence, self\\.pools\\.as_ref\\(\\)\\)\\.await\\?;\\s*let version = self\\.parked_version\\(db, expected_version\\)\\.await\\?;\\s*if version != expected_version \\{\\s*self\\.seats\\.verify_terminal_children\\(db, version, evidence, self\\.pools\\.as_ref\\(\\)\\)\\.await\\?;\\s*\\}\\s*Ok\\(version\\)"
+        "terminal preparation verifies the head that a held writer parks and the head End will compare": "async fn prepare_terminal_seal\\(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord\\) -> Result<u64> \\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;\\s*self\\.seats\\.verify_terminal_children\\(db, expected_version, evidence, self\\.pools\\.as_ref\\(\\)\\)\\.await\\?;\\s*let version = self\\.parked_version\\(db, expected_version\\)\\.await\\?;\\s*if !node_heads_w41_step::stands_at\\(version, expected_version\\) \\{\\s*self\\.seats\\.verify_terminal_children\\(db, version, evidence, self\\.pools\\.as_ref\\(\\)\\)\\.await\\?;\\s*\\}\\s*Ok\\(version\\)"
       }
     },
     {

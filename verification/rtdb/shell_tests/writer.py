@@ -4647,7 +4647,7 @@ class WriterShellTests(ShellCase):
     def test_r87_checked_cutover_finishes_roots_and_floor(self):
         for shell, law, original, mutant in (
             ("reader-refuses-below-cutover-floor", "The sealed read floor includes the checked reader boundary",
-             "pinned_floor = RestorableFloor { position, time_micros: None };", "let _ = position;"),
+             "pinned.position, pinned.time_micros, view.admission().floor_in_force(),", "pinned.position, pinned.time_micros, 0,"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
