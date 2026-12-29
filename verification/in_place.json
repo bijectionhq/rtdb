@@ -73632,6 +73632,13 @@
           "find": "    north != chart_north && !equator",
           "replace": "    north != chart_north"
         },
+        "geometry_generator_generator_step_right_side": {
+          "function": "rtdb_geometry::generator::generator_step::right_side",
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "Side::Nearest => Side::Nearest,",
+          "replace": "Side::Nearest => Side::Outer,",
+          "defect": "Changes the nearest side to the outer side in a difference."
+        },
         "w14_c04_generator_holds_side": {
           "function": "rtdb_geometry::generator::generator_step::holds_side",
           "file": "rust/crates/geometry/src/generator/generator_step.rs",
@@ -76549,6 +76556,69 @@
           "replace": "first <= other.0",
           "defect": "Contains every cell that comes after it."
         },
+        "geometry_float_greatest": {
+          "function": "rtdb_geometry::float::greatest",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "if at_most(y, x) || !is_number(y)",
+          "replace": "if at_most(x, y) || !is_number(y)",
+          "defect": "Selects the smaller of two distinct numbers as the upper bound."
+        },
+        "geometry_float_is_above": {
+          "function": "rtdb_geometry::float::is_above",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "at_most(y, x) && !at_most(x, y)",
+          "replace": "at_most(x, y) && !at_most(y, x)",
+          "defect": "Reports a strictly smaller value as above the other."
+        },
+        "geometry_float_is_number": {
+          "function": "rtdb_geometry::float::is_number",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "{ at_most(x, x) }",
+          "replace": "{ at_most(0.0, x) }",
+          "defect": "Rejects negative numbers as unordered."
+        },
+        "geometry_float_least": {
+          "function": "rtdb_geometry::float::least",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "if at_most(x, y) || !is_number(y)",
+          "replace": "if at_most(x, y)",
+          "defect": "Returns NaN when only the second operand is NaN."
+        },
+        "geometry_float_lowered": {
+          "function": "rtdb_geometry::float::lowered",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "    x - by\n",
+          "replace": "    by - x\n",
+          "defect": "Subtracts the coordinate from its margin."
+        },
+        "geometry_float_may_be_nearer": {
+          "function": "rtdb_geometry::float::may_be_nearer",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "let out = !at_most(best, lower);",
+          "replace": "let out = at_most(lower, best);",
+          "defect": "Keeps a candidate whose lower bound equals the best distance."
+        },
+        "geometry_float_over": {
+          "function": "rtdb_geometry::float::over",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "{ x / y }",
+          "replace": "{ y / x }",
+          "defect": "Divides the denominator by the numerator."
+        },
+        "geometry_float_raised": {
+          "function": "rtdb_geometry::float::raised",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "    x + by\n",
+          "replace": "    x + by + by\n",
+          "defect": "Adds the upper margin twice."
+        },
+        "geometry_float_times": {
+          "function": "rtdb_geometry::float::times",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "{ x * y }",
+          "replace": "{ x + y }",
+          "defect": "Adds the factors when computing their product."
+        },
         "the_order_of_numbers_is_reversed": {
           "function": "rtdb_geometry::float::at_most",
           "file": "rust/crates/geometry/src/float.rs",
@@ -76954,6 +77024,118 @@
           "find": "c != 0real ==> a * a + b * b + c * c > 0real,",
           "replace": "c != 0real ==> a * a + b * b + c * c == 0real,",
           "defect": "A nonzero vector has zero squared length."
+        },
+        "geometry_topology_matrix_predicate_apart": {
+          "function": "rtdb_geometry::topology::matrix::Predicate::apart",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Self::Equals => left_empty && right_empty,",
+          "replace": "Self::Equals => left_empty == right_empty,",
+          "defect": "Declares two nonempty disjoint shapes equal."
+        },
+        "geometry_topology_matrix_predicate_reads": {
+          "function": "rtdb_geometry::topology::matrix::Predicate::reads",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Self::Contains => (true, false, true),",
+          "replace": "Self::Contains => (false, false, true),",
+          "defect": "Decides containment without reading the common interior."
+        },
+        "geometry_topology_matrix_predicate_transposed": {
+          "function": "rtdb_geometry::topology::matrix::Predicate::transposed",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Self::Within => Self::Contains,",
+          "replace": "Self::Within => Self::Within,",
+          "defect": "Keeps Within when the operands exchange places."
+        },
+        "geometry_topology_matrix_apart_cells": {
+          "function": "rtdb_geometry::topology::matrix::apart_cells",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "[-1, -1, left.1]",
+          "replace": "[-1, -1, left.0]",
+          "defect": "Uses the left interior dimension for its boundary outside the right shape."
+        },
+        "geometry_topology_matrix_beside_points": {
+          "function": "rtdb_geometry::topology::matrix::beside_points",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "[inside, boundary, outside]];",
+          "replace": "[inside, outside, boundary]];",
+          "defect": "Exchanges boundary and exterior dimensions outside the point set."
+        },
+        "geometry_topology_matrix_boundary_of": {
+          "function": "rtdb_geometry::topology::matrix::boundary_of",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "} else if ends {\n        0",
+          "replace": "} else if ends {\n        1",
+          "defect": "Assigns line endpoints dimension one."
+        },
+        "geometry_topology_matrix_evaluate_matrix": {
+          "function": "rtdb_geometry::topology::matrix::evaluate_matrix",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Predicate::Touches => within < 0 && met,",
+          "replace": "Predicate::Touches => within <= 0 && met,",
+          "defect": "Treats a point shared by both interiors as a touch."
+        },
+        "geometry_topology_matrix_note": {
+          "function": "rtdb_geometry::topology::matrix::note",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "if row[j] < dimension {",
+          "replace": "if row[j] > dimension {",
+          "defect": "Retains the lower dimension when two samples occupy one cell."
+        },
+        "geometry_topology_matrix_note_outside": {
+          "function": "rtdb_geometry::topology::matrix::note_outside",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "note(cells, part, Rel::Outside, 0);",
+          "replace": "note(cells, part, Rel::Boundary, 0);",
+          "defect": "Records a left point outside the right shape on its boundary."
+        },
+        "geometry_topology_matrix_place": {
+          "function": "rtdb_geometry::topology::matrix::place",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "if directions % 2 == 1 {",
+          "replace": "if directions % 2 == 0 {",
+          "defect": "Classifies even line degree as a boundary."
+        },
+        "geometry_topology_matrix_point_cells": {
+          "function": "rtdb_geometry::topology::matrix::point_cells",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "let within = if common { 0 } else { -1 };",
+          "replace": "let within = if common && !right_alone { 0 } else { -1 };",
+          "defect": "Loses a common point when the right set also has a unique point."
+        },
+        "geometry_topology_matrix_row": {
+          "function": "rtdb_geometry::topology::matrix::row",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Rel::Boundary => 1,\n        Rel::Outside => 2,",
+          "replace": "Rel::Boundary => 0,\n        Rel::Outside => 2,",
+          "defect": "Indexes boundary samples in the interior row."
+        },
+        "geometry_topology_matrix_symbol": {
+          "function": "rtdb_geometry::topology::matrix::symbol",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "if cell < 0 {",
+          "replace": "if cell <= 0 {",
+          "defect": "Encodes a zero-dimensional intersection as empty."
+        },
+        "geometry_topology_matrix_turned_matrix": {
+          "function": "rtdb_geometry::topology::matrix::turned_matrix",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "[a[2], b[2], c[2]]",
+          "replace": "[a[2], b[1], c[2]]",
+          "defect": "Copies the boundary intersection into an exterior cell during transposition."
+        },
+        "geometry_topology_matrix_walked": {
+          "function": "rtdb_geometry::topology::matrix::walked",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "shared || right_outside || (left_outside && left_area),",
+          "replace": "shared || right_outside || (left_outside && right_area),",
+          "defect": "Uses the wrong area flag to decide whether to walk right edges for the left exterior test."
+        },
+        "geometry_topology_matrix_way": {
+          "function": "rtdb_geometry::topology::matrix::way",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "if left.0 == right.0 { Way::Points }",
+          "replace": "if left.0 != right.0 { Way::Points }",
+          "defect": "Routes a point and a higher-dimensional shape through point-set comparison."
         },
         "geometry_boundary_contact_lost": {
           "function": "rtdb_geometry::topology::matrix::cell_by_cell",
