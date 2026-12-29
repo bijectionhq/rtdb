@@ -4590,3 +4590,112 @@ pub(super) fn group_converged(
 ) -> bool {
     live_added && saved_added && live_size == 2 && saved_size == 2 && live_has_other && saved_has_one
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip >= len { left is None && right is None } else {
+        left is Some && right is Some
+            && (left->Some_0 < right->Some_0) == (2 * skip + 1 < len)
+            && (left->Some_0 == right->Some_0) == (2 * skip + 1 == len)
+    }),
+))]
+pub(super) fn skip_order(len: usize, skip: usize, left: Option<u32>, right: Option<u32>) -> bool {
+    if skip >= len { return left.is_none() && right.is_none(); }
+    let opposite = len - 1 - skip;
+    match (left, right) {
+        (Some(a), Some(b)) => (a < b) == (skip < opposite) && (a == b) == (skip == opposite),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == (if odd { filtered } else { all })),
+))]
+pub(super) fn selected_parity(
+    odd: bool, found: Option<(u32, u32)>, all: Option<(u32, u32)>, filtered: Option<(u32, u32)>,
+) -> bool {
+    if odd { found == filtered } else { found == all }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (outside == Some(1usize) && repeated == Some(2usize)),
+))]
+pub(super) fn duplicate_slots(outside: Option<usize>, repeated: Option<usize>) -> bool {
+    outside == Some(1) && repeated == Some(2)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (exact == (if threshold == Some(target) { Some(target) } else { None })),
+))]
+pub(super) fn exact_from_threshold(target: i32, threshold: Option<i32>, exact: Option<i32>) -> bool {
+    match threshold {
+        Some(key) if key == target => exact == Some(key),
+        _ => exact.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == Some(step) && recorded == Some(step)),
+))]
+pub(super) fn replacement_visible(step: u32, observed: Option<u32>, recorded: Option<u32>) -> bool {
+    observed == Some(step) && recorded == observed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits <= 3 && (last is Some) == (hits >= 1)
+        && (previous is Some) == (hits >= 2) && (earliest is Some) == (hits == 3)),
+))]
+pub(super) fn reverse_time_count(hits: usize, last: Option<i64>, previous: Option<i64>, earliest: Option<i64>) -> bool {
+    match hits {
+        0 => last.is_none() && previous.is_none() && earliest.is_none(),
+        1 => last.is_some() && previous.is_none() && earliest.is_none(),
+        2 => last.is_some() && previous.is_some() && earliest.is_none(),
+        3 => last.is_some() && previous.is_some() && earliest.is_some(),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (key < 24 && below == (if key == 0 { None } else { Some((key - 1) as u32) })
+        && above == (if key == 23 { None } else { Some((key + 1) as u32) })),
+))]
+pub(super) fn neighbor_span(key: u32, below: Option<u32>, above: Option<u32>) -> bool {
+    if key >= 24 { return false; }
+    let left = if key == 0 { None } else { Some(key - 1) };
+    let right = if key == 23 { None } else { Some(key + 1) };
+    below == left && above == right
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (taken == Some(5u32) && saved == Some(6u32) && live is None),
+))]
+pub(super) fn alias_take_after_split(taken: Option<u32>, saved: Option<u32>, live: Option<u32>) -> bool {
+    taken == Some(5) && saved == Some(6) && live.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (added && !duplicate && size == 1 && current && !retired),
+))]
+pub(super) fn tag_reuse(added: bool, duplicate: bool, size: usize, current: bool, retired: bool) -> bool {
+    added && !duplicate && size == 1 && current && !retired
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed && !live && saved && live_size == 1 && saved_size == 2),
+))]
+pub(super) fn group_split(removed: bool, live: bool, saved: bool, live_size: usize, saved_size: usize) -> bool {
+    removed && !live && saved && live_size == 1 && saved_size == 2
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first is None && again == Some(0u32) && removed == Some(0u32) && size == 0),
+))]
+pub(super) fn shared_displacement(first: Option<u32>, again: Option<u32>, removed: Option<u32>, size: usize) -> bool {
+    first.is_none() && again == Some(0) && removed == again && size == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (low == Some(0u32) && high == Some(u32::MAX) && middle == Some(11u32) && size == 1),
+))]
+pub(super) fn standard_extremes(low: Option<u32>, high: Option<u32>, middle: Option<u32>, size: usize) -> bool {
+    low == Some(0) && high == Some(u32::MAX) && middle == Some(11) && size == 1
+}
