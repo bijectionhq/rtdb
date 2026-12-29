@@ -11,8 +11,8 @@
 use vstd::prelude::*;
 
 /// What the read of a row gave. `P` says where a cell lies that was not decoded, `E` why a read gave no answer.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum RowRead<P, E> {
     /// Every cell that the row shows was decoded.
     Whole,
@@ -20,8 +20,8 @@ pub enum RowRead<P, E> {
     NoAnswer(E),
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum RowFate<P, E> {
     Taken,
     /// An erase or a cut hides the row, whatever its cells hold.

@@ -9,9 +9,8 @@ use vstd::prelude::*;
 /// Generation-range certification coverage projected for reclamation and disposal (Pass D law 5).
 ///
 /// Any uncertified generation range projects to [`Coverage::Unknown`], which is always kept.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Coverage {
     Known,
     Unknown,

@@ -15,9 +15,8 @@ pub(crate) mod unit_evidence_step;
 use unit_evidence_step as step;
 
 /// What the read of the units of a row gave.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Met {
     Units,
     /// The cell was read, and it lists no units.
@@ -27,9 +26,8 @@ pub enum Met {
 }
 
 /// What a file may answer about the units of its rows.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Evidence {
     Judged,
     /// The file may hold every unit. It is told by name, and everything beside it goes on.
