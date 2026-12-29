@@ -18,7 +18,7 @@ use coverage_step as step;
 use rtdb_unit_store::unit_store::UnitStore;
 
 use rtdb_reclaim::{Coverage, admitted_drop_coverage};
-use rtdb_unit_store::lineage::unread::DisposedUnread;
+use rtdb_unit_store::lineage::unread;
 use rtdb_reclaim_ledger::{collection::{CollectionRecords, DisposalEnd}, seal_archive::Archive};
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -65,7 +65,7 @@ pub async fn disposing(
     if !step::needs_ending(stored == Coverage::Known) { return Ok(stored); }
     let records = CollectionRecords::new(store);
     let Some(end) = admitted_end(&records, database).await? else { return Ok(stored) };
-    let incident = DisposedUnread::of(store, database).await?.map(|incident| incident.end);
+    let incident = unread::of(store, database).await?.map(|incident| incident.end);
     Ok(admitted_drop_coverage(stored, step::incident_matches(end, incident)))
 }
 

@@ -297,6 +297,15 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-log', 'rtdb-identity', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity', 'rtdb-log', 'normal'))
 
+    def test_operator_client_uses_the_wire_contract_without_server_ports(self):
+        for name in ('adapter-api', 'cell-records', 'cell-registers', 'grpc-transport', 'identity', 'net'):
+            self.assertTrue(ideal.permits('rtdb-operator-client', f'rtdb-{name}', 'normal'), name)
+        for name in ('auth', 'cell', 'database', 'session'):
+            self.assertFalse(ideal.permits('rtdb-operator-client', f'rtdb-{name}', 'normal'), name)
+        for kind in (None, 'build', 'dev'):
+            packages = {'rtdb-operator-client': package([('cell', kind)]), 'rtdb-cell': package()}
+            self.assertEqual(ideal.forbidden_edges(packages), {(kind or 'normal', 'rtdb-operator-client', 'rtdb-cell')})
+
     def test_the_hosted_client_and_the_embedded_database_share_the_interface_alone(self):
         for name in ('rtdb-client-api', 'rtdb-adapter-api', 'rtdb-identity', 'rtdb-trust', 'rtdb-wire'):
             self.assertTrue(ideal.permits('rtdb-client', name, 'normal'), name)
@@ -577,6 +586,7 @@ class Architecture(unittest.TestCase):
             ('rtdb-pool-feed', 'rtdb-cell'),
             ('rtdb-writer-index', 'rtdb-writer'),
             ('rtdb-writer-retention', 'rtdb-writer'),
+            ('rtdb-operator-client', 'rtdb-cell'),
             ('rtdb-adapter-api', 'rtdb-cell'),
             ('rtdb-adapter-api', 'rtdb-cell-membership'),
             ('rtdb-adapter-api', 'rtdb-cell-records'),

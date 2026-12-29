@@ -8,7 +8,7 @@ use rtdb_reclaim_ledger::deadline::RetirementClock;
 use super::{Reclamation, lineage};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
-use rtdb_unit_store::{lineage::{fork_fence::{self, ForkFence}, owed_erase::OwedErase, unread::DisposedUnread}, birth_records};
+use rtdb_unit_store::{lineage::{fork_fence::{self, ForkFence}, owed_erase, unread::{self, DisposedUnread}}, birth_records};
 use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
@@ -367,7 +367,7 @@ struct Uncertified {
 impl Uncertified {
     /// Whether the stored incident is the one that this pass would write.
     fn is_recorded(&self, stored: &DisposedUnread) -> bool {
-        step::incident_stands(stored.covers(self.end, &self.ranges, &self.relatives), stored.expected_version == self.expected_version,
+        step::incident_stands(unread::covers(stored, self.end, &self.ranges, &self.relatives), stored.expected_version == self.expected_version,
             stored.erased_through == self.mark.erase())
     }
 
@@ -375,7 +375,7 @@ impl Uncertified {
     /// no relative is left, and then no record is read.
     async fn erase_is_flagged(&self, store: &UnitStore) -> Result<bool> {
         if self.relatives.is_empty() { return Ok(false); }
-        Ok(OwedErase::of(store, self.database).await?.is_some_and(|record| record.covers(self.end, &self.relatives)))
+        Ok(owed_erase::of(store, self.database).await?.is_some_and(|record| owed_erase::covers(&record, self.end, &self.relatives)))
     }
 
     /// The incident of this range, whose log was read as far as `history` says.
@@ -393,7 +393,7 @@ pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadIn
     let database = inquiry.ended.database();
     let DisposalEnd::Dropped { end } = inquiry.ended.ending() else { return Ok(fork_fence::HoldRuling::NeverOpened) };
     if CollectionRecords::new(store).disposal_admitted(database).await?
-        && step::of_end(DisposedUnread::of(store, database).await?.map(|record| record.end), end)
+        && step::of_end(unread::of(store, database).await?.map(|record| record.end), end)
     {
         return Ok(fork_fence::HoldRuling::Decided { current: true });
     }
@@ -418,7 +418,7 @@ impl Reader<'_, '_> {
     async fn unread(
         &self, database: Uuid, admission: &DisposalAdmission, generations: &StoredGenerations, held_from: Option<u64>,
     ) -> Result<UnreadEvidence> {
-        let stored = DisposedUnread::of(self.reclamation.storage.store().as_ref(), database).await?;
+        let stored = unread::of(self.reclamation.storage.store().as_ref(), database).await?;
         let uncovered = |inquiry: &UnreadInquiry, end: u64| {
             // A restore appends exactly one record after its parked base, and may have stored it before the Drop.
             generations.uncovered(end, end.saturating_add(u64::from(inquiry.over_restore)), held_from)

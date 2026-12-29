@@ -17,7 +17,6 @@ verus = [
     "rtdb-columnar/verus",
     "rtdb-crypto/verus",
     "rtdb-database/verus",
-    "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-grpc-flight/verus",
     "rtdb-grpc/verus",
@@ -35,7 +34,6 @@ rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 rtdb-lang = { workspace = true, features = ["eval"] }
 rtdb-database.workspace = true
-rtdb-domain.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }

@@ -9,108 +9,66 @@
 mod unread_step;
 use unread_step as step;
 
+pub use rtdb_domain::lost_erases::{DisposedUnread, UnreadableProof, UnreadableRange};
+
 use super::*;
 
 const RECORD_FORMAT: u8 = 4;
 pub(super) const UNREAD_RELATIVES: &str = "unread-relatives";
 
-/// Why a range can never be read again.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum UnreadableProof {
-    /// Logkeeper proved at this Unix time in milliseconds that no key or no copy is left of any segment there. The store of a
-    /// keeper that said nothing counts as gone only where the operator signed that it was destroyed.
-    Attested { at_ms: u64 },
-    /// An operator declared the log lost, and `successor` continues what survived. No keeper says where the lost tail ended.
-    DeclaredLost { successor: Uuid },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UnreadableRange {
-    pub from: u64,
-    pub through: u64,
-    pub proof: UnreadableProof,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DisposedUnread {
-    pub database: Uuid,
-    pub end: u64,
-    /// The inclusive ranges that no stored root, sealed pack or opened last segment certified.
-    /// This says nothing about whether they could be read. `unreadable` and `not_asked` do.
-    pub uncertified: Vec<(u64, u64)>,
-    /// The parts of `uncertified` that nobody tried to read, because no relative was left that could miss an erase in them.
-    /// They may have been intact.
-    pub not_asked: Vec<(u64, u64)>,
-    /// The parts of `uncertified` that are proven lost for good. The parts in neither list opened, or were never this log's.
-    pub unreadable: Vec<UnreadableRange>,
-    /// The head revision compared by the selected drop.
-    pub expected_version: u64,
-    /// The last erase the database published to its relatives. Its mark is closed, so no later one can follow.
-    pub erased_through: Option<u64>,
-    /// The last masking record of the log. An unpublished erase stood there if this is past `erased_through`.
-    pub last_masking: u64,
-    /// Every other member of the fork family that was not itself being disposed.
-    pub relatives: BTreeSet<Uuid>,
-}
-
 fn incident_key(database: Uuid) -> Result<ObjectKey> {
     Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/disposed-unread", database.simple()))?.key().clone())
 }
 
-impl DisposedUnread {
-    /// Whether this record still names everything one pass observes: the same end, no wider range and no new relative.
-    pub fn covers(&self, end: u64, uncertified: &[(u64, u64)], relatives: &BTreeSet<Uuid>) -> bool {
-        step::covers_pass(self.end, end, relatives.is_subset(&self.relatives))
-            && uncertified.iter().all(|&(from, through)| self.uncertified.iter().any(|&(low, high)| step::covers_range(low, high, from, through)))
-    }
-
-    /// `database`'s incident. It is stored only after every flag it promises.
-    pub async fn of(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
-        let Some((record, _)) = read_record::<Self>(store, &incident_key(database)?, RECORD_FORMAT).await? else { return Ok(None) };
-        step::checked_record(database.as_u128(), record.database.as_u128(), record).map(Some).ok_or_else(malformed)
-    }
-
-    /// The disposed relatives in which an erase `database` never received may have stood, as its own flags, those of its
-    /// ancestors and the incidents of its ancestors say ([`super::owed_erase::OwedErase::flagged`]).
-    pub async fn flagged(store: &UnitStore, database: Uuid) -> Result<Vec<Self>> {
-        let mut flags = BTreeMap::new();
-        for member in with_ancestors(store, database).await? {
-            Self::collect_flags(store, member, &mut flags).await?;
-            if step::is_ancestor(member.as_u128(), database.as_u128())
-                && let Some(record) = Self::of(store, member).await?.filter(|record| step::carries_loss(record.unreadable.len()))
-            {
-                flags.insert(member, record);
-            }
-        }
-        Ok(flags.into_values().collect())
-    }
-
-    async fn collect_flags(store: &UnitStore, member: Uuid, flags: &mut BTreeMap<Uuid, Self>) -> Result<()> {
-        for dropped in indexed(store, member, UNREAD_RELATIVES).await? {
-            let key = child_entry(member, UNREAD_RELATIVES, dropped)?;
-            if let Some((record, _)) = read_record::<Self>(store, key.key(), RECORD_FORMAT).await? {
-                let record = step::checked_record(dropped.as_u128(), record.database.as_u128(), record).ok_or_else(malformed)?;
-                flags.insert(dropped, record);
-            }
-        }
-        Ok(())
-    }
-
-    /// Flags the relatives first, then stores the incident, so that a stored incident proves the flags.
-    pub async fn record(&self, store: &UnitStore) -> Result<()> {
-        if !self.unreadable.is_empty() {
-            for &relative in &self.relatives {
-                self.write(store, child_entry(relative, UNREAD_RELATIVES, self.database)?.key()).await?;
-            }
-        }
-        self.write(store, &incident_key(self.database)?).await
-    }
-
-    async fn write(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> { write_record(store, key, RECORD_FORMAT, self).await }
+/// Whether this record still names everything one pass observes: the same end, no wider range and no new relative.
+pub fn covers(incident: &DisposedUnread, end: u64, uncertified: &[(u64, u64)], relatives: &BTreeSet<Uuid>) -> bool {
+    step::covers_pass(incident.end, end, relatives.is_subset(&incident.relatives))
+        && uncertified.iter().all(|&(from, through)| incident.uncertified.iter().any(|&(low, high)| step::covers_range(low, high, from, through)))
 }
+
+/// `database`'s incident. It is stored only after every flag it promises.
+pub async fn of(store: &UnitStore, database: Uuid) -> Result<Option<DisposedUnread>> {
+    let Some((record, _)) = read_record::<DisposedUnread>(store, &incident_key(database)?, RECORD_FORMAT).await? else { return Ok(None) };
+    step::checked_record(database.as_u128(), record.database.as_u128(), record).map(Some).ok_or_else(malformed)
+}
+
+/// The disposed relatives in which an erase `database` never received may have stood, as its own flags, those of its
+/// ancestors and the incidents of its ancestors say ([`super::owed_erase::flagged`]).
+pub async fn flagged(store: &UnitStore, database: Uuid) -> Result<Vec<DisposedUnread>> {
+    let mut flags = BTreeMap::new();
+    for member in with_ancestors(store, database).await? {
+        collect_flags(store, member, &mut flags).await?;
+        if step::is_ancestor(member.as_u128(), database.as_u128())
+            && let Some(record) = of(store, member).await?.filter(|record| step::carries_loss(record.unreadable.len()))
+        {
+            flags.insert(member, record);
+        }
+    }
+    Ok(flags.into_values().collect())
+}
+
+async fn collect_flags(store: &UnitStore, member: Uuid, flags: &mut BTreeMap<Uuid, DisposedUnread>) -> Result<()> {
+    for dropped in indexed(store, member, UNREAD_RELATIVES).await? {
+        let key = child_entry(member, UNREAD_RELATIVES, dropped)?;
+        if let Some((record, _)) = read_record::<DisposedUnread>(store, key.key(), RECORD_FORMAT).await? {
+            let record = step::checked_record(dropped.as_u128(), record.database.as_u128(), record).ok_or_else(malformed)?;
+            flags.insert(dropped, record);
+        }
+    }
+    Ok(())
+}
+
+/// Flags the relatives first, then stores the incident, so that a stored incident proves the flags.
+pub async fn record(store: &UnitStore, incident: &DisposedUnread) -> Result<()> {
+    if !incident.unreadable.is_empty() {
+        for &relative in &incident.relatives {
+            write(store, incident, child_entry(relative, UNREAD_RELATIVES, incident.database)?.key()).await?;
+        }
+    }
+    write(store, incident, &incident_key(incident.database)?).await
+}
+
+async fn write(store: &UnitStore, incident: &DisposedUnread, key: &ObjectKey) -> Result<()> { write_record(store, key, RECORD_FORMAT, incident).await }
 
 /// Stores `record` at `key`, by CAS from the record as read. A repeat writes nothing.
 pub(super) async fn write_record<T>(store: &UnitStore, key: &ObjectKey, format: u8, record: &T) -> Result<()>
@@ -150,11 +108,11 @@ mod tests {
     fn an_incident_covers_no_wider_range_new_relative_or_other_end() {
         let incident = incident();
         let known = incident.relatives.clone();
-        assert!(incident.covers(9, &[(3, 6)], &known));
-        assert!(incident.covers(9, &[(4, 5)], &BTreeSet::new()));
-        assert!(!incident.covers(9, &[(3, 7)], &known));
-        assert!(!incident.covers(8, &[(3, 6)], &known));
-        assert!(!incident.covers(9, &[(3, 6)], &BTreeSet::from([Uuid::from_u128(4)])));
+        assert!(covers(&incident, 9, &[(3, 6)], &known));
+        assert!(covers(&incident, 9, &[(4, 5)], &BTreeSet::new()));
+        assert!(!covers(&incident, 9, &[(3, 7)], &known));
+        assert!(!covers(&incident, 8, &[(3, 6)], &known));
+        assert!(!covers(&incident, 9, &[(3, 6)], &BTreeSet::from([Uuid::from_u128(4)])));
     }
 
     #[tokio::test]
@@ -162,14 +120,14 @@ mod tests {
         let store = crate::memory::units();
         let incident = incident();
         let relative = Uuid::from_u128(2);
-        assert_eq!(DisposedUnread::of(&store, incident.database).await.unwrap(), None);
-        incident.record(&store).await.unwrap();
-        incident.record(&store).await.unwrap();
-        assert_eq!(DisposedUnread::of(&store, incident.database).await.unwrap(), Some(incident.clone()));
-        assert_eq!(DisposedUnread::flagged(&store, relative).await.unwrap(), [incident.clone()]);
+        assert_eq!(of(&store, incident.database).await.unwrap(), None);
+        record(&store, &incident).await.unwrap();
+        record(&store, &incident).await.unwrap();
+        assert_eq!(of(&store, incident.database).await.unwrap(), Some(incident.clone()));
+        assert_eq!(flagged(&store, relative).await.unwrap(), [incident.clone()]);
         remove(&store, relative).await.unwrap();
-        assert!(DisposedUnread::flagged(&store, relative).await.unwrap().is_empty());
+        assert!(flagged(&store, relative).await.unwrap().is_empty());
         remove(&store, incident.database).await.unwrap();
-        assert_eq!(DisposedUnread::of(&store, incident.database).await.unwrap(), Some(incident));
+        assert_eq!(of(&store, incident.database).await.unwrap(), Some(incident));
     }
 }

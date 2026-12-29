@@ -15,6 +15,7 @@
 //!
 //! It NEVER reads or seals a database head.
 
+pub use rtdb_cell_registers::admin::LostErases;
 use rtdb_cell_registers::extension::ExtensionPayload;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use std::sync::Arc;
@@ -662,16 +663,6 @@ impl LifecycleRead {
             Self::ForkTime { .. } => None,
         }
     }
-}
-
-/// The records that disposed relatives left on a living database. An operator repeats what they name, on that database.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LostErases {
-    /// Relatives that committed an erase and could never publish it.
-    pub owed: Vec<rtdb_unit_store::lineage::owed_erase::OwedErase>,
-    /// Relatives destroyed with a part of their log proven lost. An erase may have stood there.
-    pub unread: Vec<rtdb_unit_store::lineage::unread::DisposedUnread>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

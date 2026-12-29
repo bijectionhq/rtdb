@@ -8,6 +8,7 @@ use std::{sync::Arc, time::Duration};
 
 use bijection_effects::WallClock;
 use rtdb_adapter_api::{operator::v1 as proto, OperatorClient};
+use rtdb_cell_registers::admin::{Reply, Request};
 use rtdb_identity::OperatorIdentity;
 use rtdb_net::{NetStream, Network};
 use tonic::{Response, Status};
@@ -41,7 +42,7 @@ impl OperatorDialer {
         Ok(OperatorClient::new(connect_operator(self, addr).await?))
     }
 
-    pub async fn execute_operator(&self, addr: &str, request: rtdb_cell::admin::Request) -> rtdb_value::error::Result<rtdb_cell::admin::Reply> {
+    pub async fn execute_operator(&self, addr: &str, request: Request) -> rtdb_value::error::Result<Reply> {
         commands::send(&mut self.client(addr).await?, request).await.map_err(refusal)
     }
 

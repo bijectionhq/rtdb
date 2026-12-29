@@ -280,7 +280,7 @@ class StorageShellTests(ShellCase):
             ('hold-lease-settle', "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)",
              'if !drained(mark, published, flagged) { waiting.insert(issuer, published); }', ('',)),
             ('hold-lease-settle', "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)",
-             'let flagged = mark.closed && OwedErase::of(&self.store, issuer).await?.is_some();', ('let flagged = mark.closed;',)),
+             'let flagged = mark.closed && owed_erase::of(&self.store, issuer).await?.is_some();', ('let flagged = mark.closed;',)),
             ('hold-lease-settle', "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed",
              'if !record_lost_erases(storage, lost).await? { return Ok(()); }', ('',)),
             ('hold-lease-settle', "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed",

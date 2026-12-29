@@ -4078,12 +4078,12 @@ rust/crates/cell-membership/src/membership/gossip.rs	reply_with	shell	Encodes th
 rust/crates/cell-membership/src/membership/gossip.rs	send_bodies	shell	the retained log decides which entries are sent; reply_with states the bodies and write_bodies writes them
 rust/crates/cell-membership/src/membership/gossip.rs	unavailable	shell	gives a refusal its one code
 rust/crates/cell-membership/src/membership/gossip.rs	write_bodies	shell	writes the summary, the log if there is one, and flushes
+rust/crates/cell-membership/src/membership/population.rs	advertised_member	shell	standing decides; the rest is copied from the record
 rust/crates/cell-membership/src/membership/population.rs	control_population	shell	reads the control roster once and lists its members
 rust/crates/cell-membership/src/membership/population.rs	data_population	shell	reads the log before and after the census; stood_through decides which version it stood under
-rust/crates/cell-membership/src/membership/population.rs	from	shell	names each role or standing by the one of the same name
-rust/crates/cell-membership/src/membership/population.rs	of	shell	standing decides; the rest is copied from the record
+rust/crates/cell-membership/src/membership/population.rs	from	shell	names each standing by the one of the same name
 rust/crates/cell-membership/src/membership/population.rs	population	shell	the name of the pool chooses the roster or the census
-rust/crates/cell-membership/src/membership/population.rs	settle_ended	shell	Asks the member register to settle the instance and passes its record and the sampled wall time to AdvertisedMember::of.
+rust/crates/cell-membership/src/membership/population.rs	settle_ended	shell	Asks the member register to settle the instance and passes its record and the sampled wall time to advertised_member.
 rust/crates/cell-membership/src/peer_protocol.rs	encode	shell	serialises the body and states the length that framed_bytes allows
 rust/crates/cell-membership/src/peer_protocol.rs	frame_size	shell	names the code of a frame that is too long
 rust/crates/cell-membership/src/peer_protocol.rs	read_frame	shell	reads what length_admitted allows, cuts it at protocol_end and compares the name with same_protocol
@@ -4118,6 +4118,8 @@ rust/crates/cell-membership/src/routing.rs	ring	shell	collects ranked candidates
 rust/crates/cell-membership/src/routing.rs	route_record	shell	maps an absent route to the unknown name anomaly
 rust/crates/cell-membership/src/routing.rs	route_to	shell	routes only a serving binding through the control register
 rust/crates/cell-membership/src/routing.rs	routed_name	shell	reads or populates the route cache and reports unknown names
+rust/crates/cell-registers/src/admin.rs	from	shell	projects a member role or founder authority into the corresponding operator answer
+rust/crates/cell-registers/src/admin.rs	new	shell	encodes the key and copies the version of the pool-signer slot
 rust/crates/cell-registers/src/byte_text.rs	deserialize	shell	reads the text and refuses one that is not the form of its type, or reads each child with its filter
 rust/crates/cell-registers/src/byte_text.rs	from_text	shell	decodes the text at the size of its type; byte_text_step::nullable decides for an option
 rust/crates/cell-registers/src/byte_text.rs	serialize	shell	writes the text of the value, or each child with the text of its filter
@@ -4892,9 +4894,7 @@ rust/crates/cell-registers/src/timing.rs	try_from	shell	ClockBounds::new and tim
 rust/crates/cell-registers/src/timing.rs	wall_millis	shell	timing_step::since_epoch decides
 rust/crates/cell-registers/src/timing.rs	within	shell	adds a length to the present of the clock
 rust/crates/cell/src/admin.rs	effect	shell	Maps each admin request to Observes or Decides for admin_step::mutates.
-rust/crates/cell/src/admin.rs	from	shell	projects the founder, revision and declared bound of the authority into the reply
 rust/crates/cell/src/admin.rs	mutates	shell	gives the effect of the request to admin_step::mutates
-rust/crates/cell/src/admin.rs	new	shell	encodes the key and copies the version of the pool-signer slot
 rust/crates/cell/src/agent.rs	admits_control	shell	Membership::admits_control in cell-membership decides; open callees: admits_control (cell-membership/src/membership.rs), control_records (cell-registers/src/registers.rs)
 rust/crates/cell/src/agent.rs	admits_pool_node	shell	admits_data_peer decides; open callees: admits_data_peer (cell-membership/src/membership.rs), control_records (cell-registers/src/registers.rs)
 rust/crates/cell/src/agent.rs	begin_drain	shell	closes the claims and publishes once; an error is logged
@@ -9709,6 +9709,7 @@ rust/crates/domain/src/lapse.rs	micros_up	shell	clock_step::or_most and the veri
 rust/crates/domain/src/lapse.rs	parts	shell	reads the two parts of a duration
 rust/crates/domain/src/lapse.rs	rate_inflated	shell	deadline::wait_us and clock_step::or_most decide; converts to a duration
 rust/crates/domain/src/lapse.rs	renewal_notice_sufficient	shell	clock_step::notice_terms rounds and notice_suffices decides
+rust/crates/domain/src/lost_erases.rs	fmt	shell	Formats counts in place of sensitive row and unit identifiers
 rust/crates/domain/src/member_endpoint.rs	check_member_endpoint	shell	Accepts a recognized memory name and dispatches literal, name and refusal outcomes from endpoint_step::advertisement.
 rust/crates/domain/src/member_endpoint.rs	member_address	shell	Projects the socket family and IPv4 mapping into endpoint_step::listener.
 rust/crates/domain/src/member_endpoint.rs	member_endpoint	shell	Parses the socket and passes the checked IPv6 address, IP flags, port and scope to endpoint_step::advertised.
@@ -36062,7 +36063,6 @@ rust/crates/unit-store/src/lineage/lost_mark.rs	repeats	shell	Projects the store
 rust/crates/unit-store/src/lineage/lost_mark.rs	unsettled_silence	shell	Projects the outcome and silent position into the visibility decision.
 rust/crates/unit-store/src/lineage/owed_erase.rs	covers	shell	Uses the coverage hint before checking the remaining relative set inclusion
 rust/crates/unit-store/src/lineage/owed_erase.rs	flagged	shell	Walks the ancestor index and combines keyed records and inherited incidents through owed_erase_step
-rust/crates/unit-store/src/lineage/owed_erase.rs	fmt	shell	Formats counts in place of sensitive row and unit identifiers
 rust/crates/unit-store/src/lineage/owed_erase.rs	incident_key	shell	Builds the lineage register key for the database incident
 rust/crates/unit-store/src/lineage/owed_erase.rs	of	shell	Reads the incident under the database key and checks its owner
 rust/crates/unit-store/src/lineage/owed_erase.rs	read_at	shell	Reads the stored record and applies the verified owner and absence checks

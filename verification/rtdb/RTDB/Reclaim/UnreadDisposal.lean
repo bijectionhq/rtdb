@@ -10,7 +10,7 @@ This file proves what an exemption needs, and gives a history for each condition
 `Kernel.owedStep` is `kernel_step::owed_step`, which admits the close of the mark before any of this is judged (`Owed`).
 The storage reads that supply the observations are premises. `ClosedMark` covers `MaskingMarkRegisters::close`,
 `Keepers` covers the `StoredNowhere` answer of `DatabaseLog::account_uncovered`, `Chain` covers its descent past a lost
-segment, `Orders` covers the statement an order carries, and `Records` covers `DisposedUnread::record`.
+segment, `Orders` covers the statement an order carries, and `Records` covers `unread::record`.
 -/
 
 namespace RTDB.Reclaim.UnreadDisposal
@@ -641,7 +641,7 @@ structure World where
 
 /-- What the reads behind `OwedFacts` establish. `masked`: a writer publishes every erase below a root before the root.
 `published`: the replay to the End finds the newest erase, the only one that can be owed. `openedClear`: the frames above the
-root were read. `impossible`: a part of the range or the mark is proven lost, and neither comes back. `recorded`: `OwedErase::record` stores
+root were read. `impossible`: a part of the range or the mark is proven lost, and neither comes back. `recorded`: `owed_erase::record` stores
 the incident after the flags. -/
 structure Sound (o : Owed) (w : World) : Prop where
   readers : o.readers = .nobody → ¬ w.living
@@ -923,7 +923,7 @@ inductive Write where
   | incident
   deriving DecidableEq
 
-/-- `DisposedUnread::record`. -/
+/-- `unread::record`. -/
 def writes (relatives : List Db) : List Write := relatives.map Write.flag ++ [.incident]
 
 /-- Wherever the process stops, a stored incident means that every living relative is flagged. -/

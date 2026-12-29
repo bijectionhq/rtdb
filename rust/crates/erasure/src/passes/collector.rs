@@ -8,7 +8,7 @@ use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
 use rtdb_reclaim_ledger::deadline::Observation;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, MarkCloseAdmission, Witness, retention_hold_active};
-use rtdb_unit_store::{lineage::{self, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}, owed_erase::OwedErase}, birth_records};
+use rtdb_unit_store::{lineage::{self, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}, owed_erase, unread}, birth_records};
 use rtdb_log::RtdbLog;
 use rtdb_value::{error::{Anomaly, Result}, outcome::Turn, timestamp::Timestamp};
 use uuid::Uuid;
@@ -159,7 +159,7 @@ impl Collector {
             };
             // The alert goes first. A stored record admits the disposal, so a pass that stops between the two repeats the alert.
             super::erasure::ErasureIncident::DisposedUnread { incident: incident.clone() }.raise(self.storage.incidents());
-            incident.record(self.storage.store().as_ref()).await?;
+            unread::record(self.storage.store().as_ref(), &incident).await?;
             // Destroying anything takes a second look at everything, with the incident read back from the store.
             (verdict, finding) = disposal_evidence::ordered_verdict(reclamation, inquiry).await?;
         }
@@ -345,7 +345,7 @@ impl Collector {
         // The End of a drop is a commit of its own log, so every hold that somebody was told of stands in it, and the drop's order
         // decides about them. Only where a part of the log is lost for good nobody can say so.
         let store = self.storage.store().as_ref();
-        let told = OwedErase::of(store, ended.database()).await?.is_some_and(|record| !record.unreadable.is_empty());
+        let told = owed_erase::of(store, ended.database()).await?.is_some_and(|record| !record.unreadable.is_empty());
         UnconfirmedHolds::open(store, ended.database(), told).await?;
         self.storage.told_of_ledger(ended.database(), marks.close(store, ended).await)
     }

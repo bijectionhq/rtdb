@@ -680,8 +680,8 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
 async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_relatives_left() {
     use rtdb_cell::lifecycle::desk::LostErases;
     use rtdb_unit_store::lineage::{
-        owed_erase::{NamedErase, OwedErase},
-        unread::{DisposedUnread, UnreadableProof, UnreadableRange},
+        owed_erase::{self, NamedErase, OwedErase},
+        unread::{self, DisposedUnread, UnreadableProof, UnreadableRange},
     };
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -710,8 +710,8 @@ async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_re
         expected_version: 4, erased_through: None, last_masking: 7, relatives: BTreeSet::from([db.0]),
     };
     let store = storage.unit_store();
-    owed.record(&store).await.unwrap();
-    unread.record(&store).await.unwrap();
+    owed_erase::record(&store, &owed).await.unwrap();
+    unread::record(&store, &unread).await.unwrap();
     assert_eq!(read(db).await, LostErases { owed: vec![owed], unread: vec![unread] });
     assert_eq!(read(other).await, LostErases::default(), "no record flags the other database");
 }

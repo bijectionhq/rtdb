@@ -1,6 +1,6 @@
 //! The closed set of control operations, shared by the TLS listener and its dialer.
 use rtdb_adapter_api::{OperatorClient, operator::v1 as p, status::invalid_request_status};
-use rtdb_cell::admin::{PublishedPoolSigner, Reply, Request};
+use rtdb_cell_registers::admin::{PublishedPoolSigner, Reply, Request};
 use rtdb_cell_registers::records::{self as r, Db, Pool, RestoreBasis};
 use rtdb_domain::{cell_account::{CellAccount, CellAccountState}, revision::RevisionSet};
 use rtdb_storage_encoding::coord::TerminalCut;
@@ -285,7 +285,7 @@ impl Answer for p::StoreAdmission {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell::admin::QuarantineIncident;
+    use rtdb_cell_registers::admin::QuarantineIncident;
 
     use super::{Answer, Db, Reply, Uuid, p};
 

@@ -382,6 +382,8 @@ Its `Adapter` binds a Logkeeper client to one scope, and the other crates read a
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, the buffer-pool admission Monitor `CacheBudget` with its cache of decoded pages, upload tagging (`UploadTag` / `claims`) and immutable unit publication, unit names, page overlays and object retirement.
 Its `arrow` feature admits decoded event pages and metadata alongside index sections and outlines.
 `rtdb-lineage` describes the parent database, cut and catalog of a snapshot.
+`rtdb-domain::lost_erases` defines the disposal evidence shared by lineage storage and operator replies.
+`rtdb-unit-store::lineage` writes the flags on living relatives before storing the incident.
 `rtdb-unit-store` owns the reverse references, birth records and holds that protect shared files and keys during collection.
 `StorageKeys` resolves the storage key from the immutable birth record and the key home.
 `rtdb-reclaim-ledger` owns durable collection records, staged payload custody, sealed adapter evidence and the held answers: how a read announces, fills and confirms what it records, over the two lease writes of the unit store.
@@ -732,6 +734,9 @@ Route SQL and native transactions through session, typed data and native feed an
 
 **Allowed dependencies.** Foundation for all protocol crates.
 `rtdb-client` takes `rtdb-client-api` to implement the database interface.
+`rtdb-operator-client` translates between `rtdb-adapter-api` messages and the requests and replies of `rtdb-cell-registers::admin`, including restore points from `rtdb-cell-records`.
+It uses `rtdb-grpc-transport`, `rtdb-identity` and `rtdb-net` to open authenticated channels.
+`rtdb-cell` decides which requests require write authority.
 `rtdb-adapter-api` uses the passive certificate verifier of `rtdb-recovery-proof` for Cell recovery evidence, so a client links no key custody and no storage.
 `rtdb-adapter-services` uses adapter messages, auth capability bounds, trust, cell and database contracts, standing placement, log evidence, and the transaction contract.
 It asks `rtdb-cell` for the members, the envelope and the change feed of a pool and for the databases whose deadlines a capability may list, and takes the change-feed name of a place from the serving head, so it links no key derivation, membership view or due queue.
@@ -927,6 +932,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-dr-export` | `rtdb-writer` | Exports read durable history through a private replay seat and cannot reach the serving writer. |
 | `rtdb-flush-cut` | `rtdb-writer` | A frozen table cut writes files without reaching a live writer. |
 | `rtdb-pool-feed` | `rtdb-cell` | A subscription follows keeper evidence without access to control or lifecycle state. |
+| `rtdb-operator-client` | `rtdb-cell` | The operator client uses the shared admin records without linking Cell Control. |
 | `rtdb-adapter-api` | `rtdb-cell` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-records` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-membership` | The adapter API owns wire contracts and has no serving dependencies. |

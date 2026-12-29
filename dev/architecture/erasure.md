@@ -1182,7 +1182,9 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
 - The erase is lost to the relatives only if a part of that range or the mark itself is proven lost.
   Then every living relative carries the record `lineage/<relative>/owed-erases/<dropped>`, the incident `lineage/<dropped>/owed-erase` follows, and only then the mark closes.
   The family is read again before and after the flags are stored, so that a fork that was under way during a long attempt gets one too.
-  A fork inherits the flags: `OwedErase::flagged` and `DisposedUnread::flagged` answer for the database, for each ancestor and for the incident of each ancestor. An ancestor's flags stay while a child is linked to it, also after its own disposal.
+  A fork inherits the flags.
+  `owed_erase::flagged` and `unread::flagged` answer for the database, for each ancestor and for the incident of each ancestor.
+  An ancestor's flags stay while a child is linked to it, also after its own disposal.
   `rtdb_erasure_owed_erase_total` counts it, and an operator repeats the erase on the flagged relatives.
   The record names every owed erase whose ledger entry was written: its erase ids, its row ids and the digests of its units, all without plaintext.
   An entry that is damaged for good names its erase by position, with the refusal in `unread`, and raises `RtdbErasureLedgerShort` for itself.

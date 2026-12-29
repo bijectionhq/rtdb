@@ -33,6 +33,7 @@ pub mod lapse;
 pub mod relay;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod liveness;
+pub mod lost_erases;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod row_ends;
 pub mod names;

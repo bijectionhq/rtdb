@@ -5012,7 +5012,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-database",
- "rtdb-domain",
  "rtdb-effects",
  "rtdb-grpc",
  "rtdb-grpc-flight",
@@ -5935,7 +5934,6 @@ version = "0.1.0"
 dependencies = [
  "bijection-effects",
  "rtdb-adapter-api",
- "rtdb-cell",
  "rtdb-cell-records",
  "rtdb-cell-registers",
  "rtdb-domain",

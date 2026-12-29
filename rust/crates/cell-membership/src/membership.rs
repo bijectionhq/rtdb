@@ -54,7 +54,7 @@ mod membership_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod peer_step;
 mod population;
-pub use population::{AdvertisedMember, AdvertisedRole, AdvertisedStanding, PoolPopulation};
+pub use rtdb_cell_registers::admin::{AdvertisedMember, AdvertisedRole, AdvertisedStanding, PoolPopulation};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod renew_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

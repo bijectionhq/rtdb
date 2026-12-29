@@ -8,7 +8,7 @@ use crate::admin::Request;
 
 /// The exact typed target, effect and canonical request digest of one Admin request.
 pub(crate) fn operation(request: &Request) -> Result<OperatorOperation> {
-    let effect = if request.mutates() { OperatorEffect::Write } else { OperatorEffect::Read };
+    let effect = if crate::admin::mutates(request) { OperatorEffect::Write } else { OperatorEffect::Read };
     let target = target_of(request);
     Ok(OperatorOperation { target, effect, request: rtdb_trust::operator::request_digest(request)? })
 }

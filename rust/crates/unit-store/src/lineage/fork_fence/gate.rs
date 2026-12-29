@@ -16,7 +16,7 @@ use rtdb_value::outcome::Turn;
 
 use super::*;
 use super::drain_step::{Gates, ReadMark, drained, gates};
-use crate::lineage::{unconfirmed_holds::UnconfirmedHolds, owed_erase::OwedErase};
+use crate::lineage::{unconfirmed_holds::UnconfirmedHolds, owed_erase};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod gate_step;
@@ -423,7 +423,7 @@ impl FenceGate {
         let mut waiting = BTreeMap::new();
         for (issuer, published) in draining {
             let mark = read.get(&issuer).copied().unwrap_or(ReadMark { erase: None, closed: false });
-            let flagged = mark.closed && OwedErase::of(&self.store, issuer).await?.is_some();
+            let flagged = mark.closed && owed_erase::of(&self.store, issuer).await?.is_some();
             if !drained(mark, published, flagged) { waiting.insert(issuer, published); }
         }
         Ok(waiting)
@@ -529,7 +529,7 @@ impl FenceGate {
 
     /// Whether the stored record of an issuer flags this member with a publication among `own`.
     async fn flags_publication(&self, issuer: Uuid, own: &[FenceInstance]) -> Result<bool> {
-        Ok(own.iter().any(|instance| !instance.is_hold()) && OwedErase::of(&self.store, issuer).await?.is_some())
+        Ok(own.iter().any(|instance| !instance.is_hold()) && owed_erase::of(&self.store, issuer).await?.is_some())
     }
 
     /// The lease that this gate opens over `previous`, and the tag that its write expects.

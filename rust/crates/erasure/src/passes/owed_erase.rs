@@ -10,7 +10,7 @@ use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, failed_read::FailedR
 use rtdb_gc::{coverage::StoredGenerations, owed_erase_step, owed_erase_w34_step};
 use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
 use rtdb_unit_store::birth_records;
-use rtdb_unit_store::lineage::{self, fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
+use rtdb_unit_store::lineage::{self, fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds, owed_erase::{self, NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
 use rtdb_log::RtdbLog;
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ContinuedLoss, DisposalEnd};
@@ -112,7 +112,7 @@ fn still_opens<T>(read: Result<Option<T>>) -> Result<Option<T>> {
 /// Whether the stored incident of `database` flags every relative.
 async fn flagged(store: &UnitStore, database: Uuid, end: u64, relatives: &Relatives) -> Result<bool> {
     let Relatives::Named(relatives) = relatives else { return Ok(false) };
-    Ok(owed_erase_step::flagged_family(OwedErase::of(store, database).await?.map(|record| record.covers(end, relatives))))
+    Ok(owed_erase_step::flagged_family(owed_erase::of(store, database).await?.map(|record| owed_erase::covers(&record, end, relatives))))
 }
 
 fn known(relatives: &Relatives) -> FamilyReaders {
@@ -152,7 +152,7 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Co
         named: named_erases(storage, database, owed_erase_step::ledger_floor(erased_through)).await?,
         refusal: "declared-loss".into(), relatives,
     };
-    let same = OwedErase::of(store, database).await?.map(|stored| stored == incident);
+    let same = owed_erase::of(store, database).await?.map(|stored| stored == incident);
     if owed_erase_step::already_recorded(same) { return Ok(true); }
     // The alert goes first. A stored record ends this review, so a pass that stops between the two repeats the alert.
     if owed_erase_step::named_loss(incident.named.len()) {
@@ -160,7 +160,7 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Co
     } else {
         tracing::info!(%database, relatives = ?incident.relatives, "A declared loss is recorded on the relatives, and no erase is known to be lost");
     }
-    incident.record(store).await?;
+    owed_erase::record(store, &incident).await?;
     Ok(true)
 }
 
@@ -370,7 +370,7 @@ impl Collector {
             };
             // The alert goes first. A stored record closes the mark, so a pass that stops between the two repeats the alert.
             ErasureIncident::OwedErase { incident: incident.clone() }.raise(self.storage.incidents());
-            incident.record(store).await?;
+            owed_erase::record(store, &incident).await?;
             family = relatives(store, &records, database).await?;
             facts.readers = known(&family);
             facts.recorded = flagged(store, database, end, &family).await?;

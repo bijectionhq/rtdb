@@ -256,11 +256,11 @@ impl HeadAuthority for NodeHeads {
     }
 
     async fn lost_erases(&self, db: Db) -> Result<LostErases> {
-        use rtdb_unit_store::lineage::{owed_erase::OwedErase, unread::DisposedUnread};
+        use rtdb_unit_store::lineage::{owed_erase, unread};
 
         let store = self.seats.opener().store();
         Ok(LostErases {
-            owed: OwedErase::flagged(store.as_ref(), db.0).await?, unread: DisposedUnread::flagged(store.as_ref(), db.0).await?,
+            owed: owed_erase::flagged(store.as_ref(), db.0).await?, unread: unread::flagged(store.as_ref(), db.0).await?,
         })
     }
 

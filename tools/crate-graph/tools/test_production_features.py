@@ -41,6 +41,17 @@ class ProductionFeatures(unittest.TestCase):
     def test_the_split_media_features_pass(self):
         self.assertEqual(production_features.problems(meta(**clean())), [])
 
+    def test_operator_client_keeps_the_serving_stack_out_of_every_feature_set(self):
+        packages = production_features.workspace_packages(metadata(production_features.REPO))
+        excluded = {
+            "rtdb-cell", "rtdb-database", "rtdb-query", "rtdb-writer", "rtdb-fold-persisted",
+            "rtdb-eval", "rtdb-sql", "rtdb-unit-store", "parquet", "regex", "zstd",
+        }
+        for features in ((), None):
+            with self.subTest(root_features=features):
+                links = production_features.closure(packages, "rtdb-operator-client", root_features=features)
+                self.assertFalse(links.reached & excluded)
+
     def test_directory_reads_share_section_operators_without_the_persisted_executor(self):
         packages = production_features.workspace_packages(metadata(production_features.REPO))
         persisted = {"rtdb-catalog", "rtdb-fold-persisted", "rtdb-query-scan", "rtdb-unit-store"}

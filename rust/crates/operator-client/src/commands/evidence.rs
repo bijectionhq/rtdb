@@ -1,4 +1,4 @@
-use rtdb_cell::{admin::{DisposedUnread, NamedErase, OwedErase, QuarantineIncident, Reply, UnreadableProof, UnreadableRange}, lifecycle::desk::LostErases};
+use rtdb_cell_registers::admin::{DisposedUnread, LostErases, NamedErase, OwedErase, QuarantineIncident, Reply, UnreadableProof, UnreadableRange};
 use uuid::Uuid;
 
 use super::{Answer, db, id, optional, p, uuid};
@@ -117,4 +117,32 @@ impl Answer for p::LostErasesResult {
             } },
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn lost_erases_round_trip_named_rows_and_both_kinds_of_loss() {
+    use rtdb_cell_registers::records::Db;
+
+    let database = Uuid::from_u128(1);
+    let relative = Uuid::from_u128(2);
+    let lost = LostErases {
+        owed: vec![OwedErase {
+            database, end: 9, erased_through: Some(2), last_masking: 7,
+            unreadable: vec![UnreadableRange { from: 6, through: 9, proof: UnreadableProof::DeclaredLost { successor: relative } }],
+            named: vec![NamedErase {
+                position: 5, erase_ids: vec!["05".into()], rows: [("public.docs".into(), ["07".into()].into())].into(),
+                units: vec!["09".into()], unread: None,
+            }],
+            refusal: "refused".into(), relatives: [relative].into(),
+        }],
+        unread: vec![DisposedUnread {
+            database, end: 9, uncertified: vec![(3, 9)], not_asked: vec![(3, 4)],
+            unreadable: vec![UnreadableRange { from: 5, through: 9, proof: UnreadableProof::Attested { at_ms: 10 } }],
+            expected_version: 4, erased_through: None, last_masking: 7, relatives: [relative].into(),
+        }],
+    };
+    let reply = Reply::LostErases { db: Db(relative), lost };
+    let wire = p::LostErasesResult::encode_reply(reply.clone()).unwrap();
+    assert_eq!(wire.decode_reply(), Some(reply));
 }

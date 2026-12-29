@@ -13958,3 +13958,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Check and test rtdb-adapter-feeds, rtdb-embedded (default and test-support), rtdb-ffi, rtdb-ffi-core, rtdb-ffi-sql, rtdb-tx and rtdb-writer, including witness verdicts and predicate fixtures.
   - [ ] Replay Verus first_rows, page_hits, leaf_walk and plan_properties (section_access), their mutation controls and the affected in-place proofs with weak verus forwarding.
     Refresh the verified record and census after replay and check the linked read and planning laws.
+
+- [ ] Wave 31A, operator client contracts and Flight SQL dependencies (unverified)
+  - [ ] Refresh Cargo.lock with Cargo and verify the two manually removed dependency edges against locked resolution.
+  - [ ] Run targeted Cargo checks and tests for rtdb-operator-client, rtdb-cell-records, rtdb-cell-registers (with and without founder), rtdb-domain, rtdb-cell-membership, rtdb-unit-store, rtdb-cell and rtdb-flight-sql.
+    Exercise operator serde and protobuf round trips, request authorization, member standing, lost erases and redacted incident output.
+    Check the erasure, GC and writer callers and run the disposal, lineage and fork-fence regressions.
+  - [ ] Replay Verus areas w25_c03_steps, w25_c07_steps, w23_c16_steps and w22_c13_steps, their in-place proofs and controls, and the affected lifecycle and operator callers.
+    Refresh the verification census and check the Lean UnreadDisposal references.
+  - [ ] Recheck the upstream graph, tool fixtures and shell rules after the Logkeeper reference and persisted-prefix cleanup, root entry-point reconciliation and outstanding fixture updates.

@@ -1,4 +1,4 @@
-use rtdb_cell::admin::Reply;
+use rtdb_cell_registers::admin::Reply;
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestoreMark, RestorePoints};
 use rtdb_cell_registers::records::{Cell, RestoreReceipt, RestoredCut, ScopeRef, ServingScope};
 use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof, RestoredCutSeal};

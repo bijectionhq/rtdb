@@ -13,7 +13,6 @@ verify = true
 verus = [
     "bijection-effects/verus",
     "rtdb-adapter-api/verus",
-    "rtdb-cell/verus",
     "rtdb-cell-records/verus",
     "rtdb-cell-registers/verus",
     "rtdb-domain/verus",
@@ -29,7 +28,6 @@ verus = [
 [dependencies]
 bijection-effects.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
-rtdb-cell.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-domain.workspace = true

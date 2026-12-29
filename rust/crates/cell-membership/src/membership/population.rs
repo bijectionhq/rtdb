@@ -6,50 +6,15 @@
 //! process ended states it on its record, and it is then listed as ended.
 
 use bijection_effects::{Monotonic, WallClock};
-use rtdb_cell_registers::records::{ControlRecords, EndEvidence, MemberCensusRequest, MemberRecord, MemberRole};
+use rtdb_cell_registers::records::{ControlRecords, EndEvidence, MemberCensusRequest, MemberRecord};
 use rtdb_store::register::{Millis, NodeId, Pool, RegisterRead};
 use rtdb_value::error::Result;
-use serde::{Deserialize, Serialize};
 
-use super::Membership;
+use super::{AdvertisedMember, AdvertisedRole, AdvertisedStanding, Membership, PoolPopulation};
 
 #[path = "population_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod population_step;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AdvertisedRole {
-    Node,
-    Worker,
-    Control,
-    Follower,
-    AnalyticalReader,
-}
-
-impl From<&MemberRole> for AdvertisedRole {
-    fn from(role: &MemberRole) -> Self {
-        match role {
-            MemberRole::Node { .. } => Self::Node,
-            MemberRole::Worker { .. } => Self::Worker,
-            MemberRole::Control { .. } => Self::Control,
-            MemberRole::Follower { .. } => Self::Follower,
-            MemberRole::AnalyticalReader { .. } => Self::AnalyticalReader,
-        }
-    }
-}
-
-/// What a member's own record says about it at the time of the read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AdvertisedStanding {
-    Current,
-    Draining,
-    /// Its lease expired without a clean stop. The process may be gone, paused or cut off, and may resume.
-    Lapsed,
-    /// An operator stated that this instance ended. It can never renew again.
-    Ended,
-}
 
 impl From<population_step::Standing> for AdvertisedStanding {
     fn from(standing: population_step::Standing) -> Self {
@@ -62,50 +27,17 @@ impl From<population_step::Standing> for AdvertisedStanding {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AdvertisedMember {
-    pub node: NodeId,
-    pub instance: uuid::Uuid,
-    pub role: AdvertisedRole,
-    /// The RTDB commit compiled into the process, absent when it states none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub revision: Option<String>,
-    pub standing: AdvertisedStanding,
-    pub expires_at_millis: Millis,
-    /// The statement behind [`AdvertisedStanding::Ended`], and absent for every other standing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence: Option<EndEvidence>,
-}
-
-impl AdvertisedMember {
-    fn of(record: MemberRecord, now: Millis) -> Self {
-        let standing = population_step::standing(record.evidence.is_some(), record.expires_at_millis, now, record.draining());
-        Self {
-            role: AdvertisedRole::from(&record.role),
-            node: record.node,
-            instance: record.instance,
-            revision: record.revision,
-            standing: AdvertisedStanding::from(standing),
-            expires_at_millis: record.expires_at_millis,
-            evidence: record.evidence,
-        }
+fn advertised_member(record: MemberRecord, now: Millis) -> AdvertisedMember {
+    let standing = population_step::standing(record.evidence.is_some(), record.expires_at_millis, now, record.draining());
+    AdvertisedMember {
+        role: AdvertisedRole::from(&record.role),
+        node: record.node,
+        instance: record.instance,
+        revision: record.revision,
+        standing: AdvertisedStanding::from(standing),
+        expires_at_millis: record.expires_at_millis,
+        evidence: record.evidence,
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PoolPopulation {
-    pub pool: Pool,
-    pub read_at_millis: Millis,
-    /// The membership log version that stood both before and after the members were read. It is 0 when the log moved
-    /// meanwhile, for a pool that published none, and for the control pool, whose roster forgets lapsed replicas.
-    pub membership: u64,
-    /// Whether every advertisement the pool holds was enumerated and read.
-    pub complete: bool,
-    /// The named members whose record could not be read.
-    pub unread: Vec<NodeId>,
-    pub members: Vec<AdvertisedMember>,
 }
 
 impl Membership {
@@ -115,7 +47,7 @@ impl Membership {
         wall: &dyn WallClock,
     ) -> Result<AdvertisedMember> {
         let settled = records.member_standing(pool, node).settle_ended(instance, evidence, wall).await?;
-        Ok(AdvertisedMember::of(settled, rtdb_cell_registers::timing::wall_millis(wall)))
+        Ok(advertised_member(settled, rtdb_cell_registers::timing::wall_millis(wall)))
     }
 
     /// Reads `pool`'s population from its members' own records, and those the published log names besides.
@@ -137,7 +69,7 @@ impl Membership {
             complete: roster.is_some(),
             unread: Vec::new(),
             members: roster.iter().flat_map(|roster| roster.value.members())
-                .map(|record| AdvertisedMember::of(record, now)).collect(),
+                .map(|record| advertised_member(record, now)).collect(),
         })
     }
 
@@ -150,7 +82,7 @@ impl Membership {
             RegisterRead::Missing | RegisterRead::Unchanged => None,
         };
         let now = rtdb_cell_registers::timing::wall_millis(wall);
-        let mut members: Vec<_> = census.members.into_iter().map(|record| AdvertisedMember::of(record, now)).collect();
+        let mut members: Vec<_> = census.members.into_iter().map(|record| advertised_member(record, now)).collect();
         members.sort_by(|a, b| a.node.cmp(&b.node));
         Ok(PoolPopulation {
             pool: pool.clone(),
@@ -165,7 +97,7 @@ impl Membership {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_registers::records::{CensusCoverage, MemberChange, MembershipDelta, MembershipSummaryRecord};
+    use rtdb_cell_registers::records::{CensusCoverage, MemberChange, MemberRole, MembershipDelta, MembershipSummaryRecord};
     use rtdb_effects::manual::FixedWall;
     use rtdb_store::register::RegisterStore;
     use uuid::Uuid;
