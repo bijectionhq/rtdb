@@ -64,7 +64,7 @@ A row can name several functions that ask one question.
 
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
-| `log/src/errors.rs` | `no_head` | `NotFound` as an answer | Is there a database here? | fixed | Only a register that was read and is empty says so (`UNKNOWN_DATABASE`). A log that answers `NotFound` says only that it refused. |
+| `log/src/errors/raised.rs` | `no_head` | `NotFound` as an answer | Is there a database here? | fixed | Only a register that was read and is empty says so (`UNKNOWN_DATABASE`). A log that answers `NotFound` says only that it refused. |
 | `erasure/src/passes/owed_erase.rs` | `named_erases` | `.ok().flatten()` | What of a damaged ledger entry still opens? | fixed | Only an entry lost for good is recorded without its names. A read that can succeed later ends the pass, which runs again. A stopped task, a damaged key home and an entry of another build are such reads, although all are faults (`FailedRead`). |
 | `log/src/database_scope.rs` | `read_loss`, `lost_end`, `loss_chain` | `Err(NotFound) => Ok(None)` | Was this database lost? | fixed | Three answers: lost, not lost, no head. "Not lost" skips the release of the predecessor's roots, so no head refuses. |
 | `writer/src/pipeline/writer/submission.rs` | the archiving task | ended task as "archived" | Did the archive of the seal packs finish? | fixed | A task that stops without an answer is a failed archive (043a3ab5f5). |

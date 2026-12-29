@@ -64,6 +64,8 @@ pub use backend::{Precondition, Refusal, WriteError};
 
 #[path = "../../../rust/crates/log/src/errors/refused.rs"]
 mod errors;
+#[path = "../../../rust/crates/log/src/errors/raised.rs"]
+mod raised;
 #[path = "../../../rust/crates/log/src/refusal_step.rs"]
 mod refusal_step;
 pub use refusal_step::{MutationError, StorageRefusal};

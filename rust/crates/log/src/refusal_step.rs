@@ -135,6 +135,10 @@ impl StorageRefusal {
         }
     }
 
+    /// Kept bytes that do not read back are damaged, whatever the reader stumbled on.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Self::IntegrityFault))]
+    pub(crate) fn damaged<E>(_unread: E) -> Self { Self::IntegrityFault }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.told_by(out)))]
     fn code(self) -> Code {
         match self {

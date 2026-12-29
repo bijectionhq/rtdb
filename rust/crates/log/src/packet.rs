@@ -90,18 +90,15 @@ impl CommittedPacket {
         let mut frames = Vec::new();
         for index in 0..u64::from(count) {
             let at = adapter_step::batch_position(first, index).ok_or(StorageRefusal::IntegrityFault)?;
-            let length = usize::try_from(bytes.try_get_u32().map_err(damaged)?).map_err(|_| StorageRefusal::IntegrityFault)?;
+            let length = usize::try_from(bytes.try_get_u32().map_err(StorageRefusal::damaged)?).map_err(|_| StorageRefusal::IntegrityFault)?;
             if !adapter_step::payload_fits(length, bytes.len()) { return Err(StorageRefusal::IntegrityFault); }
             frames.push(Frame::decode(database, Lsn(at), bytes.split_to(length))?);
         }
-        let kind = bytes.try_get_u32().map_err(damaged)?;
+        let kind = bytes.try_get_u32().map_err(StorageRefusal::damaged)?;
         let proof = CommitProof::from_wire(kind, bytes).ok_or(StorageRefusal::IntegrityFault)?;
-        Self::new(Lsn(first), frames, proof).map_err(damaged)
+        Self::new(Lsn(first), frames, proof).map_err(StorageRefusal::damaged)
     }
 }
-
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out => ensures out == StorageRefusal::IntegrityFault))]
-fn damaged<E>(_error: E) -> StorageRefusal { StorageRefusal::IntegrityFault }
 
 #[cfg(test)]
 mod tests {

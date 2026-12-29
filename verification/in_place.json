@@ -91302,8 +91302,6 @@
     },
     "rust/crates/log": {
       "in_part": [
-        "rust/crates/log/src/errors.rs",
-        "rust/crates/log/src/packet.rs",
         "rust/crates/log/src/writer.rs"
       ],
       "required": {
@@ -91329,13 +91327,13 @@
         "rtdb_log::adapter_step::packet_size": "rust/crates/log/src/adapter_step.rs",
         "rtdb_log::adapter_step::payload_fits": "rust/crates/log/src/adapter_step.rs",
         "rtdb_log::adapter_step::segment_bytes": "rust/crates/log/src/adapter_step.rs",
-        "rtdb_log::errors::no_head": "rust/crates/log/src/errors.rs",
-        "rtdb_log::errors::no_writer": "rust/crates/log/src/errors.rs",
-        "rtdb_log::errors::exhausted": "rust/crates/log/src/errors.rs",
-        "rtdb_log::errors::regressed": "rust/crates/log/src/errors.rs",
-        "rtdb_log::errors::tip_regressed": "rust/crates/log/src/errors.rs",
-        "rtdb_log::errors::record_changed": "rust/crates/log/src/errors.rs",
-        "rtdb_log::packet::damaged": "rust/crates/log/src/packet.rs",
+        "rtdb_log::errors::raised::no_head": "rust/crates/log/src/errors/raised.rs",
+        "rtdb_log::errors::raised::no_writer": "rust/crates/log/src/errors/raised.rs",
+        "rtdb_log::errors::raised::exhausted": "rust/crates/log/src/errors/raised.rs",
+        "rtdb_log::errors::raised::regressed": "rust/crates/log/src/errors/raised.rs",
+        "rtdb_log::errors::raised::tip_regressed": "rust/crates/log/src/errors/raised.rs",
+        "rtdb_log::errors::raised::record_changed": "rust/crates/log/src/errors/raised.rs",
+        "rtdb_log::refusal_step::StorageRefusal::damaged": "rust/crates/log/src/refusal_step.rs",
         "rtdb_log::writer::Generation::observed": "rust/crates/log/src/writer.rs",
         "rtdb_log::writer::Generation::epoch": "rust/crates/log/src/writer.rs",
         "rtdb_log::writer::Generation::bytes": "rust/crates/log/src/writer.rs"
@@ -91503,52 +91501,52 @@
           "defect": "Includes a version byte in the segment identity."
         },
         "log_no_head_wrong_code": {
-          "function": "rtdb_log::errors::no_head",
-          "file": "rust/crates/log/src/errors.rs",
+          "function": "rtdb_log::errors::raised::no_head",
+          "file": "rust/crates/log/src/errors/raised.rs",
           "find": "Anomaly::from_code(UNKNOWN_DATABASE,",
           "replace": "Anomaly::from_code(NO_WRITER,",
           "defect": "An empty register is reported as a missing writer."
         },
         "log_no_writer_wrong_code": {
-          "function": "rtdb_log::errors::no_writer",
-          "file": "rust/crates/log/src/errors.rs",
+          "function": "rtdb_log::errors::raised::no_writer",
+          "file": "rust/crates/log/src/errors/raised.rs",
           "find": "Anomaly::from_code(NO_WRITER,",
           "replace": "Anomaly::from_code(UNKNOWN_DATABASE,",
           "defect": "A missing writer is taken as proof that the database is absent."
         },
         "log_exhausted_wrong_code": {
-          "function": "rtdb_log::errors::exhausted",
-          "file": "rust/crates/log/src/errors.rs",
+          "function": "rtdb_log::errors::raised::exhausted",
+          "file": "rust/crates/log/src/errors/raised.rs",
           "find": "Anomaly::from_code(LOG_EXHAUSTED,",
           "replace": "Anomaly::from_code(LOG_REGRESSED,",
           "defect": "Position exhaustion is reported as a rewind."
         },
         "log_regressed_wrong_code": {
-          "function": "rtdb_log::errors::regressed",
-          "file": "rust/crates/log/src/errors.rs",
+          "function": "rtdb_log::errors::raised::regressed",
+          "file": "rust/crates/log/src/errors/raised.rs",
           "find": "Anomaly::from_code(LOG_REGRESSED,",
           "replace": "Anomaly::from_code(LOG_EXHAUSTED,",
           "defect": "A rewind is reported as position exhaustion."
         },
         "log_tip_regressed_as_exhaustion": {
-          "function": "rtdb_log::errors::tip_regressed",
-          "file": "rust/crates/log/src/errors.rs",
+          "function": "rtdb_log::errors::raised::tip_regressed",
+          "file": "rust/crates/log/src/errors/raised.rs",
           "find": "regressed(format!(\"it ends at",
           "replace": "Anomaly::from_code(LOG_EXHAUSTED, format!(\"it ends at",
           "defect": "Reports a contradiction in the applied history as exhaustion."
         },
         "log_record_changed_as_exhaustion": {
-          "function": "rtdb_log::errors::record_changed",
-          "file": "rust/crates/log/src/errors.rs",
+          "function": "rtdb_log::errors::raised::record_changed",
+          "file": "rust/crates/log/src/errors/raised.rs",
           "find": "regressed(format!(\"position",
           "replace": "Anomaly::from_code(LOG_EXHAUSTED, format!(\"position",
           "defect": "Reports a contradiction in the applied history as exhaustion."
         },
         "log_damaged_as_invalid": {
-          "function": "rtdb_log::packet::damaged",
-          "file": "rust/crates/log/src/packet.rs",
-          "find": "{ StorageRefusal::IntegrityFault }",
-          "replace": "{ StorageRefusal::Invalid }",
+          "function": "rtdb_log::refusal_step::StorageRefusal::damaged",
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "-> Self { Self::IntegrityFault }",
+          "replace": "-> Self { Self::Invalid }",
           "defect": "Treats damaged packet bytes as an invalid request."
         },
         "log_generation_observed": {

@@ -1,5 +1,5 @@
 {
-  "summary": "What a refusal of the log backend means for a log of RTDB, and the code, kind and detail that each raises. A write without a confirmed outcome reads as no refusal. Cell standing reads and retention edits preserve the refusal, revision and floor coordinates.",
+  "summary": "What a refusal of the log backend means for a log of RTDB, and the code, kind and detail that each raises. Damaged bytes read as an integrity fault. An empty register, a missing writer, an exhausted log and a rewound one each have a code of their own. A write without a confirmed outcome reads as no refusal. Cell standing reads and retention edits preserve the refusal, revision and floor coordinates.",
   "caller_sources": [
     "rust/crates/log/src/refusal.rs",
     "rust/crates/cell/src/standings.rs"
@@ -15,10 +15,17 @@
     "proof::laws::doubt_is_no_refusal": "verification/verus/log_refusal/laws.rs",
     "proof::laws::only_a_fence_reads_as_one": "verification/verus/log_refusal/laws.rs",
     "proof::laws::spellings": "verification/verus/log_refusal/laws.rs",
+    "proof::raised::exhausted": "rust/crates/log/src/errors/raised.rs",
+    "proof::raised::no_head": "rust/crates/log/src/errors/raised.rs",
+    "proof::raised::no_writer": "rust/crates/log/src/errors/raised.rs",
+    "proof::raised::record_changed": "rust/crates/log/src/errors/raised.rs",
+    "proof::raised::regressed": "rust/crates/log/src/errors/raised.rs",
+    "proof::raised::tip_regressed": "rust/crates/log/src/errors/raised.rs",
     "proof::refusal_step::MutationError::anomaly": "rust/crates/log/src/refusal_step.rs",
     "proof::refusal_step::MutationError::of": "rust/crates/log/src/refusal_step.rs",
     "proof::refusal_step::StorageRefusal::anomaly": "rust/crates/log/src/refusal_step.rs",
     "proof::refusal_step::StorageRefusal::code": "rust/crates/log/src/refusal_step.rs",
+    "proof::refusal_step::StorageRefusal::damaged": "rust/crates/log/src/refusal_step.rs",
     "proof::refusal_step::StorageRefusal::of": "rust/crates/log/src/refusal_step.rs",
     "proof::standings_step::cause": "rust/crates/cell/src/standings_step.rs",
     "proof::standings_step::refusal": "rust/crates/cell/src/standings_step.rs",
@@ -442,6 +449,125 @@
         {
           "file": "rust/crates/cell/src/standings_step.rs",
           "function": "moved_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_no_head_wrong_code": {
+      "defect": "An empty register is reported as a missing writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "find": "Anomaly::from_code(UNKNOWN_DATABASE,",
+          "replace": "Anomaly::from_code(NO_WRITER,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "function": "no_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_no_writer_wrong_code": {
+      "defect": "A missing writer is taken as proof that the database is absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "find": "Anomaly::from_code(NO_WRITER,",
+          "replace": "Anomaly::from_code(UNKNOWN_DATABASE,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "function": "no_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_exhausted_wrong_code": {
+      "defect": "Position exhaustion is reported as a rewind.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "find": "Anomaly::from_code(LOG_EXHAUSTED,",
+          "replace": "Anomaly::from_code(LOG_REGRESSED,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "function": "exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_regressed_wrong_code": {
+      "defect": "A rewind is reported as position exhaustion.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "find": "Anomaly::from_code(LOG_REGRESSED,",
+          "replace": "Anomaly::from_code(LOG_EXHAUSTED,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "function": "regressed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_tip_regressed_as_exhaustion": {
+      "defect": "Reports a contradiction in the applied history as exhaustion.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "find": "regressed(format!(\"it ends at",
+          "replace": "Anomaly::from_code(LOG_EXHAUSTED, format!(\"it ends at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "function": "tip_regressed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_record_changed_as_exhaustion": {
+      "defect": "Reports a contradiction in the applied history as exhaustion.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "find": "regressed(format!(\"position",
+          "replace": "Anomaly::from_code(LOG_EXHAUSTED, format!(\"position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/errors/raised.rs",
+          "function": "record_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_damaged_as_invalid": {
+      "defect": "Treats damaged packet bytes as an invalid request.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "-> Self { Self::IntegrityFault }",
+          "replace": "-> Self { Self::Invalid }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "function": "damaged",
           "category": "postcondition not satisfied"
         }
       ]

@@ -16574,6 +16574,7 @@ verification/verus/log_extent/laws.rs	-	verus	keep	r-w1-core	evidence that the f
 verification/verus/log_extent/laws.rs	log_extent	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
 verification/verus/log_extent/proof.rs	-	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
 verification/verus/log_extent/proof.rs	log_extent	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
+rust/crates/log/src/errors/raised.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
 rust/crates/log/src/errors/refused.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
 rust/crates/log/src/refusal.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
 rust/crates/log/src/refusal_step.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
