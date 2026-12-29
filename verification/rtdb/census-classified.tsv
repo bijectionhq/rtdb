@@ -22013,6 +22013,7 @@ rust/crates/local-log/src/payload.rs	rekey	shell	hands the key to the log and dr
 rust/crates/local-log/src/payload.rs	retain	shell	hands the kept ids to the log; custody words a refusal
 rust/crates/local-log/src/payload.rs	seal	shell	has the log seal one payload and wraps its id; custody words a refusal
 rust/crates/local-log/src/payload.rs	unseal	shell	has the log open one payload; custody words a refusal
+rust/crates/local-log/src/scrub.rs	scrub_log	shell	Delegates inspection to Logkeeper and copies each finding's file, offset and message into LogDamage in order.
 rust/crates/log/src/log_address.rs	cell	shell	the name type of the cell checks the text
 rust/crates/log/src/log_address.rs	cluster	shell	hands the name of a cell to ClusterId::new, which takes every such name
 rust/crates/log/src/log_address.rs	database	shell	puts the cell, the pool and the id together
