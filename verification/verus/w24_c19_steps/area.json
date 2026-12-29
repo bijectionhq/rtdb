@@ -69,6 +69,51 @@
     "proof::laws::splitting_a_saturating_charge_preserves_the_total": "verification/verus/w24_c19_steps/laws.rs"
   },
   "controls": {
+    "w24_c19_forget_duplicate": {
+      "defect": "Treat a duplicate as unseen when deciding whether to displace a record.",
+      "mutate": [{"file": "verification/verus/w24_c19_steps/laws.rs", "find": "replay::recorded(true, len, limit)", "replace": "replay::recorded(false, len, limit)"}],
+      "expect": [{"file": "verification/verus/w24_c19_steps/laws.rs", "function": "duplicates_never_displace_a_record", "category": "postcondition not satisfied"}]
+    },
+    "w24_c19_count_absence": {
+      "defect": "Count an absent kind as present.",
+      "mutate": [{"file": "verification/verus/w24_c19_steps/laws.rs", "find": "replay::counted(total, false)", "replace": "replay::counted(total, true)"}],
+      "expect": [{"file": "verification/verus/w24_c19_steps/laws.rs", "function": "absent_kinds_and_full_counters_never_advance", "category": "postcondition not satisfied"}]
+    },
+    "w24_c19_one_sided_sample": {
+      "defect": "Accept either timestamp as an exact observation.",
+      "mutate": [{"file": "verification/verus/w24_c19_steps/laws.rs", "find": "is Some && sample::right(at, instant)", "replace": "is Some || sample::right(at, instant)"}],
+      "expect": [{"file": "verification/verus/w24_c19_steps/laws.rs", "function": "only_an_observation_has_both_timestamps", "category": "postcondition not satisfied"}]
+    },
+    "w24_c19_include_start": {
+      "defect": "Allow a zero-length left interpolation interval.",
+      "mutate": [{"file": "verification/verus/w24_c19_steps/laws.rs", "find": "requires start < at < end", "replace": "requires start <= at < end"}],
+      "expect": [{"file": "verification/verus/w24_c19_steps/laws.rs", "function": "interpolation_partitions_the_interval", "category": "postcondition not satisfied"}]
+    },
+    "w24_c19_forget_visit": {
+      "defect": "Check for a repeated visit before recording the first visit.",
+      "mutate": [{"file": "verification/verus/w24_c19_steps/laws.rs", "find": "seals::known(Some(seals::joined(mark, reason)), reason)", "replace": "seals::known(mark, reason)"}],
+      "expect": [{"file": "verification/verus/w24_c19_steps/laws.rs", "function": "a_second_visit_stops", "category": "postcondition not satisfied"}]
+    },
+    "w24_c19_repeat_wait": {
+      "defect": "Treat two waits as evidence of both wait and loss.",
+      "mutate": [{"file": "verification/verus/w24_c19_steps/laws.rs", "find": "seals::Reason::Wait)), seals::Reason::Loss) == seals::Mark::Both", "replace": "seals::Reason::Wait)), seals::Reason::Wait) == seals::Mark::Both"}],
+      "expect": [{"file": "verification/verus/w24_c19_steps/laws.rs", "function": "loss_and_wait_commute", "category": "postcondition not satisfied"}]
+    },
+    "w24_c19_ignore_shape": {
+      "defect": "Substitute the selected place for the scalar shape check.",
+      "mutate": [{"file": "verification/verus/w24_c19_steps/laws.rs", "find": "image::bound(shape, clear)", "replace": "image::bound(place, clear)"}],
+      "expect": [{"file": "verification/verus/w24_c19_steps/laws.rs", "function": "binding_a_selected_scalar_requires_its_place_and_bits", "category": "postcondition not satisfied"}]
+    },
+    "w24_c19_double_high": {
+      "defect": "Charge the high endpoint twice in the range lower bound.",
+      "mutate": [{"file": "verification/verus/w24_c19_steps/laws.rs", "find": "scratch::capped(256 + low + high)", "replace": "scratch::capped(256 + high + high)"}],
+      "expect": [{"file": "verification/verus/w24_c19_steps/laws.rs", "function": "a_range_reserves_both_endpoints", "category": "postcondition not satisfied"}]
+    },
+    "w24_c19_drop_last_charge": {
+      "defect": "Omit the last charge when combining partial totals.",
+      "mutate": [{"file": "verification/verus/w24_c19_steps/laws.rs", "find": "scratch::capped(scratch::capped(a + b) + c)", "replace": "scratch::capped(scratch::capped(a + b))"}],
+      "expect": [{"file": "verification/verus/w24_c19_steps/laws.rs", "function": "splitting_a_saturating_charge_preserves_the_total", "category": "postcondition not satisfied"}]
+    },
     "w24_c19_unexplained_at_capacity": {
       "defect": "Fails to evict at exact capacity.",
       "mutate": [

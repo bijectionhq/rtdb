@@ -57,6 +57,51 @@
     "proof::laws::a_refusal_names_the_pgwire_address_first": "verification/verus/w28_c14_steps/laws.rs"
   },
   "controls": {
+    "w28_c14_failed_as_absent": {
+      "defect": "Report a failed catalog read as a missing definition.",
+      "mutate": [{"file": "verification/verus/w28_c14_steps/laws.rs", "find": "registry::Reply::Failed(error)) != Ok::<Option<u32>, E>(None)", "replace": "registry::Reply::Failed(error)) == Ok::<Option<u32>, E>(None)"}],
+      "expect": [{"file": "verification/verus/w28_c14_steps/laws.rs", "function": "an_unread_catalog_is_not_an_absent_definition", "category": "postcondition not satisfied"}]
+    },
+    "w28_c14_skip_only_partition": {
+      "defect": "Claim a hit without searching the only partition.",
+      "mutate": [{"file": "verification/verus/w28_c14_steps/laws.rs", "find": "search::answers(lookup, 1, Some(n))", "replace": "search::answers(lookup, 0, Some(n))"}],
+      "expect": [{"file": "verification/verus/w28_c14_steps/laws.rs", "function": "the_only_partition_answers_like_the_first_of_many", "category": "postcondition not satisfied"}]
+    },
+    "w28_c14_empty_as_singleton": {
+      "defect": "Plan a singleton lookup on an empty registry.",
+      "mutate": [{"file": "verification/verus/w28_c14_steps/laws.rs", "find": "registry::plan(0) == registry::Search::Empty", "replace": "registry::plan(0) == registry::Search::Only"}],
+      "expect": [{"file": "verification/verus/w28_c14_steps/laws.rs", "function": "no_partition_names_no_definition", "category": "postcondition not satisfied"}]
+    },
+    "w28_c14_admit_future_floor": {
+      "defect": "Allow the held floor to equal the newborn generation.",
+      "mutate": [{"file": "verification/verus/w28_c14_steps/laws.rs", "find": "requires held <= expected, expected < u64::MAX", "replace": "requires held <= expected + 1, expected < u64::MAX"}],
+      "expect": [{"file": "verification/verus/w28_c14_steps/laws.rs", "function": "a_new_generation_never_starts_past_itself", "category": "postcondition not satisfied"}]
+    },
+    "w28_c14_exhaustion_as_miss": {
+      "defect": "Conflate exhausted attempts with a successful miss.",
+      "mutate": [{"file": "verification/verus/w28_c14_steps/laws.rs", "find": "admission::Ending::Exhausted) != admission::told", "replace": "admission::Ending::Exhausted) == admission::told"}],
+      "expect": [{"file": "verification/verus/w28_c14_steps/laws.rs", "function": "spent_attempts_never_read_as_an_absent_record", "category": "postcondition not satisfied"}]
+    },
+    "w28_c14_drop_singleton_posting": {
+      "defect": "Discard a preexisting singleton after adding and removing one posting.",
+      "mutate": [{"file": "verification/verus/w28_c14_steps/laws.rs", "find": "if count == 0 { None } else { Some(count) }", "replace": "if count <= 1 { None } else { Some(count) }"}],
+      "expect": [{"file": "verification/verus/w28_c14_steps/laws.rs", "function": "removing_a_posting_undoes_adding_it", "category": "postcondition not satisfied"}]
+    },
+    "w28_c14_past_full_width": {
+      "defect": "Expect another radix digit after all 32 bits are covered.",
+      "mutate": [{"file": "verification/verus/w28_c14_steps/laws.rs", "find": "requires level < 8", "replace": "requires level <= 8"}],
+      "expect": [{"file": "verification/verus/w28_c14_steps/laws.rs", "function": "each_level_widens_by_one_digit_up_to_every_place", "category": "postcondition not satisfied"}]
+    },
+    "w28_c14_require_both_listeners": {
+      "defect": "Require both protocols for a loopback listener.",
+      "mutate": [{"file": "verification/verus/w28_c14_steps/laws.rs", "find": "pgwire is Some || grpc is Some", "replace": "pgwire is Some && grpc is Some"}],
+      "expect": [{"file": "verification/verus/w28_c14_steps/laws.rs", "function": "a_bound_listener_names_only_loopback", "category": "postcondition not satisfied"}]
+    },
+    "w28_c14_reverse_listener_priority": {
+      "defect": "Give a foreign gRPC address priority over a foreign pgwire address.",
+      "mutate": [{"file": "verification/verus/w28_c14_steps/laws.rs", "find": "listener::judged(Some((address, false)), grpc)", "replace": "listener::judged(grpc, Some((address, false)))"}],
+      "expect": [{"file": "verification/verus/w28_c14_steps/laws.rs", "function": "a_refusal_names_the_pgwire_address_first", "category": "postcondition not satisfied"}]
+    },
     "history_merge_forgets_receipt": {
       "defect": "Forgets the receipt before the next posting is read.",
       "mutate": [

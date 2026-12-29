@@ -72,6 +72,51 @@
     "proof::movement_step::preparation_result": "rust/crates/cell/src/lifecycle/acts/movement_step.rs"
   },
   "controls": {
+    "w25_c17_opaque_disclosure": {
+      "defect": "Expose the observation even when the report is opaque.",
+      "mutate": [{"file": "verification/verus/w25_c17_steps/laws.rs", "find": "profile_step::Report::Opaque(cap)) == None", "replace": "profile_step::Report::Opaque(cap)) == Some(text)"}],
+      "expect": [{"file": "verification/verus/w25_c17_steps/laws.rs", "function": "providing_a_port_removes_the_observation", "category": "postcondition not satisfied"}]
+    },
+    "w25_c17_reverse_incoming": {
+      "defect": "Reverse the incoming route relative to the outgoing guard.",
+      "mutate": [{"file": "verification/verus/w25_c17_steps/laws.rs", "find": "movement_step::incoming(destination, source)", "replace": "movement_step::incoming(source, destination)"}],
+      "expect": [{"file": "verification/verus/w25_c17_steps/laws.rs", "function": "both_guards_use_the_same_route", "category": "postcondition not satisfied"}]
+    },
+    "w25_c17_collapse_versions": {
+      "defect": "Advance only once across two adoptions.",
+      "mutate": [{"file": "verification/verus/w25_c17_steps/laws.rs", "find": "last as int == source + 2", "replace": "last as int == source + 1"}],
+      "expect": [{"file": "verification/verus/w25_c17_steps/laws.rs", "function": "two_adoptions_advance_twice", "category": "postcondition not satisfied"}]
+    },
+    "w25_c17_anonymous_repath": {
+      "defect": "Drop the user before replacing the public path.",
+      "mutate": [{"file": "verification/verus/w25_c17_steps/laws.rs", "find": "env_step::lookup(user, seq![schema])", "replace": "env_step::lookup(None, seq![schema])"}],
+      "expect": [{"file": "verification/verus/w25_c17_steps/laws.rs", "function": "replacing_a_public_path_keeps_the_asker", "category": "postcondition not satisfied"}]
+    },
+    "w25_c17_obsolete_owner_current": {
+      "defect": "Give an obsolete owner credit for current history.",
+      "mutate": [{"file": "verification/verus/w25_c17_steps/laws.rs", "find": "Some(format), format, false, ordinal, ordinal", "replace": "Some(format), format, true, ordinal, ordinal"}],
+      "expect": [{"file": "verification/verus/w25_c17_steps/laws.rs", "function": "obsolete_owners_need_new_history", "category": "postcondition not satisfied"}]
+    },
+    "w25_c17_strict_scratch": {
+      "defect": "Require scratch growth even for equal input sizes.",
+      "mutate": [{"file": "verification/verus/w25_c17_steps/laws.rs", "find": "scratch(data, before) <= derived_lane_step::scratch", "replace": "scratch(data, before) < derived_lane_step::scratch"}],
+      "expect": [{"file": "verification/verus/w25_c17_steps/laws.rs", "function": "more_input_never_reduces_scratch", "category": "postcondition not satisfied"}]
+    },
+    "w25_c17_pad_exact_width": {
+      "defect": "Add a padding byte to an exact fit.",
+      "mutate": [{"file": "verification/verus/w25_c17_steps/laws.rs", "find": "literal_step::bytes_for(bits)) == Some(0)", "replace": "literal_step::bytes_for(bits)) == Some(1)"}],
+      "expect": [{"file": "verification/verus/w25_c17_steps/laws.rs", "function": "exact_width_has_no_padding", "category": "postcondition not satisfied"}]
+    },
+    "w25_c17_subtract_padding": {
+      "defect": "Subtract padding from the used bytes when reconstructing the width.",
+      "mutate": [{"file": "verification/verus/w25_c17_steps/laws.rs", "find": "ensures used + extra == literal_step::bytes_for(bits)", "replace": "ensures used - extra == literal_step::bytes_for(bits)"}],
+      "expect": [{"file": "verification/verus/w25_c17_steps/laws.rs", "function": "padding_fills_the_width", "category": "postcondition not satisfied"}]
+    },
+    "w25_c17_forget_separator": {
+      "defect": "Forget the previous separator at the start of the field.",
+      "mutate": [{"file": "verification/verus/w25_c17_steps/laws.rs", "find": "!literal_step::separator(true, start, offset)", "replace": "!literal_step::separator(false, start, offset)"}],
+      "expect": [{"file": "verification/verus/w25_c17_steps/laws.rs", "function": "a_separator_cannot_repeat", "category": "postcondition not satisfied"}]
+    },
     "w25_c17_profile_unversioned": {
       "defect": "Reports missing versions under a different capability.",
       "mutate": [
