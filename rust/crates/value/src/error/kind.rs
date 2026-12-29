@@ -13,9 +13,9 @@ use vstd::prelude::*;
 /// The top level of `Kind`: a view derived by `Kind::category()`, never stored in an `Anomaly` and never an input to
 /// building one.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum AnomalyCategory {
@@ -47,9 +47,9 @@ impl AnomalyCategory {
 
 /// Closed enum of resource and structural limits (Amendment 9: no limit meaning carried in free strings).
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum LimitKind {
@@ -71,9 +71,9 @@ pub enum LimitKind {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum IncorrectKind {
@@ -85,9 +85,9 @@ pub enum IncorrectKind {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum UnsupportedKind {
@@ -97,9 +97,9 @@ pub enum UnsupportedKind {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum NotFoundKind {
@@ -114,9 +114,9 @@ pub enum NotFoundKind {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ForbiddenKind {
@@ -126,9 +126,9 @@ pub enum ForbiddenKind {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum PublicationMoveCause {
@@ -138,8 +138,9 @@ pub enum PublicationMoveCause {
     Lease,
 }
 
-#[derive(Clone)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ConflictKind {
@@ -174,9 +175,9 @@ pub enum ConflictKind {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum BusyKind {
@@ -186,9 +187,9 @@ pub enum BusyKind {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum UnavailableKind {
@@ -205,9 +206,9 @@ pub enum UnavailableKind {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum InterruptedKind {
@@ -221,9 +222,9 @@ pub enum InterruptedKind {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum FaultKind {
@@ -234,8 +235,9 @@ pub enum FaultKind {
 }
 
 /// A route refusal carries only Foundation routing values.
-#[derive(Clone)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum RouteRefusal {
@@ -254,9 +256,9 @@ pub enum RouteRefusal {
 /// The dimension of the one overload class (Logkeeper endgame SPEC §11.1): which admission limit refused.
 /// Each admitting owner raises its own dimension; the dimension, not the code text, names it to every reader.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Overload {
@@ -277,8 +279,9 @@ pub enum Overload {
 
 /// Closed hierarchical Foundation anomaly kind.
 /// Category, retry action, and default outcome effect are total derived functions of `Kind`.
-#[derive(Clone)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Kind {

@@ -13,9 +13,8 @@ use super::kind::{
 
 /// A payload-free protocol code. Its fields are private so there is no unchecked constructor.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub struct Detail(u8);
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures PROTOCOL_VIOLATION == Detail::of_wire(2)))]

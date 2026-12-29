@@ -10,8 +10,7 @@ use vstd::prelude::*;
 
 /// Why the storage decided against a request.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StorageRefusal {
     /// The state that stands differs from the one that the request needs.
     GuardConflict,
@@ -37,8 +36,7 @@ pub enum StorageRefusal {
 
 /// How long the cause of a failure lasts.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Failure {
     /// The cause can pass without a change to the request.
     Transient,
@@ -48,8 +46,7 @@ pub enum Failure {
 
 /// What became of one request.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OutcomeClass {
     Done,
     /// Nothing was applied, and the storage decided so.

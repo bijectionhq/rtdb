@@ -6,8 +6,7 @@ use vstd::prelude::*;
 use ErrorClass as Class;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, Eq, PartialEq)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i32)]
 pub enum ErrorClass {
     Conflict = 1,
