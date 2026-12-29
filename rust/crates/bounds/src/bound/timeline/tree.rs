@@ -148,6 +148,7 @@ pub open spec fn fits(place: Place, shape: Shape) -> bool {
 
 /// What the spans of `children` add up to, one after another: the points, the change and the peak. `None` where a sum passes
 /// its type.
+#[verifier::opaque]
 pub open spec fn total(children: Seq<Child>) -> Option<(int, int, int)>
     decreases children.len(),
 {
@@ -268,6 +269,7 @@ proof fn total_ends(children: Seq<Child>, n: int)
     } else {
         assert(children.drop_last().take(n) =~= children.take(n));
         total_ends(children.drop_last(), n);
+        reveal(total);
     }
 }
 
@@ -275,8 +277,7 @@ proof fn runs_of_one(disk: Disk, depth: int, child: Child)
     requires 0 <= depth < child.place.depth <= DEPTHS,
     ensures runs(disk, depth, seq![child]) == run_of(disk, child.place),
 {
-    assert(seq![child].drop_last() =~= Seq::<Child>::empty());
-    assert(runs(disk, depth, seq![child].drop_last()) =~= Seq::<Point>::empty());
+    reveal_with_fuel(runs, 2);
     assert(runs(disk, depth, seq![child]) =~= run_of(disk, child.place));
 }
 
@@ -800,6 +801,8 @@ fn leaf_span(points: &[Point]) -> Option<Span> {
         && total(children@) == Some((span.points as int, span.net as int, span.high as int)),
 ))]
 fn inner_span(children: &[Child]) -> Option<Span> {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(total); }
     if children.is_empty() { return None; }
     let mut span = children[0].span;
     let mut at: usize = 1;
@@ -823,6 +826,7 @@ fn inner_span(children: &[Child]) -> Option<Span> {
         let next = children[at].span;
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(total);
             assert(children@.take(at + 1).drop_last() =~= children@.take(at as int));
             assert(children@.take(at + 1).last() == children@[at as int]);
         }
