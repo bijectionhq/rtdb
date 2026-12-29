@@ -28,7 +28,7 @@ use receipt_step::{Publication, Published, Stays, beside_debts, giving_up, owed,
 
 type Receipt = receipt_step::Receipt<ArchivedPurge>;
 /// Each database that owed a root after the receipt was given up, with the time of its first such root.
-type Late = std::collections::BTreeMap<DatabaseId, Timestamp>;
+type Late = std::collections::BTreeMap<Uuid, Timestamp>;
 type Standing = receipt_step::Standing<ArchivedPurge, Late>;
 
 const PURGE_ARCHIVE: Code = public::CORRUPT_OBJECT.named("rtdb.erasure/purge-archive");
@@ -224,7 +224,7 @@ impl<'a> PurgeArchive<'a> {
         let key = self.key(issuer, position)?;
         match self.registers.family::<Standing>(FAMILY).exchange(&key, Attempts::Unbounded, |held: Option<&Standing>| {
             let mut late = held.and_then(|held| held.late.clone()).unwrap_or_default();
-            late.entry(DatabaseId::from_uuid(database)).or_insert(at);
+            late.entry(database).or_insert(at);
             owing(held, late)
         }).await? {
             Exchanged::Written(_) | Exchanged::Kept(_) => Ok(()),
@@ -240,7 +240,8 @@ impl<'a> PurgeArchive<'a> {
     /// is settled, so the caller asks the progress whether it is.
     pub async fn owed_late(&self, issuer: Uuid, position: u64) -> Result<std::collections::BTreeMap<DatabaseId, Timestamp>> {
         let held = self.registers.family::<Standing>(FAMILY).read(&self.key(issuer, position)?).await?;
-        Ok(held.and_then(|record| record.value.late).unwrap_or_default())
+        Ok(held.and_then(|record| record.value.late).unwrap_or_default().into_iter()
+            .map(|(database, at)| (DatabaseId::from_uuid(database), at)).collect())
     }
 
     /// Gives up the receipt of an erase that can not be proved, before anybody is told so. `judged` is the count of

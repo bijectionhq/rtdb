@@ -430,6 +430,11 @@ impl Keyrings {
         empty.puncture_unnamed()?;
         match self.seal(lineage, name, &empty).await {
             Ok(sealed) => Ok(Some(sealed)),
+            Err(Error::NotFound(_)) => match self.lineages.create(lineage).await {
+                Ok(()) => Ok(Some(self.seal(lineage, name, &empty).await?)),
+                Err(error) if self.family_gone(lineage, &error).await? => Ok(None),
+                Err(error) => Err(error),
+            },
             Err(error) => if self.family_gone(lineage, &error).await? { Ok(None) } else { Err(error) },
         }
     }

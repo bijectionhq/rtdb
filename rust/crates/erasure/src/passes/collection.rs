@@ -3038,7 +3038,7 @@ impl Reclamation<'_> {
         let keys = self.storage.units().keys();
         let RingWork { scopes, objects } = work;
         let scopes: Vec<_> = scopes.into_iter().collect();
-        let recorded = !objects.is_empty();
+        let recorded = objects.values().any(|puncture| matches!(puncture, Puncture::Recorded(_)));
         self.puncture_ring(leases, ring, &scopes, objects, &mut result.unopened).await?;
         late.retain(|object| !result.unopened.contains(&(ring, object.clone())));
         // Sample after our own punctures. A concurrent adoption must either

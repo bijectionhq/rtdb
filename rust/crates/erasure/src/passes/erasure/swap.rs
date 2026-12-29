@@ -1466,6 +1466,7 @@ fn rand_landing(entropy: &dyn bijection_effects::Entropy) -> Result<[u8; 16]> {
     Ok(landing)
 }
 
+#[cfg(test)]
 #[tokio::test]
 async fn partial_swap_protects_the_entire_metadata_replacement_or_refuses_cleanup() {
     use rtdb_storage_encoding::object::PhysicalObjectName;
@@ -1585,6 +1586,7 @@ fn successor_races_can_only_rebuild_without_prior_doubt() {
     assert!(!can_rebuild(&moved.with_prior_use_unknown(), 0));
 }
 
+#[cfg(test)]
 #[tokio::test]
 async fn discard_refuses_a_ring_that_also_covers_another_unit() {
     let store = rtdb_unit_store::memory::writer();
@@ -1685,6 +1687,7 @@ fn a_merged_successor_publishes_without_its_cross_ring_puncture() {
     assert!(swaps[1].1.dependencies.is_empty());
 }
 
+#[cfg(test)]
 #[tokio::test]
 async fn skewed_rings_rebuild_above_the_highest_floor_and_recheck_a_raced_close() {
     let units = rtdb_unit_store::memory::writer();
@@ -1760,6 +1763,7 @@ fn exhausted_swap_returns_the_object_that_witnessed_the_maximum() {
 }
 
 /// Unrun. An attempt that began before the ledger retired its erase sends nothing, and one for the next erase goes on.
+#[cfg(test)]
 #[tokio::test]
 async fn an_attempt_for_a_retired_erase_is_refused_after_its_intent() {
     let store = Arc::new(rtdb_unit_store::memory::units());
@@ -1776,6 +1780,7 @@ async fn an_attempt_for_a_retired_erase_is_refused_after_its_intent() {
     intent(5).announce(&store, send_until, rings).await.unwrap();
 }
 
+#[cfg(test)]
 #[tokio::test]
 async fn an_attempt_announces_its_swaps_until_the_disposal_ends_the_erases_of_the_issuer() {
     use rtdb_unit_store::ending::EndMark;
