@@ -84544,6 +84544,188 @@
           "replace": "!self.on_page(names, false) && !named.on_page(names, true)",
           "defect": "Join pages when only one passes its placement check."
         },
+        "history_restore_frame_time": {
+          "function": "rtdb_history::basis::marker_bytes::append",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
+          "find": "word::encode(time as u64)",
+          "replace": "word::encode(mark.at)",
+          "defect": "Writes the marker position in place of the cap time."
+        },
+        "history_restore_frame_tail": {
+          "function": "rtdb_history::basis::marker_bytes::split",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
+          "find": "return Some((mark, tail));",
+          "replace": "return Some((mark, rest));",
+          "defect": "Leaves the second endpoint unread after a compact marker."
+        },
+        "history_restore_absent_predecessor": {
+          "function": "rtdb_history::basis::marker_bytes::nonzero_predecessor_marker",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
+          "find": "None => true,",
+          "replace": "None => false,",
+          "defect": "Rejects a history with no predecessor marker."
+        },
+        "history_restore_missing_time": {
+          "function": "rtdb_history::basis::restored_at::cap_time",
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "find": "None if cap == i64::MIN => None,",
+          "replace": "None if cap == i64::MIN => Some(cap),",
+          "defect": "Reports the absent time sentinel as a signed cap time."
+        },
+        "history_restore_destination": {
+          "function": "rtdb_history::basis::restored_at::restored",
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "find": "RestoreMark { position, cap, at }",
+          "replace": "RestoreMark { position: at, cap, at }",
+          "defect": "Restores to the marker itself instead of the surviving batch."
+        },
+        "history_restore_unresolved_cap": {
+          "function": "rtdb_history::basis::reverse::retain",
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "if add { caps.push(cap); }",
+          "replace": "if add { caps.push(marker); }",
+          "defect": "Retains the marker as an unresolved cap even though every retained cap must precede it."
+        },
+        "history_restore_marker_slot": {
+          "function": "rtdb_history::basis::reverse::RestoreBoundary::marker",
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "{ self.marker }",
+          "replace": "{ self.slot }",
+          "defect": "Returns the record slot as the restore marker."
+        },
+        "history_restore_repeated_slot": {
+          "function": "rtdb_history::basis::reverse::RestoreBoundary::step",
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "slot >= b.slot",
+          "replace": "slot > b.slot",
+          "defect": "Accepts consecutive restore records in the same slot."
+        },
+        "history_restore_cap_instant": {
+          "function": "rtdb_history::basis::time_span::surviving_span",
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "find": "Some(cap) => asked.0 > cap.0",
+          "replace": "Some(cap) => asked.0 >= cap.0",
+          "defect": "Counts the surviving cap instant as undone by a later restore."
+        },
+        "history_restore_undone_floor": {
+          "function": "rtdb_history::basis::time_span::first_surviving",
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "find": "Version(at)",
+          "replace": "asked",
+          "defect": "Returns the requested version even when a restore undid it."
+        },
+        "history_image_extra_byte": {
+          "function": "rtdb_history::lineage::birth::Birth::canonical_bytes",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "record.encode()",
+          "replace": "let mut bytes = record.encode(); bytes.push(0); bytes",
+          "defect": "Appends a trailing byte to the canonical birth image."
+        },
+        "history_image_reject_fork": {
+          "function": "rtdb_history::lineage::birth::Birth::from_canonical_bytes",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "let birth = record.birth();",
+          "replace": "if let BirthRecord::Forked(_) = record { return Err(super::unfit_import()); }\n        let birth = record.birth();",
+          "defect": "Rejects canonical fork images even when the fork is admissible."
+        },
+        "history_image_import_source": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::imported",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "root, child.0, lost.0, point.cut.basis.database_id(),",
+          "replace": "root, child.0, lost.0, lost.0,",
+          "defect": "Validates the lost database against itself and admits a cut from another database."
+        },
+        "history_image_created_tag": {
+          "function": "rtdb_history::lineage::birth_image::BirthRecord::encode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "put_bytes(&mut out, 10, created.encode().as_slice())",
+          "replace": "put_bytes(&mut out, 18, created.encode().as_slice())",
+          "defect": "Frames a created birth under the fork tag."
+        },
+        "history_image_fork_reader": {
+          "function": "rtdb_history::lineage::birth_image::BirthRecord::decode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "let (fork, rest) = take_bytes(bytes, 18)?;",
+          "replace": "let (fork, rest) = take_bytes(bytes, 10)?;",
+          "defect": "Looks for a creation tag when decoding a fork."
+        },
+        "history_image_branch_database": {
+          "function": "rtdb_history::lineage::birth_image::BranchRecord::encode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "let mut out = Vec::with_capacity(29);\n        put_bytes(&mut out, 10, &self.database);",
+          "replace": "let mut out = Vec::with_capacity(29);\n        put_bytes(&mut out, 18, &self.database);",
+          "defect": "Writes the branch database under the second field tag."
+        },
+        "history_image_branch_version": {
+          "function": "rtdb_history::lineage::birth_image::BranchRecord::decode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "let (version, rest) = take_number(rest, 16)?;\n        end(rest)?;",
+          "replace": "let (version, rest) = take_number(rest, 24)?;\n        end(rest)?;",
+          "defect": "Reads the branch version from field three instead of field two."
+        },
+        "history_image_epoch_tag": {
+          "function": "rtdb_history::lineage::birth_image::CreatedRecord::encode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "put_number(&mut out, 16, self.writer_epoch);",
+          "replace": "put_number(&mut out, 24, self.writer_epoch);",
+          "defect": "Moves the initial writer epoch to the third field."
+        },
+        "history_image_epoch_value": {
+          "function": "rtdb_history::lineage::birth_image::CreatedRecord::decode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "let out = Self { database, writer_epoch, statement, audience };",
+          "replace": "let out = Self { database, writer_epoch: 0, statement, audience };",
+          "defect": "Resets a decoded writer epoch to zero."
+        },
+        "history_image_child_tag": {
+          "function": "rtdb_history::lineage::birth_image::ForkedRecord::encode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "put_bytes(&mut out, 10, &self.child);",
+          "replace": "put_bytes(&mut out, 18, &self.child);",
+          "defect": "Frames the child identifier as a branch origin."
+        },
+        "history_image_child_value": {
+          "function": "rtdb_history::lineage::birth_image::ForkedRecord::decode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "let out = Self { child, origin, statement, audience };",
+          "replace": "let out = Self { child: [0u8; 16], origin, statement, audience };",
+          "defect": "Discards the decoded child identifier."
+        },
+        "history_image_fork_audience": {
+          "function": "rtdb_history::lineage::birth_image::ForkedRecord::fork",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "AudienceDigest::new(self.audience)",
+          "replace": "AudienceDigest::new(self.statement)",
+          "defect": "Uses the signed statement as the fork audience."
+        },
+        "history_image_loss_tag": {
+          "function": "rtdb_history::lineage::birth_image::LossRecord::encode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "put_bytes(&mut out, 10, &self.lost);",
+          "replace": "put_bytes(&mut out, 26, &self.lost);",
+          "defect": "Encodes the lost database under the fork point tag."
+        },
+        "history_image_loss_start": {
+          "function": "rtdb_history::lineage::birth_image::LossRecord::decode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "let out = Self { lost, at, imported_root };",
+          "replace": "let out = Self { lost, at: None, imported_root };",
+          "defect": "Erases the surviving cut from a decoded loss record."
+        },
+        "history_image_point_time": {
+          "function": "rtdb_history::lineage::birth_image::PointRecord::encode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "put_signed(&mut out, 24, self.time);",
+          "replace": "put_signed(&mut out, 24, 0);",
+          "defect": "Writes zero for every fork point timestamp."
+        },
+        "history_image_point_time_reader": {
+          "function": "rtdb_history::lineage::birth_image::PointRecord::decode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "take_signed(rest, 24)?",
+          "replace": "take_signed(rest, 16)?",
+          "defect": "Expects the timestamp to repeat the version tag."
+        },
         "history_point_version": {
           "function": "rtdb_history::lineage::birth_image::PointRecord::of",
           "file": "rust/crates/history/src/identity/birth_image.rs",
