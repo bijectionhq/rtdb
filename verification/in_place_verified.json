@@ -7234,6 +7234,40 @@
         }
       }
     },
+    "rust/crates/grpc-transport": {
+      "source": "28a24f0145720a4d6dbc959d0f3d7c693ddccb0f8eda06f861c3e9ad935f07ba",
+      "functions": {
+        "rust/crates/grpc-transport/src/client/stream_step.rs": {
+          "10": "rtdb_grpc_transport::client::stream_step::initial_stream",
+          "18": "rtdb_grpc_transport::client::stream_step::take_stream"
+        },
+        "rust/crates/grpc-transport/src/request_body_step.rs": {
+          "32": "rtdb_grpc_transport::request_body::request_body_step::small_budget",
+          "42": "rtdb_grpc_transport::request_body::request_body_step::large_budget",
+          "51": "rtdb_grpc_transport::request_body::request_body_step::large_message",
+          "71": "rtdb_grpc_transport::request_body::request_body_step::charge_for",
+          "88": "rtdb_grpc_transport::request_body::request_body_step::frame_take",
+          "97": "rtdb_grpc_transport::request_body::request_body_step::prefix_ready",
+          "105": "rtdb_grpc_transport::request_body::request_body_step::body_left",
+          "128": "rtdb_grpc_transport::request_body::request_body_step::fragment",
+          "141": "rtdb_grpc_transport::request_body::request_body_step::with_frame",
+          "148": "rtdb_grpc_transport::request_body::request_body_step::message_complete",
+          "157": "rtdb_grpc_transport::request_body::request_body_step::after_fragment",
+          "209": "rtdb_grpc_transport::request_body::request_body_step::payload_length",
+          "220": "rtdb_grpc_transport::request_body::request_body_step::fill_prefix",
+          "245": "rtdb_grpc_transport::request_body::request_body_step::Framing::empty",
+          "259": "rtdb_grpc_transport::request_body::request_body_step::Framing::advance",
+          "299": "rtdb_grpc_transport::request_body::request_body_step::needs_timer",
+          "308": "rtdb_grpc_transport::request_body::request_body_step::first_bytes",
+          "322": "rtdb_grpc_transport::request_body::request_body_step::reset_timer"
+        },
+        "rust/crates/grpc-transport/src/router/path_step.rs": {
+          "26": "rtdb_grpc_transport::router::path_step::service_end",
+          "51": "rtdb_grpc_transport::router::path_step::fresh_registration",
+          "60": "rtdb_grpc_transport::router::path_step::service_bounds"
+        }
+      }
+    },
     "rust/crates/guidance": {
       "source": "1e78b769bce84f9f77b7756ada94ab228be181e4d98323467c101073116dfa76",
       "functions": {
