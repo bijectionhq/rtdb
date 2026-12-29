@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/placer.rs"
+        "rust/crates/tx-derive/src/typed/placer.rs"
       ],
       "require": {
         "the one placer locates a logical place by the placement class of its table, as the lineage places a SQL locality value (SHARD-v2 typed partition_by)": "pub\\s+fn\\s+place_in\\(keys:\\s+&LineageKeys,\\s+class:\\s+&PlacementClass,\\s+name:\\s+&\\[u8\\]\\)\\s+->\\s+Place\\s+\\{\\s+keys\\.place_of\\(class,\\s+&EntityId::Binary\\(name\\.to_vec\\(\\)\\)\\)\\s+\\}",
@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/placer.rs"
+        "rust/crates/tx-derive/src/typed/placer.rs"
       ],
       "require": {
         "the declared placer locates a typed table's names as bytes and every other table's as SQL place keys (SHARD-v2 one SQL place key)": "if\\s+rtdb_schema::model::typed_table\\(&table\\.schema,\\s+&table\\.table\\)\\s+\\{"

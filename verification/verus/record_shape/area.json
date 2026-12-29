@@ -3,15 +3,15 @@
   "caller_sources": [
     "rust/crates/tx/src/transact/checked.rs",
     "rust/crates/tx/src/transact/dated_work.rs",
-    "rust/crates/tx/src/erased_units.rs"
+    "rust/crates/tx-derive/src/erased_units.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::posting::no_units": "rust/crates/tx/src/erased_units/posting.rs",
-    "proof::posting::put_units": "rust/crates/tx/src/erased_units/posting.rs",
-    "proof::posting::delete_units": "rust/crates/tx/src/erased_units/posting.rs",
+    "proof::posting::no_units": "rust/crates/tx-derive/src/erased_units/posting.rs",
+    "proof::posting::put_units": "rust/crates/tx-derive/src/erased_units/posting.rs",
+    "proof::posting::delete_units": "rust/crates/tx-derive/src/erased_units/posting.rs",
     "proof::record_shape::fresh_mint": "rust/crates/tx/src/transact/record_shape.rs",
     "proof::record_shape::mint_header": "rust/crates/tx/src/transact/record_shape.rs",
     "proof::record_shape::mint_member": "rust/crates/tx/src/transact/record_shape.rs",
@@ -28,14 +28,14 @@
       "defect": "A malformed attachment grants an untyped write.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "file": "rust/crates/tx-derive/src/erased_units/posting.rs",
           "find": "matches!(count, Some(0))",
           "replace": "matches!(count, None | Some(0))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "file": "rust/crates/tx-derive/src/erased_units/posting.rs",
           "function": "no_units",
           "category": "postcondition not satisfied"
         }
@@ -45,14 +45,14 @@
       "defect": "An unreadable receipt attachment can reach the log.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "file": "rust/crates/tx-derive/src/erased_units/posting.rs",
           "find": "if receipt || posts { count.is_some() }",
           "replace": "if receipt || posts { receipt || count.is_some() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "file": "rust/crates/tx-derive/src/erased_units/posting.rs",
           "function": "put_units",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "A delete with one unit escapes posting.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "file": "rust/crates/tx-derive/src/erased_units/posting.rs",
           "find": "count == 0 || posts",
           "replace": "count <= 1 || posts"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "file": "rust/crates/tx-derive/src/erased_units/posting.rs",
           "function": "delete_units",
           "category": "postcondition not satisfied"
         }

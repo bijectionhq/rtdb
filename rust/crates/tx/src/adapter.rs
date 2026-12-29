@@ -1,9 +1,6 @@
 //! Durable adapter frame encoding.
 
-use rtdb_submit::submit::{Refusal, SUBMIT_ENVELOPE};
-use rtdb_value::timestamp::Timestamp;
-
-use crate::system_time::TimeRefusal;
+use rtdb_submit::submit::SUBMIT_ENVELOPE;
 
 mod fingerprint;
 mod frame;
@@ -21,18 +18,6 @@ const _: () = assert!(
     (SUBMIT_ENVELOPE.max_guards + SUBMIT_ENVELOPE.max_mutations) as usize
         == rtdb_log::MAX_APPEND_RECORDS
 );
-
-impl From<TimeRefusal> for Refusal {
-    fn from(refusal: TimeRefusal) -> Self {
-        match refusal {
-            TimeRefusal::NotAfterPredecessor { predecessor } => Self::NotAfterPredecessor {
-                predecessor: Timestamp(predecessor),
-            },
-            TimeRefusal::LeadsTooFar => Self::LeadsTooFar,
-            TimeRefusal::Exhausted => Self::ClockExhausted,
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests;

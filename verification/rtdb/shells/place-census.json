@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
+        "rust/crates/tx-derive/src/typed/derive.rs"
       ],
       "require": {
         "every retained put contributes even when its table declares no indexes (R77)": "(?s)let occupancy = occupancy::key\\(table\\.clone\\(\\)\\);.*?let derives_images = !indexes\\.is_empty\\(\\) \\|\\| track_expiry;.*?if header\\.op == EventOp::Put \\{.*?occupied\\.push\\(columnar_occupancy\\(defined, &event, Some\\(at\\)\\)\\?\\);\\s*}\\s*if !derives_images \\{ continue; \\}.*?delta\\.entry\\(occupancy\\)\\.or_default\\(\\)\\.extend\\(occupied\\);",

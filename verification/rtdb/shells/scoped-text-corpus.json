@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/typed/derive.rs"],
+      "paths": ["rust/crates/tx-derive/src/typed/derive.rs"],
       "require": {
         "the text witness observes signed slices current at the applying commit": "(?s)let current_text = matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\) && !defined\\.def\\.valid_time\\(\\);.*?if sliced && let Some\\(window\\) = window && witness_entry_slice_excluded\\(entry, current_text, window, live_at\\) \\{\\s*continue;\\s*\\}.*?fn witness_entry_slice_excluded\\(.*?!ValidSlice::split\\(&entry\\.key\\)\\.is_some_and\\(\\|\\(_, slice\\)\\| \\{\\s*derive_step::witness_slice_matches\\(current_text, entry\\.time, slice\\.from, slice\\.to, window\\.from, window\\.to\\)\\s*\\}\\) \\|\\| derive_step::witness_entry_expired\\(has_expiry, expiry, live_at\\.0\\)"
       }

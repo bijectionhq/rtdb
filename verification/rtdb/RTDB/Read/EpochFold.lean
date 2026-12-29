@@ -15,7 +15,7 @@ of a closed unit, which moves the erasure version (`a_row_change_is_told`). A ta
 a restore leaves it there. A row that expires in between is no change: it moves no version until a record sweeps it
 (`EpochSlice.Controls.expiry_is_not_covered`).
 
-`Kind`, `changeOf`, `unnamed`, `erasing`, `passesSuspension`, `stagesRow`, `ledgerPart` and `entryOf` are the rules of `tx/src/record_effect/kind.rs`, bound by the link area
+`Kind`, `changeOf`, `unnamed`, `erasing`, `passesSuspension`, `stagesRow`, `ledgerPart` and `entryOf` are the rules of `tx-derive/src/record_effect/kind.rs`, bound by the link area
 `epoch_step`. Each is a total match there, so a new effect does not compile without an answer to each, and `told` fails if
 its answers disagree. `movesCatalog`, `movesErasure` and `movesTable` are `record_effect.rs` `version_change` over a
 record's definitions and effects. The rules of `EpochSlice` say what one entry advances and `raise` how a version rises.

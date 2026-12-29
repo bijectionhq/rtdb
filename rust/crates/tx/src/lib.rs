@@ -7,27 +7,17 @@
 
 pub mod floor;
 pub(crate) mod model;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod claim_step;
 pub mod decide;
 pub mod family;
 pub mod ledger;
 pub mod transact;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_label_step;
-mod text_erase;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod text_name_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod text_place_step;
 pub mod text_room;
 pub mod request;
-pub mod record_codec;
 pub mod log_entry;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod log_entry_step;
-pub mod record_effect;
 pub mod follower;
 pub mod replay;
 pub mod reservation;
@@ -37,18 +27,15 @@ pub mod adapter;
 pub mod publication;
 pub mod unexplained;
 
-pub mod system_time;
+pub use rtdb_tx_contract::system_time;
+pub use rtdb_tx_derive::{erased_units, record_codec, record_effect};
+pub(crate) use rtdb_tx_derive::{claim_step, derive_step, text_erase, text_place_step};
 pub mod time_window;
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod derive_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod due_room;
 pub(crate) mod index_derive;
 pub(crate) mod index_settlement;
 
 pub mod anchors;
-pub mod erased_units;
 pub mod errors;
 pub mod typed;
 

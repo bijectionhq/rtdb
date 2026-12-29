@@ -52,7 +52,7 @@ pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place 
 }
 
 /// The cell of a typed storage key under an explicitly chosen placement declaration.
-pub(crate) fn cell_for_key(keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8]) -> Cell {
+pub fn cell_for_key(keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8]) -> Cell {
     let Some((name, _)) = rtdb_storage_encoding::row_key::split_key(key) else { return Cell::Home; };
     cell_in(keys, table, place_in(keys, class, &name), key)
 }
@@ -88,7 +88,7 @@ pub fn place_row(head: &HeadState, table: &rtdb_schema::model::TableName, key: &
         head.snapshot().contains_table(&table), rtdb_domain::typed_tables::is_parent_table(&table),
         || head.meta.definition(&table, head.meta.head().basis).is_some(),
     ) {
-        return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")).with_table(&table));
+        return Err(Anomaly::from_code(rtdb_schema::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")).with_table(&table));
     }
     Ok(declared_cell(head, &table, key))
 }

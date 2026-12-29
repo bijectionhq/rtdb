@@ -90,7 +90,7 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
     let mut expected = Vec::new();
     while let Some(read) = frames.next().await {
         let (at, frame) = read.unwrap();
-        let decoded = writer.db_log.codec().decode(at, &frame, rtdb_tx::record_codec::OpeningPurpose::OrderedReplay).await.unwrap().unwrap();
+        let decoded = rtdb_tx::log_entry::decode(writer.db_log.codec(), at, &frame, rtdb_tx::record_codec::OpeningPurpose::OrderedReplay).await.unwrap().unwrap();
         if at == first { assert!(!decoded.entry.witnessed.is_empty()); }
         let digest = rtdb_tx::record_codec::frame_digest(&frame).unwrap();
         assert_eq!(decoded.digest, digest);

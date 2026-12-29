@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/typed/cells/cells_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/typed/cells/cells_step.rs"]
 mod cells_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/definitions/definition_step.rs"]
 mod definition_step;

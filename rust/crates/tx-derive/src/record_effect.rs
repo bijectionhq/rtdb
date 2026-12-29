@@ -24,14 +24,14 @@ mod recorded;
 pub use recorded::Effect;
 
 use kind::LedgerPart;
-pub(crate) use kind::{EffectKind, RowChange};
+pub use kind::{EffectKind, RowChange};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effect_step;
 
 /// What staging an effect changes beside rows, with what it carries for it. [`LedgerPart`] says which part an effect may
 /// change.
-pub(crate) enum LedgerChange<'e> {
+pub enum LedgerChange<'e> {
     Keeps,
     Closes(Vec<KeyId>),
     Versions { table: &'e TableRef, iid: Iid, versions: &'e [rtdb_fold_core::erasure::EraseMark] },
@@ -49,7 +49,7 @@ pub struct KeptCount {
 }
 
 /// Whether two images of a row are one. `==` would find a row with a NaN to differ from itself, so its record would be refused.
-pub(crate) fn same_image(one: &StructFields<Value>, other: &StructFields<Value>) -> bool {
+pub fn same_image(one: &StructFields<Value>, other: &StructFields<Value>) -> bool {
     one.len() == other.len() && one.iter().all(|(name, value)| other.get(name).is_some_and(|other| match (value, other) {
         (Value::Struct(one), Value::Struct(other)) => same_image(one, other),
         _ => value == other || value.is_same(other),
@@ -70,7 +70,7 @@ fn a_row_that_holds_a_nan_is_the_same_as_itself() {
 }
 
 impl Effect {
-    pub(crate) fn row_key(&self) -> Option<(&TableRef, EntityId)> {
+    pub fn row_key(&self) -> Option<(&TableRef, EntityId)> {
         match self {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.owned_entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. }
@@ -107,7 +107,7 @@ impl Effect {
 
     /// What staging it changes beside rows. An effect that carries nothing for its part changes nothing: the units whose
     /// rows are owed are closed by the family's erase.
-    pub(crate) fn ledger_change(&self) -> LedgerChange<'_> {
+    pub fn ledger_change(&self) -> LedgerChange<'_> {
         match (self.kind().ledger_part(self.marks_a_closure()), self) {
             (LedgerPart::Closes, Self::Put { .. }) => {
                 LedgerChange::Closes(self.row_key().and_then(|(_, id)| KeyId::of_marker_id(&id)).into_iter().collect())
@@ -123,15 +123,15 @@ impl Effect {
 
     pub fn is_erase(&self) -> bool { self.kind().erases() }
 
-    pub(crate) fn row_change(&self) -> Option<RowChange> { self.kind().row_change() }
+    pub fn row_change(&self) -> Option<RowChange> { self.kind().row_change() }
 
     /// Whether this effect records a legal erase deadline, including closure of a unit with no matching row.
-    pub(crate) fn records_erasure(&self) -> bool {
+    pub fn records_erasure(&self) -> bool {
         self.is_erase() || self.marks_a_closure()
     }
 
     /// The table a row or placement class this effect writes lives in.
-    pub(crate) fn written_table(&self) -> Option<&TableRef> {
+    pub fn written_table(&self) -> Option<&TableRef> {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
@@ -139,9 +139,9 @@ impl Effect {
         }
     }
 
-    pub(crate) fn stages_row(&self) -> bool { self.kind().stages_row() }
+    pub fn stages_row(&self) -> bool { self.kind().stages_row() }
 
-    pub(crate) fn is_tally(&self) -> bool { self.kind().is_tally() }
+    pub fn is_tally(&self) -> bool { self.kind().is_tally() }
 }
 
 /// The versions a committed record advances (spec/writer.allium `TableVersions`), derived from what it actually writes: the
@@ -207,11 +207,11 @@ pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ 
 }
 
 /// The `[lo, hi)` key range covering every entity of a table; an empty `hi` is unbounded.
-pub(crate) fn whole_table(table: &TableRef) -> ReadKey {
+pub fn whole_table(table: &TableRef) -> ReadKey {
     ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }
 }
 
-pub(crate) fn event_version(event: &StoredEvent) -> Option<u64> {
+pub fn event_version(event: &StoredEvent) -> Option<u64> {
     event.position.and_then(|position| crate::claim_step::numbered(position.transaction.0))
 }
 
@@ -219,7 +219,7 @@ fn written_after(position: Option<u64>, time: Timestamp, cut: TimedCut) -> bool 
     crate::claim_step::written_after(cut.basis.position(), cut.system_time.0, position, time.0)
 }
 
-pub(crate) fn event_after(event: &StoredEvent, cut: TimedCut) -> bool {
+pub fn event_after(event: &StoredEvent, cut: TimedCut) -> bool {
     written_after(event_version(event), event.system_from, cut)
 }
 

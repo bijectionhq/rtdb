@@ -1,21 +1,21 @@
 [
   {
     "name": "ignore_alternative_writes",
-    "file": "rust/crates/tx/src/claim_step.rs",
+    "file": "rust/crates/tx-derive/src/claim_step.rs",
     "find": "digest && single && empty",
     "replace": "digest && single",
     "theorem": "link_resolution_spec"
   },
   {
     "name": "skip_a_successful_session_receipt",
-    "file": "rust/crates/tx/src/claim_step.rs",
+    "file": "rust/crates/tx-derive/src/claim_step.rs",
     "find": "validation || (resolution && missed)",
     "replace": "validation || resolution",
     "theorem": "link_vacant_spec"
   },
   {
     "name": "the_commit_instant_is_outside",
-    "file": "rust/crates/tx/src/claim_step.rs",
+    "file": "rust/crates/tx-derive/src/claim_step.rs",
     "find": "{ start < edge && edge <= end }",
     "replace": "{ start < edge && edge < end }",
     "theorem": "link_crosses",
@@ -23,14 +23,14 @@
   },
   {
     "name": "only_the_beginning_counts",
-    "file": "rust/crates/tx/src/claim_step.rs",
+    "file": "rust/crates/tx-derive/src/claim_step.rs",
     "find": "crosses(start, end, lower) || crosses(start, end, upper)",
     "replace": "crosses(start, end, lower)",
     "theorem": "link_boundary"
   },
   {
     "name": "the_cut_itself_is_later",
-    "file": "rust/crates/tx/src/claim_step.rs",
+    "file": "rust/crates/tx-derive/src/claim_step.rs",
     "find": "Some(place) => position < place,",
     "replace": "Some(place) => position <= place,",
     "theorem": "link_later",
@@ -38,21 +38,21 @@
   },
   {
     "name": "zero_falls_back_to_the_event_clock",
-    "file": "rust/crates/tx/src/claim_step.rs",
+    "file": "rust/crates/tx-derive/src/claim_step.rs",
     "find": "if transaction < 0 { None }",
     "replace": "if transaction <= 0 { None }",
     "theorem": "link_numbered_spec"
   },
   {
     "name": "an_unreflected_entry_protects_the_claim",
-    "file": "rust/crates/tx/src/claim_step.rs",
+    "file": "rust/crates/tx-derive/src/claim_step.rs",
     "find": "Some(local) => position < local,\n            None => true,",
     "replace": "Some(local) => position < local,\n            None => false,",
     "theorem": "link_taken_since"
   },
   {
     "name": "a_foreign_mask_overrides_the_reflected_entry",
-    "file": "rust/crates/tx/src/claim_step.rs",
+    "file": "rust/crates/tx-derive/src/claim_step.rs",
     "find": "position < at && !named",
     "replace": "position < at",
     "theorem": "link_taken_since"

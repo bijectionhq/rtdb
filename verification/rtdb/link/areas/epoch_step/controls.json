@@ -15,28 +15,28 @@
   },
   {
     "name": "an_owed_row_changes_no_epoch",
-    "file": "rust/crates/tx/src/record_effect/kind.rs",
+    "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "find": "        EffectKind::RowsOwed => Entry::Closes,",
     "replace": "        EffectKind::RowsOwed => Entry::Keeps,",
     "theorem": "link_entry_of"
   },
   {
     "name": "an_owed_row_closes_nothing",
-    "file": "rust/crates/tx/src/record_effect/kind.rs",
+    "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "find": "        EffectKind::RowsOwed => LedgerPart::Closes,",
     "replace": "        EffectKind::RowsOwed => LedgerPart::Keeps,",
     "theorem": "link_ledger_of"
   },
   {
     "name": "a_version_erase_is_not_an_erase",
-    "file": "rust/crates/tx/src/record_effect/kind.rs",
+    "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "find": "kind is Erase || kind is EraseIid || kind is EraseVersions || unnamed(kind)",
     "replace": "kind is Erase || kind is EraseIid || unnamed(kind)",
     "theorem": "link_erasing"
   },
   {
     "name": "a_census_recount_passes_suspension",
-    "file": "rust/crates/tx/src/record_effect/kind.rs",
+    "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "find": "erasing(kind) || kind is CountGroup || kind is FoldExpired",
     "replace": "erasing(kind) || kind is CountGroup || kind is FoldExpired || kind is CensusIndex",
     "theorem": "link_passes_a_suspension"

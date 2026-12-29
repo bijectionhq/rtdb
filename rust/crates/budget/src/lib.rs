@@ -18,6 +18,7 @@ pub mod lru;
 pub mod memory;
 pub mod paid;
 pub mod qos;
+pub mod row_bytes;
 pub mod shares;
 pub mod traffic_lane;
 pub mod workspace;

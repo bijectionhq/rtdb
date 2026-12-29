@@ -2,8 +2,8 @@
 //! include a unit an erase at or before the write's position closed is refused `Erased{unit}`
 //! ([`rtdb_value::error::ConflictKind::Erased`]), so no later write resurrects an erased unit.
 //!
-//! The rule is one pure check, [`rtdb_query::erase::check_units`], over a narrow port,
-//! [`rtdb_query::erase::ErasedUnits`], that answers whether one unit is
+//! The rule is one pure check, `rtdb_query::erase::check_units`, over a narrow port,
+//! `rtdb_query::erase::ErasedUnits`, that answers whether one unit is
 //! closed. Each writer evaluates it against the erases ordered before the decision: the bounded writer's decision
 //! against its speculative head (the [`marker_table`] rows the head holds, read as one point read per unit, which the
 //! group-commit snapshot path re-reads whenever a later staged decision writes them), the typed submit's judge against
@@ -19,7 +19,7 @@ use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
 use rtdb_storage_encoding::key_id::{KeyId, attached};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod posting;
+pub mod posting;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod marker_step;
 
@@ -27,7 +27,7 @@ mod marker_step;
 pub fn marker_table() -> TableRef { TableRef::new("xt", "erased_units") }
 
 /// Whether `table` is [`marker_table`].
-pub(crate) fn is_marker_table(table: &TableRef) -> bool {
+pub fn is_marker_table(table: &TableRef) -> bool {
     marker_step::is_marker(table.schema.as_bytes(), table.table.as_bytes())
 }
 
@@ -40,7 +40,7 @@ pub fn marker_id(unit: &[u8]) -> EntityId { EntityId::Binary(KeyId::of(unit).0.t
 pub fn row_units(units: Option<&Value>) -> Vec<Vec<u8>> { marker_step::listed_units(attached(units, <[u8]>::to_vec)) }
 
 /// Whether a `_units` cell says that its row carries no unit. A cell that is not a list of binaries does not say it.
-pub(crate) fn names_no_unit(units: Option<&Value>) -> bool {
+pub fn names_no_unit(units: Option<&Value>) -> bool {
     posting::no_units(attached(units, |_| ()).map(|listed| listed.len()))
 }
 

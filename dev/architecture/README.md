@@ -14,7 +14,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | --- | --- | --- | --- | --- |
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
 | `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-format-keys`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted` |
-| `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-flush-cut`, `rtdb-dr-export`, `rtdb-writer-retention`, `rtdb-writer-index`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`, `rtdb-restore-plan` |
+| `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-flush-cut`, `rtdb-dr-export`, `rtdb-writer-retention`, `rtdb-writer-index`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-tx-contract`, `rtdb-resolve`, `rtdb-restore-plan` |
 | `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-adapter-feeds`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `sql` | [sql.allium](../../spec/sql.allium) | `RTDB.Query` | [sql.md](sql.md) | `rtdb-sql-syntax`, `rtdb-sql`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-query-operators` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-catalog`, `rtdb-fold-persisted`, `rtdb-format` |
@@ -24,7 +24,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-records`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-served` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-keys-fs`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr` |
-| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-schema`, `rtdb-bounds`, `rtdb-series`, `rtdb-read`, `rtdb-typed-plan`, `rtdb-changes`, `rtdb-submit`, `rtdb-query`, `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-operator-client`, `rtdb-grpc-transport`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
+| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-schema`, `rtdb-bounds`, `rtdb-series`, `rtdb-read`, `rtdb-typed-plan`, `rtdb-changes`, `rtdb-submit`, `rtdb-query`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-operator-client`, `rtdb-grpc-transport`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-sql-indexes` |
@@ -503,7 +503,7 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 
 ## 7. Write path
 
-**Crates.** `rtdb-erasure`, `rtdb-file-rewrite`, `rtdb-gc`, `rtdb-maintenance`, `rtdb-restore-plan`, `rtdb-tx`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-writer`.
+**Crates.** `rtdb-erasure`, `rtdb-file-rewrite`, `rtdb-gc`, `rtdb-maintenance`, `rtdb-restore-plan`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-writer`.
 
 **Owns.** Transaction admission, replay and the decision pipeline live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
@@ -542,7 +542,9 @@ The writer takes a transaction that is already resolved.
 **Allowed dependencies.** Foundation, Storage and log, and Index, plus these Write path edges.
 
 - `rtdb-maintenance` and `rtdb-erasure` use `rtdb-file-rewrite` for their shared rewrite executor.
-- `rtdb-maintenance -> rtdb-tx` to derive the sections of a typed table as the write path derives them.
+- `rtdb-maintenance -> rtdb-tx-derive` and `rtdb-tx -> rtdb-tx-derive` share typed section derivation, stored cells and record effects.
+  Only tests in `rtdb-tx-derive` use `rtdb-query` to read derived sections.
+  Maintenance takes the system-time assignment rule from `rtdb-tx-contract`.
 - `rtdb-writer -> rtdb-tx` to admit and apply resolved records, and `rtdb-writer -> rtdb-maintenance` to run maintenance against captured state.
 - `rtdb-tx -> rtdb-query` judges a typed write with the judge that the embedded database uses, and `rtdb-writer -> rtdb-query` takes its read index scopes and the evidence of an adopted binding.
 - `rtdb-tx -> rtdb-wire` validates the shared admission evidence bytes against the original request commitment when appending or replaying an application record.
@@ -859,6 +861,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-trust` | `rtdb-effects` | Certificate expiry uses the shared clock bound. |
 | `rtdb-unit-store` | `rtdb-index` | The decoded cache stores section runs and outlines without linking projection or routing. |
 | `rtdb-deploy` | `rtdb-adapter-services` | Deployment dials Control through the operator client without linking server dispatch. |
+| `rtdb-maintenance` | `rtdb-tx` | Maintenance derives typed sections through tx-derive without linking transaction admission or the query engine. |
 | `rtdb-plan` | `rtdb-read` | Only the query engine lowers typed read requests to section page operators. |
 | `rtdb-aws-dr` | `rtdb-dr-recovery` | The AWS provider implements conditional registers below the recovery protocol. |
 | `rtdb-cell-ingress` | `rtdb-identity` | The cell dialer authenticates a pool member and supplies its relay proof with its stream. |
@@ -1068,7 +1071,7 @@ Band 2 leaves only the designated `LOGKEEPER_PORTS` for normal and dev dependenc
 No production build enables either feature, and `production_features.py` refuses one that links `logkeeper-testkit`.
 The remaining `logkeeper-testkit` ports are `rtdb-testkit`, `rtdb-sim` and `rtdb-acceptance`.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-grpc-transport`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-grpc-transport`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-xtql`.
 
 `rtdb_log::physical` is the one list of contract types that these crates may still name.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.

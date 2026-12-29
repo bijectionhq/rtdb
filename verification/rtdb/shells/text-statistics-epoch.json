@@ -90,7 +90,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
+        "rust/crates/tx-derive/src/typed/derive.rs"
       ],
       "require": {
         "replacement statistics are rebuilt under complete staged and exact-version erase masks": "(?s)pub\\(crate\\) fn republish_erased_corpora.*?meta\\.clear_text_place_epochs\\(table, &place\\);.*?erasures\\.erase_through\\(&table, iid, EraseMark.*?erasures\\.erase_version\\(table, \\*iid, \\*version, \\(cut\\.system_time, cut\\.basis\\.position\\(\\)\\)\\);.*?let rows = place_after_erase\\(table, &place, write, snapshot, histories\\)\\?;.*?place_corpus\\(defined, &target, &place, cut, rows\\.values\\(\\)\\.cloned\\(\\), &erasures, snapshot, visibility\\.as_ref\\(\\)\\)\\?;\\s*meta\\.install_text_epochs\\(target\\.key, place\\.clone\\(\\), epoch\\);",
@@ -134,7 +134,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
+        "rust/crates/tx-derive/src/typed/derive.rs"
       ],
       "require": {
         "each sign uses the visibility of the version that produced it": "(?s)labels\\.get\\(&entry\\.version\\).*?partitions\\.entry\\(\\*label\\)\\.or_default\\(\\)\\.push\\(entry\\);.*?for \\(label, entries\\) in partitions \\{\\s*for \\(place, corpus\\) in signed_corpus_delta\\(at, time, entries\\)\\?",
@@ -284,7 +284,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
+        "rust/crates/tx-derive/src/typed/derive.rs"
       ],
       "require": {
         "transaction evidence owns the complete typed text statistics transition of its named place": "for \\(place, changes\\) in [^\\n]* \\{\\s*if text_erase\\.is_some_and\\(\\|evidence\\| evidence\\.covers\\(&target\\.key, &place\\)\\) \\{ continue; \\}",
@@ -309,7 +309,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/text_erase.rs"
+        "rust/crates/tx-derive/src/text_erase.rs"
       ],
       "require": {
         "whole erases keep the write's system time and transaction version and each row's ordinal": "let key = write\\.tx_key\\(\\);\\s*let \\(time, version\\) = \\(key\\.system_time, step::mark_version\\(key\\.tx_id\\.0\\)\\);\\s*Ok\\(write\\.erases\\(\\)\\?\\.into_iter\\(\\)\\.map\\(\\|\\(table, iid, ordinal\\)\\| \\(\\(table, iid\\), EraseMark \\{ time, version, ordinal \\}\\)\\)\\.collect\\(\\)\\)",

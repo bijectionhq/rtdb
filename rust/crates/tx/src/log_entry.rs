@@ -130,49 +130,47 @@ pub struct DecodedEntry {
     pub(crate) imported: Option<Box<rtdb_history::lineage::Imported>>,
 }
 
-impl RecordCodec {
-    /// Seals the first frame and its lineage sections under the signed birth.
-    pub async fn encode_genesis(
-        &self, slot: FrameSlot, entry: &mut Entry<Record>, genesis: &GenesisAppend,
-    ) -> Result<PreparedFrame> {
-        let (at, coordinates) = (slot.at, slot.coordinates.require_aligned()?);
-        let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked))?;
-        let (birth, fork) = match genesis {
-            GenesisAppend::Created { terms } =>
-                (Birth::Created { database: self.database().into(), writer_epoch: entry.epoch, terms: *terms }, None),
-            GenesisAppend::EmptyLoss => (Birth::Forked(empty_loss_birth(self)?), None),
-            GenesisAppend::Imported => {
-                let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The replacement has no authenticated birth"))?;
-                birth.open_import(at.0, coordinates.place()).ok_or_else(invalid_genesis)?;
-                (Birth::Forked(birth), None)
-            }
-            GenesisAppend::Forked => {
-                let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(
-                    crate::errors::FORK_HEADER, "The fork has no authenticated parent cut",
-                ))?;
-                let birth = log_entry_step::fork_origin(birth, birth.point().is_some(), birth.import_cut().is_some())
-                    .ok_or_else(invalid_genesis)?;
-                (Birth::Forked(birth), Some(birth))
-            }
-        };
-        GenesisAppend::require_place(at, coordinates, entry, birth)?;
-        require_birth_fields(self.database(), at, entry.epoch, birth)?;
-        let frame = self.seal(slot, entry.epoch, &sections.encode()?, false, HeaderInput::Genesis { birth }).await?;
-        entry.witnessed = frame.witnessed.clone();
-        entry.coordinates = coordinates;
-        entry.fork = fork;
-        Ok(frame)
-    }
+/// Seals the first frame and its lineage sections under the signed birth.
+pub async fn encode_genesis(
+    codec: &RecordCodec, slot: FrameSlot, entry: &mut Entry<Record>, genesis: &GenesisAppend,
+) -> Result<PreparedFrame> {
+    let (at, coordinates) = (slot.at, slot.coordinates.require_aligned()?);
+    let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked))?;
+    let (birth, fork) = match genesis {
+        GenesisAppend::Created { terms } =>
+            (Birth::Created { database: codec.database().into(), writer_epoch: entry.epoch, terms: *terms }, None),
+        GenesisAppend::EmptyLoss => (Birth::Forked(empty_loss_birth(codec)?), None),
+        GenesisAppend::Imported => {
+            let birth = codec.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The replacement has no authenticated birth"))?;
+            birth.open_import(at.0, coordinates.place()).ok_or_else(invalid_genesis)?;
+            (Birth::Forked(birth), None)
+        }
+        GenesisAppend::Forked => {
+            let birth = codec.fork_birth().ok_or_else(|| Anomaly::from_code(
+                crate::errors::FORK_HEADER, "The fork has no authenticated parent cut",
+            ))?;
+            let birth = log_entry_step::fork_origin(birth, birth.point().is_some(), birth.import_cut().is_some())
+                .ok_or_else(invalid_genesis)?;
+            (Birth::Forked(birth), Some(birth))
+        }
+    };
+    GenesisAppend::require_place(at, coordinates, entry, birth)?;
+    require_birth_fields(codec.database(), at, entry.epoch, birth)?;
+    let frame = codec.seal(slot, entry.epoch, &sections.encode()?, false, HeaderInput::Genesis { birth }).await?;
+    entry.witnessed = frame.witnessed.clone();
+    entry.coordinates = coordinates;
+    entry.fork = fork;
+    Ok(frame)
+}
 
-    /// Opens the entry that the log delivered at `at`. `None` where the key of its record was erased.
-    pub async fn decode(&self, at: Lsn, frame: &Frame, purpose: OpeningPurpose) -> Result<Option<DecodedEntry>> {
-        self.open(at, frame, purpose).await?.map(|opened| decoded(self, at, opened)).transpose()
-    }
+/// Opens the entry that the log delivered at `at`. `None` where the key of its record was erased.
+pub async fn decode(codec: &RecordCodec, at: Lsn, frame: &Frame, purpose: OpeningPurpose) -> Result<Option<DecodedEntry>> {
+    codec.open(at, frame, purpose).await?.map(|opened| decoded(codec, at, opened)).transpose()
+}
 
-    /// Reads the entry at `at` of a recovery image ([`RecordCodec::open_for_image`]).
-    pub fn decode_image(&self, at: Lsn, image: &[u8]) -> Result<DecodedEntry> {
-        decoded(self, at, self.open_image(at, image)?)
-    }
+/// Reads the entry at `at` of a recovery image ([`RecordCodec::open_for_image`]).
+pub fn decode_image(codec: &RecordCodec, at: Lsn, image: &[u8]) -> Result<DecodedEntry> {
+    decoded(codec, at, codec.open_image(at, image)?)
 }
 
 fn decoded(codec: &RecordCodec, at: Lsn, opened: OpenedFrame) -> Result<DecodedEntry> {
@@ -957,12 +955,12 @@ mod tests {
 
         let codec = RecordCodec::aligned(database).with_fork_birth(birth);
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
-        let error = codec.encode_genesis(slot(1, FrameCoordinates::default()), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
+        let error = encode_genesis(&codec, slot(1, FrameCoordinates::default()), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         let bad_birth = invalid_genesis();
-        assert_eq!(codec.encode_genesis(slot(1, aligned), &mut entry(), &GenesisAppend::Forked).await.unwrap_err().code, bad_birth.code);
+        assert_eq!(encode_genesis(&codec, slot(1, aligned), &mut entry(), &GenesisAppend::Forked).await.unwrap_err().code, bad_birth.code);
         assert_eq!(error.code, bad_birth.code, "an imported genesis below its cut");
         assert_eq!(error.message, bad_birth.message);
-        let error = codec.encode_genesis(slot(2, aligned), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
+        let error = encode_genesis(&codec, slot(2, aligned), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         assert_eq!(error.code, bad_birth.code, "an imported genesis past its first position");
         assert_eq!(error.message, bad_birth.message);
         for offset in [39, 41] {
@@ -972,7 +970,7 @@ mod tests {
             };
             assert!(!agrees_with_header(database, 1, WriterEpoch(2), &body, &moved, read, |_| unreachable!())?);
             assert_eq!(decode_body(&HistoryEntry::default().encode()?, &moved, Lsn(1)).unwrap_err().code, bad_birth.code);
-            let error = codec.encode_genesis(slot(1, coordinates), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
+            let error = encode_genesis(&codec, slot(1, coordinates), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
             assert_eq!(error.code, bad_birth.code);
         }
         let unrelated = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss {
@@ -980,7 +978,7 @@ mod tests {
         }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
         assert!(unrelated.open_import(1, aligned.place()).is_none());
         // At position one above the cut the birth is valid, and sealing requires a protection.
-        let error = codec.encode_genesis(slot(1, aligned), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
+        let error = encode_genesis(&codec, slot(1, aligned), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         assert_eq!(error.code, rtdb_log::errors::RECORD_OPENING);
         Ok(())
     }
@@ -1000,7 +998,7 @@ mod tests {
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
         let forked = GenesisAppend::Forked;
         // The aligned offset passes the genesis checks and reaches sealing, which this unprotected log refuses for another reason.
-        let error = codec.encode_genesis(slot(1, FrameCoordinates::aligned(50)), &mut entry(), &forked).await.unwrap_err();
+        let error = encode_genesis(&codec, slot(1, FrameCoordinates::aligned(50)), &mut entry(), &forked).await.unwrap_err();
         assert_ne!(error.code.name, "rtdb.log/plain-commitment", "F′ = 51 at log position 1");
     }
 

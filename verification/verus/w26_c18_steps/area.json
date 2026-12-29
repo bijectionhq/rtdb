@@ -4,7 +4,7 @@
     "rust/crates/adapter-services/src/idle_owner/mark_codec.rs",
     "rust/crates/crypto/src/keyed_message.rs",
     "rust/crates/host/src/health/checks.rs",
-    "rust/crates/tx/src/typed/cells/common.rs"
+    "rust/crates/tx-derive/src/typed/cells/common.rs"
   ],
   "flags": [
     "--edition",
@@ -38,14 +38,14 @@
     "proof::checks_step::status": "rust/crates/host/src/health/checks_step.rs",
     "proof::checks_step::body": "rust/crates/host/src/health/checks_step.rs",
     "proof::checks_step::response": "rust/crates/host/src/health/checks_step.rs",
-    "proof::common_step::scale_byte": "rust/crates/tx/src/typed/cells/common_step.rs",
-    "proof::common_step::precision_fits": "rust/crates/tx/src/typed/cells/common_step.rs",
-    "proof::common_step::places_fit": "rust/crates/tx/src/typed/cells/common_step.rs",
-    "proof::common_step::scale_matches": "rust/crates/tx/src/typed/cells/common_step.rs",
-    "proof::common_step::decimal_exponent": "rust/crates/tx/src/typed/cells/common_step.rs",
-    "proof::common_step::above_minimum": "rust/crates/tx/src/typed/cells/common_step.rs",
-    "proof::common_step::below_limit": "rust/crates/tx/src/typed/cells/common_step.rs",
-    "proof::common_step::coefficient_fits": "rust/crates/tx/src/typed/cells/common_step.rs",
+    "proof::common_step::scale_byte": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
+    "proof::common_step::precision_fits": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
+    "proof::common_step::places_fit": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
+    "proof::common_step::scale_matches": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
+    "proof::common_step::decimal_exponent": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
+    "proof::common_step::above_minimum": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
+    "proof::common_step::below_limit": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
+    "proof::common_step::coefficient_fits": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
     "proof::laws::a_complete_frame_never_needs_more_bytes": "verification/verus/w26_c18_steps/laws.rs",
     "proof::laws::the_tag_only_exceeds_the_largest_length": "verification/verus/w26_c18_steps/laws.rs",
     "proof::laws::a_range_keeps_both_parts": "verification/verus/w26_c18_steps/laws.rs",
@@ -466,14 +466,14 @@
       "defect": "Discards every fractional scale.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "find": "    if stored < 0 || stored > u8::MAX as i32 { None } else { Some(stored as u8) }\n",
           "replace": "    if stored < 0 || stored > u8::MAX as i32 { None } else { Some(0) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "function": "scale_byte",
           "category": "postcondition not satisfied"
         }
@@ -483,14 +483,14 @@
       "defect": "Accepts a zero digit precision.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "find": "    precision != 0 && precision <= maximum\n",
           "replace": "    precision <= maximum\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "function": "precision_fits",
           "category": "postcondition not satisfied"
         }
@@ -500,14 +500,14 @@
       "defect": "Loses columns with only fractional digits.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "find": "    declared <= precision\n",
           "replace": "    declared < precision\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "function": "places_fit",
           "category": "postcondition not satisfied"
         }
@@ -517,14 +517,14 @@
       "defect": "Accepts fewer places than declared.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "find": "    Some(scale) => scale == declared,",
           "replace": "    Some(scale) => scale <= declared,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "function": "scale_matches",
           "category": "postcondition not satisfied"
         }
@@ -534,14 +534,14 @@
       "defect": "Bounds the coefficient by scale instead of precision.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "find": "    Some(precision as u32)\n",
           "replace": "    Some(declared as u32)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "function": "decimal_exponent",
           "category": "postcondition not satisfied"
         }
@@ -551,14 +551,14 @@
       "defect": "Accepts the negative power of ten.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "find": "    value > -limit\n",
           "replace": "    value >= -limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "function": "above_minimum",
           "category": "postcondition not satisfied"
         }
@@ -568,14 +568,14 @@
       "defect": "Accepts the positive power of ten.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "find": "    value < limit\n",
           "replace": "    value <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "function": "below_limit",
           "category": "postcondition not satisfied"
         }
@@ -585,14 +585,14 @@
       "defect": "Ignores the lower coefficient bound.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "find": "    limit > 0 && above_minimum(value, limit) && below_limit(value, limit)\n",
           "replace": "    limit > 0 && below_limit(value, limit)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/common_step.rs",
           "function": "coefficient_fits",
           "category": "postcondition not satisfied"
         }

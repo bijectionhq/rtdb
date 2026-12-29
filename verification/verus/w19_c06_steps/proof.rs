@@ -19,7 +19,7 @@ mod schema_step;
 mod ended_step;
 #[path = "../../../rust/crates/identity/src/certificate/certificate_step.rs"]
 mod certificate_step;
-#[path = "../../../rust/crates/tx/src/record_effect/effect_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/record_effect/effect_step.rs"]
 mod effect_step;
 #[path = "../../../rust/crates/deploy/src/providers/recovery/loss_step.rs"]
 mod loss_step;

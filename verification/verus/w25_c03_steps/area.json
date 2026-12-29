@@ -4,7 +4,7 @@
     "rust/crates/maintenance/src/compact/step.rs",
     "rust/crates/eval/src/fold.rs",
     "rust/crates/fold-persisted/src/head/settlement.rs",
-    "rust/crates/tx/src/text_erase.rs",
+    "rust/crates/tx-derive/src/text_erase.rs",
     "rust/crates/cell/src/admin.rs"
   ],
   "flags": [
@@ -37,11 +37,11 @@
     "proof::decision::top": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::decide": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::Settled::at": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
-    "proof::text_erase_step::mark_version": "rust/crates/tx/src/text_erase_step.rs",
-    "proof::text_erase_step::asks_partials": "rust/crates/tx/src/text_erase_step.rs",
-    "proof::text_erase_step::still_held": "rust/crates/tx/src/text_erase_step.rs",
-    "proof::text_erase_step::corrects": "rust/crates/tx/src/text_erase_step.rs",
-    "proof::text_erase_step::still_live": "rust/crates/tx/src/text_erase_step.rs",
+    "proof::text_erase_step::mark_version": "rust/crates/tx-derive/src/text_erase_step.rs",
+    "proof::text_erase_step::asks_partials": "rust/crates/tx-derive/src/text_erase_step.rs",
+    "proof::text_erase_step::still_held": "rust/crates/tx-derive/src/text_erase_step.rs",
+    "proof::text_erase_step::corrects": "rust/crates/tx-derive/src/text_erase_step.rs",
+    "proof::text_erase_step::still_live": "rust/crates/tx-derive/src/text_erase_step.rs",
     "proof::admin_step::mutates": "rust/crates/cell/src/admin_step.rs",
     "proof::laws::a_cohort_is_asked_only_where_it_decides": "verification/verus/w25_c03_steps/laws.rs",
     "proof::laws::a_covered_event_is_never_current": "verification/verus/w25_c03_steps/laws.rs",
@@ -300,14 +300,14 @@
       "defect": "Gives every erase the version before all others.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "file": "rust/crates/tx-derive/src/text_erase_step.rs",
           "find": "{ tx_id as u64 } else { 0 }",
           "replace": "{ 0 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "file": "rust/crates/tx-derive/src/text_erase_step.rs",
           "function": "mark_version",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "Reads the partials only where a checkpoint stands.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "file": "rust/crates/tx-derive/src/text_erase_step.rs",
           "find": "    !epochs\n",
           "replace": "    epochs\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "file": "rust/crates/tx-derive/src/text_erase_step.rs",
           "function": "asks_partials",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Drops the correction of a place that only partials hold.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "file": "rust/crates/tx-derive/src/text_erase_step.rs",
           "find": "Some(partials) => epochs || partials,",
           "replace": "Some(_) => epochs,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "file": "rust/crates/tx-derive/src/text_erase_step.rs",
           "function": "still_held",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "Corrects a partial that lost nothing.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "file": "rust/crates/tx-derive/src/text_erase_step.rs",
           "find": "    retired != 0\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "file": "rust/crates/tx-derive/src/text_erase_step.rs",
           "function": "corrects",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "Looks only at the last checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "file": "rust/crates/tx-derive/src/text_erase_step.rs",
           "find": "    before && live\n",
           "replace": "    live\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "file": "rust/crates/tx-derive/src/text_erase_step.rs",
           "function": "still_live",
           "category": "postcondition not satisfied"
         }

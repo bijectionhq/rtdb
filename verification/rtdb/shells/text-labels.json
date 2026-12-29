@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
+        "rust/crates/tx-derive/src/typed/derive.rs"
       ],
       "require": {
         "a text contribution is counted under the label its own source version's stored cells carry (SHARD-v2 R57 \u00a73.1)": "let label = visibility\\.and_then\\(\\|visibility\\| visibility\\.label\\(cells\\)\\)\\s*\\.map\\(\\|label\\| snapshot\\.lineage_keys\\(\\)\\.text_statistics_label\\(label\\)\\);\\s*Some\\(\\(version_of\\(event\\), label\\)\\)",

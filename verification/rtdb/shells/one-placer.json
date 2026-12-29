@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/typed/placer.rs"
+        "rust/crates/tx-derive/src/typed/placer.rs"
       ],
       "require": {
         "a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 \u00a71)": "Place::At\\(_\\) => Cell::in_place\\(place, keys\\.row_coordinate\\(table, key\\)\\),",

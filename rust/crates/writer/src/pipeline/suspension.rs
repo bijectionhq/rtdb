@@ -232,7 +232,7 @@ impl WriteView<'_> {
             let (at, frame) = read.map_err(StorageRefusal::anomaly)?;
             if at != next { return Ok(Scanned::Lacks); }
             // A record whose key is gone cannot say what it committed.
-            let Some(entry) = log.codec().decode(at, &frame, OpeningPurpose::Read).await? else { return Ok(Scanned::Lacks) };
+            let Some(entry) = rtdb_tx::log_entry::decode(log.codec(), at, &frame, OpeningPurpose::Read).await? else { return Ok(Scanned::Lacks) };
             if commits_beyond_erasure(&entry.entry.record, &entry.entry.sections, facts)? { return Ok(Scanned::Commits(at)); }
             next = at.next().ok_or_else(rtdb_log::errors::exhausted)?;
         }

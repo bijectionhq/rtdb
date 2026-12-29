@@ -275,7 +275,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/record_effect/recorded.rs"
+        "rust/crates/tx-derive/src/record_effect/recorded.rs"
       ],
       "require": {
         "the append guard checks the exact recorded effect kind": "pub\\(crate\\) fn kind\\(&self\\) -> EffectKind \\{\\s*match self \\{\\s*Self::Put \\{ \\.\\. \\} => EffectKind::Put,\\s*Self::Delete \\{ \\.\\. \\} => EffectKind::Delete,\\s*Self::DeletePlaced \\{ \\.\\. \\} => EffectKind::DeletePlaced,\\s*Self::Erase \\{ \\.\\. \\} => EffectKind::Erase,\\s*Self::EraseIid \\{ \\.\\. \\} => EffectKind::EraseIid,\\s*Self::EraseVersions \\{ \\.\\. \\} => EffectKind::EraseVersions,\\s*Self::FamilyErase \\{ \\.\\. \\} => EffectKind::FamilyErase,\\s*Self::RowsOwed \\{ \\.\\. \\} => EffectKind::RowsOwed,\\s*Self::CountGroup \\{ \\.\\. \\} => EffectKind::CountGroup,\\s*Self::CensusIndex \\{ \\.\\. \\} => EffectKind::CensusIndex,\\s*Self::FoldExpired \\{ \\.\\. \\} => EffectKind::FoldExpired,\\s*Self::Place \\{ \\.\\. \\} => EffectKind::Place,\\s*\\}\\s*\\}[\\s\\S]*?pub\\(crate\\) fn commits_beyond_erasure\\(&self\\) -> bool \\{ self\\.kind\\(\\)\\.commits_beyond_erasure\\(\\) \\}"

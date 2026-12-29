@@ -17,7 +17,7 @@ mod text_erase_step;
 use text_erase_step as step;
 
 /// The typed storage key an erase addresses, when its effect names a logical place.
-pub(crate) fn erased_epoch_place(effect: &Effect) -> Option<(&TableRef, Vec<u8>)> {
+pub fn erased_epoch_place(effect: &Effect) -> Option<(&TableRef, Vec<u8>)> {
     use rtdb_storage_encoding::row_key::split_key;
 
     let (table, id) = match effect {
@@ -64,7 +64,7 @@ impl EraseSelection {
 /// The sources [`plan`] retires whose statistics the write still holds at `meta`, its own head. A write that begins to
 /// maintain a projection forgot what was held of it, so nothing of it is left to correct and its next write seeds it from
 /// the rows the erase left.
-pub(crate) fn plan_held(
+pub fn plan_held(
     base: &HeadState, meta: &rtdb_fold_persisted::history::DbHead, write: &StagedWrite, effects: &[Effect],
 ) -> Result<TextEraseSources> {
     let mut planned = plan(base, write, effects)?;
@@ -72,7 +72,7 @@ pub(crate) fn plan_held(
     Ok(planned)
 }
 
-pub(crate) fn retain_held(meta: &rtdb_fold_persisted::history::DbHead, planned: &mut TextEraseSources) {
+pub fn retain_held(meta: &rtdb_fold_persisted::history::DbHead, planned: &mut TextEraseSources) {
     planned.retain(|(key, place), _| {
         let epochs = meta.text_epochs(key, place).is_some();
         step::still_held(epochs, step::asks_partials(epochs).then(|| meta.holds_text_partials(key, place)))
@@ -129,7 +129,7 @@ fn selected_places<'a>(base: &HeadState, write: &StagedWrite, effects: &'a [Effe
     Ok(places)
 }
 
-pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) -> Result<TextEraseSources> {
+pub fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) -> Result<TextEraseSources> {
     let mut corrections = TextEraseSources::new();
     for ((table, place), selection) in selected_places(base, write, effects)? {
         // A shared place's erased rows are retired from the partial of the owner of their cells (SHARD-v2 R57 §3.1, R51).

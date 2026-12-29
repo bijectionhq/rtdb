@@ -5,7 +5,7 @@
     "rust/crates/dr-recovery/src/family_head/recovery/shipped.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs",
     "rust/crates/columnar/src/iid.rs",
-    "rust/crates/tx/src/typed/cells/columnar.rs",
+    "rust/crates/tx-derive/src/typed/cells/columnar.rs",
     "rust/crates/cell/src/control/partner_node.rs",
     "rust/crates/host/src/config/domain.rs"
   ],
@@ -39,14 +39,14 @@
     "proof::run_ends::run_end16": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::run_end32": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::run_end64": "rust/crates/columnar/src/run_ends.rs",
-    "proof::columnar_step::plain": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-    "proof::columnar_step::non_null": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-    "proof::columnar_step::visible_label": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-    "proof::columnar_step::units_column": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-    "proof::columnar_step::column_or_null": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-    "proof::columnar_step::decimal_width": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-    "proof::columnar_step::coefficient": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-    "proof::columnar_step::vector_layout": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::plain": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::non_null": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::visible_label": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::units_column": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::column_or_null": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::decimal_width": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::coefficient": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::vector_layout": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
     "proof::partner_node_step::sole_target": "rust/crates/cell/src/control/partner_node_step.rs",
     "proof::partner_node_step::refused": "rust/crates/cell/src/control/partner_node_step.rs",
     "proof::partner_node_step::certificate": "rust/crates/cell/src/control/partner_node_step.rs",
@@ -155,14 +155,14 @@
       "defect": "Treats extension values as plain values.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "find": "    if !extension { Some(cell) } else { None }\n}",
           "replace": "    if extension { Some(cell) } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "function": "plain",
           "category": "postcondition not satisfied"
         }
@@ -172,14 +172,14 @@
       "defect": "Exposes a null slot.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "find": "    if null { None } else { Some(cell) }\n}",
           "replace": "    if null { Some(cell) } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "function": "non_null",
           "category": "postcondition not satisfied"
         }
@@ -189,14 +189,14 @@
       "defect": "Accepts an empty scope label.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "find": "    if bytes.is_empty() { None } else { Some(bytes) }",
           "replace": "    Some(bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "function": "visible_label",
           "category": "postcondition not satisfied"
         }
@@ -206,14 +206,14 @@
       "defect": "Skips every defined units list.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "find": "Some(Ok((false, units))) => Ok(Some(units)),",
           "replace": "Some(Ok((false, _))) => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "function": "units_column",
           "category": "postcondition not satisfied"
         }
@@ -223,14 +223,14 @@
       "defect": "A damaged physical units column is reported as absent.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "find": "Some(Err(error)) => Err(error),",
           "replace": "Some(Err(_)) => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "function": "units_column",
           "category": "postcondition not satisfied"
         }
@@ -240,14 +240,14 @@
       "defect": "Converts a stored decoding error to null.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "find": "    match stored { Some(result) => result, None => Ok(null) }\n}",
           "replace": "    Ok(null)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "function": "column_or_null",
           "category": "postcondition not satisfied"
         }
@@ -257,14 +257,14 @@
       "defect": "Accepts 256-bit decimals.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "find": "    bits == 128\n}",
           "replace": "    bits == 256\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "function": "decimal_width",
           "category": "postcondition not satisfied"
         }
@@ -274,14 +274,14 @@
       "defect": "Clears the stored coefficient.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "find": "    low\n}",
           "replace": "    [0u8; 16]\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "function": "coefficient",
           "category": "postcondition not satisfied"
         }
@@ -291,14 +291,14 @@
       "defect": "Refuses ordinary and fixed-size vectors.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "find": "    list || fixed\n}",
           "replace": "    list && fixed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/columnar_step.rs",
           "function": "vector_layout",
           "category": "postcondition not satisfied"
         }

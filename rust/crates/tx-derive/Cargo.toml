@@ -1,0 +1,80 @@
+[package]
+name = "rtdb-tx-derive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.verus]
+verify = true
+
+[features]
+test-support = []
+verus = [
+    "rtdb-bounds/verus",
+    "rtdb-budget/verus",
+    "rtdb-columnar/verus",
+    "rtdb-domain/verus",
+    "rtdb-fold-core/verus",
+    "rtdb-fold-persisted/verus",
+    "rtdb-format/verus",
+    "rtdb-format-keys/verus",
+    "rtdb-frame-evidence/verus",
+    "rtdb-history/verus",
+    "rtdb-index/verus",
+    "rtdb-index-witness/verus",
+    "rtdb-keys/verus",
+    "rtdb-log/verus",
+    "rtdb-read/verus",
+    "rtdb-schema/verus",
+    "rtdb-schema-vocab/verus",
+    "rtdb-series/verus",
+    "rtdb-storage-encoding/verus",
+    "rtdb-submit/verus",
+    "rtdb-text-epochs/verus",
+    "rtdb-typed-index/verus",
+    "rtdb-value/verus",
+]
+
+[dependencies]
+rtdb-bounds.workspace = true
+rtdb-budget.workspace = true
+rtdb-columnar.workspace = true
+rtdb-domain = { workspace = true, features = ["owned"] }
+rtdb-fold-core.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-format.workspace = true
+rtdb-format-keys.workspace = true
+rtdb-frame-evidence.workspace = true
+rtdb-history.workspace = true
+rtdb-index.workspace = true
+rtdb-index-witness.workspace = true
+rtdb-keys.workspace = true
+rtdb-log.workspace = true
+rtdb-read = { workspace = true, features = ["execution"] }
+rtdb-schema.workspace = true
+rtdb-schema-vocab.workspace = true
+rtdb-series.workspace = true
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-submit.workspace = true
+rtdb-text-epochs.workspace = true
+rtdb-typed-index.workspace = true
+rtdb-value.workspace = true
+arrow-array.workspace = true
+arrow-schema.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
+rtdb-keys = { workspace = true, features = ["test-support"] }
+rtdb-query = { workspace = true, features = ["test-support"] }
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

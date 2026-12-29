@@ -157,7 +157,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/record_effect.rs"
+        "rust/crates/tx-derive/src/record_effect.rs"
       ],
       "require": {
         "a positioned row change is after a SQL claim only by version": "crate::claim_step::written_after\\(cut\\.basis\\.position\\(\\), cut\\.system_time\\.0, position, time\\.0\\)"
@@ -182,7 +182,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
+        "rust/crates/tx-derive/src/typed/derive.rs"
       ],
       "require": {
         "a typed witness emits commits after its cut by version": "(?s)let committed = \\|event: &StoredEvent\\| crate::record_effect::event_after\\(event, after\\);.*?let delta = derive_events\\(&indexes, events\\.iter\\(\\)\\.copied\\(\\), \\|event\\| Ok\\(committed\\(event\\)\\),"
@@ -190,7 +190,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/record_effect.rs"
+        "rust/crates/tx-derive/src/record_effect.rs"
       ],
       "require": {
         "positioned guard events use the transaction version in the cut comparison": "(?s)fn event_version\\(event: &StoredEvent\\) -> Option<u64> \\{\\s*event\\.position\\.and_then\\(\\|position\\| crate::claim_step::numbered\\(position\\.transaction\\.0\\)\\)\\s*\\}.*?fn event_after\\(event: &StoredEvent, cut: TimedCut\\) -> bool \\{\\s*written_after\\(event_version\\(event\\), event\\.system_from, cut\\)\\s*\\}"

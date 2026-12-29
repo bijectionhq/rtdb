@@ -2,7 +2,7 @@
   "summary": "What an effect of a record is by its kind alone: how it changes the row that it names, whether it stages a row, erases, ends rows it does not name, is a count, or commits anything beyond erasure, and which address its commit owes, and what the table versions hear of it, and what it may change beside rows.",
   "caller_sources": [
     "rust/crates/tx/src/transact/db_writer.rs",
-    "rust/crates/tx/src/record_effect.rs",
+    "rust/crates/tx-derive/src/record_effect.rs",
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/tx/src/transact/ended_labels.rs"
   ],
@@ -12,32 +12,32 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::effect_kind::EffectKind::row_change": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::EffectKind::stages_row": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::EffectKind::erases": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::EffectKind::ends_unnamed_rows": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::EffectKind::is_tally": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::EffectKind::commits_beyond_erasure": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::RowChange::stages_event": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::RowChange::is_unsigned": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::RowChange::owes_an_address": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::EffectKind::ledger_part": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::EffectKind::version_entry": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::recorded::Effect::kind": "rust/crates/tx/src/record_effect/recorded.rs",
-    "proof::recorded::Effect::commits_beyond_erasure": "rust/crates/tx/src/record_effect/recorded.rs"
+    "proof::effect_kind::EffectKind::row_change": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::stages_row": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::erases": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::ends_unnamed_rows": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::is_tally": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::commits_beyond_erasure": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::RowChange::stages_event": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::RowChange::is_unsigned": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::RowChange::owes_an_address": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::ledger_part": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::version_entry": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::recorded::Effect::kind": "rust/crates/tx-derive/src/record_effect/recorded.rs",
+    "proof::recorded::Effect::commits_beyond_erasure": "rust/crates/tx-derive/src/record_effect/recorded.rs"
   },
   "controls": {
     "a_whole_erase_passes_unseen": {
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "            Self::Row => typed,\n            Self::Slice | Self::Versions => false,",
           "replace": "            Self::Slice | Self::Row | Self::Versions => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "is_unsigned",
           "category": "postcondition not satisfied"
         }
@@ -47,14 +47,14 @@
       "defect": "A commit changes a row and signs no address of it.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "            Self::Slice | Self::Row => typed && keyed,\n            Self::Versions => false,",
           "replace": "            Self::Slice | Self::Row | Self::Versions => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "owes_an_address",
           "category": "postcondition not satisfied"
         }
@@ -64,14 +64,14 @@
       "defect": "A placed delete is taken for an erase.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "            Self::Erase | Self::EraseIid | Self::EraseVersions | Self::FamilyErase | Self::RowsOwed => true,\n            Self::Put | Self::Delete | Self::DeletePlaced | Self::CountGroup",
           "replace": "            Self::Erase | Self::EraseIid | Self::EraseVersions | Self::FamilyErase | Self::RowsOwed\n            | Self::DeletePlaced => true,\n            Self::Put | Self::Delete | Self::CountGroup"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "erases",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "A cut below an erase by unit is served from a head behind it.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "            Self::Erase | Self::EraseIid | Self::EraseVersions | Self::FamilyErase | Self::RowsOwed => true,\n            Self::Put |",
           "replace": "            Self::Erase | Self::EraseIid | Self::FamilyErase | Self::RowsOwed => true,\n            Self::EraseVersions | Self::Put |"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "erases",
           "category": "postcondition not satisfied"
         }
@@ -98,14 +98,14 @@
       "defect": "A suspended database records a delete.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "| Self::CountGroup | Self::FoldExpired => false,\n            Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex",
           "replace": "| Self::CountGroup | Self::FoldExpired | Self::DeletePlaced => false,\n            Self::Put | Self::Delete | Self::CensusIndex"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "commits_beyond_erasure",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "A suspended database records a put.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "| Self::CountGroup | Self::FoldExpired => false,\n            Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex",
           "replace": "| Self::CountGroup | Self::FoldExpired | Self::Put => false,\n            Self::Delete | Self::DeletePlaced | Self::CensusIndex"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "commits_beyond_erasure",
           "category": "postcondition not satisfied"
         }
@@ -132,14 +132,14 @@
       "defect": "A suspended database refuses an erase that moves a group count.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "| Self::CountGroup | Self::FoldExpired => false,\n            Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex",
           "replace": "| Self::FoldExpired => false,\n            Self::CountGroup | Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "commits_beyond_erasure",
           "category": "postcondition not satisfied"
         }
@@ -149,14 +149,14 @@
       "defect": "An erase in parts leaves the labels of its rows out of the batch.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "            Self::FamilyErase | Self::RowsOwed => true,\n",
           "replace": "            Self::FamilyErase => true,\n            Self::RowsOwed => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "ends_unnamed_rows",
           "category": "postcondition not satisfied"
         }
@@ -166,14 +166,14 @@
       "defect": "An erase that leaves its rows to later records advances no epoch.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "            Self::FamilyErase | Self::RowsOwed => Entry::Closes,\n            Self::Place => Entry::Places,\n            Self::CountGroup |",
           "replace": "            Self::FamilyErase => Entry::Closes,\n            Self::Place => Entry::Places,\n            Self::RowsOwed | Self::CountGroup |"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "version_entry",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "An effect that moves the keys of a table is taken for one that changes rows alone.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "            Self::Place => LedgerPart::Places,\n",
           "replace": "            Self::Place => LedgerPart::Keeps,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "ledger_part",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "`row_change` answers `Some(RowChange::Row)` where it must answer `Some(RowChange::Slice)` for `Self::Put | Self::Delete | Self::DeletePlaced`.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "Self::Put | Self::Delete | Self::DeletePlaced => Some(RowChange::Slice),",
           "replace": "Self::Put | Self::Delete | Self::DeletePlaced => Some(RowChange::Row),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "row_change",
           "category": "postcondition not satisfied"
         }
@@ -217,14 +217,14 @@
       "defect": "`stages_row` answers `false` where it must answer `true` for `Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup`.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup => true,",
           "replace": "Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "stages_row",
           "category": "postcondition not satisfied"
         }
@@ -234,14 +234,14 @@
       "defect": "`is_tally` answers `false` where it must answer `true` for `Self::CountGroup | Self::CensusIndex | Self::FoldExpired`.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "Self::CountGroup | Self::CensusIndex | Self::FoldExpired => true,",
           "replace": "Self::CountGroup | Self::CensusIndex | Self::FoldExpired => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "is_tally",
           "category": "postcondition not satisfied"
         }
@@ -251,14 +251,14 @@
       "defect": "`stages_event` answers `false` where it must answer `true` for `Self::Slice | Self::Row`.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "find": "Self::Slice | Self::Row => true,",
           "replace": "Self::Slice | Self::Row => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
           "function": "stages_event",
           "category": "postcondition not satisfied"
         }
@@ -268,14 +268,14 @@
       "defect": "The recorded placed delete loses its row-write kind.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/recorded.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/recorded.rs",
           "find": "Self::DeletePlaced { .. } => EffectKind::DeletePlaced,",
           "replace": "Self::DeletePlaced { .. } => EffectKind::Erase,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/recorded.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/recorded.rs",
           "function": "kind",
           "category": "postcondition not satisfied"
         }
@@ -285,14 +285,14 @@
       "defect": "Suspension accepts writes and rejects erasures.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/recorded.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/recorded.rs",
           "find": "self.kind().commits_beyond_erasure()",
           "replace": "!self.kind().commits_beyond_erasure()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/recorded.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/recorded.rs",
           "function": "commits_beyond_erasure",
           "category": "postcondition not satisfied"
         }

@@ -10,7 +10,7 @@ pub mod record_field;
 #[path = "../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
 
-#[path = "../../../rust/crates/tx/src/system_time.rs"]
+#[path = "../../../rust/crates/tx-contract/src/system_time.rs"]
 pub mod system_time;
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;

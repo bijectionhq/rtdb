@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
+        "rust/crates/tx-derive/src/typed/derive.rs"
       ],
       "require": {
         "each owner publishes the label epochs of the places it holds in its own head on apply, placed or not (SHARD-v2 ix-stats, R36)": "let epoch_eligible = !defined\\.def\\.valid_time\\(\\);",

@@ -129,6 +129,7 @@ default-members = [
     "rust/crates/trust",
     "rust/crates/tx",
     "rust/crates/tx-contract",
+    "rust/crates/tx-derive",
     "rust/crates/typed-index",
     "rust/crates/typed-plan",
     "rust/crates/unit-store",
@@ -243,6 +244,7 @@ rtdb-read = { path = "rust/crates/read" }
 rtdb-typed-plan = { path = "rust/crates/typed-plan" }
 rtdb-tx = { path = "rust/crates/tx" }
 rtdb-tx-contract = { path = "rust/crates/tx-contract" }
+rtdb-tx-derive = { path = "rust/crates/tx-derive" }
 rtdb-resolve = { path = "rust/crates/resolve" }
 rtdb-maintenance = { path = "rust/crates/maintenance" }
 rtdb-writer = { path = "rust/crates/writer" }

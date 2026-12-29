@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/text_erase.rs"
+        "rust/crates/tx-derive/src/text_erase.rs"
       ],
       "forbid": {
         "no consumer reads one owner's own or absorbed text partial on its own: a share is read only through the sum over own and absorbed partials (SHARD-v2 R57 §3.1) (erase router)": "\\.text_partials\\(",

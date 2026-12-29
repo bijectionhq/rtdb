@@ -37,7 +37,7 @@ mod columnar;
 mod common;
 
 pub use columnar::{event_binary, event_expiry, event_scope_label, event_written_basis};
-pub(crate) use columnar::{event_units, event_written_position};
+pub use columnar::{event_units, event_written_position};
 
 use cells_step::ColumnSource;
 use common::{decimal_value, invalid, type_mismatch};
@@ -46,7 +46,7 @@ pub use rtdb_fold_persisted::typed_cell::stored;
 use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE, end_of, micros, timestamp};
 pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, decode_definition_bytes, definition_id, definitions, encode_definition};
 
-pub(crate) fn expiry(cells: &StructFields<Stored>) -> Result<Option<i64>> {
+pub fn expiry(cells: &StructFields<Stored>) -> Result<Option<i64>> {
     end_of(cells).map_err(|_| invalid("A stored expiry is not a timestamp"))
 }
 
@@ -133,7 +133,7 @@ pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
 /// The one-row Arrow document of a put's cells: each cell under the type of its own value, in the order of the cells. The
 /// author of a record and each node that replays it encode the put with this function, from the cells that the record
 /// carries.
-pub(crate) fn document(cells: &StructFields<Stored>, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
+pub fn document(cells: &StructFields<Stored>, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
     let mut fields = Vec::with_capacity(cells.len());
     let mut columns = Vec::with_capacity(cells.len());
     for (name, cell) in cells {
@@ -157,14 +157,14 @@ pub fn written_position(cells: &StructFields<Stored>) -> Option<u64> {
     written_basis(cells).map(|basis| basis.position())
 }
 
-pub(crate) fn written_basis(cells: &StructFields<Stored>) -> Option<Basis> {
+pub fn written_basis(cells: &StructFields<Stored>) -> Option<Basis> {
     match cells.get(SystemColumn::WrittenBasis.name())? {
         Stored::Binary(bytes) => Basis::from_bytes(bytes).ok(),
         _ => None,
     }
 }
 
-pub(crate) fn attached_units(cells: &StructFields<Stored>, table: &TableName) -> Result<BTreeSet<Vec<u8>>> {
+pub fn attached_units(cells: &StructFields<Stored>, table: &TableName) -> Result<BTreeSet<Vec<u8>>> {
     Ok(match cells.get(UNITS) {
         Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
             Stored::Binary(unit) => Ok(unit.clone()),
@@ -271,7 +271,7 @@ fn read_columns(
         let cell = match (source, default) {
             (ColumnSource::Stored, _) => value(&column.name, &column.ty)?,
             (ColumnSource::Default, Some(default)) => {
-                admit_default(rtdb_query::row_bytes::checked_field_bytes(&column.name, default)?)?;
+                admit_default(rtdb_budget::row_bytes::checked_field_bytes(&column.name, default)?)?;
                 default.clone()
             }
             (ColumnSource::Default | ColumnSource::Absent, _) => continue,
@@ -307,7 +307,7 @@ pub fn visible_rows<'e>(defined: &Defined, id: &[u8], events: impl Iterator<Item
 }
 
 /// Visible slices and the versions that supplied them, omitting puts outside the caller's admission.
-pub(crate) fn visible_versions<'e>(
+pub fn visible_versions<'e>(
     defined: &Defined, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>,
     admits: impl Fn(&StructFields<Stored>) -> bool,
 ) -> Result<Vec<(&'e StoredEvent, Row)>> {
@@ -315,7 +315,7 @@ pub(crate) fn visible_versions<'e>(
 }
 
 /// [`visible_versions`], each put read by `read` over the valid time that it shows.
-pub(crate) fn visible_versions_as<'e>(
+pub fn visible_versions_as<'e>(
     defined: &Defined, events: impl Iterator<Item = &'e StoredEvent>, admits: impl Fn(&StructFields<Stored>) -> bool,
     mut read: impl FnMut(&StoredEvent, Interval, &StructFields<Stored>) -> Result<Row>,
 ) -> Result<Vec<(&'e StoredEvent, Row)>> {
@@ -494,44 +494,6 @@ mod tests {
         }
     }
 
-    /// A replay reads the cells from the record. Their document must be the author's, in its layout too: here elements of a
-    /// list omit a nullable struct and a nullable point.
-    #[test]
-    fn a_put_has_one_document_before_and_after_the_record() {
-        use arrow_array::Array;
-        use crate::family::{fields, fields_of};
-
-        let point = Value::Point { lon: F64(-0.0), lat: F64(42.5) };
-        let inner = Value::Struct(BTreeMap::from([("x".into(), Value::Int64(1))]));
-        let columns = BTreeMap::from([
-            ("flag".into(), Value::Bool(false)), ("whole".into(), Value::Int64(i64::MIN)),
-            ("float".into(), Value::Float64(F64(f64::from_bits(0x7ff8_0000_0000_0001)))), ("minus".into(), Value::Float64(F64(-0.0))),
-            ("amount".into(), Value::Decimal { scale: 3, unscaled: -1_234_567 }), ("text".into(), Value::Utf8(String::new())),
-            ("bytes".into(), Value::Binary(Vec::new())), ("owner".into(), Value::Id(b"o".to_vec())),
-            ("shape".into(), Value::Geometry(vec![1, 2, 3])), ("at".into(), Value::Timestamp(-12)), ("spot".into(), point.clone()),
-            ("embedding".into(), Value::Vector(vec![F32(-0.0), F32(f32::from_bits(0x7fc0_0001))])),
-            ("absent".into(), Value::Null), ("none".into(), Value::List(Vec::new())), ("hollow".into(), Value::Struct(BTreeMap::new())),
-            ("lists".into(), Value::List(vec![Value::List(Vec::new()), Value::List(vec![Value::Int64(1)])])),
-            ("items".into(), Value::List(vec![
-                Value::Struct(BTreeMap::from([("s".into(), inner), ("p".into(), point)])),
-                Value::Struct(BTreeMap::new()),
-                Value::Struct(BTreeMap::from([("late".into(), Value::Utf8("z".into()))])),
-            ])),
-        ]);
-        let row = Row {
-            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::from([b"u".to_vec()]),
-            valid: ValidTime { from: 10, to: None }, expires: Some(99), columns,
-        };
-        let mut cells = cells(&row).unwrap();
-        cells.sort_keys();
-        cells.insert("_id".into(), Stored::Binary(row.key()));
-        let memory = MemoryBudget::new(1 << 20);
-        let authored = document(&cells, &memory).unwrap();
-        let replayed = document(&fields_of(Some(fields(&cells))).unwrap(), &memory).unwrap();
-        assert_eq!(authored.array().data_type(), replayed.array().data_type());
-        assert_eq!(authored.array().to_data(), replayed.array().to_data());
-    }
-
     #[test]
     fn a_missing_expiry_in_a_durable_batch_reads_as_no_deadline() {
         let mut stored = StructFields::from([(EXPIRES.to_owned(), Stored::Null)]);
@@ -566,7 +528,7 @@ mod tests {
     #[test]
     fn a_change_scan_admits_only_needed_defaults_before_copying_them() {
         use rtdb_budget::workspace::Workspace;
-        use rtdb_query::row_bytes::checked_field_bytes;
+        use rtdb_budget::row_bytes::checked_field_bytes;
         use rtdb_budget::admission::Admission;
         let mut defined = backfilled();
         let key = rtdb_storage_encoding::row_key::row_key(b"p", b"k");

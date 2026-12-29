@@ -11,7 +11,7 @@ pub mod client_write;
 pub mod erase;
 pub mod interest;
 pub mod judge;
-pub mod row_bytes;
+pub use rtdb_budget::row_bytes;
 pub mod submit;
 pub mod witness_expiry;
 use rtdb_domain::liveness;

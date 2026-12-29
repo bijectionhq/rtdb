@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_schema;
 
-#[path = "../../../rust/crates/tx/src/record_effect/kind.rs"]
+#[path = "../../../rust/crates/tx-derive/src/record_effect/kind.rs"]
 mod effect_kind;
 use effect_kind::EffectKind;
 
@@ -43,7 +43,7 @@ pub mod submit {
     pub struct ExpiredEvent(pub Vec<u8>);
 }
 
-#[path = "../../../rust/crates/tx/src/record_effect/recorded.rs"]
+#[path = "../../../rust/crates/tx-derive/src/record_effect/recorded.rs"]
 mod recorded;
 
 extern crate self as rtdb_value;

@@ -25,7 +25,7 @@ BANDS = {
     'Index': 'catalog erase-ledger fold-core fold-persisted typed-index',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes xtql',
-    'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer writer-index writer-retention dr-export flush-cut',
+    'Write path': 'erasure file-rewrite gc maintenance restore-plan tx tx-derive writer writer-index writer-retention dr-export flush-cut',
     'Database serving': 'database adapter-feeds embedded',
     'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell head-look cell-ingress cell-custody pool-feed',
@@ -128,7 +128,7 @@ USES = {
     'keys-fs': 'blob keys',
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
-    'maintenance': 'file-rewrite tx',  # It derives the sections of the typed tables with the derivation of the write path.
+    'maintenance': 'file-rewrite tx-derive',  # It derives the sections of the typed tables with the derivation of the write path.
     'writer': 'query flush-cut writer-retention writer-index maintenance restore-plan tx',  # Its read index scope and the adoption of bindings are judged there.
     'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',
@@ -136,7 +136,7 @@ USES = {
     'eval': 'lang plan',
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
-    'tx': 'query',  # The ordered predecessor supplies the write judge in query.
+    'tx': 'query tx-derive',  # The ordered predecessor supplies the write judge in query.
     'adapter-feeds': 'plan query',  # It supplies captured sections and change windows over persisted pages.
     'database': 'query adapter-feeds',
     'resolve': 'eval plan query sql tx unit-store',  # It implements the resolution port of the transaction layer over the query engine.
@@ -188,6 +188,7 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-maintenance', 'rtdb-tx'): 'Maintenance derives typed sections through tx-derive without linking transaction admission or the query engine.',
     ('rtdb-deploy', 'rtdb-adapter-services'): 'Deployment dials Control through the operator client without linking server dispatch.',
     ('rtdb-unit-store', 'rtdb-index'): 'The decoded cache stores section runs and outlines without linking projection or routing.',
     ('rtdb-trust', 'rtdb-effects'): 'Certificate expiry uses the shared clock bound.',
@@ -454,6 +455,8 @@ def permits(src_crate, dst_crate, kind):
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
     if src == 'client-api':
         return kind == 'normal' and dst in USES[src]
+    if src == 'tx-derive' and dst == 'query':
+        return kind == 'dev'  # Derivation tests read their output through the query engine.
     if src == 'adapter-feeds' and dst == 'writer':
         return kind == 'dev'  # The answer-custody test installs stored token keys.
     if src == 's3' and dst == 'outbound':

@@ -1,8 +1,23 @@
 //! The admission, basis and progress of one typed adapter submit.
 
 use rtdb_domain::table_versions::VersionExpectation;
+use rtdb_submit::submit::Refusal;
+use rtdb_value::timestamp::Timestamp;
 
 use crate::premises::FreshPremises;
+use crate::system_time::TimeRefusal;
+
+impl From<TimeRefusal> for Refusal {
+    fn from(refusal: TimeRefusal) -> Self {
+        match refusal {
+            TimeRefusal::NotAfterPredecessor { predecessor } => Self::NotAfterPredecessor {
+                predecessor: Timestamp(predecessor),
+            },
+            TimeRefusal::LeadsTooFar => Self::LeadsTooFar,
+            TimeRefusal::Exhausted => Self::ClockExhausted,
+        }
+    }
+}
 
 /// A serving scope that fresh adapter work must still hold.
 #[derive(Clone)]

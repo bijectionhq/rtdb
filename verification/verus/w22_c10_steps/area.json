@@ -5,7 +5,7 @@
     "rust/crates/columnar/src/documents/canonical.rs",
     "rust/crates/pg-codec/src/copy_input.rs",
     "rust/crates/index/src/coverage.rs",
-    "rust/crates/tx/src/typed/placer.rs"
+    "rust/crates/tx-derive/src/typed/placer.rs"
   ],
   "flags": [
     "--edition",
@@ -42,9 +42,9 @@
     "proof::coverage_step::route": "rust/crates/index/src/coverage_step.rs",
     "proof::coverage_step::with_range": "rust/crates/index/src/coverage_step.rs",
     "proof::coverage_step::with_entry": "rust/crates/index/src/coverage_step.rs",
-    "proof::placer_step::part_fits": "rust/crates/tx/src/typed/placer_step.rs",
-    "proof::placer_step::key_fits": "rust/crates/tx/src/typed/placer_step.rs",
-    "proof::placer_step::table_known": "rust/crates/tx/src/typed/placer_step.rs",
+    "proof::placer_step::part_fits": "rust/crates/tx-derive/src/typed/placer_step.rs",
+    "proof::placer_step::key_fits": "rust/crates/tx-derive/src/typed/placer_step.rs",
+    "proof::placer_step::table_known": "rust/crates/tx-derive/src/typed/placer_step.rs",
     "proof::laws::only_the_empty_cut_goes_without_a_time": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::a_cover_reaches_every_level": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::packed_values_lie_side_by_side": "verification/verus/w22_c10_steps/laws.rs",
@@ -437,14 +437,14 @@
       "defect": "A valid storage key obtains a hint for an unknown table.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/placer_step.rs",
           "find": "if present || parent { true } else { defined() }",
           "replace": "if present || parent { true } else { !defined() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/placer_step.rs",
           "function": "table_known",
           "category": "postcondition not satisfied"
         }
@@ -454,14 +454,14 @@
       "defect": "Places a key with an empty part.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/placer_step.rs",
           "find": "    length != 0 && length <= most\n",
           "replace": "    length <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/placer_step.rs",
           "function": "part_fits",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +471,14 @@
       "defect": "Ignores the length of the id.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/placer_step.rs",
           "find": "part_fits(place, most) && part_fits(id, most)",
           "replace": "part_fits(place, most)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/placer_step.rs",
           "function": "key_fits",
           "category": "postcondition not satisfied"
         }

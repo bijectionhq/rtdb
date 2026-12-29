@@ -13906,3 +13906,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] Pass 29B, concurrent proof inventory (unverified)
   - [ ] Replay compaction_heap and row_heads against their updated inputs, including the scan admission and shared ordering checks.
+
+- [ ] Pass 29A, query-free typed derivation and system-time assignment (unverified)
+  Run targeted locked checks for budget row charges, query consumers, tx-contract time and trace tests, tx-derive cells, placement, section derivation, codec and effects, tx replay and writer genesis, import and recovery.
+  Exercise maintenance typed projections including time exhaustion and compare them with writer output.
+  Verify the moved Verus areas, in-place proofs and mutation controls, and the linked time and record laws.
+  Check the writer's handling of an unresolved local erasure member against the erasure vocabulary.

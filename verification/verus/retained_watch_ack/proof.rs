@@ -146,7 +146,7 @@ type FrameCoordinates = Payload<26>;
 type FoldedWitness = Payload<27>;
 type ForkedBirth = Payload<28>;
 use line::WriterEpoch;
-#[path = "../../../rust/crates/tx/src/record_codec/entry.rs"]
+#[path = "../../../rust/crates/tx-derive/src/record_codec/entry.rs"]
 mod record_codec;
 use record_codec::Entry;
 

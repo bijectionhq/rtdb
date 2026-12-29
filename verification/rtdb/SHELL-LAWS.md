@@ -1972,7 +1972,7 @@ No shared descriptor source changed in S3E.
 - `terminal-successor` · pool adoption reads the logical birth version from the checked source fold · `rust/crates/cell/src/lifecycle/seats.rs`
 - `adapter-read-witness` · D5 oneof preserves scalar presence · `rust/proto/rtdb.v1.proto`
 - `typed-place-hint` · Home and cell zero are distinct in the Place response (R87 R91) · `rust/proto/rtdb.v1.proto`
-- `typed-place-hint` · the hint derives the base row cell from one catalog (R87 R91) · `rust/crates/tx/src/typed/placer.rs`
+- `typed-place-hint` · the hint derives the base row cell from one catalog (R87 R91) · `rust/crates/tx-derive/src/typed/placer.rs`
 
 ### MOVED base reservation laws
 
@@ -2228,7 +2228,7 @@ No shared descriptor source changed in S3E.
 - `restorable-floor` · the floor's log position is home's last frame at or below it at N > 1, the stream's own position at one stream (engine audit A9) moves to the signed floor uses the aligned stream position for its version · `rust/crates/tx/src/replay.rs`
 - `sealed-changes` · an aligned head holds the full history only without placed admissions or owner roots (S3-R9) moves to an aligned head holds the full history without a retired admission · `rust/crates/fold-persisted/src/head.rs`
 - `shard-runtime` · home resumes after the newest version replay found on its stream moves to `multi-replay` · today's writer resumes its sequencer at the greater of the mapped head and the decided frontier · `rust/crates/writer/src/pipeline/writer.rs`
-- `typed-place-hint` · the hint derives the base row cell and its owner from one catalog (R87 R91) moves to the hint derives the base row cell from one catalog (R87 R91) · `rust/crates/tx/src/typed/placer.rs`
+- `typed-place-hint` · the hint derives the base row cell and its owner from one catalog (R87 R91) moves to the hint derives the base row cell from one catalog (R87 R91) · `rust/crates/tx-derive/src/typed/placer.rs`
 - `view-cache` · the Multi query role takes the admitted read path moves to The query role admits the selected cut · `rust/crates/session/src/serving/multi.rs`
 - `view-cache` · the Multi statement query role routes its statements on the admitted read path moves to SQL statements use the admitted cut · `rust/crates/session/src/serving/multi.rs`
 - `writer-base-homes` · A never-placed census folds only its home head (S3-R9 R7) moves to The census folds the local head under the current erase mask · `rust/crates/writer/src/pipeline.rs`
@@ -2801,7 +2801,7 @@ The selftest controls follow `8e2a8127ad` (typed published unit sets and index b
 
 ## Gate debt 2: typed Arrow put path
 
-The selftest controls follow `88f89b8483` (stage and project typed rows directly through Arrow), which added a second put path to `tx/src/transact/candidate.rs`. Its `typed_puts` field of the record body is gone: the author and a replay encode a put with one function, `document` in `tx/src/typed/cells.rs`, from the cells of the record.
+The selftest controls follow `88f89b8483` (stage and project typed rows directly through Arrow), which added a second put path to `tx/src/transact/candidate.rs`. Its `typed_puts` field of the record body is gone: the author and a replay encode a put with one function, `document` in `tx-derive/src/typed/cells.rs`, from the cells of the record.
 
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |

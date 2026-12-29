@@ -1,7 +1,11 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
 use rtdb_value::error::public;
-use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind, UnsupportedKind, NotFoundKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind, UnsupportedKind, NotFoundKind};
+
+pub use rtdb_tx_contract::errors::{INVALID_SYSTEM_TIME, SYSTEM_TIME_LEAD, TIME_OVERFLOW};
+pub use rtdb_tx_derive::errors::{INVALID_RESOLVED_TRANSACTION, NEED_READS, STORED_ROW};
+pub(crate) use rtdb_tx_derive::errors::invalid_record;
 
 pub const ALREADY_PRESENT: Code = Code::new("rtdb/already-present", Kind::Conflict(ConflictKind::Conflict));
 pub const CLOCK_REFUSED: Code = public::CLOCK_REFUSED.named("rtdb.adapter/clock-refused");
@@ -22,15 +26,7 @@ pub const INVALID_CONSTRAINT: Code = Code::new("rtdb/invalid-constraint", Kind::
 pub const INVALID_FAMILY_RECORD: Code = Code::new("rtdb.tx/invalid-family-record", Kind::Fault(FaultKind::Internal));
 pub const INVALID_INDEX: Code = Code::new("rtdb/invalid-index", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_REQUIREMENT: Code = Code::new("rtdb/invalid-requirement", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_RESOLVED_TRANSACTION: Code =
-    Code::new("rtdb/invalid-resolved-transaction", Kind::Fault(FaultKind::Internal));
-
-pub(crate) fn invalid_record() -> Anomaly {
-    Anomaly::from_code(INVALID_RESOLVED_TRANSACTION, "The record cannot be applied at the committed position")
-}
-
 pub const INVALID_SUBMIT_FRAME: Code = Code::new("rtdb.adapter/invalid-submit-frame", Kind::Fault(FaultKind::Internal));
-pub const INVALID_SYSTEM_TIME: Code = Code::new("invalid-system-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TABLE: Code = Code::new("rtdb/invalid-table", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TTL: Code = Code::new("rtdb/invalid-ttl", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_VALID_TIME: Code = Code::new("rtdb/invalid-valid-time", Kind::Incorrect(IncorrectKind::Invalid));
@@ -42,7 +38,6 @@ pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupporte
 pub const MIXED_ENTRY: Code = Code::new("rtdb.log/mixed-entry", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_WRITE_SCOPES: Code =
     Code::new("rtdb/mixed-write-scopes", Kind::Incorrect(IncorrectKind::Invalid));
-pub const NEED_READS: Code = public::NEED_READS.named("rtdb.tx/need-reads");
 pub const PLACEMENT_DECLARATION: Code = Code::new("rtdb/placement-declaration", Kind::Fault(FaultKind::Internal));
 pub const RECEIPT_ROW: Code = Code::new("rtdb.tx/receipt-row", Kind::Fault(FaultKind::Internal));
 pub const RECORD_ENCODING: Code = Code::new("rtdb.tx/record-encoding", Kind::Fault(FaultKind::Internal));
@@ -61,10 +56,7 @@ pub const CARRIED_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::In
 /// The writer did not read something that a decision needs. Nothing is written, and the same request may be sent again.
 pub const EVIDENCE_NOT_READ: Code =
     public::INCOMPLETE_HISTORY.named("rtdb.tx/evidence-not-read");
-pub const STORED_ROW: Code = Code::new("rtdb.typed/stored-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SYSTEM_TABLE: Code = Code::new("rtdb/system-table", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub const SYSTEM_TIME_LEAD: Code = Code::new("rtdb/system-time-lead", Kind::Incorrect(IncorrectKind::Invalid));
-pub const TIME_OVERFLOW: Code = rtdb_value::errors::TIME_OVERFLOW;
 pub const TRANSACTION_ENCODING: Code = Code::new("rtdb/transaction-encoding", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TRANSACTION_ROW: Code = Code::new("rtdb/transaction-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNKNOWN_INDEX: Code = Code::new("rtdb/unknown-index", Kind::NotFound(NotFoundKind::NotFound));

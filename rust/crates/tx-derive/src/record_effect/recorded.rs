@@ -69,7 +69,7 @@ impl Effect {
             (out is FoldExpired) <==> (self is FoldExpired),
             (out is Place) <==> (self is Place),
     ))]
-    pub(crate) fn kind(&self) -> EffectKind {
+    pub fn kind(&self) -> EffectKind {
         match self {
             Self::Put { .. } => EffectKind::Put,
             Self::Delete { .. } => EffectKind::Delete,
@@ -89,5 +89,5 @@ impl Effect {
     #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
         ensures out <==> (self is Put || self is Delete || self is DeletePlaced || self is CensusIndex || self is Place),
     ))]
-    pub(crate) fn commits_beyond_erasure(&self) -> bool { self.kind().commits_beyond_erasure() }
+    pub fn commits_beyond_erasure(&self) -> bool { self.kind().commits_beyond_erasure() }
 }

@@ -49,11 +49,11 @@ pub fn event_written_basis(event: &EventRef<'_>) -> Option<Basis> {
     Basis::from_bytes(event_binary(event, SystemColumn::WrittenBasis.name())?).ok()
 }
 
-pub(crate) fn event_written_position(event: &EventRef<'_>) -> Option<u64> {
+pub fn event_written_position(event: &EventRef<'_>) -> Option<u64> {
     event_written_basis(event).map(|basis| basis.position())
 }
 
-pub(crate) fn event_units<'a>(
+pub fn event_units<'a>(
     event: &EventRef<'a>, table: &'a TableName,
 ) -> Result<impl Iterator<Item = Result<&'a [u8]>> + 'a> {
     let observed = cell(event, UNITS).map(|units| units.is_undefined().map(|undefined| (undefined, units)));

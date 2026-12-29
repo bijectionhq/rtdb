@@ -1,5 +1,5 @@
 //! Pure verified decision steps for index derivation, text-epoch replay, witness filtering,
-//! and section publication carved from `tx/src/typed/derive.rs`.
+//! and section publication carved from `tx-derive/src/typed/derive.rs`.
 //!
 //! `verification/verus/w8_tx_steps` mounts this file and `rust/crates/tx` verifies it in place.
 

@@ -1420,7 +1420,7 @@ impl Committed {
             Some(kind) => WarmStop::Extension(at, kind),
             None => WarmStop::Failed(refused_at(error, at)),
         };
-        let Some(opening) = view.codec.decode(at, frame, OpeningPurpose::OrderedReplay).await.map_err(refuse)? else {
+        let Some(opening) = crate::log_entry::decode(view.codec, at, frame, OpeningPurpose::OrderedReplay).await.map_err(refuse)? else {
             return Err(stopped(view.log, view.codec.database_id(), at, erased_record(at)).await);
         };
         let stored = <[u8; 32]>::from(Sha256::digest(&frame.body));
@@ -1666,7 +1666,7 @@ impl Committed {
     /// Only a match at this exact head supplies a digest for later comparisons.
     async fn replayed_anchor(&self, codec: &RecordCodec, at: Lsn, frame: &Frame) -> Result<Option<[u8; 32]>> {
         let read = if replay_step::decode_anchor(self.tail.is_some(), at.0, self.head.0) {
-            Some(codec.decode(at, frame, OpeningPurpose::OrderedReplay).await?.ok_or_else(|| erased_record(at))?.entry)
+            Some(crate::log_entry::decode(codec, at, frame, OpeningPurpose::OrderedReplay).await?.ok_or_else(|| erased_record(at))?.entry)
         } else {
             None
         };

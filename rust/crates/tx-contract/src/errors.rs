@@ -48,3 +48,7 @@ pub const INVALID_ANOMALY: Code = Code::new("rtdb.format/invalid-anomaly", Kind:
 pub const REFUSED_RECORD: &str = "refused_record";
 
 pub const MULTI_REPLAY: Code = Code::new("rtdb/multi-replay", Kind::Fault(FaultKind::Internal));
+
+pub const INVALID_SYSTEM_TIME: Code = Code::new("invalid-system-time", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SYSTEM_TIME_LEAD: Code = Code::new("rtdb/system-time-lead", Kind::Incorrect(IncorrectKind::Invalid));
+pub const TIME_OVERFLOW: Code = rtdb_value::errors::TIME_OVERFLOW;

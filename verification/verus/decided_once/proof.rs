@@ -68,7 +68,7 @@ pub mod coord {
     pub use crate::{cut::{Cut, TimedCut}, line::Lsn, database::Version};
 }
 
-#[path = "../../../rust/crates/tx/src/system_time.rs"]
+#[path = "../../../rust/crates/tx-contract/src/system_time.rs"]
 mod system_time;
 
 #[path = "../../../rust/crates/tx/src/model/granted.rs"]

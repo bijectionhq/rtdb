@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/tx/src/transact/state.rs",
-    "rust/crates/tx/src/record_effect.rs",
+    "rust/crates/tx-derive/src/record_effect.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
   ],
@@ -11,49 +11,49 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::claim_step::resolution": "rust/crates/tx/src/claim_step.rs",
-    "proof::claim_step::covered": "rust/crates/tx/src/claim_step.rs",
-    "proof::claim_step::failed_claim": "rust/crates/tx/src/claim_step.rs",
-    "proof::claim_step::answer_only": "rust/crates/tx/src/claim_step.rs",
+    "proof::claim_step::resolution": "rust/crates/tx-derive/src/claim_step.rs",
+    "proof::claim_step::covered": "rust/crates/tx-derive/src/claim_step.rs",
+    "proof::claim_step::failed_claim": "rust/crates/tx-derive/src/claim_step.rs",
+    "proof::claim_step::answer_only": "rust/crates/tx-derive/src/claim_step.rs",
     "proof::laws::a_missed_resolution_consumes_no_key": "verification/verus/claim_step/laws.rs",
-    "proof::claim_step::crosses_boundary": "rust/crates/tx/src/claim_step.rs",
-    "proof::claim_step::numbered": "rust/crates/tx/src/claim_step.rs",
-    "proof::claim_step::written_after": "rust/crates/tx/src/claim_step.rs",
+    "proof::claim_step::crosses_boundary": "rust/crates/tx-derive/src/claim_step.rs",
+    "proof::claim_step::numbered": "rust/crates/tx-derive/src/claim_step.rs",
+    "proof::claim_step::written_after": "rust/crates/tx-derive/src/claim_step.rs",
     "proof::laws::a_quiet_span_shows_the_same_version": "verification/verus/claim_step/laws.rs",
     "proof::laws::spans_compose": "verification/verus/claim_step/laws.rs",
-    "proof::claim_step::unchanged": "rust/crates/tx/src/claim_step.rs",
+    "proof::claim_step::unchanged": "rust/crates/tx-derive/src/claim_step.rs",
     "proof::liveness::expiry_live_at": "rust/crates/domain/src/liveness.rs",
     "proof::laws::a_claim_that_holds_reads_the_same_rows": "verification/verus/claim_step/laws.rs",
-    "proof::claim_step::entry_after": "rust/crates/tx/src/claim_step.rs",
-    "proof::claim_step::erase_after": "rust/crates/tx/src/claim_step.rs",
+    "proof::claim_step::entry_after": "rust/crates/tx-derive/src/claim_step.rs",
+    "proof::claim_step::erase_after": "rust/crates/tx-derive/src/claim_step.rs",
     "proof::laws::a_claim_over_a_reduced_read_sees_every_change": "verification/verus/claim_step/laws.rs",
     "proof::laws::a_claim_that_moves_with_its_decision_holds_at_the_new_time": "verification/verus/claim_step/laws.rs"
   },
   "controls": {
     "a_negative_transaction_becomes_a_position": {
       "defect": "A signed sentinel is converted to version zero instead of using the event time.",
-      "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"if transaction >= 0 { Some(transaction as u64) } else { None }","replace":"if transaction >= 0 { Some(transaction as u64) } else { Some(0) }"}],
-      "expect": [{"file":"rust/crates/tx/src/claim_step.rs","function":"numbered","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/tx-derive/src/claim_step.rs","find":"if transaction >= 0 { Some(transaction as u64) } else { None }","replace":"if transaction >= 0 { Some(transaction as u64) } else { Some(0) }"}],
+      "expect": [{"file":"rust/crates/tx-derive/src/claim_step.rs","function":"numbered","category":"postcondition not satisfied"}]
     },
     "a_foreign_cut_is_covered": {
       "defect": "A written guard accepts a basis from another history.",
-      "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"matches!(order, Some(Ordering::Less | Ordering::Equal))","replace":"!matches!(order, Some(Ordering::Greater))"}],
-      "expect": [{"file":"rust/crates/tx/src/claim_step.rs","function":"covered","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/tx-derive/src/claim_step.rs","find":"matches!(order, Some(Ordering::Less | Ordering::Equal))","replace":"!matches!(order, Some(Ordering::Greater))"}],
+      "expect": [{"file":"rust/crates/tx-derive/src/claim_step.rs","function":"covered","category":"postcondition not satisfied"}]
     },
     "a_foreign_basis_is_a_miss": {
       "defect": "An unknown foreign basis silently selects the other arm.",
-      "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"if local && unknown { Ok(false) }","replace":"if unknown { Ok(false) }"}],
-      "expect": [{"file":"rust/crates/tx/src/claim_step.rs","function":"failed_claim","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/tx-derive/src/claim_step.rs","find":"if local && unknown { Ok(false) }","replace":"if unknown { Ok(false) }"}],
+      "expect": [{"file":"rust/crates/tx-derive/src/claim_step.rs","function":"failed_claim","category":"postcondition not satisfied"}]
     },
     "an_otherwise_edit_is_a_resolution": {
       "defect": "A request with real alternative writes is treated as an internal retry.",
-      "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"single && empty && digest","replace":"single && digest"}],
-      "expect": [{"file":"rust/crates/tx/src/claim_step.rs","function":"resolution","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/tx-derive/src/claim_step.rs","find":"single && empty && digest","replace":"single && digest"}],
+      "expect": [{"file":"rust/crates/tx-derive/src/claim_step.rs","function":"resolution","category":"postcondition not satisfied"}]
     },
     "a_successful_resolution_is_not_recorded": {
       "defect": "Even a successful session write leaves the key vacant.",
-      "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"validation || (missed && resolution)","replace":"validation || resolution"}],
-      "expect": [{"file":"rust/crates/tx/src/claim_step.rs","function":"answer_only","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/tx-derive/src/claim_step.rs","find":"validation || (missed && resolution)","replace":"validation || resolution"}],
+      "expect": [{"file":"rust/crates/tx-derive/src/claim_step.rs","function":"answer_only","category":"postcondition not satisfied"}]
     },
     "a_guard_miss_suppresses_every_receipt": {
       "defect": "The caller substitutes a session marker for every failed guard.",
@@ -64,14 +64,14 @@
       "defect": "Only the beginning of a valid time counts, so a version that ended before the commit still holds the claim.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "find": " || (start < upper && upper <= end)\n",
           "replace": "\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "function": "crosses_boundary",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "The commit instant itself lies outside the span.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "find": "(start < lower && lower <= end)",
           "replace": "(start < lower && lower < end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "function": "crosses_boundary",
           "category": "postcondition not satisfied"
         }
@@ -98,14 +98,14 @@
       "defect": "The claim's own last commit fails it.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "find": "Some(place) => place > position,",
           "replace": "Some(place) => place >= position,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "function": "written_after",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "A claimed row that expired before the commit still holds the claim.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "find": "            || expiry_live_at(version.expires, claim.live_at) != expiry_live_at(version.expires, claim.now)\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "function": "unchanged",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -132,14 +132,14 @@
       "defect": "The commit goes on although the ancestor's erase of the row has no place on this history yet.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "find": "        Some(at) => at > position,\n        None => true,",
           "replace": "        Some(at) => at > position,\n        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "function": "entry_after",
           "category": "postcondition not satisfied"
         }
@@ -149,14 +149,14 @@
       "defect": "An erase by unit that only the mask of the head shows leaves the claim standing.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "find": "=> at > position && !named,",
           "replace": "=> at > position && named,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "function": "erase_after",
           "category": "postcondition not satisfied"
         }
@@ -166,14 +166,14 @@
       "defect": "A claim holds over a table that an erase closed after the cut, before it names the rows.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "find": "EraseSeen::Closing(at) => at > position,",
           "replace": "EraseSeen::Closing(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/claim_step.rs",
+          "file": "rust/crates/tx-derive/src/claim_step.rs",
           "function": "erase_after",
           "category": "postcondition not satisfied"
         }

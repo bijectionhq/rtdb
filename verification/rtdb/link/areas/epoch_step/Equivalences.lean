@@ -6,7 +6,7 @@ import RTDB.Read.EpochFold
 `TableVersions::advance` call (Verus area `epoch_step`), and here they are the rules under which
 `RTDB.Read.EpochSlice.whole_unchanged` is stated.
 
-`tx/src/record_effect/kind.rs` `change_of`, `unnamed`, `stages`, `ledger_of`, `entry_of`, `erasing` and `passes_a_suspension` are the contracts of
+`tx-derive/src/record_effect/kind.rs` `change_of`, `unnamed`, `stages`, `ledger_of`, `entry_of`, `erasing` and `passes_a_suspension` are the contracts of
 `EffectKind::row_change`, `ends_unnamed_rows`, `stages_row`, `ledger_part`, `version_entry`, `erases` and the negation of `commits_beyond_erasure` (Verus area `effect_kind`), and here the rules of `RTDB.Read.EpochFold`. -/
 
 namespace RTDB.Link.epoch_step

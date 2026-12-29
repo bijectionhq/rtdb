@@ -534,7 +534,7 @@ impl Authority {
             return Err(AttemptError::Local(order_error("A genesis frame carries its genesis")));
         };
         let slot = FrameSlot { at: write.at, coordinates: self.stream, segment: generation.segment(), witnessed };
-        let frame = codec.encode_genesis(slot, &mut write.entry, genesis).await.map_err(AttemptError::Local)?;
+        let frame = rtdb_tx::log_entry::encode_genesis(codec, slot, &mut write.entry, genesis).await.map_err(AttemptError::Local)?;
         Ok(Sealed::new(write, frame, expected))
     }
 

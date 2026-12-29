@@ -66,7 +66,7 @@ impl Born {
                 let slot = FrameSlot {
                     at: self.next, coordinates: FrameCoordinates::default(), segment: generation.segment(), witnessed: Vec::new(),
                 };
-                self.codec.encode_genesis(slot, &mut entry, &GenesisAppend::Created { terms: terms() }).await
+                crate::log_entry::encode_genesis(&self.codec, slot, &mut entry, &GenesisAppend::Created { terms: terms() }).await
             } else {
                 let slot = capture_continuing(&self.codec, self.next, FrameCoordinates::default(), generation.segment(), &[], &entry);
                 encode_captured(slot.unwrap(), &mut entry).await

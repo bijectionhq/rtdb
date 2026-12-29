@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/record_effect.rs"
+        "rust/crates/tx-derive/src/record_effect.rs"
       ],
       "require": {
         "The units a decision lands are listed by its puts": "let\\s*receipts\\s*=\\s*rtdb_fold_core::temporal::time_map::receipts_table\\(\\);\\s*effects\\.iter\\(\\)\\.flat_map\\(move\\s*\\|effect\\|\\s*match\\s*effect\\s*\\{\\s*Effect::Put\\s*\\{\\s*table,\\s*cells,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*table\\s*!=\\s*receipts\\s*=>\\s*crate::erased_units::row_units\\(cells\\.get\\(rtdb_schema::model::UNITS\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|unit\\|\\s*KeyId::of\\(&unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*Effect::Delete\\s*\\{\\s*units,\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::DeletePlaced\\s*\\{\\s*units,\\s*\\.\\.\\s*\\}\\s*=>\\s*units\\.iter\\(\\)\\.map\\(\\|unit\\|\\s*KeyId::of\\(unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*_\\s*=>\\s*Vec::new\\(\\),\\s*\\}\\)"

@@ -206,7 +206,7 @@ fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTre
 /// The text projections `next` maintains at `time` under `generation` and `previous`, the definition it replaces, did not.
 /// Its files may still hold sections of one maintained earlier, which name exactly the rows they cover. The statistics
 /// held of it name no such thing: they stopped at the last write that maintained it.
-pub(crate) fn begun_text_sections(previous: Option<&Defined>, next: &Defined, generation: u64, time: i64) -> BTreeSet<SectionKey> {
+pub fn begun_text_sections(previous: Option<&Defined>, next: &Defined, generation: u64, time: i64) -> BTreeSet<SectionKey> {
     if previous == Some(next) { return BTreeSet::new(); }
     let held: BTreeSet<_> = previous.into_iter().flat_map(|previous| maintained_keys(previous, generation, time))
         .map(|(.., key)| key.identity).collect();
@@ -230,7 +230,7 @@ fn statistics_names(key: &SectionKey, projection: &Projection) -> Vec<SectionKey
 
 /// The name under which a record carries the statistics of one text index: that of the build that wrote it. A record is of
 /// one build, so an index that it carries under two names leaves the second for nobody, and its replay refuses it.
-pub(crate) fn recorded_name<T>(key: &SectionKey, projection: &Projection, recorded: &BTreeMap<SectionKey, T>) -> Option<SectionKey> {
+pub fn recorded_name<T>(key: &SectionKey, projection: &Projection, recorded: &BTreeMap<SectionKey, T>) -> Option<SectionKey> {
     statistics_names(key, projection).into_iter().find(|name| recorded.contains_key(name))
 }
 
@@ -239,7 +239,7 @@ pub(crate) fn recorded_name<T>(key: &SectionKey, projection: &Projection, record
 ///
 /// Statistics under a name that no known build gave are those of a build with another analyzer, whose record is whole. One
 /// that is `consumed` in part, or names nothing that it writes, is no record of any build.
-pub(crate) fn unread_statistics<T>(
+pub fn unread_statistics<T>(
     recorded: &BTreeMap<SectionKey, T>, consumed: &BTreeSet<SectionKey>, unnamed: &BTreeSet<(TableRef, u64)>,
 ) -> Anomaly {
     let foreign = recorded.keys().filter(|name| !consumed.contains(*name))
@@ -255,7 +255,7 @@ pub(crate) fn unread_statistics<T>(
 
 /// Forgets what is held of one text index under every name but `name`, under which a record moves its statistics. The others
 /// miss that record, and a build that reads by one of them has to count the rows again.
-pub(crate) fn keep_only_name(
+pub fn keep_only_name(
     meta: &mut rtdb_fold_persisted::history::DbHead, key: &SectionKey, projection: &Projection, name: &SectionKey,
 ) {
     for other in statistics_names(key, projection) {
@@ -268,23 +268,23 @@ pub(crate) fn keep_only_name(
 ///
 /// A build ends every other name that it knows when it moves the numbers of an index. So two names at one place come from a
 /// root of an older build that did not know this one: it counted its own writes and left this name behind.
-pub(crate) fn forget_name_left_behind(meta: &mut rtdb_fold_persisted::history::DbHead, key: &SectionKey, projection: &Projection) {
+pub fn forget_name_left_behind(meta: &mut rtdb_fold_persisted::history::DbHead, key: &SectionKey, projection: &Projection) {
     if name_left_behind(meta, key, projection) { meta.begin_text_statistics(key); }
 }
 
 /// Whether [`forget_name_left_behind`] forgets the name, so that the next writer counts the rows of each place.
-pub(crate) fn name_left_behind(meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey, projection: &Projection) -> bool {
+pub fn name_left_behind(meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey, projection: &Projection) -> bool {
     statistics_names(key, projection).iter().skip(1).any(|other| meta.counts_text_place_under_both(other, key))
 }
 
 /// Whether the author of a record forgot this build's name `key`. Then the record moves and corrects nothing under it.
-pub(crate) fn author_forgot(key: &SectionKey, only_seeds: bool, evidence: Option<&TextEraseCorrections>) -> bool {
+pub fn author_forgot(key: &SectionKey, only_seeds: bool, evidence: Option<&TextEraseCorrections>) -> bool {
     let corrects = evidence.is_some_and(|evidence| evidence.source_transitions().keys().any(|(corrected, _)| corrected == key));
     forgets(true, Said { moves: !only_seeds, corrects })
 }
 
 /// The places whose text statistics `evidence` corrects and `meta` does not hold.
-pub(crate) fn unheld_corrections<'a>(
+pub fn unheld_corrections<'a>(
     meta: &'a rtdb_fold_persisted::history::DbHead, evidence: &'a TextEraseCorrections,
 ) -> impl Iterator<Item = &'a (SectionKey, Vec<u8>)> {
     evidence.source_transitions().keys()
@@ -293,7 +293,7 @@ pub(crate) fn unheld_corrections<'a>(
 
 /// The text indexes that a cut maintains, each by all its names, this build's first.
 #[derive(Clone, Default)]
-pub(crate) struct TextIndexes {
+pub struct TextIndexes {
     /// The tables of the typed indexes.
     tables: BTreeSet<TableRef>,
     typed: Vec<Vec<SectionKey>>,
@@ -324,7 +324,7 @@ impl TextIndexes {
         }
     }
 
-    pub(crate) fn of(
+    pub fn of(
         definitions: &BTreeMap<TableName, Defined>, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
     ) -> Self {
         let mut indexes = Self::default();
@@ -366,7 +366,7 @@ impl TextIndexes {
         }
     }
 
-    pub(crate) fn foldable(
+    pub fn foldable(
         &self, meta: &mut rtdb_fold_persisted::history::DbHead, evidence: &TextEraseCorrections,
     ) -> Result<TextEraseCorrections> {
         let unheld: BTreeSet<_> = unheld_corrections(meta, evidence).cloned().collect();
@@ -387,7 +387,7 @@ impl TextIndexes {
 }
 
 /// The part of the `evidence` of the record that `write` replays which `meta` can fold ([`TextIndexes::foldable`]).
-pub(crate) fn foldable_corrections(
+pub fn foldable_corrections(
     write: &StagedWrite, histories: &dyn RowHistories, meta: &mut rtdb_fold_persisted::history::DbHead,
     evidence: &TextEraseCorrections,
 ) -> Result<TextEraseCorrections> {
@@ -396,7 +396,7 @@ pub(crate) fn foldable_corrections(
 }
 
 /// The name of the typed index that `write` maintains under `key`.
-pub(crate) fn index_name(
+pub fn index_name(
     write: &StagedWrite, histories: &dyn RowHistories, key: &SectionKey, time: i64,
 ) -> Result<Option<String>> {
     Ok(definitions(write, histories)?.values().filter(|defined| defined.def.table.table_ref() == key.table)
@@ -438,7 +438,7 @@ fn begin_text_statistics(
 }
 
 /// The typed tables for which a definition of `write` begins to maintain a text projection.
-pub(crate) fn begun_text_tables(
+pub fn begun_text_tables(
     write: &StagedWrite, histories: &dyn RowHistories, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
 ) -> Result<Vec<Defined>> {
     let registry = cells::definitions();
@@ -451,25 +451,25 @@ pub(crate) fn begun_text_tables(
     }).map(|(_, next)| next).collect())
 }
 
-pub(crate) use crate::due_room::DueRoom;
+pub use crate::due_room::DueRoom;
 
-pub(crate) type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
+pub type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
 
 /// The counts of rows that no record has counted yet, by index and place.
-pub(crate) type UncountedRows = BTreeMap<SectionKey, PlaceSourceDeltas>;
+pub type UncountedRows = BTreeMap<SectionKey, PlaceSourceDeltas>;
 
 /// The bytes of a record that an author gives to waiting rows: those that a passed valid-time boundary left to count.
 const DUE_BYTES: usize = 1024 * 1024;
 
 impl DueRoom {
     /// An erase leaves every waiting row to later writes. Nothing but its own rows can make it too large.
-    pub(crate) fn beside(effects: &[crate::record_effect::Effect]) -> Self {
+    pub fn beside(effects: &[crate::record_effect::Effect]) -> Self {
         if effects.iter().any(crate::record_effect::Effect::is_erase) { Self::none() } else { Self::of(DUE_BYTES) }
     }
 }
 
 /// Gives the changes of a place to the erase of the same decision that corrects it.
-pub(crate) fn join_erase(publication: &mut TextPublication<'_>, key: &SectionKey, place: &[u8], changes: SourceDeltas) {
+pub fn join_erase(publication: &mut TextPublication<'_>, key: &SectionKey, place: &[u8], changes: SourceDeltas) {
     if let TextPublication::Author { erases, .. } = publication
         && let Some(edit) = erases.get_mut(&(key.clone(), place.to_vec()))
     {
@@ -478,12 +478,12 @@ pub(crate) fn join_erase(publication: &mut TextPublication<'_>, key: &SectionKey
 }
 
 /// Whether `meta` holds counts of `place`, so that no later write counts all its rows.
-pub(crate) fn counts_held(meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>) -> bool {
+pub fn counts_held(meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>) -> bool {
     meta.current_text_checkpoint(key, place, visibility).is_some() || meta.holds_text_partials(key, place)
 }
 
 /// Adds the counts `sources` of one row. Of two counts of one version it keeps the larger.
-pub(crate) fn add_uncounted(
+pub fn add_uncounted(
     uncounted: &mut UncountedRows, key: &SectionKey, place: Vec<u8>, sources: SourceDeltas, room: &mut crate::record_codec::RecordRoom,
 ) -> Result<()> {
     let held = uncounted.entry(key.clone()).or_default().entry(place).or_default();
@@ -523,7 +523,7 @@ fn collect_uncounted_history(
 
 /// The counts that later writes record of the rows that the table of `defined` has now, for each place and text index
 /// without counts.
-pub(crate) fn uncounted_rows(
+pub fn uncounted_rows(
     defined: &Defined, histories: &dyn RowHistories, base: &HeadState, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
     room: &mut crate::record_codec::RecordRoom,
 ) -> Result<UncountedRows> {
@@ -539,7 +539,7 @@ pub(crate) fn uncounted_rows(
     Ok(uncounted)
 }
 
-pub(crate) fn epoch_place_range(place: &[u8]) -> rtdb_storage_encoding::index_key::KeyRange {
+pub fn epoch_place_range(place: &[u8]) -> rtdb_storage_encoding::index_key::KeyRange {
     rtdb_storage_encoding::index_key::prefix_range(rtdb_storage_encoding::row_key::row_key(place, &[]))
 }
 
@@ -575,14 +575,14 @@ fn place_sources(
     Ok(sources)
 }
 
-pub(crate) fn statistics_label(event: &StoredEvent, visibility: Option<&ScopeTagColumn>, snapshot: &Snapshot) -> Option<(VersionId, TextLabel)> {
+pub fn statistics_label(event: &StoredEvent, visibility: Option<&ScopeTagColumn>, snapshot: &Snapshot) -> Option<(VersionId, TextLabel)> {
     let StoredOperation::Put(cells) = &event.operation else { return None };
     let label = visibility.and_then(|visibility| visibility.label(cells))
         .map(|label| snapshot.lineage_keys().text_statistics_label(label));
     Some((version_of(event), label))
 }
 
-pub(crate) type LabelDeltas = BTreeMap<Vec<u8>, BTreeMap<TextLabel, PartitionDelta>>;
+pub type LabelDeltas = BTreeMap<Vec<u8>, BTreeMap<TextLabel, PartitionDelta>>;
 
 fn text_source_deltas(
     at: u64, time: i64, entries: &[SignedEntry], labels: &BTreeMap<VersionId, TextLabel>,
@@ -605,7 +605,7 @@ fn text_source_deltas(
     Ok(places)
 }
 
-pub(crate) fn labelled_corpus_deltas<'a>(
+pub fn labelled_corpus_deltas<'a>(
     at: u64, time: i64, entries: impl IntoIterator<Item = &'a SignedEntry>, labels: &BTreeMap<VersionId, TextLabel>,
 ) -> Result<LabelDeltas> {
     let mut partitions = BTreeMap::<_, Vec<_>>::new();
@@ -624,13 +624,13 @@ pub(crate) fn labelled_corpus_deltas<'a>(
     Ok(places)
 }
 
-pub(crate) fn key_terms(corpus: &mut rtdb_text_epochs::epochs::CorpusDelta, snapshot: &Snapshot, key: &SectionKey, place: &[u8]) {
+pub fn key_terms(corpus: &mut rtdb_text_epochs::epochs::CorpusDelta, snapshot: &Snapshot, key: &SectionKey, place: &[u8]) {
     corpus.frequencies = std::mem::take(&mut corpus.frequencies).into_iter().map(|(term, count)| {
         (snapshot.lineage_keys().text_statistics_term(&key.identity, place, &term).to_vec(), count)
     }).collect();
 }
 
-pub(crate) enum TextPublication<'a> {
+pub enum TextPublication<'a> {
     Author {
         writes: &'a mut TextWriteProjections,
         sql: &'a mut SqlTextWriteProjections,
@@ -993,7 +993,7 @@ fn replay_projections<'a>(publication: &TextPublication<'a>) -> Option<&'a BTree
 /// The signed entries `write`, committed at position `at`, derives for every index of every typed table it writes,
 /// keyed by section under each table's generation (`generation`). Each table's events apply in their order over the
 /// versions `histories` holds at the write's basis.
-pub(crate) fn derive_write(
+pub fn derive_write(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
     routers: &[CommittedRouter],
@@ -1028,14 +1028,14 @@ pub(crate) fn derive_write(
 
 /// The changes of the expiry deadlines that a decision derives, beside the versions that its own effects erase
 /// ([`rtdb_domain::row_ends`]).
-pub(crate) struct ExpiryChanges<'a> {
+pub struct ExpiryChanges<'a> {
     changes: &'a mut BTreeMap<ExpiryDeadline, bool>,
     /// By row, and without the rows whose changes are derived already.
     erased: BTreeMap<TableRef, BTreeMap<Iid, Vec<VersionName>>>,
 }
 
 impl<'a> ExpiryChanges<'a> {
-    pub(crate) fn beside(
+    pub fn beside(
         changes: &'a mut BTreeMap<ExpiryDeadline, bool>, masked: &[(&TableRef, Iid, &[EraseMark])],
     ) -> Self {
         let mut erased: BTreeMap<TableRef, BTreeMap<Iid, Vec<VersionName>>> = BTreeMap::new();
@@ -1104,7 +1104,7 @@ impl RowEnds {
 /// The candidate changes of `write`, decided at `at` over the read set `histories` at its basis `base` (SHARD-v2 R40): for every
 /// typed table it writes, the image of each version of a written row that was asserted at the basis and the image each put
 /// writes, all at `at`; and every table it defines or drops, changed as a whole. With the write's index delta, they are what a
-/// reservation's footprint is judged against ([`crate::reservation::book::Check::defer`]), as the embedded owner judges the
+/// reservation's footprint is judged against (`Check::defer`), as the embedded owner judges the
 /// effects of its own decision. A version an erase hid at the basis is no image, as every read takes it.
 fn record_wholesale_definition_changes(
     write: &StagedWrite, at_version: rtdb_storage_encoding::coord::Version, histories: &dyn RowHistories,
@@ -1173,7 +1173,7 @@ pub fn candidate_changes(
 }
 
 /// A typed index moves whatever counts it holds by the changes of single rows.
-pub(crate) fn typed_held(held: Option<&PlaceEpochs>) -> Held {
+pub fn typed_held(held: Option<&PlaceEpochs>) -> Held {
     if held.is_some() { Held::Rows } else { Held::Nothing }
 }
 
@@ -1206,7 +1206,7 @@ fn publish_text_edit(
 
 /// A masked payload is absent from both the replacement corpus and its retained epoch history.
 /// Rebuild at the erase cut from the same before-image and staged writes on writer and replay.
-pub(crate) fn republish_erased_corpora(
+pub fn republish_erased_corpora(
     write: &StagedWrite, effects: &[crate::record_effect::Effect], histories: &dyn RowHistories,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
     corrected: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,

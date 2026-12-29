@@ -4,7 +4,7 @@
     "rust/crates/query-operators/src/runtime_schema.rs",
     "rust/crates/cell-registers/src/records/ended.rs",
     "rust/crates/identity/src/certificate.rs",
-    "rust/crates/tx/src/record_effect.rs",
+    "rust/crates/tx-derive/src/record_effect.rs",
     "rust/crates/adapter-services/src/ingress.rs",
     "rust/crates/cell-ingress/src/pool_connections.rs",
     "rust/crates/deploy/src/providers/recovery.rs"
@@ -45,7 +45,7 @@
     "proof::certificate_step::name_refusal": "rust/crates/identity/src/certificate/certificate_step.rs",
     "proof::certificate_step::since_epoch": "rust/crates/identity/src/certificate/certificate_step.rs",
     "proof::certificate_step::bounds_since_epoch": "rust/crates/identity/src/certificate/certificate_step.rs",
-    "proof::effect_step::is_keyed": "rust/crates/tx/src/record_effect/effect_step.rs",
+    "proof::effect_step::is_keyed": "rust/crates/tx-derive/src/record_effect/effect_step.rs",
     "proof::ingress_step::forward": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::pool_connections_step::slot_action": "rust/crates/cell-ingress/src/pool_connections_step.rs",
@@ -619,14 +619,14 @@
       "defect": "Takes a put without a readable key for one that names its row.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/effect_step.rs",
           "find": "Some(keyed) => keyed,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "file": "rust/crates/tx-derive/src/record_effect/effect_step.rs",
           "function": "is_keyed",
           "category": "postcondition not satisfied"
         }

@@ -7,7 +7,7 @@ pub mod record_field;
 #[path = "../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
 
-#[path = "../../../rust/crates/tx/src/system_time.rs"]
+#[path = "../../../rust/crates/tx-contract/src/system_time.rs"]
 mod production;
 
 extern crate self as rtdb_storage_encoding;

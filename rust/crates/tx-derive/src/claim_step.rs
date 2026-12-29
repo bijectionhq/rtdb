@@ -120,14 +120,14 @@ pub open spec fn vacant_spec(validation: bool, resolution: bool, missed: bool) -
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (order == Some(Ordering::Less) || order == Some(Ordering::Equal)),
 ))]
-pub(crate) fn covered(order: Option<Ordering>) -> bool {
+pub fn covered(order: Option<Ordering>) -> bool {
     matches!(order, Some(Ordering::Less | Ordering::Equal))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == resolution_spec(digest, single, empty),
 ))]
-pub(crate) fn resolution(digest: bool, single: bool, empty: bool) -> bool {
+pub fn resolution(digest: bool, single: bool, empty: bool) -> bool {
     single && empty && digest
 }
 
@@ -135,7 +135,7 @@ pub(crate) fn resolution(digest: bool, single: bool, empty: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if unknown && local { Ok(false) } else { Err(error) },
 ))]
-pub(crate) fn failed_claim<E>(unknown: bool, local: bool, error: E) -> Result<bool, E> {
+pub fn failed_claim<E>(unknown: bool, local: bool, error: E) -> Result<bool, E> {
     if local && unknown { Ok(false) } else { Err(error) }
 }
 
@@ -143,7 +143,7 @@ pub(crate) fn failed_claim<E>(unknown: bool, local: bool, error: E) -> Result<bo
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == vacant_spec(validation, resolution, missed),
 ))]
-pub(crate) fn answer_only(validation: bool, resolution: bool, missed: bool) -> bool {
+pub fn answer_only(validation: bool, resolution: bool, missed: bool) -> bool {
     validation || (missed && resolution)
 }
 
@@ -162,7 +162,7 @@ pub fn crosses_boundary(start: i64, end: i64, lower: i64, upper: i64) -> bool {
         out is None <==> transaction < 0,
         out matches Some(place) ==> place == transaction,
 ))]
-pub(crate) fn numbered(transaction: i64) -> Option<u64> {
+pub fn numbered(transaction: i64) -> Option<u64> {
     if transaction >= 0 { Some(transaction as u64) } else { None }
 }
 

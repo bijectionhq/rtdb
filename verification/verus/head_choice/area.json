@@ -5,7 +5,7 @@
     "rust/crates/database/src/delivery.rs",
     "rust/crates/database/src/held_read.rs",
     "rust/crates/history/src/attachment/read_selector.rs",
-    "rust/crates/tx/src/system_time.rs"
+    "rust/crates/tx-contract/src/system_time.rs"
   ],
   "flags": [
     "--no-external-by-default",

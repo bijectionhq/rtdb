@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for typed cells, definition histories, signed recovery payloads, restores, password logins and spatial postings.",
   "caller_sources": [
-    "rust/crates/tx/src/typed/cells.rs",
+    "rust/crates/tx-derive/src/typed/cells.rs",
     "rust/crates/fold-persisted/src/history/definitions.rs",
     "rust/crates/recovery-proof/src/cose.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
@@ -17,17 +17,17 @@
   ],
   "required_functions": {
     "proof::password_step::verified_digest": "rust/crates/auth/src/password/password_step.rs",
-    "proof::cells_step::is_whole_decimal": "rust/crates/tx/src/typed/cells/cells_step.rs",
-    "proof::cells_step::same": "rust/crates/tx/src/typed/cells/cells_step.rs",
-    "proof::cells_step::names_place": "rust/crates/tx/src/typed/cells/cells_step.rs",
-    "proof::cells_step::takes_key_place": "rust/crates/tx/src/typed/cells/cells_step.rs",
-    "proof::cells_step::own_bounds": "rust/crates/tx/src/typed/cells/cells_step.rs",
-    "proof::cells_step::shown_bounds": "rust/crates/tx/src/typed/cells/cells_step.rs",
-    "proof::cells_step::shown_expiry": "rust/crates/tx/src/typed/cells/cells_step.rs",
-    "proof::cells_step::is_wanted": "rust/crates/tx/src/typed/cells/cells_step.rs",
-    "proof::cells_step::column_source": "rust/crates/tx/src/typed/cells/cells_step.rs",
-    "proof::cells_step::ends_versions": "rust/crates/tx/src/typed/cells/cells_step.rs",
-    "proof::cells_step::cell_room": "rust/crates/tx/src/typed/cells/cells_step.rs",
+    "proof::cells_step::is_whole_decimal": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+    "proof::cells_step::same": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+    "proof::cells_step::names_place": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+    "proof::cells_step::takes_key_place": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+    "proof::cells_step::own_bounds": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+    "proof::cells_step::shown_bounds": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+    "proof::cells_step::shown_expiry": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+    "proof::cells_step::is_wanted": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+    "proof::cells_step::column_source": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+    "proof::cells_step::ends_versions": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+    "proof::cells_step::cell_room": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
     "proof::definition_step::answers": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
     "proof::definition_step::is_newest": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
     "proof::definition_step::shown_since": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
@@ -127,14 +127,14 @@
       "defect": "Reads a decimal of another width.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "width == 128 && bytes == 16\n}",
           "replace": "width == 128 || bytes == 16\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "is_whole_decimal",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "Takes two strings of one length for the same at their first difference.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "            return false;\n        }\n        seen",
           "replace": "            return true;\n        }\n        seen"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +161,14 @@
       "defect": "Shows a version that names no place.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "None => false",
           "replace": "None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "names_place",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +178,14 @@
       "defect": "Takes the place of the key over one that the version tells.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "untold && keyed\n}",
           "replace": "untold || keyed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "takes_key_place",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +195,14 @@
       "defect": "Ends a row without an end where it begins.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "(from, i64::MAX)",
           "replace": "(from, from)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "own_bounds",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "Shows a row that ends where it begins.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "Some((lower, upper))",
           "replace": "Some((lower, lower))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "shown_bounds",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "Shows an expiry where the table has none.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "pub(super) fn shown_expiry(expires: bool, stored: Option<i64>) -> Option<i64> {\n    if expires { stored }",
           "replace": "pub(super) fn shown_expiry(expires: bool, stored: Option<i64>) -> Option<i64> {\n    if !expires { stored }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "shown_expiry",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "Reads no column for a reader that wants all.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "None => true",
           "replace": "None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "is_wanted",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +263,14 @@
       "defect": "Takes a default that the column does not have.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "Some(true) | None => ColumnSource::Absent",
           "replace": "Some(true) | None => ColumnSource::Default"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "column_source",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +280,14 @@
       "defect": "Looks for older versions where the newest shows alone.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "!valid_time || covered\n}",
           "replace": "!valid_time && covered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "ends_versions",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "Leaves no room for the cells of a row itself.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "find": "{ columns + 3 }",
           "replace": "{ columns }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/cells/cells_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
           "function": "cell_room",
           "category": "postcondition not satisfied"
         }

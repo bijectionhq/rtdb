@@ -2,20 +2,20 @@
   "summary": "What a record does to the text counts of one place that it writes, for the typed and the SQL indexes. An erase of the same decision takes the changes with it, a place of several owners is never counted from the rows of one, held counts are never counted again, and a replay with the author's counts takes the author's change.",
   "caller_sources": [
     "rust/crates/tx/src/index_derive.rs",
-    "rust/crates/tx/src/typed/derive.rs",
+    "rust/crates/tx-derive/src/typed/derive.rs",
     "rust/crates/tx/src/transact/state.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::production::step": "rust/crates/tx/src/text_place_step.rs",
-    "proof::production::needs_every_row": "rust/crates/tx/src/text_place_step.rs",
-    "proof::production::fits": "rust/crates/tx/src/text_place_step.rs",
+    "proof::production::step": "rust/crates/tx-derive/src/text_place_step.rs",
+    "proof::production::needs_every_row": "rust/crates/tx-derive/src/text_place_step.rs",
+    "proof::production::fits": "rust/crates/tx-derive/src/text_place_step.rs",
     "proof::laws::a_replay_takes_what_the_author_recorded": "verification/verus/text_place_step/laws.rs",
     "proof::laws::no_head_takes_both_changes": "verification/verus/text_place_step/laws.rs",
     "proof::laws::a_count_has_every_row": "verification/verus/text_place_step/laws.rs",
-    "proof::production::rows_to_read": "rust/crates/tx/src/text_place_step.rs",
+    "proof::production::rows_to_read": "rust/crates/tx-derive/src/text_place_step.rs",
     "proof::laws::what_is_counted_was_read": "verification/verus/text_place_step/laws.rs"
   },
   "controls": {
@@ -23,14 +23,14 @@
       "defect": "A place whose sums name no row is counted again, and a replay that holds the sums refuses the record.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "find": "        Held::Sums => PlaceStep::Reconcile,",
           "replace": "        Held::Sums => PlaceStep::Count,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "An owner counts its rows at a place that others share, and a moved row counts twice.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "find": "    if at.shared { return PlaceStep::Partial; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "A place is counted in the record whose erase corrects it.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "find": "if at.retiring { PlaceStep::Leave } else { PlaceStep::Count }",
           "replace": "PlaceStep::Count"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "A head whose counts name no row takes a change of rows.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "find": "        (Edit::Advance, Held::Rows) | (Edit::Count, Held::Nothing) => true,\n        (Edit::Advance, Held::Nothing | Held::Sums)",
           "replace": "        (Edit::Advance, Held::Rows | Held::Sums) | (Edit::Count, Held::Nothing) => true,\n        (Edit::Advance, Held::Nothing)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "function": "fits",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "A record forgets the counts of a place and then finds no rows to count.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "find": "if at.forgets || needs_every_row(at.held, at.due)",
           "replace": "if needs_every_row(at.held, at.due)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "function": "rows_to_read",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "`needs_every_row` answers `false` where it must answer `true` for `Held::Nothing`.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "find": "Held::Nothing => true,",
           "replace": "Held::Nothing => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/text_place_step.rs",
+          "file": "rust/crates/tx-derive/src/text_place_step.rs",
           "function": "needs_every_row",
           "category": "postcondition not satisfied"
         }

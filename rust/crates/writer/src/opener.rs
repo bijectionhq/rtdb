@@ -879,7 +879,7 @@ impl rtdb_tx::replay::source::ReplaySource for DatabaseOpener {
         let founder = birth_records::lineage_of(self.store.as_ref(), database).await?;
         let codec = self.record_codec(database, founder);
         let image = codec.open_for_image(at, frame).await?.ok_or_else(|| Anomaly::gone("The key of a record of the log was erased"))?;
-        let entry = codec.decode_image(at, &image)?.entry;
+        let entry = rtdb_tx::log_entry::decode_image(&codec, at, &image)?.entry;
         let system_time = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&frame.body)?.opening.header.system_time()?;
         Ok(rtdb_fold_persisted::replay_source::OpenedRecord { system_time, sections: entry.sections, image })
     }

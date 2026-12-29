@@ -32,7 +32,8 @@ verus = [
     "rtdb-reclaim-ledger/verus",
     "rtdb-schema-vocab/verus",
     "rtdb-store/verus",
-    "rtdb-tx/verus",
+    "rtdb-tx-contract/verus",
+    "rtdb-tx-derive/verus",
     "rtdb-typed-index/verus",
     "rtdb-unit-store/verus",
     "rtdb-storage-encoding/verus",
@@ -55,7 +56,8 @@ rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-schema-vocab.workspace = true
-rtdb-tx.workspace = true
+rtdb-tx-contract.workspace = true
+rtdb-tx-derive.workspace = true
 rtdb-typed-index.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true

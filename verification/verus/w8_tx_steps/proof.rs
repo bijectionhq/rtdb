@@ -9,7 +9,7 @@ pub mod log_entry_step;
 #[path = "../../../rust/crates/tx/src/transact/candidate_step.rs"]
 pub mod candidate_step;
 
-#[path = "../../../rust/crates/tx/src/typed/derive_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/typed/derive_step.rs"]
 pub mod derive_step;
 
 #[path = "../../../rust/crates/maintenance/src/typed_projections/typed_projections_step.rs"]

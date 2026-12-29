@@ -12,7 +12,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{
     generation::{router_generations_table, router_models_table}, occupancy, router::CommittedRouter, section::{Section, SectionKey},
 };
-use rtdb_tx::typed::derive::{RoutedDerivation, TypedDerivation, registry_definitions};
+use rtdb_tx_derive::typed::derive::{RoutedDerivation, TypedDerivation, registry_definitions};
 use rtdb_typed_index::index_projection::{maintained_keys, router_target, section_keys};
 use rtdb_schema::model::{Defined, TableName};
 use rtdb_unit_store::cache::BufferPool;
@@ -81,7 +81,7 @@ impl Projections for TypedProjections {
 }
 
 fn maintenance_stage_time(head: &rtdb_fold_persisted::history::DbHead) -> Result<Timestamp> {
-    use rtdb_tx::system_time::{TimeReq, assign, time_refusal};
+    use rtdb_tx_contract::system_time::{TimeReq, assign, time_refusal};
 
     let predecessor = head.head().system_time.max(head.last_restore_commit().unwrap_or(Timestamp::MIN));
     let lower = head.witnessed_lo().unwrap_or(Timestamp::MIN);
@@ -285,7 +285,7 @@ mod tests {
         let at_deadline = before.advance(TimedCut { basis: Cut::new(db, 2), system_time: Timestamp(99) })?;
         assert_eq!(maintenance_stage_time(&at_deadline)?, Timestamp(100));
         let exhausted = at_deadline.advance(TimedCut { basis: Cut::new(db, 3), system_time: Timestamp(i64::MAX - 1) })?;
-        assert_eq!(maintenance_stage_time(&exhausted).unwrap_err().code, rtdb_tx::errors::TIME_OVERFLOW);
+        assert_eq!(maintenance_stage_time(&exhausted).unwrap_err().code, rtdb_tx_contract::errors::TIME_OVERFLOW);
         Ok(())
     }
 

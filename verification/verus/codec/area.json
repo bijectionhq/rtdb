@@ -9,7 +9,7 @@
     "rust/crates/history/src/identity/mod.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/tx/src/log_entry.rs",
-    "rust/crates/tx/src/record_codec.rs",
+    "rust/crates/tx-derive/src/record_codec.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/writer/src/pipeline/fork/import.rs",
@@ -67,30 +67,30 @@
     "proof::statement::AdmittedTerms::fork": "rust/crates/domain/src/birth_terms/statement.rs",
     "proof::laws::fork_terms": "verification/verus/codec/laws.rs",
     "proof::read_back::sections_open": "verification/verus/codec/read_back.rs",
-    "proof::fixture_step::salt": "rust/crates/tx/src/record_codec/fixture_step.rs",
-    "proof::codec_step::witness_row": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::coordinate_reader": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::ordered_window": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::releases_record": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::within_room": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::writer_matches": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::extension_kind": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::placed_at": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::carriage": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::remaining_bytes": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::try_compression": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::released": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::retained_charge": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::record_frame::length": "rust/crates/tx/src/record_codec/record_frame.rs",
-    "proof::record_frame::split_length": "rust/crates/tx/src/record_codec/record_frame.rs",
-    "proof::record_frame::encode": "rust/crates/tx/src/record_codec/record_frame.rs",
-    "proof::record_frame::select_frame": "rust/crates/tx/src/record_codec/record_frame.rs",
-    "proof::record_frame::split": "rust/crates/tx/src/record_codec/record_frame.rs",
-    "proof::record_frame::unpack": "rust/crates/tx/src/record_codec/record_frame.rs",
-    "proof::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs",
+    "proof::fixture_step::salt": "rust/crates/tx-derive/src/record_codec/fixture_step.rs",
+    "proof::codec_step::witness_row": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::coordinate_reader": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::ordered_window": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::releases_record": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::within_room": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::writer_matches": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::extension_kind": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::placed_at": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::carriage": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::remaining_bytes": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::try_compression": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::released": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::retained_charge": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::record_frame::length": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+    "proof::record_frame::split_length": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+    "proof::record_frame::encode": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+    "proof::record_frame::select_frame": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+    "proof::record_frame::split": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+    "proof::record_frame::unpack": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
+    "proof::record_frame::decode": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
     "proof::laws::entry_round_trip": "verification/verus/codec/laws.rs",
-    "proof::codec_step::record_plan": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::payload_plan": "rust/crates/tx/src/record_codec/codec_step.rs"
+    "proof::codec_step::record_plan": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
+    "proof::codec_step::payload_plan": "rust/crates/tx-derive/src/record_codec/codec_step.rs"
   },
   "controls": {
     "opened_sections_are_none": {
@@ -1016,14 +1016,14 @@
       "defect": "Uses the position-zero salt at every position in the plain record fixture.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/fixture_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/fixture_step.rs",
           "find": "let word = big_endian::encode(position);",
           "replace": "let word = big_endian::encode(0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/fixture_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/fixture_step.rs",
           "function": "salt",
           "category": "postcondition not satisfied"
         }
@@ -1033,14 +1033,14 @@
       "defect": "Swaps the durable lower bound and upper timestamp on the wire.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "pub(super) fn witness_row(through: u64, lower: i64, upper: i64) -> (u64, i64, i64) {\n    (through, lower, upper)\n}",
           "replace": "pub(super) fn witness_row(through: u64, lower: i64, upper: i64) -> (u64, i64, i64) {\n    (through, upper, lower)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "witness_row",
           "category": "postcondition not satisfied"
         }
@@ -1050,14 +1050,14 @@
       "defect": "Lets a configured reader accept keeper-only idle evidence.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "pub(super) fn coordinate_reader<T>(idle: bool, protection: Option<T>) -> CoordinateReader<T> {\n    if idle {\n        CoordinateReader::RejectIdle\n    } else {\n        match protection {\n            Some(reader) => CoordinateReader::Protected(reader),\n            None => CoordinateReader::Header,\n        }\n    }\n}",
           "replace": "pub(super) fn coordinate_reader<T>(idle: bool, protection: Option<T>) -> CoordinateReader<T> {\n    if idle && protection.is_none() {\n        CoordinateReader::RejectIdle\n    } else {\n        match protection {\n            Some(reader) => CoordinateReader::Protected(reader),\n            None => CoordinateReader::Header,\n        }\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "coordinate_reader",
           "category": "postcondition not satisfied"
         }
@@ -1067,14 +1067,14 @@
       "defect": "Rejects a point witness.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "pub(super) fn ordered_window(lower: i64, upper: i64) -> bool {\n    upper >= lower\n}",
           "replace": "pub(super) fn ordered_window(lower: i64, upper: i64) -> bool {\n    upper > lower\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "ordered_window",
           "category": "postcondition not satisfied"
         }
@@ -1084,14 +1084,14 @@
       "defect": "Lets a foreign root release a record.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "pub(super) fn releases_record(same_database: bool, at: u64, through: u64) -> bool {\n    same_database && released(at, through)\n}",
           "replace": "pub(super) fn releases_record(same_database: bool, at: u64, through: u64) -> bool {\n    released(at, through)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "releases_record",
           "category": "postcondition not satisfied"
         }
@@ -1101,14 +1101,14 @@
       "defect": "Rejects a payload that fills the available room.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "pub(super) fn within_room(bytes: usize, room: usize) -> bool {\n    bytes <= room\n}",
           "replace": "pub(super) fn within_room(bytes: usize, room: usize) -> bool {\n    bytes < room\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "within_room",
           "category": "postcondition not satisfied"
         }
@@ -1118,14 +1118,14 @@
       "defect": "Accepts a stale writer epoch.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "pub(super) fn writer_matches(record: u64, logged: u64) -> bool {\n    record == logged\n}",
           "replace": "pub(super) fn writer_matches(record: u64, logged: u64) -> bool {\n    record <= logged\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "writer_matches",
           "category": "postcondition not satisfied"
         }
@@ -1135,14 +1135,14 @@
       "defect": "Swaps frame and record extension refusals.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "pub(super) fn extension_kind<T>(frame: bool, record: bool, frame_kind: T, record_kind: T) -> Option<T> {\n    if frame { Some(frame_kind) } else if record { Some(record_kind) } else { None }\n}",
           "replace": "pub(super) fn extension_kind<T>(frame: bool, record: bool, frame_kind: T, record_kind: T) -> Option<T> {\n    if frame { Some(record_kind) } else if record { Some(frame_kind) } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "extension_kind",
           "category": "postcondition not satisfied"
         }
@@ -1152,14 +1152,14 @@
       "defect": "Accepts a frame for a foreign database.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "pub(super) fn placed_at(derived: Option<u64>, logged: u64) -> bool {\n    match derived { Some(at) => at == logged, None => false }\n}",
           "replace": "pub(super) fn placed_at(derived: Option<u64>, logged: u64) -> bool {\n    match derived { Some(at) => at == logged, None => true }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "placed_at",
           "category": "postcondition not satisfied"
         }
@@ -1169,14 +1169,14 @@
       "defect": "Demands compression for a record that exactly fills the payload.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "if length <= stored {",
           "replace": "if length < stored {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "carriage",
           "category": "postcondition not satisfied"
         }
@@ -1186,14 +1186,14 @@
       "defect": "Leaves space already occupied by adjacent fields in the record budget.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "if beside < limit { limit - beside } else { 0 }",
           "replace": "if beside < limit { limit } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "remaining_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1203,14 +1203,14 @@
       "defect": "Skips the first payload size eligible for compression.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "    bytes >= limit / 2",
           "replace": "    bytes > limit / 2"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "try_compression",
           "category": "postcondition not satisfied"
         }
@@ -1220,14 +1220,14 @@
       "defect": "Releases position zero as if it held a record.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "    at != 0 && at <= through",
           "replace": "    at <= through"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "released",
           "category": "postcondition not satisfied"
         }
@@ -1237,14 +1237,14 @@
       "defect": "Drops the minimum charge for an empty payload.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "    if len == 0 { 1 } else { len as u64 }",
           "replace": "    len as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "retained_charge",
           "category": "postcondition not satisfied"
         }
@@ -1254,14 +1254,14 @@
       "defect": "Writes the length in little-endian order.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "find": "    bytes\n}",
           "replace": "    [bytes[3], bytes[2], bytes[1], bytes[0]]\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "function": "length",
           "category": "postcondition not satisfied"
         }
@@ -1271,14 +1271,14 @@
       "defect": "Rejects a complete length word followed by an empty slice.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "find": "if data.len() < 4 { return None; }",
           "replace": "if data.len() <= 4 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "function": "split_length",
           "category": "postcondition not satisfied"
         }
@@ -1288,14 +1288,14 @@
       "defect": "Refuses records exactly at the decoded size limit.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "find": "raw.len() > MAX_DECODED_RECORD_BYTES { return None; }",
           "replace": "raw.len() >= MAX_DECODED_RECORD_BYTES { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "function": "encode",
           "category": "postcondition not satisfied"
         }
@@ -1305,14 +1305,14 @@
       "defect": "Accepts a compressed payload that declares zero decoded bytes.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "find": "if length == 0 || length > MAX_DECODED_RECORD_BYTES",
           "replace": "if length > MAX_DECODED_RECORD_BYTES"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "function": "select_frame",
           "category": "postcondition not satisfied"
         }
@@ -1322,14 +1322,14 @@
       "defect": "Blames compression when the entry header is truncated.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "find": "if data.len() < 17 { return Err(Issue::Entry); }",
           "replace": "if data.len() < 17 { return Err(Issue::Compression); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }
@@ -1339,14 +1339,14 @@
       "defect": "Accepts an inflated body shorter than the declared length.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "find": "if body.len() != length { return None; }",
           "replace": "if body.len() > length { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "function": "unpack",
           "category": "postcondition not satisfied"
         }
@@ -1356,14 +1356,14 @@
       "defect": "Reports a masking entry as unmasked.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "find": "    Ok((masking, epoch, items, bytes))\n}",
           "replace": "    Ok((false, epoch, items, bytes))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "function": "decode",
           "category": "postcondition not satisfied"
         }
@@ -1390,7 +1390,7 @@
       "defect": "Changes the raw wire version independently of the round-trip fixture.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
           "find": "&[b'R', b'T', b'E', 5]",
           "replace": "&[b'R', b'T', b'E', 4]"
         }
@@ -1407,14 +1407,14 @@
       "defect": "Ignores adjacent bytes when checking the decoded record limit.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "remaining_bytes(decoded, beside)",
           "replace": "remaining_bytes(decoded, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "record_plan",
           "category": "postcondition not satisfied"
         }
@@ -1424,14 +1424,14 @@
       "defect": "Rejects a decodable record before compression can make it fit the payload.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "find": "if !within_room(bytes, decoded) {",
           "replace": "if !within_room(bytes, payload) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
           "function": "payload_plan",
           "category": "postcondition not satisfied"
         }

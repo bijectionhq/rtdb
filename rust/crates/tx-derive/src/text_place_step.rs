@@ -12,7 +12,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Held {
+pub enum Held {
     Nothing,
     /// Sums that do not say which rows they come from.
     Sums,
@@ -21,7 +21,7 @@ pub(crate) enum Held {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Written {
+pub struct Written {
     pub held: Held,
     /// Several owners hold partial counts of the place.
     pub shared: bool,
@@ -34,7 +34,7 @@ pub(crate) struct Written {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum PlaceStep {
+pub enum PlaceStep {
     /// Records nothing. A later write counts the rows that the erase left.
     Leave,
     /// Gives the changes to the erase, which corrects and moves the counts at once.
@@ -51,7 +51,7 @@ pub(crate) enum PlaceStep {
 
 /// A change of the counts of one place, as a record carries it.
 #[derive(Clone, Copy)]
-pub(crate) enum Edit { Advance, Count }
+pub enum Edit { Advance, Count }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Join <==> at.joins,
@@ -60,7 +60,7 @@ pub(crate) enum Edit { Advance, Count }
     out is Reconcile <==> (!at.joins && !at.shared && at.held is Sums),
     out is Count <==> (!at.joins && !at.shared && !at.retiring && at.held is Nothing),
 ))]
-pub(crate) fn step(at: Written) -> PlaceStep {
+pub fn step(at: Written) -> PlaceStep {
     if at.joins { return PlaceStep::Join; }
     // Rows that moved here are still in the giver's partial, so counting the rows of this owner would count them twice
     // (SHARD-v2 R57 §3.1).
@@ -76,7 +76,7 @@ pub(crate) fn step(at: Written) -> PlaceStep {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (held is Nothing || (held is Sums && due)),
 ))]
-pub(crate) fn needs_every_row(held: Held, due: bool) -> bool {
+pub fn needs_every_row(held: Held, due: bool) -> bool {
     match held {
         Held::Nothing => true,
         Held::Sums => due,
@@ -86,7 +86,7 @@ pub(crate) fn needs_every_row(held: Held, due: bool) -> bool {
 
 /// What a prefetch knows of one text index at a place that a record writes, before the record is applied.
 #[derive(Clone, Copy)]
-pub(crate) struct Asked {
+pub struct Asked {
     pub held: Held,
     /// A valid-time boundary of a counted row passed.
     pub due: bool,
@@ -102,7 +102,7 @@ pub(crate) struct Asked {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Rows {
+pub enum Rows {
     Written,
     /// The counted rows whose boundary passed.
     Due,
@@ -113,7 +113,7 @@ pub(crate) enum Rows {
     out is All <==> (!at.told && !at.retiring && (at.forgets || at.held is Nothing || (at.held is Sums && at.due))),
     out is Due <==> (!at.told && !at.retiring && !at.forgets && at.held is Rows && at.due),
 ))]
-pub(crate) fn rows_to_read(at: Asked) -> Rows {
+pub fn rows_to_read(at: Asked) -> Rows {
     if at.told || at.retiring { return Rows::Written; }
     if at.forgets || needs_every_row(at.held, at.due) { return Rows::All; }
     if at.due { Rows::Due } else { Rows::Written }
@@ -123,7 +123,7 @@ pub(crate) fn rows_to_read(at: Asked) -> Rows {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match edit { Edit::Advance => held is Rows, Edit::Count => held is Nothing },
 ))]
-pub(crate) fn fits(edit: Edit, held: Held) -> bool {
+pub fn fits(edit: Edit, held: Held) -> bool {
     match (edit, held) {
         (Edit::Advance, Held::Rows) | (Edit::Count, Held::Nothing) => true,
         (Edit::Advance, Held::Nothing | Held::Sums) | (Edit::Count, Held::Sums | Held::Rows) => false,

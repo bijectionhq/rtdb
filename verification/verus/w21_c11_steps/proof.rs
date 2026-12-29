@@ -8,7 +8,7 @@ mod read_rules;
 mod run_ends;
 #[path = "../../../rust/crates/columnar/src/values_step.rs"]
 mod values_step;
-#[path = "../../../rust/crates/tx/src/typed/cells/columnar_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/typed/cells/columnar_step.rs"]
 mod columnar_step;
 #[path = "../../../rust/crates/cell/src/control/partner_node_step.rs"]
 mod partner_node_step;

@@ -4,7 +4,7 @@
     "rust/crates/tx/src/family/typed.rs",
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/tx/src/transact/candidate.rs",
-    "rust/crates/tx/src/typed/derive.rs",
+    "rust/crates/tx-derive/src/typed/derive.rs",
     "rust/crates/maintenance/src/typed_projections.rs",
     "rust/crates/tx/src/transact/state.rs"
   ],
@@ -64,24 +64,24 @@
     "proof::candidate_step::index_key_value_valid": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::label_column_type_valid": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::tighten_valid_floor": "rust/crates/tx/src/transact/candidate_step.rs",
-    "proof::derive_step::classify_asserted_event": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::classify_unheld_name": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::empty_typed_replay_valid": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::expiry_tracking_enabled": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::router_matches_table_generation": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::replay_text_edit_action": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::witness_slice_matches": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::witness_event_after_valid": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::witness_entry_expired": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::retained_put_in_generation": "rust/crates/tx/src/typed/derive_step.rs",
+    "proof::derive_step::classify_asserted_event": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::classify_unheld_name": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::empty_typed_replay_valid": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::expiry_tracking_enabled": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::router_matches_table_generation": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::replay_text_edit_action": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::witness_slice_matches": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::witness_event_after_valid": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::witness_entry_expired": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::retained_put_in_generation": "rust/crates/tx-derive/src/typed/derive_step.rs",
     "proof::typed_projections_step::section_publication_needs_check": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
     "proof::typed_projections_step::section_publication_needs_detached_check": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
     "proof::typed_projections_step::section_publication_detached_valid": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
     "proof::typed_projections_step::registry_read_plan": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
-    "proof::derive_step::table_definition_unchanged": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::begun_text_table_eligible": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::place_after_erase_takes_event": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::event_replaces_newest": "rust/crates/tx/src/typed/derive_step.rs",
+    "proof::derive_step::table_definition_unchanged": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::begun_text_table_eligible": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::place_after_erase_takes_event": "rust/crates/tx-derive/src/typed/derive_step.rs",
+    "proof::derive_step::event_replaces_newest": "rust/crates/tx-derive/src/typed/derive_step.rs",
     "proof::state_step::retry_decision": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::trailing_time": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::group_predecessor": "rust/crates/tx/src/transact/state_step.rs",
@@ -1016,14 +1016,14 @@
       "defect": "Prior-generation put is shown instead of skipped.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    } else if is_put && predates_gen {\n        AssertedEventAction::SkipPriorGeneration\n    } else if is_put && slot_is_none {",
           "replace": "    } else if is_put && predates_gen {\n        AssertedEventAction::ShowPut\n    } else if is_put && slot_is_none {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "classify_asserted_event",
           "category": "postcondition not satisfied"
         }
@@ -1033,14 +1033,14 @@
       "defect": "Undeclared known table is misclassified as Unexplained.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    } else if is_known_or_dropped_table {\n        UnheldNameKind::Undeclared\n    } else {",
           "replace": "    } else if is_known_or_dropped_table {\n        UnheldNameKind::Unexplained\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "classify_unheld_name",
           "category": "postcondition not satisfied"
         }
@@ -1050,14 +1050,14 @@
       "defect": "Empty typed write admits non-empty replay map.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    !has_replay || replay_empty\n}",
           "replace": "    !has_replay || !replay_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "empty_typed_replay_valid",
           "category": "postcondition not satisfied"
         }
@@ -1067,14 +1067,14 @@
       "defect": "Expiry tracking runs on non-expiring tables.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    table_expires && has_expiry_changes\n}",
           "replace": "    has_expiry_changes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "expiry_tracking_enabled",
           "category": "postcondition not satisfied"
         }
@@ -1084,14 +1084,14 @@
       "defect": "Router match ignores table identity.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    router_gen == table_gen && same_table\n}",
           "replace": "    router_gen == table_gen\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "router_matches_table_generation",
           "category": "postcondition not satisfied"
         }
@@ -1101,14 +1101,14 @@
       "defect": "Erased place edit publishes instead of refusing conflict.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    if erase_covers {\n        ReplayTextAction::RefuseConflict\n    } else if !name_is_own && is_advance && !has_epochs {",
           "replace": "    if erase_covers {\n        ReplayTextAction::Publish\n    } else if !name_is_own && is_advance && !has_epochs {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "replay_text_edit_action",
           "category": "postcondition not satisfied"
         }
@@ -1118,14 +1118,14 @@
       "defect": "Current text includes the exclusive end of the slice.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "        from <= commit && commit < to\n",
           "replace": "        from <= commit && commit <= to\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "witness_slice_matches",
           "category": "postcondition not satisfied"
         }
@@ -1135,14 +1135,14 @@
       "defect": "A slice starting at the exclusive window end counts as overlapping.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "        from < window_to && window_from < to\n",
           "replace": "        from <= window_to && window_from < to\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "witness_slice_matches",
           "category": "postcondition not satisfied"
         }
@@ -1152,14 +1152,14 @@
       "defect": "Witness event admits position equal to after_pos.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    has_position && tx_nonneg && at > after_pos\n}",
           "replace": "    has_position && tx_nonneg && at >= after_pos\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "witness_event_after_valid",
           "category": "postcondition not satisfied"
         }
@@ -1169,14 +1169,14 @@
       "defect": "Witness entry expiry check treats boundary expiry == live_at as live.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    has_expiry && expiry <= live_at\n}",
           "replace": "    has_expiry && expiry < live_at\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "witness_entry_expired",
           "category": "postcondition not satisfied"
         }
@@ -1186,14 +1186,14 @@
       "defect": "Retained put admits prior-generation puts.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    is_put && !predates_gen\n}",
           "replace": "    is_put\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "retained_put_in_generation",
           "category": "postcondition not satisfied"
         }
@@ -1271,14 +1271,14 @@
       "defect": "Table definition unchanged check ignores generation bump.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    same_def && next_gen == held_gen\n}",
           "replace": "    same_def\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "table_definition_unchanged",
           "category": "postcondition not satisfied"
         }
@@ -1288,14 +1288,14 @@
       "defect": "Begun text table check admits valid-time tables.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    !is_valid_time && !begun_empty\n}",
           "replace": "    !begun_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "begun_text_table_eligible",
           "category": "postcondition not satisfied"
         }
@@ -1305,14 +1305,14 @@
       "defect": "Post-erase overlay drops updates to already-present rows.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    inserted_here || row_already_present\n}",
           "replace": "    inserted_here\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "place_after_erase_takes_event",
           "category": "postcondition not satisfied"
         }
@@ -1322,14 +1322,14 @@
       "defect": "Registry event replacement ignores whether existing event is older.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "find": "    !has_existing || existing_less\n}",
           "replace": "    !has_existing\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
           "function": "event_replaces_newest",
           "category": "postcondition not satisfied"
         }

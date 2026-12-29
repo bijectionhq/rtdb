@@ -5843,7 +5843,8 @@ dependencies = [
  "rtdb-scratch",
  "rtdb-storage-encoding",
  "rtdb-store",
- "rtdb-tx",
+ "rtdb-tx-contract",
+ "rtdb-tx-derive",
  "rtdb-typed-index",
  "rtdb-unit-store",
  "rtdb-value",
@@ -6976,6 +6977,7 @@ dependencies = [
  "rtdb-text-epochs",
  "rtdb-token-issuer",
  "rtdb-tx-contract",
+ "rtdb-tx-derive",
  "rtdb-typed-index",
  "rtdb-unit-store",
  "rtdb-value",
@@ -6985,8 +6987,6 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
- "zeroize",
- "zstd 0.13.6",
 ]
 
 [[package]]
@@ -7019,6 +7019,45 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-tx-derive"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "async-trait",
+ "bytes",
+ "rtdb-bounds",
+ "rtdb-budget",
+ "rtdb-columnar",
+ "rtdb-domain",
+ "rtdb-fold-core",
+ "rtdb-fold-persisted",
+ "rtdb-format",
+ "rtdb-format-keys",
+ "rtdb-frame-evidence",
+ "rtdb-history",
+ "rtdb-index",
+ "rtdb-index-witness",
+ "rtdb-keys",
+ "rtdb-log",
+ "rtdb-query",
+ "rtdb-read",
+ "rtdb-schema",
+ "rtdb-schema-vocab",
+ "rtdb-series",
+ "rtdb-storage-encoding",
+ "rtdb-submit",
+ "rtdb-text-epochs",
+ "rtdb-typed-index",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "tokio",
+ "uuid",
+ "zeroize",
+ "zstd 0.13.6",
 ]
 
 [[package]]

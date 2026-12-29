@@ -29,21 +29,21 @@ pub open spec fn delete_units_spec(count: usize, posts: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == no_units_spec(count),
 ))]
-pub(crate) fn no_units(count: Option<usize>) -> bool {
+pub fn no_units(count: Option<usize>) -> bool {
     matches!(count, Some(0))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == put_units_spec(count, receipt, posts),
 ))]
-pub(crate) fn put_units(count: Option<usize>, receipt: bool, posts: bool) -> bool {
+pub fn put_units(count: Option<usize>, receipt: bool, posts: bool) -> bool {
     if receipt || posts { count.is_some() } else { no_units(count) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == delete_units_spec(count, posts),
 ))]
-pub(crate) fn delete_units(count: usize, posts: bool) -> bool {
+pub fn delete_units(count: usize, posts: bool) -> bool {
     count == 0 || posts
 }
 

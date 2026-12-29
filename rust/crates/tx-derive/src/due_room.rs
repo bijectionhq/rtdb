@@ -8,7 +8,7 @@
 use vstd::prelude::*;
 
 /// The bytes that one record still gives to waiting rows.
-pub(crate) struct DueRoom {
+pub struct DueRoom {
     /// Without a bound every waiting row is counted: a replay follows its record, and a record without counts says nothing of it.
     left: Option<usize>,
     /// Whether the next row is counted however large it is, so that a large row does not wait for ever.
@@ -32,24 +32,24 @@ impl DueRoom {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DueRoom {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.remains() is None, !out.has_counted()))]
-    pub(crate) fn unbounded() -> Self { Self { left: None, any: false, counted: false } }
+    pub fn unbounded() -> Self { Self { left: None, any: false, counted: false } }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.remains() == Some(0usize), !out.takes_any(), !out.has_counted()))]
-    pub(crate) fn none() -> Self { Self { left: Some(0), any: false, counted: false } }
+    pub fn none() -> Self { Self { left: Some(0), any: false, counted: false } }
 
     /// Room for `bytes`, or for one row that is larger.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.remains() == Some(bytes), out.takes_any(), !out.has_counted()))]
-    pub(crate) fn of(bytes: usize) -> Self { Self { left: Some(bytes), any: true, counted: false } }
+    pub fn of(bytes: usize) -> Self { Self { left: Some(bytes), any: true, counted: false } }
 
     /// Whether a waiting row was counted.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has_counted()))]
-    pub(crate) fn counted(&self) -> bool { self.counted }
+    pub fn counted(&self) -> bool { self.counted }
 
     /// Whether a row can still be taken, however small.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures !out <==> !self.takes_any() && self.remains() == Some(0usize),
     ))]
-    pub(crate) fn is_open(&self) -> bool {
+    pub fn is_open(&self) -> bool {
         match self.left {
             Some(left) => self.any || left > 0,
             None => true,
@@ -67,7 +67,7 @@ impl DueRoom {
                 if bytes <= old(self).remains()->0 { old(self).remains()->0 - bytes } else { 0 },
             out && old(self).remains() is Some && old(self).remains()->0 < bytes ==> old(self).takes_any(),
     ))]
-    pub(crate) fn take(&mut self, bytes: usize) -> bool {
+    pub fn take(&mut self, bytes: usize) -> bool {
         if let Some(left) = self.left {
             if bytes > left && !self.any { return false; }
             self.left = Some(left.saturating_sub(bytes));

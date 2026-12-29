@@ -26,7 +26,7 @@ Source, bound step by step in `shells/funded-clock-range.json`:
 - `tx/src/transact/decide.rs`: `decide_request`'s `match time` over `Input::time`, which `tx/src/decide.rs` takes from
   the decision context's `Frame::time`; with no grant it observes `now` (the funded receiver time and the workload and
   funded resolvers were retired with 3006f24173).
-- `tx/src/system_time.rs` `assign`, modelled by `RTDB.Core.History.Time.assign`.
+- `tx-contract/src/system_time.rs` `assign`, modelled by `RTDB.Core.History.Time.assign`.
 - `history/src/frame_header/coordinates.rs`: `FrameCoordinates::{version, lsn, own_lsn, check_aligned}` at an aligned offset `d ≥ 0`.
 
 Versions and log positions are `u64`s, with `checkedAdd = none` on overflow.

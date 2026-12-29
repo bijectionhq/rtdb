@@ -208,7 +208,7 @@ pub struct Framed {
 }
 
 /// An opened frame, before its record is interpreted.
-pub(crate) struct OpenedFrame {
+pub struct OpenedFrame {
     pub header: FrameHeader,
     pub coordinates: FrameCoordinates,
     pub framed: Framed,
@@ -314,7 +314,7 @@ impl RecordCodec {
     }
 
     /// Opens a frame that the log delivered at `at`. `None` where the key of its record was erased.
-    pub(crate) async fn open(&self, at: Lsn, frame: &Frame, purpose: OpeningPurpose) -> Result<Option<OpenedFrame>> {
+    pub async fn open(&self, at: Lsn, frame: &Frame, purpose: OpeningPurpose) -> Result<Option<OpenedFrame>> {
         let (stored, coordinates) = self.stored(at, frame)?;
         let commit = stored.opening.commitment()?;
         let opened = self.protected()?
@@ -340,7 +340,7 @@ impl RecordCodec {
     }
 
     /// Reads what [`Self::open_for_image`] wrote for the record at `at`. It needs no key.
-    pub(crate) fn open_image(&self, at: Lsn, image: &[u8]) -> Result<OpenedFrame> {
+    pub fn open_image(&self, at: Lsn, image: &[u8]) -> Result<OpenedFrame> {
         let stored = StoredFrame::decode(&Bytes::copy_from_slice(image))?;
         let coordinates = self.coordinates(&stored.opening.header)?;
         coordinates.version(at)?;

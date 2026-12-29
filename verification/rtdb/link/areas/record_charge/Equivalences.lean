@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.Writer.RecordCharge
 
 /-! The writer and replay charge the length of a stored frame through
-`tx/src/record_codec/codec_step.rs` `retained_charge` in Verus area `codec`. -/
+`tx-derive/src/record_codec/codec_step.rs` `retained_charge` in Verus area `codec`. -/
 
 namespace RTDB.Link.record_charge
 

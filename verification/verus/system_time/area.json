@@ -115,19 +115,19 @@
     "proof::time_window::TimeWindow::default": "rust/crates/tx/src/time_window/fit.rs",
     "proof::time_window::WindowFit::default": "rust/crates/tx/src/time_window/fit.rs",
     "proof::time_window::TimeWindow::fit": "rust/crates/tx/src/time_window/fit.rs",
-    "proof::production::earliest": "rust/crates/tx/src/system_time.rs",
-    "proof::production::predecessor": "rust/crates/tx/src/system_time.rs",
-    "proof::production::finish_assignment": "rust/crates/tx/src/system_time.rs",
-    "proof::production::supplied_bound": "rust/crates/tx/src/system_time.rs",
+    "proof::production::earliest": "rust/crates/tx-contract/src/system_time.rs",
+    "proof::production::predecessor": "rust/crates/tx-contract/src/system_time.rs",
+    "proof::production::finish_assignment": "rust/crates/tx-contract/src/system_time.rs",
+    "proof::production::supplied_bound": "rust/crates/tx-contract/src/system_time.rs",
     "proof::laws::clock_quotient": "verification/verus/system_time/laws.rs",
     "proof::laws::predecessor_roundtrip": "verification/verus/system_time/laws.rs",
     "proof::laws::first_uses_the_clock": "verification/verus/system_time/laws.rs",
     "proof::laws::an_advancing_clock_is_used_unchanged": "verification/verus/system_time/laws.rs",
     "proof::laws::every_automatic_assignment_advances": "verification/verus/system_time/laws.rs",
     "proof::laws::the_maximum_cannot_be_advanced": "verification/verus/system_time/laws.rs",
-    "proof::production::settled": "rust/crates/tx/src/system_time.rs",
+    "proof::production::settled": "rust/crates/tx-contract/src/system_time.rs",
     "proof::laws::a_settled_time_gains_no_commit": "verification/verus/system_time/laws.rs",
-    "proof::production::assign": "rust/crates/tx/src/system_time.rs",
+    "proof::production::assign": "rust/crates/tx-contract/src/system_time.rs",
     "proof::laws::no_assignment_uses_the_open_endpoint": "verification/verus/system_time/laws.rs",
     "proof::laws::hints_clamp_before_stepping_past_the_predecessor": "verification/verus/system_time/laws.rs",
     "proof::laws::a_tied_time_does_not_advance": "verification/verus/system_time/laws.rs",
@@ -307,14 +307,14 @@
       "defect": "A head settles a time after its last commit, which the next commit can still take.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "        Some(last) => asked <= last,",
           "replace": "        Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -1864,14 +1864,14 @@
       "defect": "The earliest available tick repeats its predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "last.checked_add(1).unwrap_or(i64::MAX)",
           "replace": "last"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "earliest",
           "category": "postcondition not satisfied"
         }
@@ -1881,19 +1881,19 @@
       "defect": "The code and its local specification both allow reuse of the last tick.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "last.checked_add(1).unwrap_or(i64::MAX)",
           "replace": "last"
         },
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "Some(last) if last < i64::MAX => (last + 1) as i64,",
           "replace": "Some(last) if last < i64::MAX => last,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "assign",
           "category": "postcondition not satisfied"
         },
@@ -1923,14 +1923,14 @@
       "defect": "A tied candidate slips through unchanged.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "finish_assignment(earliest(previous).max(candidate))",
           "replace": "finish_assignment(match previous { Some(last) if last == candidate => candidate, _ => earliest(previous).max(candidate) })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "assign",
           "category": "postcondition not satisfied"
         }
@@ -1940,17 +1940,17 @@
       "defect": "A tie is admitted and both assignment postconditions are weakened.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "finish_assignment(earliest(previous).max(candidate))",
           "replace": "finish_assignment(match previous { Some(last) if last == candidate => candidate, _ => earliest(previous).max(candidate) })"
         },
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "if candidate <= predecessor as int",
           "replace": "if candidate < predecessor as int"
         },
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "Some(last) => last < requested",
           "replace": "Some(last) => last <= requested"
         }
@@ -2037,7 +2037,7 @@
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         },
@@ -2051,14 +2051,14 @@
     "assign_the_open_endpoint": {
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "if assigned == i64::MAX {\n        Err(TimeRefusal::Exhausted)\n    } else {\n        Ok(assigned)\n    }",
           "replace": "Ok(assigned)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "finish_assignment",
           "category": "postcondition not satisfied"
         }
@@ -2067,14 +2067,14 @@
     "trust_an_unbounded_hint": {
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "if hint < bound { hint } else { bound }",
           "replace": "hint"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "assign",
           "category": "postcondition not satisfied"
         }
@@ -2084,14 +2084,14 @@
       "defect": "The selected candidate ignores predecessor order.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "finish_assignment(earliest(previous).max(candidate))",
           "replace": "finish_assignment(candidate)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "assign",
           "category": "postcondition not satisfied"
         }
@@ -2100,14 +2100,14 @@
     "clamp_a_hint_without_a_lead_limit": {
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "let bound = supplied_bound(lead, observed);",
           "replace": "let bound = supplied_bound(lead, observed).min(observed);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "assign",
           "category": "postcondition not satisfied"
         }
@@ -2117,14 +2117,14 @@
       "defect": "A predecessor at the open endpoint incorrectly permits the last signed tick.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": ".unwrap_or(i64::MAX)",
           "replace": ".unwrap_or(i64::MAX - 1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "earliest",
           "category": "postcondition not satisfied"
         }
@@ -2134,14 +2134,14 @@
       "defect": "A fresh clock cannot assign the minimum tick.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "None => i64::MIN,\n    }\n}",
           "replace": "None => i64::MIN + 1,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "earliest",
           "category": "postcondition not satisfied"
         }
@@ -2151,14 +2151,14 @@
       "defect": "Decoding a successful grant loses one tick of predecessor order.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "bound.checked_sub(1)",
           "replace": "bound.checked_sub(2)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "predecessor",
           "category": "postcondition not satisfied"
         }
@@ -2202,14 +2202,14 @@
       "defect": "`supplied_bound` never takes the branch of `bound < i64::MAX as i128`.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "find": "if bound < i64::MAX as i128 {",
           "replace": "if false && bound < i64::MAX as i128 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
+          "file": "rust/crates/tx-contract/src/system_time.rs",
           "function": "supplied_bound",
           "category": "postcondition not satisfied"
         }

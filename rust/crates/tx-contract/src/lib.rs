@@ -12,6 +12,7 @@
 pub mod diagnostic;
 pub mod adapter;
 pub mod errors;
+pub mod system_time;
 pub mod premises;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod identity;

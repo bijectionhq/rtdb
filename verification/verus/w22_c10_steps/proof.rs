@@ -24,7 +24,7 @@ mod copy_input_step;
 mod arrow_tail;
 #[path = "../../../rust/crates/index/src/coverage_step.rs"]
 mod coverage_step;
-#[path = "../../../rust/crates/tx/src/typed/placer_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/typed/placer_step.rs"]
 mod placer_step;
 
 mod laws;

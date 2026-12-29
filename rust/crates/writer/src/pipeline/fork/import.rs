@@ -89,7 +89,7 @@ impl WriterCore {
         let mut reached = (base.cut.basis.version(), base.cut.system_time);
         for record in image.suffix() {
             let at = Lsn(record.position);
-            let DecodedEntry { entry, charge, digest, .. } = source.decode_image(at, &record.batch)?;
+            let DecodedEntry { entry, charge, digest, .. } = rtdb_tx::log_entry::decode_image(source, at, &record.batch)?;
             if entry.fork.is_some() {
                 return Err(mismatch("An image suffix carries a genesis"));
             }

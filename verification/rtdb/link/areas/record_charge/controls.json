@@ -1,7 +1,7 @@
 [
   {
     "name": "free_empty_frame",
-    "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+    "file": "rust/crates/tx-derive/src/record_codec/codec_step.rs",
     "find": "if len == 0 { 1 } else { len }",
     "replace": "if len == 0 { 0 } else { len }",
     "theorem": "link_retained"

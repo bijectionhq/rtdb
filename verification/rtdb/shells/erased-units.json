@@ -78,7 +78,7 @@
     {
       "paths": [
         "rust/crates/query/src/erase.rs",
-        "rust/crates/tx/src/erased_units.rs"
+        "rust/crates/tx-derive/src/erased_units.rs"
       ],
       "require": {
         "the erased-unit check refuses Erased naming the first closed unit and passes a port failure through": "open_units::open_in_ledger\\(&units, \\|unit\\| ledger\\.is_erased\\(unit\\)\\)\\.map_err\\(\\|barred\\| match barred \\{\\s*open_units::Barred::Closed\\(unit\\) => Anomaly::erased\\(unit\\.to_vec\\(\\)\\),\\s*open_units::Barred::Unread\\(error\\) => error,",
@@ -170,7 +170,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/erased_units.rs"
+        "rust/crates/tx-derive/src/erased_units.rs"
       ],
       "require": {
         "an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger": "pub\\s+fn\\s+marker_id\\(unit:\\s*&\\[u8\\]\\)\\s*->\\s*EntityId\\s*\\{\\s*EntityId::Binary\\(KeyId::of\\(unit\\)\\.0\\.to_vec\\(\\)\\)\\s*\\}"
@@ -178,7 +178,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/record_effect.rs"
+        "rust/crates/tx-derive/src/record_effect.rs"
       ],
       "require": {
         "a record closes the units whose marker rows it puts into the marker table": "\\(LedgerPart::Closes,\\s*Self::Put\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*LedgerChange::Closes\\(self\\.row_key\\(\\)\\.and_then\\(\\|\\(_,\\s*id\\)\\|\\s*KeyId::of_marker_id\\(&id\\)\\)"
@@ -417,7 +417,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/erased_units.rs"
+        "rust/crates/tx-derive/src/erased_units.rs"
       ],
       "require": {
         "the marker check uses the exact schema and table bytes": "fn is_marker_table\\(table: &TableRef\\) -> bool \\{\\s*marker_step::is_marker\\(table\\.schema\\.as_bytes\\(\\), table\\.table\\.as_bytes\\(\\)\\)\\s*\\}",

@@ -1,8 +1,9 @@
 //! The bytes that the fields of a typed row hold, as a query charges them: a sum that overflows refuses.
 use std::collections::BTreeMap;
-use rtdb_budget::workspace::{checked_add_bytes, exhausted};
-use rtdb_schema::model::Value;
-use rtdb_value::{error::Result, model::entry_bytes};
+
+use rtdb_value::{error::Result, model::{Value, entry_bytes}};
+
+use crate::workspace::{checked_add_bytes, exhausted};
 
 /// Checked bytes one named field holds in a row, refusing on overflow.
 pub fn checked_field_bytes(name: &str, value: &Value) -> Result<u64> {

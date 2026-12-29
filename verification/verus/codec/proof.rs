@@ -27,13 +27,13 @@ mod placement;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
-#[path = "../../../rust/crates/tx/src/record_codec/codec_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/record_codec/codec_step.rs"]
 mod codec_step;
 
-#[path = "../../../rust/crates/tx/src/record_codec/fixture_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/record_codec/fixture_step.rs"]
 mod fixture_step;
 
-#[path = "../../../rust/crates/tx/src/record_codec/record_frame.rs"]
+#[path = "../../../rust/crates/tx-derive/src/record_codec/record_frame.rs"]
 mod record_frame;
 
 #[path = "../../../rust/crates/tx/src/replay/birth.rs"]
