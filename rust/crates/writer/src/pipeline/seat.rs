@@ -511,10 +511,17 @@ impl SeatLifecycle<'_> {
     /// The erase ledgers are not read here. The open does that, and it can put a lost mark back.
     pub async fn look(&mut self) -> Result<()> {
         let database = &mut *self.database;
-        let end = database.db_log.fresh_end().await?;
+        let end = match database.db_log.fresh_end().await {
+            Ok(end) => Some(end),
+            // A crashed writer can leave an open segment with an unsettled tail that `fresh` cannot
+            // settle until takeover fences it; hydrate the installed root so takeover can proceed.
+            Err(error) if error.code == rtdb_log::errors::LOG_UNAVAILABLE => None,
+            Err(error) => return Err(error),
+        };
         let (_, image) = database.installed_root().await?;
+        let through = end.unwrap_or(image.through);
         let (opening, state) = database.hydrate_reader(image).await?;
-        database.stand_on_root(OpeningRoot { looked: true, ..opening }, state, end).await
+        database.stand_on_root(OpeningRoot { looked: true, ..opening }, state, through).await
     }
 
     /// Opens an ended database for reads. A retained closing image is authoritative, including its owed birth erases. Only an

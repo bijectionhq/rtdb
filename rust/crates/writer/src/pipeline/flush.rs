@@ -2101,8 +2101,13 @@ impl FlushWriter<'_> {
         if !owes_retirement(row.is_owed(), Some(through), row.through().0) { return Ok(()); }
         match self.retire_below(TrimEvidence::Parked(root)).await {
             Ok(()) => Ok(()),
-            // An earlier writer may have stopped before archiving a packet; keep the parked log rather than blocking wake.
-            Err(error) if error.code == crate::errors::PARK_TAIL_RETAINED => Ok(()),
+            // An earlier writer may have stopped before archiving a packet, or a retiring segment may
+            // still be within its silence window; the durable retirement row stays owed for the next
+            // pass rather than blocking wake.
+            Err(error)
+                if error.code == crate::errors::PARK_TAIL_RETAINED
+                    || error.code == rtdb_log::errors::LOG_UNKNOWN
+                    || error.code == rtdb_log::errors::LOG_UNAVAILABLE => Ok(()),
             Err(error) => Err(error),
         }
     }
