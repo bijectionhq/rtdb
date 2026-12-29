@@ -598,8 +598,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/batch.rs",
-          "find": "pub fn installable(&self) -> Option<&Arc<StagedWrite>> { self.judged.installable() }",
-          "replace": "pub fn installable(&self) -> Option<&Arc<StagedWrite>> { None }"
+          "find": "pub fn installable(&self) -> Option<&Arc<W>> { self.judged.installable() }",
+          "replace": "pub fn installable(&self) -> Option<&Arc<W>> { None }"
         }
       ],
       "expect": [
@@ -5393,8 +5393,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/staged.rs",
-          "find": "pub(crate) fn as_slice(&self) -> &[&'a StagedWrite] { self.writes.as_slice() }",
-          "replace": "pub(crate) fn as_slice(&self) -> &[&'a StagedWrite] { &[] }"
+          "find": "pub(crate) fn as_slice(&self) -> &[&'a W] { self.writes.as_slice() }",
+          "replace": "pub(crate) fn as_slice(&self) -> &[&'a W] { &[] }"
         }
       ],
       "expect": [
