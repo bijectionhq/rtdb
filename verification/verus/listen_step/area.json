@@ -34,6 +34,36 @@
     "proof::listen_step::alarm": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
+    "retry_resets_at_deadline": {
+      "defect": "Start a new wait for a pending retry exactly at expiry.",
+      "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"after_poll(first, true, now, limit)","replace":"after_poll(None, true, now, limit)"}],
+      "expect": [{"file":"verification/verus/listen_step/laws.rs","function":"progress_at_deadline","category":"assertion failed"}]
+    },
+    "alarm_uses_current_start": {
+      "defect": "Measure expiry from the current sample instead of the pending alarm's start.",
+      "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"overdue(Some(since), now, limit)","replace":"overdue(Some(now), now, limit)"}],
+      "expect": [{"file":"verification/verus/listen_step/laws.rs","function":"alarm_budget","category":"assertion failed"}]
+    },
+    "full_service_closes": {
+      "defect": "Treat a full service pool as exhausting the separate refusal pool.",
+      "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"let full = from_permits(places, 0, places);","replace":"let full = from_permits(places, 0, 0);"}],
+      "expect": [{"file":"verification/verus/listen_step/laws.rs","function":"default_listener","category":"assertion failed"}]
+    },
+    "count_service_permits_twice": {
+      "defect": "Derive refusal occupancy from the service semaphore.",
+      "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"let refusing = occupied(places, refusal);","replace":"let refusing = occupied(places, service);"}],
+      "expect": [{"file":"verification/verus/listen_step/laws.rs","function":"free_permits_select_arrival","category":"assertion failed"}]
+    },
+    "admit_ignores_service_load": {
+      "defect": "Admit the next peer as though all service slots were free.",
+      "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"match admit(serving, refusing, places)","replace":"match admit(0, refusing, places)"}],
+      "expect": [{"file":"verification/verus/listen_step/laws.rs","function":"places_are_never_exceeded","category":"assertion failed"}]
+    },
+    "progress_keeps_stale_wait": {
+      "defect": "Keep the previous wait active after a peer makes progress.",
+      "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"waiting(before, false, now)","replace":"waiting(before, true, now)"}],
+      "expect": [{"file":"verification/verus/listen_step/laws.rs","function":"a_peer_that_goes_on_stays","category":"assertion failed"}]
+    },
     "other_listener_uses_first_list": {
       "defect": "The second listener validates the handshake against the first listener's protocol list.",
       "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"let second = permits_alpn(right, negotiated);","replace":"let second = permits_alpn(left, negotiated);"}],

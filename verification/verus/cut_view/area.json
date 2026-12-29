@@ -24,6 +24,46 @@
     "proof::laws::an_undone_floor_is_never_held": "verification/verus/cut_view/laws.rs"
   },
   "controls": {
+    "regrowth_extends_inheritance": {
+      "defect": "Use the regrown head as the inherited prefix cap.",
+      "mutate": [{"file":"verification/verus/cut_view/laws.rs","find":"on_history(false, Some(cap), position)","replace":"on_history(false, Some(head), position)"}],
+      "expect": [{"file":"verification/verus/cut_view/laws.rs","function":"regrowth_cannot_restore_an_origin","category":"assertion failed"}]
+    },
+    "lose_inherited_endpoint": {
+      "defect": "Discard the inherited prefix at its last position.",
+      "mutate": [{"file":"verification/verus/cut_view/laws.rs","find":"on_history(false, Some(cap), cap)","replace":"on_history(false, None, cap)"}],
+      "expect": [{"file":"verification/verus/cut_view/laws.rs","function":"the_inherited_boundary_is_inclusive","category":"assertion failed"}]
+    },
+    "retired_cut_resets_floor": {
+      "defect": "Lower the retention floor to the requested retired position.",
+      "mutate": [{"file":"verification/verus/cut_view/laws.rs","find":"select_cut(floor, head, position);\n    assert(out is Retired)","replace":"select_cut(position, head, position);\n    assert(out is Retired)"}],
+      "expect": [{"file":"verification/verus/cut_view/laws.rs","function":"below_the_floor_is_retired","category":"assertion failed"}]
+    },
+    "request_advances_head": {
+      "defect": "Treat a future request as evidence of replay through that position.",
+      "mutate": [{"file":"verification/verus/cut_view/laws.rs","find":"select_cut(floor, head, position);\n    assert(out is Ahead)","replace":"select_cut(floor, position, position);\n    assert(out is Ahead)"}],
+      "expect": [{"file":"verification/verus/cut_view/laws.rs","function":"past_the_head_is_ahead","category":"assertion failed"}]
+    },
+    "only_head_retained": {
+      "defect": "Retire every retained position before the head.",
+      "mutate": [{"file":"verification/verus/cut_view/laws.rs","find":"select_cut(floor, head, position);\n    assert(out is Admitted)","replace":"select_cut(head, head, position);\n    assert(out is Admitted)"}],
+      "expect": [{"file":"verification/verus/cut_view/laws.rs","function":"inside_the_interval_is_admitted","category":"assertion failed"}]
+    },
+    "epoch_compared_to_itself": {
+      "defect": "Validate the observed epoch against itself.",
+      "mutate": [{"file":"verification/verus/cut_view/laws.rs","find":"select_epoch(expected, observed)","replace":"select_epoch(observed, observed)"}],
+      "expect": [{"file":"verification/verus/cut_view/laws.rs","function":"an_epoch_is_admitted_exactly_at_the_expected_epoch","category":"assertion failed"}]
+    },
+    "resolution_as_head": {
+      "defect": "Use the resolved cut as the replay head when deciding whether to wait.",
+      "mutate": [{"file":"verification/verus/cut_view/laws.rs","find":"floor_held(None::<u64>, head, resolved, floor)","replace":"floor_held(None::<u64>, resolved, resolved, floor)"}],
+      "expect": [{"file":"verification/verus/cut_view/laws.rs","function":"a_covered_floor_is_no_reason_to_wait","category":"assertion failed"}]
+    },
+    "restore_marker_discarded": {
+      "defect": "Forget the restore marker after replay passes the undone floor.",
+      "mutate": [{"file":"verification/verus/cut_view/laws.rs","find":"floor_held(Some(marker), head, resolved, floor)","replace":"floor_held(None::<u64>, head, resolved, floor)"}],
+      "expect": [{"file":"verification/verus/cut_view/laws.rs","function":"an_undone_floor_is_never_held","category":"assertion failed"}]
+    },
     "regrowth_admits_lost_receipt": {
       "defect": "A replacement admits receipts past the shared prefix.",
       "mutate": [

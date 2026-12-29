@@ -25,6 +25,46 @@
     "proof::laws::a_pass_that_a_wrong_clock_armed_waits_no_longer_than_meant": "verification/verus/due_wait/laws.rs"
   },
   "controls": {
+    "restart_at_scheduled_time": {
+      "defect": "Restart the wait at the suspect scheduled time instead of the reader's time.",
+      "mutate": [{"file":"verification/verus/due_wait/laws.rs","find":"brought_back(at, now, waits, deadline);\n        assert(back <=","replace":"brought_back(at, at, waits, deadline);\n        assert(back <="}],
+      "expect": [{"file":"verification/verus/due_wait/laws.rs","function":"no_item_waits_longer_than_it_was_meant_to","category":"assertion failed"}]
+    },
+    "ignore_permitted_skew": {
+      "defect": "Reject a writer ahead by exactly the permitted clock skew.",
+      "mutate": [{"file":"verification/verus/due_wait/laws.rs","find":"stands_ahead(at, Some(waits), reader, apart)","replace":"stands_ahead(at, Some(waits), reader, 0)"}],
+      "expect": [{"file":"verification/verus/due_wait/laws.rs","function":"two_right_clocks_never_bring_an_item_back","category":"assertion failed"}]
+    },
+    "drop_slow_reader_wait": {
+      "defect": "Allow a slow reader to fire immediately when the deadline has passed.",
+      "mutate": [{"file":"verification/verus/due_wait/laws.rs","find":"brought_back(at, now, waits, deadline);\n        assert(back >=","replace":"brought_back(at, now, 0, deadline);\n        assert(back >="}],
+      "expect": [{"file":"verification/verus/due_wait/laws.rs","function":"a_reader_with_a_slow_clock_waits_the_whole_wait","category":"assertion failed"}]
+    },
+    "reuse_original_time": {
+      "defect": "Check the original scheduled time again after moving the item back.",
+      "mutate": [{"file":"verification/verus/due_wait/laws.rs","find":"stands_ahead(back, Some(waits), later, apart)","replace":"stands_ahead(at, Some(waits), later, apart)"}],
+      "expect": [{"file":"verification/verus/due_wait/laws.rs","function":"an_item_is_brought_back_once","category":"assertion failed"}]
+    },
+    "armed_has_zero_wait": {
+      "defect": "Interpret an absent wait as a measured zero wait.",
+      "mutate": [{"file":"verification/verus/due_wait/laws.rs","find":"stands_ahead(at, None, now, apart)","replace":"stands_ahead(at, Some(0), now, apart)"}],
+      "expect": [{"file":"verification/verus/due_wait/laws.rs","function":"an_armed_time_is_judged_by_no_clock","category":"assertion failed"}]
+    },
+    "wake_with_stale_clock": {
+      "defect": "Reuse the pre-sleep sample when the clock reaches the deadline.",
+      "mutate": [{"file":"verification/verus/due_wait/laws.rs","find":"nap(at, at, 30_000)","replace":"nap(at, now, 30_000)"}],
+      "expect": [{"file":"verification/verus/due_wait/laws.rs","function":"a_sleep_notices_a_jump_of_the_clock","category":"assertion failed"}]
+    },
+    "second_move_changes_debt": {
+      "defect": "Apply recurring scheduling on the second move of a fixed deadline.",
+      "mutate": [{"file":"verification/verus/due_wait/laws.rs","find":"owed_from(once, second, false)","replace":"owed_from(once, second, true)"}],
+      "expect": [{"file":"verification/verus/due_wait/laws.rs","function":"two_wrong_clocks_do_not_change_when_a_due_is_owed","category":"assertion failed"}]
+    },
+    "move_loses_recurring_delay": {
+      "defect": "Drop a recurring pass's wait when moving its database.",
+      "mutate": [{"file":"verification/verus/due_wait/laws.rs","find":"wait_taken_along(Some(meant_wait(wrong, at)), true)","replace":"wait_taken_along(Some(meant_wait(wrong, at)), false)"}],
+      "expect": [{"file":"verification/verus/due_wait/laws.rs","function":"a_pass_that_a_wrong_clock_armed_waits_no_longer_than_meant","category":"assertion failed"}]
+    },
     "the_wait_is_lost": {
       "defect": "An item keeps no wait, so each one that waits looks as if a wrong clock had set it.",
       "mutate": [

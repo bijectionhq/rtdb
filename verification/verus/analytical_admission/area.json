@@ -53,6 +53,56 @@
     "proof::refusal_step::status_detail_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs"
   },
   "controls": {
+    "proxy_loses_busy_code": {
+      "defect": "Strip the producer code from the proxied Busy status before erasure classification.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"status(&kind, None, Some(code.as_str().as_bytes()), erased)","replace":"status(&kind, None, None, erased)"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"busy_transports_agree","category":"assertion failed"}]
+    },
+    "storage_work_retries_as_size": {
+      "defect": "Use the message ceiling diagnosis to decide whether to shrink a storage work refusal.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"let retry_work = work_refusal.page_size_exceeded();","replace":"let retry_work = size_refusal.page_size_exceeded();"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"storage_work_is_not_a_byte_ceiling","category":"assertion failed"}]
+    },
+    "normalize_refusal_effect": {
+      "defect": "Force the expected effect before checking whether a byte refusal permits retry.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"admit_refusal_step(effect, recorded, work, cause)","replace":"admit_refusal_step(1, recorded, work, cause)"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"retry_keeps_the_ordinary_bound","category":"assertion failed"}]
+    },
+    "cut_self_authenticates": {
+      "defect": "Compare the cut database to itself so a foreign cut can accompany an addressed reply.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"select_cut(cut, request, position, requested, timed)","replace":"select_cut(cut, cut, position, requested, timed)"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"exact_identity","category":"assertion failed"}]
+    },
+    "reopen_without_timestamp": {
+      "defect": "Omit the signed time when reopening a two-field continuation.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"cursor_position(arity, Some(first), second);\n    assert(opened","replace":"cursor_position(arity, Some(first), None);\n    assert(opened"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"resume_round_trip","category":"assertion failed"}]
+    },
+    "reencode_epoch_instead_of_start": {
+      "defect": "Write the epoch in place of the accepted cursor timestamp.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"let tail = write_term(CursorTerm::Start(time));","replace":"let tail = write_term(CursorTerm::Start(0));"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"resume_reencodes","category":"assertion failed"}]
+    },
+    "replay_as_initial_page": {
+      "defect": "Forget the predecessor when the same cursor is reissued.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"let replay = progress(Some(opened), opened);","replace":"let replay = progress(None, opened);"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"reissued_cursor_cannot_restart","category":"assertion failed"}]
+    },
+    "reuse_previous_arity": {
+      "defect": "Decode the next cursor with the previous page's field count.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"cursor_position(m, Some(Scalar::Binary(b)), right_time)","replace":"cursor_position(n, Some(Scalar::Binary(b)), right_time)"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"resume_preserves_shape","category":"assertion failed"}]
+    },
+    "reverse_keys_without_times": {
+      "defect": "Reverse the keys while keeping the timestamps in forward order.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"advances(b, a, y, x)","replace":"advances(b, a, x, y)"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"forward_only","category":"assertion failed"}]
+    },
+    "skip_uses_middle_time": {
+      "defect": "Pair the final key with the intermediate timestamp when skipping a page.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"advances(a, c, x, z)","replace":"advances(a, c, x, y)"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"skip_page","category":"assertion failed"}]
+    },
     "primary_rows_loses_protocol_fault": {
       "defect": "Treat a malformed refusal as an ordinary rejection in the scan.",
       "mutate": [
