@@ -109,7 +109,16 @@
     "proof::laws::erase_marker_is_never_held": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::restore_marker_order_partitions": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::census_transition_is_exclusive": "verification/verus/fold_tx_engine_steps/laws.rs",
-    "proof::laws::kept_event_requires_generation": "verification/verus/fold_tx_engine_steps/laws.rs"
+    "proof::laws::kept_event_requires_generation": "verification/verus/fold_tx_engine_steps/laws.rs",
+    "proof::replay_step::read_position": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::covered_by_trim": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::trimmed_floor": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::opening_advances": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::needs_scan": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::refresh_root": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::first_unread": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::observed_floor": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs"
   },
   "controls": {
     "prefetch_free_empty_extent": {
@@ -1672,6 +1681,159 @@
         {
           "file": "rust/crates/tx/src/replay/replay_step.rs",
           "function": "restore_marker_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_read_position_breaks_postcondition": {
+      "defect": "Accepts a read that skipped a frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn read_position(requested: u64, returned: u64) -> bool {\n    returned == requested\n}",
+          "replace": "pub(super) fn read_position(requested: u64, returned: u64) -> bool {\n    returned >= requested\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "read_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_covered_by_trim_breaks_postcondition": {
+      "defect": "Treats the last trimmed frame as still retained.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn covered_by_trim(at: u64, through: u64) -> bool {\n    through >= at\n}",
+          "replace": "pub(super) fn covered_by_trim(at: u64, through: u64) -> bool {\n    through > at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "covered_by_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_trimmed_floor_breaks_postcondition": {
+      "defect": "Reports the first retained frame as trimmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn trimmed_floor(next: u64, floor: Option<u64>) -> Option<u64> {\n    match floor { Some(f) if next < f => Some(f), _ => None }\n}",
+          "replace": "pub(super) fn trimmed_floor(next: u64, floor: Option<u64>) -> Option<u64> {\n    match floor { Some(f) if next <= f => Some(f), _ => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "trimmed_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_opening_advances_breaks_postcondition": {
+      "defect": "Retries the same opening indefinitely.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn opening_advances(previous: u64, candidate: u64) -> bool {\n    candidate > previous\n}",
+          "replace": "pub(super) fn opening_advances(previous: u64, candidate: u64) -> bool {\n    candidate >= previous\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "opening_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_needs_scan_breaks_postcondition": {
+      "defect": "Skips the pending anchor at the target.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn needs_scan(anchor: bool, head: u64, end: u64) -> bool {\n    anchor || head < end\n}",
+          "replace": "pub(super) fn needs_scan(anchor: bool, head: u64, end: u64) -> bool {\n    head < end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "needs_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_refresh_root_breaks_postcondition": {
+      "defect": "Misses a publication exactly at the retained floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn refresh_root(start: u64, head: u64, published: Option<u64>, floor: u64) -> bool {\n    head > start && match published { Some(at) => at >= floor, None => false }\n}",
+          "replace": "pub(super) fn refresh_root(start: u64, head: u64, published: Option<u64>, floor: u64) -> bool {\n    head > start && match published { Some(at) => at > floor, None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "refresh_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_first_unread_breaks_postcondition": {
+      "defect": "Replays the applied head when no anchor remains.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn first_unread(anchor: Option<u64>, head: u64) -> Option<u64> {\n    match anchor { Some(at) => Some(at), None => head.checked_add(1) }\n}",
+          "replace": "pub(super) fn first_unread(anchor: Option<u64>, head: u64) -> Option<u64> {\n    match anchor { Some(at) => Some(at), None => Some(head) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "first_unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_observed_floor_breaks_postcondition": {
+      "defect": "Trims past the replayed head.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn observed_floor(local: bool, through: u64, head: u64, next: Option<u64>, floor: u64) -> Option<u64> {\n    match next { Some(at) if local && through <= head && at > floor => Some(at), _ => None }\n}",
+          "replace": "pub(super) fn observed_floor(local: bool, through: u64, head: u64, next: Option<u64>, floor: u64) -> Option<u64> {\n    match next { Some(at) if local && at > floor => Some(at), _ => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "observed_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_decode_anchor_breaks_postcondition": {
+      "defect": "Decodes an anchor even when the tail already identifies it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "pub(super) fn decode_anchor(has_tail: bool, at: u64, head: u64) -> bool {\n    !has_tail && at == head\n}",
+          "replace": "pub(super) fn decode_anchor(has_tail: bool, at: u64, head: u64) -> bool {\n    !has_tail || at == head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "decode_anchor",
           "category": "postcondition not satisfied"
         }
       ]
