@@ -148547,6 +148547,15 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::session::state::session_state_step::own_identity": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::key_at_risk": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::placed_cut": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::snapshot_refused": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::manual_end": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::failure_observer": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::txn::client_step::ending_message": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::admission::admission_step::replica_start": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::settlement::reported_end": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::session_state_step::start_unit": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::settings_change": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::image_gate": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -148975,6 +148984,69 @@
           "find": "WritePath::Session, WriteUse::unknown()",
           "replace": "WritePath::Session, WriteUse { erases: false, writes: true, reads: false }",
           "defect": "Open a transaction without read authority."
+        },
+        "session_own_identity_defect": {
+          "function": "rtdb_session::session::state::session_state_step::own_identity",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    identity && same_user",
+          "replace": "    identity || same_user",
+          "defect": "Suppress an unrelated setting whose value happens to match the user."
+        },
+        "session_key_at_risk_defect": {
+          "function": "rtdb_session::session::state::session_state_step::key_at_risk",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    named || unresolved",
+          "replace": "    named && unresolved",
+          "defect": "Forget a previously unresolved key when the new settings name none."
+        },
+        "session_placed_cut_defect": {
+          "function": "rtdb_session::session::state::session_state_step::placed_cut",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        Ok(cut) => cut,",
+          "replace": "        Ok(_) => None,",
+          "defect": "Ignore a successfully placed floor after a restore."
+        },
+        "session_snapshot_refused_defect": {
+          "function": "rtdb_session::session::state::session_state_step::snapshot_refused",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        Some(Err(_)) => true,",
+          "replace": "        Some(Err(_)) => false,",
+          "defect": "Keep a transaction usable after its held read fails judgement."
+        },
+        "session_manual_end_defect": {
+          "function": "rtdb_session::session::state::session_state_step::manual_end",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    if auto_commit { Err(()) } else { Ok(()) }",
+          "replace": "    if auto_commit { Ok(()) } else { Err(()) }",
+          "defect": "Allow explicit commit and rollback in automatic mode."
+        },
+        "session_failure_observer_defect": {
+          "function": "rtdb_session::session::state::session_state_step::failure_observer",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    if committed { None } else { observer }",
+          "replace": "    if committed { observer } else { None }",
+          "defect": "Count a committed transaction as an execution error."
+        },
+        "session_ending_message_defect": {
+          "function": "rtdb_session::txn::client_step::ending_message",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "        Ending::LapsedInDoubt => lapsed_unknown,",
+          "replace": "        Ending::LapsedInDoubt => lapsed,",
+          "defect": "Report a timed out write of unknown fate as unapplied."
+        },
+        "session_replica_start_defect": {
+          "function": "rtdb_session::admission::admission_step::replica_start",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "    if cancelled { Err(()) } else { Ok(()) }",
+          "replace": "    if cancelled { Ok(()) } else { Err(()) }",
+          "defect": "Start a cancelled replica read."
+        },
+        "session_reported_end_defect": {
+          "function": "rtdb_session::statement_time::settlement::reported_end",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "        StepEnd::AfterCancellation(value) => (value, true),",
+          "replace": "        StepEnd::AfterCancellation(value) => (value, false),",
+          "defect": "Hide a deadline cancellation from the protocol translator."
         },
         "session_start_unit_defect": {
           "function": "rtdb_session::session::state::session_state_step::start_unit",

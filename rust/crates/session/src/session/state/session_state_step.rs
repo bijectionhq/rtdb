@@ -586,3 +586,64 @@ pub(super) fn capture_check<C, F>(capture: Option<C>, floor: Option<F>) -> Optio
         _ => None,
     }
 }
+
+/// Only an identity setting naming the connected user can be elided.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (identity && same_user),
+))]
+pub(super) fn own_identity(identity: bool, same_user: bool) -> bool {
+    identity && same_user
+}
+
+/// Either a newly named key or an unresolved transaction key survives a refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (!named && !unresolved),
+))]
+pub(super) fn key_at_risk(named: bool, unresolved: bool) -> bool {
+    named || unresolved
+}
+
+/// A failed placement cannot identify a floor to forget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match placement {
+        Ok(cut) => out == cut,
+        Err(_) => out is None,
+    },
+))]
+pub(super) fn placed_cut<T, E>(placement: Result<Option<T>, E>) -> Option<T> {
+    match placement {
+        Ok(cut) => cut,
+        Err(_) => None,
+    }
+}
+
+/// A missing held read needs no judgement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match judgement {
+        Some(answer) => out == (answer is Err),
+        None => !out,
+    },
+))]
+pub(super) fn snapshot_refused<E>(judgement: Option<Result<(), E>>) -> bool {
+    match judgement {
+        Some(Err(_)) => true,
+        Some(Ok(())) | None => false,
+    }
+}
+
+/// Explicit commit and rollback share the same mode restriction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Err <==> auto_commit,
+    out is Ok <==> !auto_commit,
+))]
+pub(super) fn manual_end(auto_commit: bool) -> Result<(), ()> {
+    if auto_commit { Err(()) } else { Ok(()) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    committed ==> out is None,
+    !committed ==> out == observer,
+))]
+pub(super) fn failure_observer<T>(committed: bool, observer: Option<T>) -> Option<T> {
+    if committed { None } else { observer }
+}

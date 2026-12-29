@@ -360,7 +360,9 @@ impl SessionState {
     /// Whom a statement that begins now runs for, and where it looks its names up.
     pub(crate) fn asker(&self) -> rtdb_lang::Asker { rtdb_lang::Asker::new(self.user(), self.settings().search_path()) }
     /// Whether a setting asks for the rights that the session has.
-    fn names_own_user(&self, name: &str, value: &str) -> bool { is_identity(name) && self.user() == Some(value) }
+    fn names_own_user(&self, name: &str, value: &str) -> bool {
+        session_state_step::own_identity(is_identity(name), self.user() == Some(value))
+    }
     pub fn auto_commit(&self) -> bool { self.auto_commit }
     pub fn effective_timezone(&self) -> &str {
         let zone = self.txn.scope().and_then(|scope| scope.timezone.as_deref());
@@ -397,7 +399,7 @@ impl SessionState {
         let Err(refusal) = &read else { return read };
         let Some(held) = &self.read_floor else { return read };
         // A floor that cannot be placed stays: the client then hears of the restore again, and loses no floor by it.
-        let Ok(Some(floor)) = self.service.placed_floor(&held.value) else { return read };
+        let Some(floor) = session_state_step::placed_cut(self.service.placed_floor(&held.value)) else { return read };
         if !names_undone(refusal, floor) { return read; }
         let mut kept = held.value.clone();
         kept.forget(&floor.database_id());
@@ -630,7 +632,7 @@ impl SessionState {
     /// What a refusal of `settings` says of the key that they name, or else of the open transaction's.
     fn key_left_by(&self, settings: &TransactionSettings) -> Key {
         let names = matches!(&settings.access, Some(AccessSettings::ReadWrite(settings)) if settings.key.is_some());
-        unasked(names || self.key_open())
+        unasked(session_state_step::key_at_risk(names, self.key_open()))
     }
     fn check_characteristics_shape(&self, access: &Option<AccessSettings>) -> Result<()> {
         let to = match access {
@@ -769,15 +771,16 @@ impl SessionState {
     /// Judges the read the open transaction keeps against the erases that followed it, and fails the transaction, with
     /// its snapshot and its writes, once an erase it misses has run out or no judgement answers.
     pub async fn judge_held_read(&mut self) {
-        let refused = match self.held_read() {
-            Some(held) => held.judge(&self.cancellation).await.is_err(),
-            None => false,
+        let judgement = match self.held_read() {
+            Some(held) => Some(held.judge(&self.cancellation).await),
+            None => None,
         };
-        if refused { self.txn.fail(FailedBy::Snapshot); }
+        if session_state_step::snapshot_refused(judgement) { self.txn.fail(FailedBy::Snapshot); }
     }
     pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.abandon(); Ok(()) }
     pub fn rollback(&mut self) -> Result<()> {
-        if self.auto_commit { return Err(Anomaly::from_code(crate::errors::ROLLBACK_IN_AUTOCOMMIT, "Cannot rollback when autoCommit is enabled")); }
+        session_state_step::manual_end(self.auto_commit)
+            .map_err(|()| Anomaly::from_code(crate::errors::ROLLBACK_IN_AUTOCOMMIT, "Cannot rollback when autoCommit is enabled"))?;
         self.rollback_tx()
     }
     pub fn reset(&mut self) -> Result<()> {
@@ -1207,7 +1210,7 @@ impl SessionState {
         &mut self, submitted: SubmittedTx, mode: CommitMode, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
         mut floor: HeldReadFloor,
     ) -> AfterApply<CommitResult> {
-        if !submitted.result.committed() && let Some(observer) = &observer {
+        if let Some(observer) = session_state_step::failure_observer(submitted.result.committed(), observer.as_ref()) {
             observer.record_error(rtdb_observe::ExecutionError::Transaction);
         }
         let position = session_state_step::submitted_position(submitted.tx_id().0).ok_or_else(|| {
@@ -1297,7 +1300,8 @@ impl SessionState {
         }
     }
     pub async fn commit(&mut self) -> Result<CommitResult> {
-        if self.auto_commit { return Err(Anomaly::from_code(crate::errors::COMMIT_IN_AUTOCOMMIT, "Cannot commit when autoCommit is enabled")); }
+        session_state_step::manual_end(self.auto_commit)
+            .map_err(|()| Anomaly::from_code(crate::errors::COMMIT_IN_AUTOCOMMIT, "Cannot commit when autoCommit is enabled"))?;
         self.commit_tx(None).await?.applied()
     }
     /// Ends the session: cancels its token, so work started under it stops, and releases its transaction and

@@ -38,8 +38,6 @@ pub(crate) mod unasked_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod undecided;
 
-use client_step::Ending;
-
 pub use access_step::Lone;
 pub use characteristics::TxnCharacteristics;
 pub use submission_key::SubmissionKey;
@@ -285,12 +283,13 @@ impl SubmittingMachine {
     fn finish(&self, lapsed: bool) -> Anomaly {
         let end = client_step::ending(matches!(self.standing, Standing::InDoubt), lapsed);
         let code = client_step::ending_code(end, COMMIT_CANCELLED, COMMIT_DEADLINE_EXCEEDED, COMMIT_COMPLETION_UNKNOWN);
-        let message = match end {
-            Ending::Cancelled => "Statement cancelled before the write was sent; not applied",
-            Ending::Lapsed => "Statement budget exhausted before the write was decided; not applied",
-            Ending::CancelledInDoubt => "Statement cancelled while the write outcome was unknown; completion unknown",
-            Ending::LapsedInDoubt => "Statement budget exhausted while the write outcome was unknown; completion unknown",
-        };
+        let message = client_step::ending_message(
+            end,
+            "Statement cancelled before the write was sent; not applied",
+            "Statement budget exhausted before the write was decided; not applied",
+            "Statement cancelled while the write outcome was unknown; completion unknown",
+            "Statement budget exhausted while the write outcome was unknown; completion unknown",
+        );
         let error = Anomaly::from_code(code, message);
         match client_step::retry_hint(end, self.last_retry_after) {
             Some(wait) => error.with_retry_after(wait),

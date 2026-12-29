@@ -118,3 +118,12 @@ pub(super) fn replica_capability<T>(scoped: Option<(T, bool)>) -> Result<Option<
         Some((_, false)) => Err(()),
     }
 }
+
+/// Cancellation precedes the tenant and capability checks on a replica.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> !cancelled,
+    out is Err <==> cancelled,
+))]
+pub(super) fn replica_start(cancelled: bool) -> Result<(), ()> {
+    if cancelled { Err(()) } else { Ok(()) }
+}

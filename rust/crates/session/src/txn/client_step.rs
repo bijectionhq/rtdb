@@ -136,3 +136,19 @@ pub(super) fn ending_code<T>(end: Ending, cancelled: T, deadline: T, uncertain: 
         Ending::CancelledInDoubt | Ending::LapsedInDoubt => uncertain,
     }
 }
+
+/// The two uncertain endings share a code but retain their distinct causes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    end is Cancelled ==> out == cancelled,
+    end is Lapsed ==> out == lapsed,
+    end is CancelledInDoubt ==> out == cancelled_unknown,
+    end is LapsedInDoubt ==> out == lapsed_unknown,
+))]
+pub(super) fn ending_message<T>(end: Ending, cancelled: T, lapsed: T, cancelled_unknown: T, lapsed_unknown: T) -> T {
+    match end {
+        Ending::Cancelled => cancelled,
+        Ending::Lapsed => lapsed,
+        Ending::CancelledInDoubt => cancelled_unknown,
+        Ending::LapsedInDoubt => lapsed_unknown,
+    }
+}

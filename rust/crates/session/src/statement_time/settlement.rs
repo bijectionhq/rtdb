@@ -60,3 +60,23 @@ pub(super) fn deadline_action<T>(deadline: Option<(T, bool)>) -> DeadlineAction<
         Some((end, false)) => DeadlineAction::Race(end),
     }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum StepEnd<T> {
+    Finished(T),
+    AfterCancellation(T),
+}
+
+/// Preserve the step's own result even when the deadline won the race.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match end {
+        StepEnd::Finished(value) => out == (value, false),
+        StepEnd::AfterCancellation(value) => out == (value, true),
+    },
+))]
+pub(super) fn reported_end<T>(end: StepEnd<T>) -> (T, bool) {
+    match end {
+        StepEnd::Finished(value) => (value, false),
+        StepEnd::AfterCancellation(value) => (value, true),
+    }
+}

@@ -124,9 +124,8 @@ impl ServiceAdmission {
     pub fn admit_exact_replica<'a>(
         &'a self, principal: &'a Principal, target: &'a ExactReplicaTarget, cancellation: &CancellationToken,
     ) -> Result<ReplicaAdmission<'a>> {
-        if cancellation.is_cancelled() {
-            return Err(Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "The replica read was cancelled"));
-        }
+        admission_step::replica_start(cancellation.is_cancelled())
+            .map_err(|()| Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "The replica read was cancelled"))?;
         if !target.access.admits(principal.tenant_member()) {
             return Err(catalog_not_admitted());
         }
