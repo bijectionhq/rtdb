@@ -32,6 +32,51 @@
     "proof::settlement::Regional::is_settled": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs"
   },
   "controls": {
+    "a_tombstone_reads_as_absent_to_a_create": {
+      "defect": "A create takes the slot of a destroyed generation for an absent one.",
+      "mutate": [{"file": "verification/verus/key_state/proof.rs", "find": "production::create(KeyState::Destroyed)", "replace": "production::create(KeyState::Absent)"}],
+      "expect": [{"file": "verification/verus/key_state/proof.rs", "function": "destroyed_generation_cannot_be_provisioned_again", "category": "assertion failed"}]
+    },
+    "an_absent_slot_reads_as_destroyed": {
+      "defect": "A destroy takes an absent slot for one that holds the tombstone.",
+      "mutate": [{"file": "verification/verus/key_state/proof.rs", "find": "production::destroy(KeyState::Absent)", "replace": "production::destroy(KeyState::Destroyed)"}],
+      "expect": [{"file": "verification/verus/key_state/proof.rs", "function": "destruction_before_key_creation_still_tombstones_the_slot", "category": "assertion failed"}]
+    },
+    "an_unread_recovery_slot_reads_as_a_tombstone": {
+      "defect": "A recovery slot that was not read counts as a tombstone.",
+      "mutate": [{"file": "verification/verus/key_state/proof.rs", "find": "production::regional(serving, None)", "replace": "production::regional(serving, Some(KeyState::Destroyed))"}],
+      "expect": [{"file": "verification/verus/key_state/proof.rs", "function": "an_unread_recovery_slot_is_never_destroyed", "category": "assertion failed"}]
+    },
+    "a_recovery_tombstone_reads_as_live": {
+      "defect": "A mirror takes the tombstone of the recovery region for a live generation.",
+      "mutate": [{"file": "verification/verus/key_state/proof.rs", "find": "production::mirror(KeyState::Destroyed, same)", "replace": "production::mirror(KeyState::Live, same)"}],
+      "expect": [{"file": "verification/verus/key_state/proof.rs", "function": "a_tombstone_never_mirrors_a_generation", "category": "assertion failed"}]
+    },
+    "a_live_slot_projects_as_a_refusal": {
+      "defect": "The projection counts a live slot as a destroyed one.",
+      "mutate": [{"file": "verification/verus/key_state/proof.rs", "find": "CreateKey::AlreadyLive => 1u8,", "replace": "CreateKey::AlreadyLive => 2u8,"}],
+      "expect": [{"file": "verification/verus/key_state/proof.rs", "function": "creation_projection_matches_production", "category": "assertion failed"}]
+    },
+    "a_repeated_destroy_projects_as_a_write": {
+      "defect": "The projection counts a repeated destroy as a new tombstone.",
+      "mutate": [{"file": "verification/verus/key_state/proof.rs", "find": "DestroyKey::AlreadyDestroyed => 1u8,", "replace": "DestroyKey::AlreadyDestroyed => 0u8,"}],
+      "expect": [{"file": "verification/verus/key_state/proof.rs", "function": "destruction_projection_matches_production", "category": "assertion failed"}]
+    },
+    "the_first_ordinal_may_repeat": {
+      "defect": "The first ordinal of a frame may be drawn twice.",
+      "mutate": [{"file": "verification/verus/key_state/proof.rs", "find": "    requires one != other,", "replace": "    requires one != other || one == 0,"}],
+      "expect": [{"file": "verification/verus/key_state/proof.rs", "function": "distinct_ordinals_have_distinct_nonces", "category": "assertion failed"}]
+    },
+    "the_second_draw_repeats_the_ordinal": {
+      "defect": "The second draw of a frame has the ordinal of the first.",
+      "mutate": [{"file": "verification/verus/key_state/proof.rs", "find": "distinct_ordinals_have_distinct_nonces(first, (first + 1) as u64);", "replace": "distinct_ordinals_have_distinct_nonces(first, first);"}],
+      "expect": [{"file": "verification/verus/key_state/proof.rs", "function": "a_frame_draws_no_nonce_twice", "category": "precondition not satisfied"}]
+    },
+    "a_new_frame_holds_one_chunk": {
+      "defect": "A new frame has a nonce for one chunk only.",
+      "mutate": [{"file": "verification/verus/key_state/proof.rs", "find": "assert(one is Some && other is Some);", "replace": "assert(one is Some && other is None);"}],
+      "expect": [{"file": "verification/verus/key_state/proof.rs", "function": "a_new_frame_draws_its_first_nonces", "category": "assertion failed"}]
+    },
     "every_chunk_has_one_nonce": {
       "defect": "every chunk has the same nonce",
       "mutate": [

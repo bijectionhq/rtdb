@@ -57,6 +57,41 @@
     "proof::laws::a_row_that_ties_is_found": "verification/verus/interest_keys/laws.rs"
   },
   "controls": {
+    "every_two_positions_tie": {
+      "defect": "Any two positions tie under every order.",
+      "mutate": [{"file": "verification/verus/interest_keys/laws.rs", "find": "    ensures interval_tree::lawful::<OrderedKey, By>(by),", "replace": "    ensures\n        interval_tree::lawful::<OrderedKey, By>(by),\n        forall|a: OrderedKey, b: OrderedKey| #[trigger] by.rank(a, b) == Ordering::Equal,"}],
+      "expect": [{"file": "verification/verus/interest_keys/laws.rs", "function": "positions_are_bounds", "category": "postcondition not satisfied"}]
+    },
+    "every_two_headings_are_alike": {
+      "defect": "Any two column lists are one heading.",
+      "mutate": [{"file": "verification/verus/interest_keys/laws.rs", "find": "    ensures grouped::<Columns>(), grouped::<By>(),", "replace": "    ensures grouped::<Columns>(), grouped::<By>(), forall|a: Columns, b: Columns| #[trigger] a.alike(&b),"}],
+      "expect": [{"file": "verification/verus/interest_keys/laws.rs", "function": "columns_group", "category": "postcondition not satisfied"}]
+    },
+    "every_two_entity_ids_are_one_key": {
+      "defect": "Any two entity ids are one key of the index.",
+      "mutate": [{"file": "verification/verus/interest_keys/laws.rs", "find": "        premises::<RowId, Columns, Values, By, OrderedKey>(),", "replace": "        premises::<RowId, Columns, Values, By, OrderedKey>(),\n        forall|a: Iid, b: Iid| #[trigger] same(a, b),"}],
+      "expect": [{"file": "verification/verus/interest_keys/laws.rs", "function": "the_index_files_by_lawful_keys", "category": "postcondition not satisfied"}]
+    },
+    "a_row_never_has_the_asked_values": {
+      "defect": "No stored row gives values for any list of columns.",
+      "mutate": [{"file": "verification/verus/interest_keys/laws.rs", "find": "    ensures reads_alike::<Columns, Values, By, OrderedKey, &'a Stored>(),", "replace": "    ensures\n        reads_alike::<Columns, Values, By, OrderedKey, &'a Stored>(),\n        forall|row: &'a Stored, columns: Columns| #[trigger] row.tells(columns, None),"}],
+      "expect": [{"file": "verification/verus/interest_keys/laws.rs", "function": "a_row_reads_alike", "category": "postcondition not satisfied"}]
+    },
+    "a_tie_is_an_identity": {
+      "defect": "A value that ties with a copy is that copy.",
+      "mutate": [{"file": "verification/verus/interest_keys/laws.rs", "find": "    ensures value_order(asked, copy) == Ordering::Equal,", "replace": "    ensures value_order(asked, copy) == Ordering::Equal, asked == copy,"}],
+      "expect": [{"file": "verification/verus/interest_keys/laws.rs", "function": "a_copy_ties", "category": "postcondition not satisfied"}]
+    },
+    "a_tie_needs_a_component": {
+      "defect": "Two positions without components never tie.",
+      "mutate": [{"file": "verification/verus/interest_keys/laws.rs", "find": "    ensures settled(steps, len) == Ordering::Equal,", "replace": "    ensures settled(steps, len) == Ordering::Equal, len > 0,"}],
+      "expect": [{"file": "verification/verus/interest_keys/laws.rs", "function": "equal_steps_settle", "category": "postcondition not satisfied"}]
+    },
+    "a_changed_row_has_no_image": {
+      "defect": "The index is asked about a row without an image of it.",
+      "mutate": [{"file": "verification/verus/interest_keys/laws.rs", "find": "    images.push(row);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/interest_keys/laws.rs", "function": "a_row_that_ties_is_found", "category": "assertion failed"}]
+    },
     "any_two_row_ids_are_the_same": {
       "defect": "The comparison takes any two row ids for one.",
       "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs", "find": "forall|a: RowId, b: RowId| #[trigger] same(a, b) <==> (*a)@ == (*b)@,", "replace": "forall|a: RowId, b: RowId| #[trigger] same(a, b) <==> (*a)@ == (*b)@, forall|a: RowId, b: RowId| #[trigger] same(a, b),"}],
