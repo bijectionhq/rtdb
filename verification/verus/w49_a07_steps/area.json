@@ -1,5 +1,5 @@
 {
-  "summary": "A roster advances only after reading a page, and only transient secondary failures defer to primary absence.",
+  "summary": "Only transient secondary failures leave primary key absence decisive.",
   "caller_sources": [
     "rust/crates/keys/src/keyrings/lineage_secrets.rs"
   ],
@@ -15,6 +15,14 @@
     "proof::laws::only_transient_failures_leave_the_primary_decisive": "verification/verus/w49_a07_steps/laws.rs"
   },
   "controls": {
+    "w49-a07-ignore-permanent-error": {
+      "defect": "Treat a permanent secondary error as evidence of absence in both the resolver and its contract.",
+      "mutate": [
+        {"file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w49_step.rs", "find": "Failure::Other(cause) => Err(cause)", "replace": "Failure::Other(_) => Ok(absent)"},
+        {"file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w49_step.rs", "find": "Failure::Other(error) => Err(error)", "replace": "Failure::Other(_) => Ok(absent)"}
+      ],
+      "expect": [{"file": "verification/verus/w49_a07_steps/laws.rs", "function": "only_transient_failures_leave_the_primary_decisive", "category": "postcondition not satisfied"}]
+    },
     "w49-a07-secondary-failure": {
       "defect": "Treats a definitive secondary error as evidence of absence.",
       "mutate": [

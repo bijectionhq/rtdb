@@ -15,6 +15,16 @@
     "proof::laws::one_certificate_names_one_loss": "verification/verus/w49_a02_steps/laws.rs"
   },
   "controls": {
+    "w49-a02-reuse-first-cell": {
+      "defect": "Check the first lost cell twice while accepting a second order.",
+      "mutate": [{"file": "verification/verus/w49_a02_steps/laws.rs", "find": "names_loss(operation, second, cell, second_cell)", "replace": "names_loss(operation, second, cell, first_cell)"}],
+      "expect": [{"file": "verification/verus/w49_a02_steps/laws.rs", "function": "one_certificate_names_one_loss", "category": "postcondition not satisfied"}]
+    },
+    "w49-a02-reuse-first-loss": {
+      "defect": "Reuse the first operation identifier when checking the second order.",
+      "mutate": [{"file": "verification/verus/w49_a02_steps/laws.rs", "find": "names_loss(operation, second, cell, second_cell)", "replace": "names_loss(operation, first, cell, second_cell)"}],
+      "expect": [{"file": "verification/verus/w49_a02_steps/laws.rs", "function": "one_certificate_names_one_loss", "category": "postcondition not satisfied"}]
+    },
     "w49-a02-verifier-loss-cell": {
       "defect": "Accepts a certificate for a different lost cell when the loss identifier matches.",
       "mutate": [

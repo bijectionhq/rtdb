@@ -1,4 +1,4 @@
-//! Only the observed closed stage may be released, and replay cannot skip a mismatched put.
+//! Plain put replay requires a stored image with the requested units.
 use crate::replay_w49_step::accepts;
 use vstd::prelude::*;
 

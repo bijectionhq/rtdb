@@ -1,5 +1,5 @@
 {
-  "summary": "Restore mark release and plain put image acceptance during transaction replay.",
+  "summary": "Plain put replay requires a stored image with the requested units.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
   ],
@@ -15,6 +15,14 @@
     "proof::laws::put_requires_the_requested_units": "verification/verus/w49_a01_steps/laws.rs"
   },
   "controls": {
+    "w49-a01-missing-image": {
+      "defect": "Accept a missing put image in both replay and its contract.",
+      "mutate": [
+        {"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs", "find": "units_agree == Some(true)", "replace": "units_agree != Some(false)"},
+        {"file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs", "find": "matches!(units_agree, Some(true))", "replace": "!matches!(units_agree, Some(false))"}
+      ],
+      "expect": [{"file": "verification/verus/w49_a01_steps/laws.rs", "function": "put_requires_the_requested_units", "category": "postcondition not satisfied"}]
+    },
     "w49-a01-accept-different-units": {
       "defect": "Accepts a plain put whose first matching image carries different units.",
       "mutate": [

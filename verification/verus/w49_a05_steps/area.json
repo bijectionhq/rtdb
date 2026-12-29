@@ -16,6 +16,16 @@
     "proof::laws::first_failure_is_unique": "verification/verus/w49_a05_steps/laws.rs"
   },
   "controls": {
+    "w49-a05-skip-key-home": {
+      "defect": "Declare readiness before the key home answers.",
+      "mutate": [{"file": "verification/verus/w49_a05_steps/laws.rs", "find": "missing.is_none() <==> keepers && heads && keys", "replace": "missing.is_none() <==> keepers && heads"}],
+      "expect": [{"file": "verification/verus/w49_a05_steps/laws.rs", "function": "ready_exactly_when_all_answered", "category": "postcondition not satisfied"}]
+    },
+    "w49-a05-ambiguous-failure": {
+      "defect": "Permit a missing head to compete with a missing keeper for first failure.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/probe/probe_w49_step.rs", "find": "Some(Missing::Heads) => keepers && !heads", "replace": "Some(Missing::Heads) => !heads"}],
+      "expect": [{"file": "verification/verus/w49_a05_steps/laws.rs", "function": "first_failure_is_unique", "category": "postcondition not satisfied"}]
+    },
     "w49-a05-probe-first-missing": {
       "defect": "Skips the keeper failure when the head store also fails.",
       "mutate": [

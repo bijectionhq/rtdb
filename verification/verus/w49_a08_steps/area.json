@@ -36,6 +36,50 @@
     "proof::offline_w49_step::image_identity": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs"
   },
   "controls": {
+    "w49-a08-one-key": {
+      "defect": "Recognize an incomplete key pair without a next marker.",
+      "mutate": [
+        {"file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs", "find": "(keeper || register) && (next || (primary && secondary))", "replace": "(keeper || register) && (next || primary || secondary)"},
+        {"file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs", "find": "(next || (primary && secondary)) && (keeper || register)", "replace": "(next || primary || secondary) && (keeper || register)"}
+      ],
+      "expect": [{"file": "verification/verus/w49_a08_steps/laws.rs", "function": "incomplete_keys_need_next", "category": "postcondition not satisfied"}]
+    },
+    "w49-a08-publish-temporary-root": {
+      "defect": "Skip staging for a temporary root without an image flag.",
+      "mutate": [
+        {"file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs", "find": "else if temporary { ImageEntry::Staged }", "replace": "else if temporary && image { ImageEntry::Staged }"},
+        {"file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs", "find": "if temporary && (root || image) { return ImageEntry::Staged; }", "replace": "if temporary && image { return ImageEntry::Staged; }"}
+      ],
+      "expect": [{"file": "verification/verus/w49_a08_steps/laws.rs", "function": "staging_never_publishes", "category": "postcondition not satisfied"}]
+    },
+    "w49-a08-trust-invalid-name": {
+      "defect": "Classify an invalid name as if it had passed validation.",
+      "mutate": [{"file": "verification/verus/w49_a08_steps/laws.rs", "find": "image_entry(false, temporary, root, image)", "replace": "image_entry(true, temporary, root, image)"}],
+      "expect": [{"file": "verification/verus/w49_a08_steps/laws.rs", "function": "invalid_names_never_publish", "category": "postcondition not satisfied"}]
+    },
+    "w49-a08-staged-as-marker": {
+      "defect": "Apply the empty marker rule to staged files.",
+      "mutate": [{"file": "verification/verus/w49_a08_steps/laws.rs", "find": "valid_length(FileKind::Staged, len)", "replace": "valid_length(FileKind::Marker, len)"}],
+      "expect": [{"file": "verification/verus/w49_a08_steps/laws.rs", "function": "only_staged_files_accept_every_length", "category": "assertion failed"}]
+    },
+    "w49-a08-header-as-checkpoint": {
+      "defect": "Use the image length check for a checkpoint containing only a header.",
+      "mutate": [{"file": "verification/verus/w49_a08_steps/laws.rs", "find": "valid_length(FileKind::Checkpoint, PAYLOAD_OVERHEAD as u64)", "replace": "valid_length(FileKind::Image, PAYLOAD_OVERHEAD as u64)"}],
+      "expect": [{"file": "verification/verus/w49_a08_steps/laws.rs", "function": "header_alone_is_no_manifest", "category": "assertion failed"}]
+    },
+    "w49-a08-image-implies-checkpoint": {
+      "defect": "Assume every length with room for an image fits a checkpoint.",
+      "mutate": [{"file": "verification/verus/w49_a08_steps/laws.rs", "find": "assert(checkpoint ==> image)", "replace": "assert(image ==> checkpoint)"}],
+      "expect": [{"file": "verification/verus/w49_a08_steps/laws.rs", "function": "checkpoint_has_image_room", "category": "assertion failed"}]
+    },
+    "w49-a08-reuse-across-databases": {
+      "defect": "Match a suspension retry by retry key alone in both the decision and its contract.",
+      "mutate": [
+        {"file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w49_step.rs", "find": "    retry && database\n}", "replace": "    retry\n}"},
+        {"file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w49_step.rs", "find": "    database && retry\n}", "replace": "    retry\n}"}
+      ],
+      "expect": [{"file": "verification/verus/w49_a08_steps/laws.rs", "function": "a_conflicting_retry_cannot_reuse_a_plan", "category": "postcondition not satisfied"}]
+    },
     "w49-a08-admission-reuse-plan": {
       "defect": "Reuses a suspension plan when only one part of the order matches.",
       "mutate": [

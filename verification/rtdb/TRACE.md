@@ -2242,12 +2242,12 @@ The table says what is registered. A run record says what passed.
 | [`w47_a14_steps`](../verus/w47_a14_steps/area.json) | 12 | 12 | `rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs`, `rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs` |
 | [`w47_a19_steps`](../verus/w47_a19_steps/area.json) | 4 | 5 | `rust/crates/embedded/src/database/database_w47_step.rs` |
 | [`w48_a04_steps`](../verus/w48_a04_steps/area.json) | 8 | 8 | `rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs` |
-| [`w49_a01_steps`](../verus/w49_a01_steps/area.json) | 2 | 1 | `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs` |
-| [`w49_a02_steps`](../verus/w49_a02_steps/area.json) | 2 | 1 | `rust/crates/client/src/evidence/verifier/verifier_w49_step.rs` |
+| [`w49_a01_steps`](../verus/w49_a01_steps/area.json) | 2 | 2 | `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs` |
+| [`w49_a02_steps`](../verus/w49_a02_steps/area.json) | 2 | 3 | `rust/crates/client/src/evidence/verifier/verifier_w49_step.rs` |
 | [`w49_a03_steps`](../verus/w49_a03_steps/area.json) | 5 | 5 | `rust/crates/cell-registers/src/feed_standing/step.rs` |
-| [`w49_a05_steps`](../verus/w49_a05_steps/area.json) | 3 | 1 | `rust/crates/cell-registers/src/probe/probe_w49_step.rs` |
-| [`w49_a07_steps`](../verus/w49_a07_steps/area.json) | 2 | 1 | `rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w49_step.rs` |
-| [`w49_a08_steps`](../verus/w49_a08_steps/area.json) | 22 | 18 | `rust/crates/cell/src/lifecycle/desk/admission/admission_w49_step.rs`, `rust/crates/embedded/src/scrub/offline/offline_w49_step.rs` |
+| [`w49_a05_steps`](../verus/w49_a05_steps/area.json) | 3 | 3 | `rust/crates/cell-registers/src/probe/probe_w49_step.rs` |
+| [`w49_a07_steps`](../verus/w49_a07_steps/area.json) | 2 | 2 | `rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w49_step.rs` |
+| [`w49_a08_steps`](../verus/w49_a08_steps/area.json) | 22 | 25 | `rust/crates/cell/src/lifecycle/desk/admission/admission_w49_step.rs`, `rust/crates/embedded/src/scrub/offline/offline_w49_step.rs` |
 | [`w50_a01_steps`](../verus/w50_a01_steps/area.json) | 37 | 39 | `rust/crates/erasure/src/passes/collection/collection_w50_step.rs`, `rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs`, `rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs`, `rust/crates/erasure/src/passes/collector/collector_w50_step.rs`, `rust/crates/erasure/src/passes/erasure/erasure_step.rs`, `rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs`, `rust/crates/fold-persisted/src/catalog/successors/step.rs` |
 | [`w50_a02_steps`](../verus/w50_a02_steps/area.json) | 14 | 15 | `rust/crates/adapter-api/src/typed/changes/changes_step.rs`, `rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w50_step.rs`, `rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs` |
 | [`w50_a03_steps`](../verus/w50_a03_steps/area.json) | 12 | 15 | `rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs`, `rust/crates/cell/src/lifecycle/desk/admission/admission_w50_step.rs`, `rust/crates/cell/src/lifecycle/desk/operations/operations_w50_step.rs` |

@@ -1,4 +1,3 @@
-//! A pass can certify the roster only after a clean final page.
 //! A secondary failure can confirm absence only when it leaves the primary decisive.
 
 use crate::lineage_secrets_w49_step::{Failure, after_failure};
