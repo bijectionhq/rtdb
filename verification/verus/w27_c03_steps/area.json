@@ -40,6 +40,46 @@
     "proof::laws::a_float_is_cut_to_one_integer": "verification/verus/w27_c03_steps/laws.rs"
   },
   "controls": {
+    "w27_c03_trace_settled_union": {
+      "defect": "Trace a settled union when several members were uncertain.",
+      "mutate": [{"file": "verification/verus/w27_c03_steps/laws.rs", "find": "ensures !collection_step::traces(one, uncertain),", "replace": "ensures collection_step::traces(one, uncertain) <==> uncertain > 1,"}],
+      "expect": [{"file": "verification/verus/w27_c03_steps/laws.rs", "function": "a_settled_union_is_not_traced", "category": "postcondition not satisfied"}]
+    },
+    "w27_c03_trace_single_member": {
+      "defect": "Require tracing with a single uncertain member.",
+      "mutate": [{"file": "verification/verus/w27_c03_steps/laws.rs", "find": "ensures !collection_step::traces(found, 1),", "replace": "ensures collection_step::traces(found, 1),"}],
+      "expect": [{"file": "verification/verus/w27_c03_steps/laws.rs", "function": "one_uncertain_member_is_not_traced", "category": "postcondition not satisfied"}]
+    },
+    "w27_c03_classification_collision": {
+      "defect": "Require different classifications for the same collection decision.",
+      "mutate": [{"file": "verification/verus/w27_c03_steps/laws.rs", "find": "collection_step::asking(other),\n    ensures one == other,", "replace": "collection_step::asking(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w27_c03_steps/laws.rs", "function": "each_classification_asks_its_own", "category": "postcondition not satisfied"}]
+    },
+    "w27_c03_exporter_place_collision": {
+      "defect": "Assign a shared active position to distinct exporter sources.",
+      "mutate": [{"file": "verification/verus/w27_c03_steps/laws.rs", "find": "state.place(other),\n    ensures one == other,", "replace": "state.place(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w27_c03_steps/laws.rs", "function": "no_two_sources_share_a_place", "category": "postcondition not satisfied"}]
+    },
+    "w27_c03_close_listens_again": {
+      "defect": "Listen for another close instead of the deadline.",
+      "mutate": [{"file": "verification/verus/w27_c03_steps/laws.rs", "find": "is Some <==> source is Deadline,", "replace": "is Some <==> source is Close,"}],
+      "expect": [{"file": "verification/verus/w27_c03_steps/laws.rs", "function": "a_close_hears_only_its_deadline", "category": "postcondition not satisfied"}]
+    },
+    "w27_c03_close_after_end": {
+      "defect": "Accept close only after the exporter ends.",
+      "mutate": [{"file": "verification/verus/w27_c03_steps/laws.rs", "find": "is Some <==> state.stance() is Resting,", "replace": "is Some <==> state.stance() is Ended,"}],
+      "expect": [{"file": "verification/verus/w27_c03_steps/laws.rs", "function": "a_close_is_heard_at_rest", "category": "postcondition not satisfied"}]
+    },
+    "w27_c03_ended_exporter_listens": {
+      "defect": "Keep source positions active after the exporter ends.",
+      "mutate": [{"file": "verification/verus/w27_c03_steps/laws.rs", "find": "ensures state.place(source) is None,", "replace": "ensures state.place(source) is Some,"}],
+      "expect": [{"file": "verification/verus/w27_c03_steps/laws.rs", "function": "an_ended_exporter_hears_nothing", "category": "postcondition not satisfied"}]
+    },
+    "w27_c03_truncation_offset": {
+      "defect": "Separate two truncations of the same value by one unit.",
+      "mutate": [{"file": "verification/verus/w27_c03_steps/laws.rs", "find": "ensures a == b,", "replace": "ensures a == b + 1,"}],
+      "expect": [{"file": "verification/verus/w27_c03_steps/laws.rs", "function": "a_float_is_cut_to_one_integer", "category": "postcondition not satisfied"}]
+    },
     "w27_c03_names_something": {
       "defect": "Takes an identity without a byte.",
       "mutate": [

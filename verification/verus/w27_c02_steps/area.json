@@ -56,6 +56,36 @@
     "proof::laws::an_absent_nonce_is_a_zero_one": "verification/verus/w27_c02_steps/laws.rs"
   },
   "controls": {
+    "w27_c02_restart_after_erase": {
+      "defect": "Restart the calculator after an erase.",
+      "mutate": [{"file": "verification/verus/w27_c02_steps/laws.rs", "find": "!merge_step::restart(held, at),", "replace": "merge_step::restart(held, at),"}],
+      "expect": [{"file": "verification/verus/w27_c02_steps/laws.rs", "function": "an_erase_hides_every_later_row", "category": "postcondition not satisfied"}]
+    },
+    "w27_c02_repeat_erase_marker": {
+      "defect": "Keep a marker even for a repeated erase.",
+      "mutate": [{"file": "verification/verus/w27_c02_steps/laws.rs", "find": "is Mark <==> (erase && !erased),", "replace": "is Mark <==> erase,"}],
+      "expect": [{"file": "verification/verus/w27_c02_steps/laws.rs", "function": "only_a_first_erase_is_marked", "category": "postcondition not satisfied"}]
+    },
+    "w27_c02_last_day_offset": {
+      "defect": "Count the last day one place too early.",
+      "mutate": [{"file": "verification/verus/w27_c02_steps/laws.rs", "find": "yearly_step::named(-1, length) == length,", "replace": "yearly_step::named(-1, length) == length - 1,"}],
+      "expect": [{"file": "verification/verus/w27_c02_steps/laws.rs", "function": "a_named_day_lies_in_its_month", "category": "postcondition not satisfied"}]
+    },
+    "w27_c02_skip_same_weekday": {
+      "defect": "Require a positive distance even on the target weekday.",
+      "mutate": [{"file": "verification/verus/w27_c02_steps/laws.rs", "find": "0 <= yearly_step::since(on, weekday) < 7,", "replace": "0 < yearly_step::since(on, weekday) < 7,"}],
+      "expect": [{"file": "verification/verus/w27_c02_steps/laws.rs", "function": "the_way_back_reaches_the_weekday", "category": "postcondition not satisfied"}]
+    },
+    "w27_c02_require_key_purpose": {
+      "defect": "Reject an allowed key when its purpose is omitted.",
+      "mutate": [{"file": "verification/verus/w27_c02_steps/laws.rs", "find": "jwt_step::allows(jwt_step::KeyUse { purpose: None, ..said }),", "replace": "!jwt_step::allows(jwt_step::KeyUse { purpose: None, ..said }),"}],
+      "expect": [{"file": "verification/verus/w27_c02_steps/laws.rs", "function": "silence_never_refuses_a_key", "category": "postcondition not satisfied"}]
+    },
+    "w27_c02_missing_nonce_selects_round": {
+      "defect": "Equate an absent nonce with a nonzero nonce.",
+      "mutate": [{"file": "verification/verus/w27_c02_steps/laws.rs", "find": "rounds_step::chosen(None) == rounds_step::chosen(Some(true)),", "replace": "rounds_step::chosen(None) == rounds_step::chosen(Some(false)),"}],
+      "expect": [{"file": "verification/verus/w27_c02_steps/laws.rs", "function": "an_absent_nonce_is_a_zero_one", "category": "postcondition not satisfied"}]
+    },
     "auth_malformed_key_restriction": {
       "defect": "Treat a malformed key-use restriction as if it were absent.",
       "mutate": [

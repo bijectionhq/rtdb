@@ -48,6 +48,21 @@
     "proof::merkle_bounds::merkle_run_end": "rust/crates/storage-encoding/src/merkle_bounds.rs"
   },
   "controls": {
+    "w27_c01_host_order_collision": {
+      "defect": "Require distinct host sources at the same priority.",
+      "mutate": [{"file": "verification/verus/w27_c01_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w27_c01_steps/laws.rs", "function": "no_two_sources_share_a_place", "category": "postcondition not satisfied"}]
+    },
+    "w27_c01_interrupt_host_act": {
+      "defect": "Allow commands to interrupt a drain or stop.",
+      "mutate": [{"file": "verification/verus/w27_c01_steps/laws.rs", "find": "ensures !heard(state, source),", "replace": "ensures heard(state, source) <==> source is Commands,"}],
+      "expect": [{"file": "verification/verus/w27_c01_steps/laws.rs", "function": "an_act_hears_nothing", "category": "postcondition not satisfied"}]
+    },
+    "w27_c01_ignore_host_exit": {
+      "defect": "Exclude exit events while the host runs.",
+      "mutate": [{"file": "verification/verus/w27_c01_steps/laws.rs", "find": "ensures heard(state, source),", "replace": "ensures heard(state, source) <==> !(source is Exit),"}],
+      "expect": [{"file": "verification/verus/w27_c01_steps/laws.rs", "function": "a_running_process_can_be_stopped", "category": "postcondition not satisfied"}]
+    },
     "history_merkle_skips_interior": {
       "defect": "Skips both children of an intersecting internal node.",
       "mutate": [

@@ -28,6 +28,21 @@
     "proof::laws::the_two_gauges_have_two_units": "verification/verus/w27_c05_steps/laws.rs"
   },
   "controls": {
+    "w27_c05_misplace_height": {
+      "defect": "Read height from the second ordinate.",
+      "mutate": [{"file": "verification/verus/w27_c05_steps/laws.rs", "find": "affine_step::xyz(point, height)[2] == height,", "replace": "affine_step::xyz(point, height)[1] == height,"}],
+      "expect": [{"file": "verification/verus/w27_c05_steps/laws.rs", "function": "a_joined_position_parts_again", "category": "postcondition not satisfied"}]
+    },
+    "w27_c05_strict_reservation_growth": {
+      "defect": "Require strict growth even for equal or saturated reservations.",
+      "mutate": [{"file": "verification/verus/w27_c05_steps/laws.rs", "find": "affine_step::capped(one) <= affine_step::capped(other),", "replace": "affine_step::capped(one) < affine_step::capped(other),"}],
+      "expect": [{"file": "verification/verus/w27_c05_steps/laws.rs", "function": "a_reservation_grows_with_its_value", "category": "postcondition not satisfied"}]
+    },
+    "w27_c05_gauge_unit_collision": {
+      "defect": "Require distinct gauges for equal gauge parts.",
+      "mutate": [{"file": "verification/verus/w27_c05_steps/laws.rs", "find": "awaited_births_step::parts(other) ==> one == other,", "replace": "awaited_births_step::parts(other) ==> one != other,"}],
+      "expect": [{"file": "verification/verus/w27_c05_steps/laws.rs", "function": "the_two_gauges_have_two_units", "category": "postcondition not satisfied"}]
+    },
     "w27_c05_affine_joined": {
       "defect": "Swaps x and y on the way in.",
       "mutate": [

@@ -42,6 +42,51 @@
     "proof::laws::more_work_is_charged_no_less": "verification/verus/w27_c04_steps/laws.rs"
   },
   "controls": {
+    "w27_c04_different_length_bytes": {
+      "defect": "Require equal decoded lengths to have different first bytes.",
+      "mutate": [{"file": "verification/verus/w27_c04_steps/laws.rs", "find": "ensures one =~= other,", "replace": "ensures one[0] != other[0],"}],
+      "expect": [{"file": "verification/verus/w27_c04_steps/laws.rs", "function": "a_length_is_stated_in_one_way", "category": "postcondition not satisfied"}]
+    },
+    "w27_c04_layout_collision": {
+      "defect": "Require different layouts for equal geometry tags.",
+      "mutate": [{"file": "verification/verus/w27_c04_steps/laws.rs", "find": "spatial_geometry_step::tag_of(other),\n    ensures one == other,", "replace": "spatial_geometry_step::tag_of(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w27_c04_steps/laws.rs", "function": "a_tag_names_one_layout", "category": "postcondition not satisfied"}]
+    },
+    "w27_c04_omit_tag_width": {
+      "defect": "Exclude the tag byte from the encoded length.",
+      "mutate": [{"file": "verification/verus/w27_c04_steps/laws.rs", "find": "payload).len() == 1 + accuracy.len() + payload.len(),", "replace": "payload).len() == accuracy.len() + payload.len(),"}],
+      "expect": [{"file": "verification/verus/w27_c04_steps/laws.rs", "function": "an_encoding_begins_with_its_tag", "category": "postcondition not satisfied"}]
+    },
+    "w27_c04_lose_zero_sign": {
+      "defect": "Require the positive zero pattern for a signed zero distance.",
+      "mutate": [{"file": "verification/verus/w27_c04_steps/laws.rs", "find": "ensures bits == 0x8000_0000_0000_0000u64,", "replace": "ensures bits == 0u64,"}],
+      "expect": [{"file": "verification/verus/w27_c04_steps/laws.rs", "function": "no_accuracy_is_below_zero", "category": "postcondition not satisfied"}]
+    },
+    "w27_c04_total_collision": {
+      "defect": "Require distinct totals at the same metric position.",
+      "mutate": [{"file": "verification/verus/w27_c04_steps/laws.rs", "find": "accept_step::place_of(other),\n    ensures one == other,", "replace": "accept_step::place_of(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w27_c04_steps/laws.rs", "function": "no_two_totals_share_a_place", "category": "postcondition not satisfied"}]
+    },
+    "w27_c04_omit_unread_total": {
+      "defect": "Exclude the final unread total from the list bounds.",
+      "mutate": [{"file": "verification/verus/w27_c04_steps/laws.rs", "find": "0 <= accept_step::place_of(total) < 7,", "replace": "0 <= accept_step::place_of(total) < 6,"}],
+      "expect": [{"file": "verification/verus/w27_c04_steps/laws.rs", "function": "every_total_is_listed", "category": "postcondition not satisfied"}]
+    },
+    "w27_c04_support_collision": {
+      "defect": "Require different supports at the same rank.",
+      "mutate": [{"file": "verification/verus/w27_c04_steps/laws.rs", "find": "centroid_step::rank(other),\n    ensures one == other,", "replace": "centroid_step::rank(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w27_c04_steps/laws.rs", "function": "a_rank_names_one_support", "category": "postcondition not satisfied"}]
+    },
+    "w27_c04_weighing_collision": {
+      "defect": "Require different weighings for the same space and support kind.",
+      "mutate": [{"file": "verification/verus/w27_c04_steps/laws.rs", "find": "centroid_step::along_lines(other),\n    ensures one == other,", "replace": "centroid_step::along_lines(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w27_c04_steps/laws.rs", "function": "no_two_weighings_agree", "category": "postcondition not satisfied"}]
+    },
+    "w27_c04_reverse_work_charge": {
+      "defect": "Make the capped charge decrease as work grows.",
+      "mutate": [{"file": "verification/verus/w27_c04_steps/laws.rs", "find": "centroid_step::cap(count) <= centroid_step::cap(more),", "replace": "centroid_step::cap(count) >= centroid_step::cap(more),"}],
+      "expect": [{"file": "verification/verus/w27_c04_steps/laws.rs", "function": "more_work_is_charged_no_less", "category": "postcondition not satisfied"}]
+    },
     "w27_c04_peer_length_prefix": {
       "defect": "States the two high bytes of a length in the wrong order.",
       "mutate": [
