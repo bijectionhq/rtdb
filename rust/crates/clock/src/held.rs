@@ -40,8 +40,9 @@ impl HeldSince {
         let counted = clock.through_suspend();
         let now = clock.now();
         let ticks = now.saturating_duration_since(self.tick);
-        let suspended = held_for(ticks, self.counted, counted).saturating_sub(ticks);
-        let until = self.tick.saturating_add(window.saturating_sub(suspended));
+        let held = held_for(ticks, self.counted, counted);
+        let (secs, nanos) = held_step::awake_window(window.as_nanos(), held.as_nanos(), ticks.as_nanos());
+        let until = self.tick.saturating_add(Duration::new(secs, nanos));
         (now < until).then_some(until)
     }
 }
@@ -52,7 +53,7 @@ impl HeldSince {
 /// the holder has held it for the longest time there is.
 pub fn held_for(ticks: Duration, counted_from: Option<Duration>, counted: Option<Duration>) -> Duration {
     let parts = |span: Duration| (span.as_secs(), span.subsec_nanos());
-    let count = |counted: Option<Duration>| held_step::count_nanoseconds(counted.map(parts));
-    held_step::held_span(held_step::nanoseconds(parts(ticks)), count(counted_from), count(counted))
-        .map_or(Duration::MAX, Duration::from_nanos)
+    let elapsed = held_step::elapsed_nanos(parts(ticks), counted_from.map(parts), counted.map(parts));
+    let (secs, nanos) = held_step::elapsed_parts(elapsed);
+    Duration::new(secs, nanos)
 }

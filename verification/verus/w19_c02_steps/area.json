@@ -58,6 +58,10 @@
     "proof::clock_step::holder_terms": "rust/crates/domain/src/lapse/clock_step.rs",
     "proof::clock_step::notice_terms": "rust/crates/domain/src/lapse/clock_step.rs",
     "proof::clock_step::notice_suffices": "rust/crates/domain/src/lapse/clock_step.rs",
+    "proof::held_step::elapsed_nanos": "rust/crates/clock/src/held_step.rs",
+    "proof::held_step::awake_window": "rust/crates/clock/src/held_step.rs",
+    "proof::held_step::duration_parts": "rust/crates/clock/src/held_step.rs",
+    "proof::held_step::elapsed_parts": "rust/crates/clock/src/held_step.rs",
     "proof::held_step::held_span": "rust/crates/clock/src/held_step.rs",
     "proof::port_step::time_or_least": "rust/crates/restore-plan/src/port_step.rs",
     "proof::laws::walks_need_the_same_evidence": "verification/verus/w19_c02_steps/laws.rs",
@@ -92,6 +96,74 @@
         {
           "file": "rust/crates/domain/src/lapse/clock_step.rs",
           "function": "notice_suffices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clock_held_elapsed_nanos": {
+      "defect": "Reverses the two suspend readings.",
+      "mutate": [
+        {
+          "file": "rust/crates/clock/src/held_step.rs",
+          "find": "count_nanoseconds(from), count_nanoseconds(now)",
+          "replace": "count_nanoseconds(now), count_nanoseconds(from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/clock/src/held_step.rs",
+          "function": "elapsed_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clock_held_awake_window": {
+      "defect": "Leaves the window unchanged through suspension.",
+      "mutate": [
+        {
+          "file": "rust/crates/clock/src/held_step.rs",
+          "find": "window - suspended",
+          "replace": "window"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/clock/src/held_step.rs",
+          "function": "awake_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clock_held_duration_parts": {
+      "defect": "Drops fractional seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/clock/src/held_step.rs",
+          "find": "(nanos % 1_000_000_000) as u32",
+          "replace": "0u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/clock/src/held_step.rs",
+          "function": "duration_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clock_held_elapsed_parts": {
+      "defect": "Treats an unknown elapsed time as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/clock/src/held_step.rs",
+          "find": "None => (u64::MAX, 999_999_999)",
+          "replace": "None => (0, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/clock/src/held_step.rs",
+          "function": "elapsed_parts",
           "category": "postcondition not satisfied"
         }
       ]

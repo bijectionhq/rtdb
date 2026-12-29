@@ -33404,6 +33404,10 @@
         "rtdb_clock::held::held_step::count_nanoseconds": "rust/crates/clock/src/held_step.rs",
         "rtdb_clock::held::held_step::held_nanoseconds": "rust/crates/clock/src/held_step.rs",
         "rtdb_clock::held::held_step::nanoseconds": "rust/crates/clock/src/held_step.rs",
+        "rtdb_clock::held::held_step::elapsed_nanos": "rust/crates/clock/src/held_step.rs",
+        "rtdb_clock::held::held_step::awake_window": "rust/crates/clock/src/held_step.rs",
+        "rtdb_clock::held::held_step::duration_parts": "rust/crates/clock/src/held_step.rs",
+        "rtdb_clock::held::held_step::elapsed_parts": "rust/crates/clock/src/held_step.rs",
         "rtdb_clock::held::held_step::held_span": "rust/crates/clock/src/held_step.rs"
       },
       "controls": {
@@ -33436,6 +33440,34 @@
           "file": "rust/crates/clock/src/held_step.rs",
           "find": "    duration.0 as u128 * 1_000_000_000 + duration.1 as u128\n}",
           "replace": "    duration.0 as u128 * 1_000_000_000\n}"
+        },
+        "clock_held_elapsed_nanos": {
+          "function": "rtdb_clock::held::held_step::elapsed_nanos",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "find": "count_nanoseconds(from), count_nanoseconds(now)",
+          "replace": "count_nanoseconds(now), count_nanoseconds(from)",
+          "defect": "Reverses the two suspend readings."
+        },
+        "clock_held_awake_window": {
+          "function": "rtdb_clock::held::held_step::awake_window",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "find": "window - suspended",
+          "replace": "window",
+          "defect": "Leaves the window unchanged through suspension."
+        },
+        "clock_held_duration_parts": {
+          "function": "rtdb_clock::held::held_step::duration_parts",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "find": "(nanos % 1_000_000_000) as u32",
+          "replace": "0u32",
+          "defect": "Drops fractional seconds."
+        },
+        "clock_held_elapsed_parts": {
+          "function": "rtdb_clock::held::held_step::elapsed_parts",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "find": "None => (u64::MAX, 999_999_999)",
+          "replace": "None => (0, 0)",
+          "defect": "Treats an unknown elapsed time as zero."
         },
         "w19_c02_lapse_held_span": {
           "function": "rtdb_clock::held::held_step::held_span",

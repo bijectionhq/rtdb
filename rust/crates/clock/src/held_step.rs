@@ -67,3 +67,54 @@ pub(super) fn held_span(ticks: u128, from: Option<u128>, now: Option<u128>) -> O
         _ => None,
     }
 }
+
+/// Compose the three clock readings before converting the result back to a host duration.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (from is Some && now is Some && span(from->0) <= span(now->0)
+            && larger(span(now->0) - span(from->0), span(ticks)) <= u64::MAX),
+        out is Some ==> out->0 == larger(span(now->0) - span(from->0), span(ticks)),
+))]
+pub(super) fn elapsed_nanos(
+    ticks: (u64, u32),
+    from: Option<(u64, u32)>,
+    now: Option<(u64, u32)>,
+) -> Option<u64> {
+    held_span(nanoseconds(ticks), count_nanoseconds(from), count_nanoseconds(now))
+}
+
+/// Only time beyond the scheduling ticks shortens the original window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires window <= u64::MAX as int * 1_000_000_000 + 999_999_999,
+    ensures
+        span(out) == larger(window as int - larger(held as int - ticks as int, 0), 0),
+        out.1 < 1_000_000_000,
+))]
+pub(super) fn awake_window(window: u128, held: u128, ticks: u128) -> (u64, u32) {
+    let suspended = if held > ticks { held - ticks } else { 0 };
+    let remaining = if window > suspended { window - suspended } else { 0 };
+    duration_parts(remaining)
+}
+
+/// Split the adjusted window without narrowing its total nanoseconds to u64.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires nanos <= u64::MAX as int * 1_000_000_000 + 999_999_999,
+    ensures span(out) == nanos, out.1 < 1_000_000_000,
+))]
+fn duration_parts(nanos: u128) -> (u64, u32) {
+    ((nanos / 1_000_000_000) as u64, (nanos % 1_000_000_000) as u32)
+}
+
+/// A lost, reversed or unrepresentable count consumes the longest host duration.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        elapsed is Some ==> span(out) == elapsed->0,
+        elapsed is None ==> out == (u64::MAX, 999_999_999u32),
+        out.1 < 1_000_000_000,
+))]
+pub(super) fn elapsed_parts(elapsed: Option<u64>) -> (u64, u32) {
+    match elapsed {
+        Some(nanos) => duration_parts(nanos as u128),
+        None => (u64::MAX, 999_999_999),
+    }
+}
