@@ -48,6 +48,12 @@ pub(crate) fn lapsed<T>(lease: Lease<T>) -> bool {
 ))]
 pub(crate) fn requires_keeper(position: u64) -> bool { position != 0 }
 
+/// A verified append must name the receipt's cursor and cannot claim the journal itself.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!journal && same_cursor),
+))]
+pub(super) fn accepts_receipt(journal: bool, same_cursor: bool) -> bool { !journal && same_cursor }
+
 /// A reader may ask for the last committed record itself.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> position <= tip,

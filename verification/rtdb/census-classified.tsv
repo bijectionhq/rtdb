@@ -27114,9 +27114,9 @@ rust/crates/seal/src/record.rs	open_bytes	shell	splits record envelope via recor
 rust/crates/seal/src/record.rs	record_parts	shell	splits record header and ciphertext using verified frame_step::record_header_len
 rust/crates/seal/src/record.rs	seal	shell	builds record header and seals via Aes256Siv over Binding AAD
 rust/crates/seal/src/record.rs	siv	shell	derives 64-byte AES-256-SIV key via HKDF-SHA256
-rust/crates/served/src/served.rs	open	shell	Holds the log turn while copying the ledger's open database IDs and leaves a failed opening to the settler.
+rust/crates/served/src/served.rs	open	shell	Holds the journal turn and installs recovered progress only after a successful opening.
 rust/crates/served/src/served.rs	open_databases	shell	copies the open databases of the ledger
-rust/crates/served/src/served.rs	serve	shell	Holds the log turn, appends the record selected by ServedLedger::claim and translates any frontier returned by above_loss into a revoked-position refusal.
+rust/crates/served/src/served.rs	serve	shell	Verifies the packet, checks the database and cursor with served_step::accepts_receipt and forwards the claim to keep.
 rust/crates/served/src/served/ledger.rs	judge	shell	passes the state of the tail to TailEnd::judged_for
 rust/crates/served/src/served/ledger.rs	open	shell	reads the rows of rows_step::span and keeps those that Row::open gives
 rust/crates/served/src/served/ledger.rs	open_databases	shell	reads the database of each open row and leaves the rest to rows_step::each_once

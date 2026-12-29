@@ -125442,7 +125442,12 @@
       }
     },
     "rust/crates/served": {
+      "in_part": [
+        "rust/crates/served/src/served.rs"
+      ],
       "required": {
+        "rtdb_served::served::revoked": "rust/crates/served/src/served.rs",
+        "rtdb_served::served::served_step::accepts_receipt": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::breaks::Breaks::begin": "rust/crates/served/src/served/breaks.rs",
         "rtdb_served::served::breaks::Breaks::new": "rust/crates/served/src/served/breaks.rs",
         "rtdb_served::served::breaks::Breaks::now": "rust/crates/served/src/served/breaks.rs",
@@ -125495,6 +125500,20 @@
         "rtdb_served::served::served_step::needs": "rust/crates/served/src/served/served_step.rs"
       },
       "controls": {
+        "served_revoked_wrong_code": {
+          "function": "rtdb_served::served::revoked",
+          "file": "rust/crates/served/src/served.rs",
+          "find": "Anomaly::from_code(rtdb_log::errors::HISTORY_LOST,",
+          "replace": "Anomaly::from_code(rtdb_log::errors::LOG_REGRESSED,",
+          "defect": "Report a log regression instead of a declared history loss."
+        },
+        "served_accepts_own_journal": {
+          "function": "rtdb_served::served::served_step::accepts_receipt",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ !journal && same_cursor }",
+          "replace": "{ same_cursor }",
+          "defect": "Accept a matching receipt for the served journal itself."
+        },
         "served_above_frontier_boundary": {
           "function": "rtdb_served::served::ledger::rows::rows_step::above_frontier",
           "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",

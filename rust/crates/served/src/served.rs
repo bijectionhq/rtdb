@@ -11,6 +11,8 @@ use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod breaks;
@@ -164,7 +166,9 @@ impl Revocations {
     pub async fn serve(&self, packet: &AppendBatch, receipt: &VerifiedAppend) -> Result<()> {
         let db = packet.database();
         let cursor = self.log.verify_payloads(packet, receipt.proof()).map_err(StorageRefusal::anomaly)?;
-        if db == self.database || cursor != *receipt.cursor() { return Err(StorageRefusal::Invalid.anomaly()); }
+        if !served_step::accepts_receipt(db == self.database, cursor == *receipt.cursor()) {
+            return Err(StorageRefusal::Invalid.anomaly());
+        }
         self.keep(db, packet.epoch(), packet.at(), cursor.through()).await
     }
 
@@ -226,6 +230,9 @@ impl Revocations {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.raised_by(rtdb_log::errors::HISTORY_LOST), out.message is Some,
+))]
 fn revoked() -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::HISTORY_LOST, "A declared loss revoked this position")
 }

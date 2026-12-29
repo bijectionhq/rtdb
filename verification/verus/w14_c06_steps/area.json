@@ -38,6 +38,7 @@
     "proof::bucket_step::stacks_charge": "rust/crates/series/src/series_buckets/bucket_step.rs",
     "proof::bucket_step::answer_charge": "rust/crates/series/src/series_buckets/bucket_step.rs",
     "proof::bucket_step::answer_release": "rust/crates/series/src/series_buckets/bucket_step.rs",
+    "proof::served_step::accepts_receipt": "rust/crates/served/src/served/served_step.rs",
     "proof::served_step::database_bytes": "rust/crates/served/src/served/served_step.rs",
     "proof::registry_step::shard_of": "rust/crates/telemetry/src/metrics/registry_step.rs",
     "proof::registry_step::has_room": "rust/crates/telemetry/src/metrics/registry_step.rs",
@@ -957,6 +958,23 @@
         {
           "file": "rust/crates/served/src/served/served_step.rs",
           "function": "within_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "served_accepts_own_journal": {
+      "defect": "Accept a matching receipt for the served journal itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ !journal && same_cursor }",
+          "replace": "{ same_cursor }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "accepts_receipt",
           "category": "postcondition not satisfied"
         }
       ]
