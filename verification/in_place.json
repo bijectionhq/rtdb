@@ -151416,6 +151416,188 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "encoding_i8_limit_is_unsigned": {
+          "function": "rtdb_storage_encoding::coercion::greatest",
+          "file": "rust/crates/storage-encoding/src/coercion.rs",
+          "find": "fn greatest(width: Width) -> i64 {\n    match width {\n        Width::W8 => 0x7f,",
+          "replace": "fn greatest(width: Width) -> i64 {\n    match width {\n        Width::W8 => 0xff,",
+          "defect": "Use the unsigned maximum for a signed eight-bit integer."
+        },
+        "encoding_narrowing_loses_value": {
+          "function": "rtdb_storage_encoding::coercion::narrowed",
+          "file": "rust/crates/storage-encoding/src/coercion.rs",
+          "find": "None => Ok(value as i64),",
+          "replace": "None => Ok(0),",
+          "defect": "Return zero for every successful integer conversion."
+        },
+        "encoding_unsigned_refuses_signed_maximum": {
+          "function": "rtdb_storage_encoding::coercion::refusal",
+          "file": "rust/crates/storage-encoding/src/coercion.rs",
+          "find": "if value > greatest(width) as u64 { Some(Refusal::AboveSigned) }",
+          "replace": "if value >= greatest(width) as u64 { Some(Refusal::AboveSigned) }",
+          "defect": "Refuse an unsigned input exactly at the signed upper bound."
+        },
+        "encoding_integer_order_reversed": {
+          "function": "rtdb_storage_encoding::flat_truth::integers",
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "scalar_order::integers(left as i128, right as i128)",
+          "replace": "scalar_order::integers(right as i128, left as i128)",
+          "defect": "Reverse the operands of an integer comparison."
+        },
+        "encoding_mirror_includes_equality": {
+          "function": "rtdb_storage_encoding::flat_truth::mirrored",
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "Relation::Lt => Relation::Gt,",
+          "replace": "Relation::Lt => Relation::GtEq,",
+          "defect": "Let equal operands satisfy a mirrored strict comparison."
+        },
+        "encoding_negation_excludes_equality": {
+          "function": "rtdb_storage_encoding::flat_truth::negated",
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "Relation::Lt => Relation::GtEq,",
+          "replace": "Relation::Lt => Relation::Gt,",
+          "defect": "Exclude equality from the negation of less than."
+        },
+        "encoding_text_compares_with_itself": {
+          "function": "rtdb_storage_encoding::flat_truth::texts",
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "match lex_native::compare(left, right) {",
+          "replace": "match lex_native::compare(left, left) {",
+          "defect": "Report distinct texts as equal by comparing the left input with itself."
+        },
+        "encoding_row_end_includes_zero_extension": {
+          "function": "rtdb_storage_encoding::key_span::after_row",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
+          "find": "end.push(0);",
+          "replace": "end.push(1);",
+          "defect": "Include the key extended by a zero byte in a single-row range."
+        },
+        "encoding_unit_entry_repeats_digest": {
+          "function": "rtdb_storage_encoding::key_span::unit_entry",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
+          "find": "entry.extend_from_slice(key);",
+          "replace": "entry.extend_from_slice(digest);",
+          "defect": "Append a second digest in place of the row key."
+        },
+        "encoding_decimal_join_coarser_scale": {
+          "function": "rtdb_storage_encoding::logical::decimal_join::joined",
+          "file": "rust/crates/storage-encoding/src/logical/decimal_join.rs",
+          "find": "let scale = if left.1 >= right.1 { left.1 } else { right.1 };",
+          "replace": "let scale = if left.1 <= right.1 { left.1 } else { right.1 };",
+          "defect": "Keep the smaller scale when joining decimals with different fractional precision."
+        },
+        "encoding_negative_coefficient_above_zero": {
+          "function": "rtdb_storage_encoding::order::coefficient::beside_zero",
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "return Order::Less;",
+          "replace": "return Order::Greater;",
+          "defect": "Place a negative byte coefficient above zero."
+        },
+        "encoding_empty_coefficient_overflows": {
+          "function": "rtdb_storage_encoding::order::coefficient::narrowed",
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "return Some(0);",
+          "replace": "return None;",
+          "defect": "Treat the empty encoding of zero as an out-of-range coefficient."
+        },
+        "encoding_inline_coefficient_missing": {
+          "function": "rtdb_storage_encoding::order::key::DecimalCoeff::as_i128",
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "Self::I128(value) => Some(*value),",
+          "replace": "Self::I128(_) => None,",
+          "defect": "Report an inline i128 coefficient as unrepresentable."
+        },
+        "encoding_inline_sign_at_one": {
+          "function": "rtdb_storage_encoding::order::key::DecimalCoeff::sign",
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "Self::I128(value) => scalar_order::integers(*value, 0),",
+          "replace": "Self::I128(value) => scalar_order::integers(*value, 1),",
+          "defect": "Measure the sign of an inline coefficient relative to one."
+        },
+        "encoding_byte_keys_descending": {
+          "function": "rtdb_storage_encoding::order::settled::bytes",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
+          "find": "native_order::read(lex_native::compare(left, right))",
+          "replace": "native_order::read(lex_native::compare(right, left))",
+          "defect": "Sort byte keys in descending lexicographic order."
+        },
+        "encoding_family_rank_unresolved": {
+          "function": "rtdb_storage_encoding::order::settled::settled",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
+          "find": "return ranked;",
+          "replace": "return None;",
+          "defect": "Leave a comparison unresolved when family ranks already decide it."
+        },
+        "encoding_later_column_overrides_order": {
+          "function": "rtdb_storage_encoding::ordered_merge::page::refine",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
+          "find": "decided => decided,",
+          "replace": "_ => next,",
+          "defect": "Let a later column override the first unequal pair."
+        },
+        "encoding_cursor_repeats_tied_start": {
+          "function": "rtdb_storage_encoding::ordered_merge::page::row_follows",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
+          "find": "Some(from) => start.0 > from,",
+          "replace": "Some(from) => start.0 >= from,",
+          "defect": "Repeat the cursor row when values, place and valid start all tie."
+        },
+        "encoding_primary_ignores_start": {
+          "function": "rtdb_storage_encoding::primary_order::compare",
+          "file": "rust/crates/storage-encoding/src/primary_order.rs",
+          "find": "Ordering::Equal => from.cmp(&at),",
+          "replace": "Ordering::Equal => Ordering::Equal,",
+          "defect": "Compare slices of the same key as equal even when their starts differ."
+        },
+        "encoding_reverse_flips_slices": {
+          "function": "rtdb_storage_encoding::primary_order::primary_cmp",
+          "file": "rust/crates/storage-encoding/src/primary_order.rs",
+          "find": "if reverse { compare(bound, from, key, at) }",
+          "replace": "if reverse { compare(bound, at, key, from) }",
+          "defect": "Reverse valid starts within a key during a reverse key scan."
+        },
+        "encoding_explicit_limit_lost": {
+          "function": "rtdb_storage_encoding::reach::limit_of",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
+          "find": "Reach::To(end) => Ok(Some(end)),",
+          "replace": "Reach::To(_) => Ok(None),",
+          "defect": "Interpret an explicit end as unlimited reach."
+        },
+        "encoding_frame_returns_schema_bytes": {
+          "function": "rtdb_storage_encoding::schema::frame::Framed::bytes",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
+          "find": "self.bytes.as_slice()",
+          "replace": "self.schema.0.as_slice()",
+          "defect": "Expose the schema identifier as the frame payload."
+        },
+        "encoding_family_mismatch_misreported": {
+          "function": "rtdb_storage_encoding::schema::frame::Framed::open_as",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
+          "find": "if self.family() != family { return Err(Mismatch::Family); }",
+          "replace": "if self.family() != family { return Err(Mismatch::Schema); }",
+          "defect": "Report a wrong family as a schema mismatch."
+        },
+        "encoding_epoch_cutoff_admitted": {
+          "function": "rtdb_storage_encoding::time::log_cutoff::TimedLogCutoff::certified",
+          "file": "rust/crates/storage-encoding/src/time/log_cutoff.rs",
+          "find": "if before.0 <= 0 || unnamed { return Err(refuse()); }",
+          "replace": "if before.0 < 0 || unnamed { return Err(refuse()); }",
+          "defect": "Accept a zero cutoff time with a named certificate."
+        },
+        "encoding_event_position_swapped": {
+          "function": "rtdb_storage_encoding::time::position_bytes::decode",
+          "file": "rust/crates/storage-encoding/src/time/position_bytes.rs",
+          "find": "(t as i64, n)",
+          "replace": "(n as i64, t)",
+          "defect": "Decode the ordinal as the transaction and the transaction as the ordinal."
+        },
+        "encoding_i32_to_i16_widens": {
+          "function": "rtdb_storage_encoding::widening::widens",
+          "file": "rust/crates/storage-encoding/src/widening.rs",
+          "find": "Width::W32 => matches!(wide, Width::W32 | Width::W64),",
+          "replace": "Width::W32 => matches!(wide, Width::W16 | Width::W32 | Width::W64),",
+          "defect": "Classify a conversion from 32 bits to 16 bits as widening."
+        },
         "encoding_index_key_unchanged_last_byte": {
           "function": "rtdb_storage_encoding::index_key::bound::successor",
           "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
