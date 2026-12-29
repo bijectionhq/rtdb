@@ -34,6 +34,36 @@
     "proof::laws::a_narrower_reader_raises_no_floor": "verification/verus/w38_c06_steps/laws.rs"
   },
   "controls": {
+    "leak_active_place": {
+      "defect": "Skip the release after a submission starts.",
+      "mutate": [{"file": "verification/verus/w38_c06_steps/laws.rs", "find": "pipeline_w38_step::raised(active, true) as usize, true", "replace": "pipeline_w38_step::raised(active, true) as usize, false"}],
+      "expect": [{"file": "verification/verus/w38_c06_steps/laws.rs", "function": "a_place_is_given_back", "category": "postcondition not satisfied"}]
+    },
+    "release_unmatched_predecessor": {
+      "defect": "Decrement the wait count even for a predecessor that never blocked the entry.",
+      "mutate": [{"file": "verification/verus/w38_c06_steps/laws.rs", "find": "pipeline_w38_step::raised(behind, meets) as usize, meets", "replace": "pipeline_w38_step::raised(behind, meets) as usize, true"}],
+      "expect": [{"file": "verification/verus/w38_c06_steps/laws.rs", "function": "each_that_is_met_counts_once", "category": "postcondition not satisfied"}]
+    },
+    "allow_word_past_block": {
+      "defect": "Allow word 32 to alias word zero of the next block.",
+      "mutate": [{"file": "verification/verus/w38_c06_steps/laws.rs", "find": "one.1 < 32, one.2 < 64", "replace": "one.1 <= 32, one.2 < 64"}],
+      "expect": [{"file": "verification/verus/w38_c06_steps/laws.rs", "function": "a_prefix_has_one_place", "category": "postcondition not satisfied"}]
+    },
+    "look_before_marking": {
+      "defect": "Check the original word for the newly marked bit.",
+      "mutate": [{"file": "verification/verus/w38_c06_steps/laws.rs", "find": "archive_w38_step::holds(archive_w38_step::with_bit(word, bit), bit)", "replace": "archive_w38_step::holds(word, bit)"}],
+      "expect": [{"file": "verification/verus/w38_c06_steps/laws.rs", "function": "a_marked_bit_is_held", "category": "postcondition not satisfied"}]
+    },
+    "mark_neighbor_instead": {
+      "defect": "Set the very bit that should remain unchanged.",
+      "mutate": [{"file": "verification/verus/w38_c06_steps/laws.rs", "find": "archive_w38_step::holds(archive_w38_step::with_bit(word, bit), other)", "replace": "archive_w38_step::holds(archive_w38_step::with_bit(word, other), other)"}],
+      "expect": [{"file": "verification/verus/w38_c06_steps/laws.rs", "function": "a_mark_leaves_the_other_bits", "category": "postcondition not satisfied"}]
+    },
+    "grant_unrestricted_scope": {
+      "defect": "Treat a restricted reader as unrestricted when computing the floor.",
+      "mutate": [{"file": "verification/verus/w38_c06_steps/laws.rs", "find": "!floor::whole(covers, false, reads, writes)", "replace": "!floor::whole(covers, true, reads, writes)"}],
+      "expect": [{"file": "verification/verus/w38_c06_steps/laws.rs", "function": "a_narrower_reader_raises_no_floor", "category": "postcondition not satisfied"}]
+    },
     "w38_c06_pipeline_is_full": {
       "defect": "Lets one submission more than the bound start.",
       "mutate": [

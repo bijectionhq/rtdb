@@ -21,6 +21,26 @@
     "proof::laws::only_an_ended_database_that_remains_is_disposed": "verification/verus/w38_c07_steps/laws.rs"
   },
   "controls": {
+    "keep_foreign_envelope": {
+      "defect": "Keep a foreign pool offer instead of refusing it.",
+      "mutate": [{"file": "verification/verus/w38_c07_steps/laws.rs", "find": "pool_w38_step::retained(Some((false, newer))) == Retention::Refuse", "replace": "pool_w38_step::retained(Some((false, newer))) == Retention::Keep"}],
+      "expect": [{"file": "verification/verus/w38_c07_steps/laws.rs", "function": "another_pool_replaces_nothing", "category": "postcondition not satisfied"}]
+    },
+    "equal_version_is_newer": {
+      "defect": "Treat a repeated version as newer than itself.",
+      "mutate": [{"file": "verification/verus/w38_c07_steps/laws.rs", "find": "version > version", "replace": "version >= version"}],
+      "expect": [{"file": "verification/verus/w38_c07_steps/laws.rs", "function": "a_second_offer_changes_nothing", "category": "postcondition not satisfied"}]
+    },
+    "allow_stale_growth": {
+      "defect": "Grant unlimited growth from a stale summary.",
+      "mutate": [{"file": "verification/verus/w38_c07_steps/laws.rs", "find": "pool_w38_step::roomy(false, growth) == Room::Stale", "replace": "pool_w38_step::roomy(false, growth) == Room::Unbounded"}],
+      "expect": [{"file": "verification/verus/w38_c07_steps/laws.rs", "function": "an_old_summary_gives_no_room", "category": "postcondition not satisfied"}]
+    },
+    "dispose_gone_database": {
+      "defect": "Require disposal after the ended database is already gone.",
+      "mutate": [{"file": "verification/verus/w38_c07_steps/laws.rs", "find": "(ending is Some && remaining)", "replace": "(ending is Some)"}],
+      "expect": [{"file": "verification/verus/w38_c07_steps/laws.rs", "function": "only_an_ended_database_that_remains_is_disposed", "category": "postcondition not satisfied"}]
+    },
     "w38_c07_pool_retention": {
       "defect": "Lets a late answer put an older envelope back.",
       "mutate": [

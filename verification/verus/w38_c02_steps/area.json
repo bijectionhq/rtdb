@@ -17,6 +17,16 @@
     "proof::laws::counts_keep_their_order": "verification/verus/w38_c02_steps/laws.rs"
   },
   "controls": {
+    "count_must_grow_at_capacity": {
+      "defect": "Require the count to increase even at the maximum.",
+      "mutate": [{"file": "verification/verus/w38_c02_steps/laws.rs", "find": "rows <= left::counted(rows) <= u64::MAX", "replace": "rows < left::counted(rows) <= u64::MAX"}],
+      "expect": [{"file": "verification/verus/w38_c02_steps/laws.rs", "function": "a_count_never_goes_down", "category": "postcondition not satisfied"}]
+    },
+    "saturation_preserves_strict_order": {
+      "defect": "Require distinct counts to stay distinct when both saturate.",
+      "mutate": [{"file": "verification/verus/w38_c02_steps/laws.rs", "find": "ensures left::counted(fewer) <= left::counted(more),", "replace": "ensures fewer < more ==> left::counted(fewer) < left::counted(more),"}],
+      "expect": [{"file": "verification/verus/w38_c02_steps/laws.rs", "function": "counts_keep_their_order", "category": "postcondition not satisfied"}]
+    },
     "w38_c02_left_counts_one_more": {
       "defect": "Starts a full count again from zero.",
       "mutate": [

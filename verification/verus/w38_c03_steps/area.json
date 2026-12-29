@@ -21,6 +21,21 @@
     "proof::laws::no_erase_makes_room": "verification/verus/w38_c03_steps/laws.rs"
   },
   "controls": {
+    "lose_absent_pool_again": {
+      "defect": "Report a second loss for an omitted pool with no live row.",
+      "mutate": [{"file": "verification/verus/w38_c03_steps/laws.rs", "find": "roster_step::missed(false, false) == roster_step::Absence::Kept", "replace": "roster_step::missed(false, false) == roster_step::Absence::Lost"}],
+      "expect": [{"file": "verification/verus/w38_c03_steps/laws.rs", "function": "a_pool_is_lost_once", "category": "postcondition not satisfied"}]
+    },
+    "charge_second_erase_twice": {
+      "defect": "Charge the second erase twice in the reversed order.",
+      "mutate": [{"file": "verification/verus/w38_c03_steps/laws.rs", "find": "append_w38_step::drawn((second.0 as usize, second.1 as usize), one)", "replace": "append_w38_step::drawn((second.0 as usize, second.1 as usize), other)"}],
+      "expect": [{"file": "verification/verus/w38_c03_steps/laws.rs", "function": "erases_add_up_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "compare_erase_count_to_byte_limit": {
+      "defect": "Compare the erase count to the byte limit instead of the accumulated bytes.",
+      "mutate": [{"file": "verification/verus/w38_c03_steps/laws.rs", "find": "ensures limit < append_w38_step::drawn(held, bytes).1,", "replace": "ensures limit < append_w38_step::drawn(held, bytes).0,"}],
+      "expect": [{"file": "verification/verus/w38_c03_steps/laws.rs", "function": "no_erase_makes_room", "category": "postcondition not satisfied"}]
+    },
     "w38_c03_roster_absence": {
       "defect": "Tells a pool that was removed before as lost again.",
       "mutate": [

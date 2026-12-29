@@ -35,6 +35,31 @@
     "proof::laws::the_two_signs_of_a_length_cancel": "verification/verus/w38_c08_steps/laws.rs"
   },
   "controls": {
+    "discard_second_move": {
+      "defect": "Drop the second move when applying the replies in reverse order.",
+      "mutate": [{"file": "verification/verus/w38_c08_steps/laws.rs", "find": "session_step::latest(Some(session_step::latest(held, other)), one)", "replace": "session_step::latest(held, one)"}],
+      "expect": [{"file": "verification/verus/w38_c08_steps/laws.rs", "function": "moves_may_arrive_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "wait_after_served_read": {
+      "defect": "Wait on a local result even when the read was served.",
+      "mutate": [{"file": "verification/verus/w38_c08_steps/laws.rs", "find": "<==> !served && local,", "replace": "<==> local,"}],
+      "expect": [{"file": "verification/verus/w38_c08_steps/laws.rs", "function": "only_a_local_failure_waits_for_the_other_copy", "category": "postcondition not satisfied"}]
+    },
+    "classify_refusal_as_served": {
+      "defect": "Classify a refused hedge as a served answer.",
+      "mutate": [{"file": "verification/verus/w38_c08_steps/laws.rs", "find": "hedge_w38_step::class(false, local)", "replace": "hedge_w38_step::class(true, local)"}],
+      "expect": [{"file": "verification/verus/w38_c08_steps/laws.rs", "function": "a_refusal_wins_no_race", "category": "postcondition not satisfied"}]
+    },
+    "require_strict_delay_growth": {
+      "defect": "Require distinct measurements to produce distinct delays even at the ceiling.",
+      "mutate": [{"file": "verification/verus/w38_c08_steps/laws.rs", "find": "ensures hedge_w38_step::within(one, floor, ceiling) <= hedge_w38_step::within(other, floor, ceiling),", "replace": "ensures one < other ==> hedge_w38_step::within(one, floor, ceiling) < hedge_w38_step::within(other, floor, ceiling),"}],
+      "expect": [{"file": "verification/verus/w38_c08_steps/laws.rs", "function": "the_delay_keeps_the_order_of_the_measures", "category": "postcondition not satisfied"}]
+    },
+    "add_removed_length": {
+      "defect": "Add the removed document length as another insertion.",
+      "mutate": [{"file": "verification/verus/w38_c08_steps/laws.rs", "find": "corpus_step::signed(-1, length)", "replace": "corpus_step::signed(1, length)"}],
+      "expect": [{"file": "verification/verus/w38_c08_steps/laws.rs", "function": "the_two_signs_of_a_length_cancel", "category": "postcondition not satisfied"}]
+    },
     "w38_c08_session_raised": {
       "defect": "A delayed answer rolls the route back.",
       "mutate": [

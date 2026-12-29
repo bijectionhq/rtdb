@@ -36,6 +36,31 @@
     "proof::authentic_step::cut_frame_matches": "rust/crates/tx/src/restore_proof/authentic_step.rs"
   },
   "controls": {
+    "ignore_shared_rows_on_swap": {
+      "defect": "Forget the shared rows when reversing two footprints.",
+      "mutate": [{"file": "verification/verus/w38_c05_steps/laws.rs", "find": "reach_step::meet(right_all, left_all, shared)", "replace": "reach_step::meet(right_all, left_all, false)"}],
+      "expect": [{"file": "verification/verus/w38_c05_steps/laws.rs", "function": "meeting_has_no_side", "category": "postcondition not satisfied"}]
+    },
+    "drop_left_table_coverage": {
+      "defect": "Clear whole-table coverage when widening the left footprint.",
+      "mutate": [{"file": "verification/verus/w38_c05_steps/laws.rs", "find": "reach_step::meet(true, right_all, shared)", "replace": "reach_step::meet(false, right_all, shared)"}],
+      "expect": [{"file": "verification/verus/w38_c05_steps/laws.rs", "function": "a_wider_footprint_misses_nothing", "category": "postcondition not satisfied"}]
+    },
+    "narrow_anonymous_place": {
+      "defect": "Require a row footprint to have no identifier.",
+      "mutate": [{"file": "verification/verus/w38_c05_steps/laws.rs", "find": "ensures single, identified,", "replace": "ensures single, !identified,"}],
+      "expect": [{"file": "verification/verus/w38_c05_steps/laws.rs", "function": "a_row_needs_a_place_and_an_id", "category": "postcondition not satisfied"}]
+    },
+    "invert_second_run_marker": {
+      "defect": "Read the second run marker with the opposite open state.",
+      "mutate": [{"file": "verification/verus/w38_c05_steps/laws.rs", "find": "mask_w38_step::marker(one) == mask_w38_step::marker(other)", "replace": "mask_w38_step::marker(one) == mask_w38_step::marker(!other)"}],
+      "expect": [{"file": "verification/verus/w38_c05_steps/laws.rs", "function": "a_marker_tells_whether_a_run_is_open", "category": "postcondition not satisfied"}]
+    },
+    "compare_genesis_to_first_frame": {
+      "defect": "Test frame eligibility at version one regardless of the genesis cut.",
+      "mutate": [{"file": "verification/verus/w38_c05_steps/laws.rs", "find": "authentic_step::empty(version, timed) && authentic_step::framed(version)", "replace": "authentic_step::empty(version, timed) && authentic_step::framed(1)"}],
+      "expect": [{"file": "verification/verus/w38_c05_steps/laws.rs", "function": "genesis_and_a_frame_never_prove_one_cut", "category": "postcondition not satisfied"}]
+    },
     "w38_c05_reach_read_reach": {
       "defect": "Narrows a predicate without an ID to one row.",
       "mutate": [
