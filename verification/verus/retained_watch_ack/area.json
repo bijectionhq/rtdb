@@ -49,6 +49,7 @@
     "proof::acknowledged::admits_entry": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::settled": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::takes_group": "rust/crates/writer/src/acknowledged.rs",
+    "proof::a_settled_writer_appends_a_record_of_its_own": "verification/verus/retained_watch_ack/proof.rs",
     "proof::an_owed_resolution_gets_its_turn": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acknowledged::bind": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::belongs_to": "rust/crates/writer/src/acknowledged.rs",
@@ -123,6 +124,9 @@
     "proof::failed_append_answers": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failure::AttemptFailureKind::is_definite": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::failure::AttemptFailureKind::resets_locally": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::failure::AttemptFailureKind::disposition": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::ending::WriteState::effect": "rust/crates/value/src/ending.rs",
     "proof::acknowledge_step": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acked_monotone": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acked_frozen": "verification/verus/retained_watch_ack/proof.rs",
@@ -178,6 +182,7 @@
     "proof::identity::matches_cut": "rust/crates/tx-contract/src/identity.rs",
     "proof::identity::TxKey::matches_staged": "rust/crates/tx-contract/src/identity.rs",
     "proof::cut::TimedCut::follows": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::TimedCut::predecessor_time": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::order::candidate_position": "rust/crates/writer/src/speculation/order.rs",
     "proof::staged_origin": "verification/verus/retained_watch_ack/proof.rs",
     "proof::version_line::version": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
@@ -274,6 +279,82 @@
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
+    "refuse_a_possibly_held_batch": {
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "find": "matches!(self.write_state().effect(), OutcomeEffect::NotApplied)", "replace": "matches!(self.write_state().effect(), OutcomeEffect::MayHaveApplied)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "function": "is_definite", "category": "postcondition not satisfied"}]
+    },
+    "reset_a_seat_in_doubt": {
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "find": "&& !ctx.closed && !ctx.in_doubt\n    }", "replace": "&& !ctx.closed\n    }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "function": "resets_locally", "category": "postcondition not satisfied"}]
+    },
+    "reset_instead_of_recovering": {
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "find": "else { RecoveryDispositionKind::Recover }", "replace": "else { RecoveryDispositionKind::LocalReset }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "function": "disposition", "category": "postcondition not satisfied"}]
+    },
+    "discard_write_effect_during_recovery": {
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "find": "write: self.write_state()", "replace": "write: WriteState::NotSent"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "function": "disposition", "category": "postcondition not satisfied"}]
+    },
+    "report_possible_commit_as_not_applied": {
+      "mutate": [{"file": "rust/crates/value/src/ending.rs", "find": "Self::MaybeHeld | Self::Committed => OutcomeEffect::MayHaveApplied,", "replace": "Self::MaybeHeld | Self::Committed => OutcomeEffect::NotApplied,"}],
+      "expect": [{"file": "rust/crates/value/src/ending.rs", "function": "effect", "category": "postcondition not satisfied"}]
+    },
+    "treat_absence_as_uncertain": {
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "unknown == (kind is Indefinite || kind is MayHold)", "replace": "unknown == (kind is Absent || kind is Indefinite || kind is MayHold)"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "failed_append_answers", "category": "assertion failed"}]
+    },
+    "skip_second_replay": {
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let second = b.into_replay();", "replace": "let second = b;"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "replay_observation", "category": "assertion failed"}]
+    },
+    "admit_the_other_writers_entry": {
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let foreign = admits_entry(Lsn(10), 1, Lsn(11), own, other);", "replace": "let foreign = admits_entry(Lsn(10), 1, Lsn(11), own, own);"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "input_entries_use_one_writer_epoch_and_contiguous_positions", "category": "assertion failed"}]
+    },
+    "reuse_the_acknowledged_position": {
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "admits_entry(Lsn(acknowledged.0 + 1), 0, next, epoch, epoch)", "replace": "admits_entry(acknowledged, 0, next, epoch, epoch)"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "a_settled_writer_appends_a_record_of_its_own", "category": "assertion failed"}]
+    },
+    "forget_the_waiting_resolution": {
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let taken = takes_group(true, now);\n        assert(!taken);", "replace": "let taken = takes_group(false, now);\n        assert(!taken);"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "an_owed_resolution_gets_its_turn", "category": "assertion failed"}]
+    },
+    "erase_the_first_predecessor_time": {
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "if self.basis.position() == 0 { None }", "replace": "if self.basis.position() <= 1 { None }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "predecessor_time", "category": "postcondition not satisfied"}]
+    },
+    "reject_equal_decision_times": {
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "Some(last) => last.0 <= self.system_time.0,", "replace": "Some(last) => last.0 < self.system_time.0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "reuse_a_decision_version": {
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "if previous.basis.position() >= self.basis.position()", "replace": "if previous.basis.position() > self.basis.position()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "accept_a_foreign_cut": {
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "let same = self.version.0 == position && self.database.0 == database;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.database.0 =~= database); } }\n        same", "replace": "self.version.0 == position"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "is_at", "category": "postcondition not satisfied"}]
+    },
+    "reject_last_signed_transaction": {
+      "mutate": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "find": "if version.0 > i64::MAX as u64 { return None; }", "replace": "if version.0 >= i64::MAX as u64 { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "function": "from_version", "category": "postcondition not satisfied"}]
+    },
+    "lose_live_key_time": {
+      "mutate": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "find": "tx_id: TxId::from_version(version)?, system_time", "replace": "tx_id: TxId::from_version(version)?, system_time: Timestamp(0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "function": "from_version", "category": "postcondition not satisfied"}]
+    },
+    "reject_transaction_zero": {
+      "mutate": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "find": "if self.tx_id.0 < 0 { return None; }", "replace": "if self.tx_id.0 <= 0 { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "function": "version", "category": "postcondition not satisfied"}]
+    },
+    "drop_frame_offset": {
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "find": "at.checked_add_signed(offset)", "replace": "Some(at)"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "function": "version", "category": "postcondition not satisfied"}]
+    },
+    "exclude_first_physical_position": {
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "find": "if at < 0 || at > u64::MAX as i128", "replace": "if at <= 0 || at > u64::MAX as i128"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "function": "position", "category": "postcondition not satisfied"}]
+    },
     "archive_omits_requested_end": {
       "defect": "Omit the requested end from the owed range.",
       "mutate": [

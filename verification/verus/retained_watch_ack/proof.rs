@@ -920,11 +920,18 @@ fn stored_receipts_are_this_historys(origin: coord::Cut, end: &answer::Acknowled
 }
 
 /// Every failed attempt is answered in exactly one way, and a batch the log may hold is never answered as refused.
-fn failed_append_answers(kind: failure::AttemptFailureKind) {
+fn failed_append_answers(
+    kind: failure::AttemptFailureKind, refusal: failure::RefusalKind, ctx: failure::LocalResetContext,
+) {
     let refused = kind.is_definite();
     let unknown = matches!(kind.write_state().effect(), outcome::OutcomeEffect::MayHaveApplied);
+    let decision = kind.disposition(refusal, ctx);
+    let effect = decision.write.effect();
     assert(refused == !unknown);
-    assert(kind is Indefinite || kind is MayHold || kind is Reserving ==> unknown && !refused);
+    assert(unknown == (kind is Indefinite || kind is MayHold));
+    assert(refused == (kind is Unsent || kind is Absent));
+    assert((effect is MayHaveApplied) == unknown);
+    assert(unknown ==> decision.kind is Recover);
 }
 
 /// One step of a writer's acknowledged end: the seat serving under `step.0` acknowledges the confirmed group `step.1`.
