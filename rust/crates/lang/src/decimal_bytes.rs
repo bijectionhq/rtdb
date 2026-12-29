@@ -29,6 +29,7 @@ pub open spec fn worth(n: nat) -> int
 }
 
 /// The value of the lowest `n` digits.
+#[verifier::opaque]
 pub open spec fn total(digits: Digits, n: nat) -> int
     decreases n,
 {
@@ -115,6 +116,7 @@ proof fn one_total(a: Digits, b: Digits, n: nat)
     ensures total(a, n) == total(b, n),
     decreases n,
 {
+    reveal(total);
     if n > 0 {
         one_total(a, b, (n - 1) as nat);
         assert(a(n - 1) == b(n - 1));
@@ -126,6 +128,7 @@ proof fn total_is_below(digits: Digits, n: nat)
     ensures 0 <= total(digits, n) < worth(n),
     decreases n,
 {
+    reveal(total);
     if n > 0 {
         let (before, unit, digit) = ((n - 1) as nat, worth((n - 1) as nat), digits(n - 1));
         total_is_below(digits, before);
@@ -140,6 +143,7 @@ proof fn the_top_digit(digits: Digits, n: nat)
         0 <= total(digits, n) < worth(n),
         (2 * total(digits, n) >= worth(n)) == (digits(n - 1) >= 128),
 {
+    reveal(total);
     let (before, unit, digit) = ((n - 1) as nat, worth((n - 1) as nat), digits(n - 1));
     total_is_below(digits, n);
     total_is_below(digits, before);
@@ -160,6 +164,7 @@ proof fn the_rest(digits: Digits, w: nat, n: nat) -> (rest: int)
         assert(worth(w) * 0 == 0);
         0
     } else {
+        reveal(total);
         let before = (n - 1) as nat;
         let (below, digit, unit) = (the_rest(digits, w, before), digits(n - 1), worth((before - w) as nat));
         worth_product(w, (before - w) as nat);
@@ -178,6 +183,7 @@ proof fn a_sign_fills(digits: Digits, fill: int, from: nat, n: nat)
     decreases n,
 {
     if n > from {
+        reveal(total);
         a_sign_fills(digits, fill, from, (n - 1) as nat);
         assert(digits(n - 1) == fill);
         assert(0 * worth((n - 1) as nat) == 0);
@@ -187,6 +193,7 @@ proof fn a_sign_fills(digits: Digits, fill: int, from: nat, n: nat)
 proof fn eight_more(digits: Digits, n: nat)
     ensures total(digits, n + 8) == total(digits, n) + worth(n) * eight(digits, n as int),
 {
+    reveal(total);
     let u = worth(n);
     let (a, b, c, d) = (digits(n as int), digits(n as int + 1), digits(n as int + 2), digits(n as int + 3));
     let (e, f, g, h) = (digits(n as int + 4), digits(n as int + 5), digits(n as int + 6), digits(n as int + 7));
@@ -240,7 +247,7 @@ proof fn four_limbs(digits: Digits, limbs: Seq<u64>)
     a_limb_is_eight_digits(2);
     a_limb_is_eight_digits(3);
     a_limb_is_eight_digits(4);
-    assert(total(digits, 0) == 0 && low(limbs, 0) == 0);
+    assert(total(digits, 0) == 0 && low(limbs, 0) == 0) by { reveal(total); }
     assert(low(limbs, 1) == low(limbs, 0) + limbs[0] * place(0));
     assert(low(limbs, 2) == low(limbs, 1) + limbs[1] * place(1));
     assert(low(limbs, 3) == low(limbs, 2) + limbs[2] * place(2));
@@ -355,6 +362,7 @@ pub fn limbs_of(bytes: &[u8]) -> Option<[u64; 4]> {
         one_total(digits, byte_digits(bytes@, 0), n);
         worths_rise(n, 32);
         if n > 0 { the_top_digit(digits, n); }
+        else { assert(total(digits, 0) == 0) by { reveal(total); } }
     }
     Some(out)
 }

@@ -25,6 +25,7 @@ verus! {
 pub open spec fn is_digit(byte: u8) -> bool { 48 <= byte <= 57 }
 
 /// How many digits stand among the first `n` bytes.
+#[verifier::opaque]
 pub open spec fn count(text: Seq<u8>, n: nat) -> nat
     decreases n,
 {
@@ -34,6 +35,7 @@ pub open spec fn count(text: Seq<u8>, n: nat) -> nat
 }
 
 /// The number that the digits among the first `n` bytes write. A point and a sign write nothing.
+#[verifier::opaque]
 pub open spec fn number(text: Seq<u8>, n: nat) -> int
     decreases n,
 {
@@ -43,6 +45,7 @@ pub open spec fn number(text: Seq<u8>, n: nat) -> int
 }
 
 /// Where the exponent begins, looked for from `from` on, or else the end of the text.
+#[verifier::opaque]
 pub open spec fn mantissa(text: Seq<u8>, from: nat) -> nat
     decreases text.len() - from,
 {
@@ -57,6 +60,13 @@ pub open spec fn written(text: Seq<u8>) -> int {
 /// The digits that are dropped, once `seen` of them are read and `keep` stay.
 pub open spec fn gone(seen: int, keep: int) -> nat { if seen > keep { (seen - keep) as nat } else { 0 } }
 
+proof fn count_next(text: Seq<u8>, i: nat)
+    requires i < text.len(),
+    ensures count(text, i + 1) == if is_digit(text[i as int]) { count(text, i) + 1 } else { count(text, i) },
+{
+    reveal(count);
+}
+
 /// Each further digit is a place more.
 proof fn digits_rise(text: Seq<u8>, a: nat, b: nat)
     requires a <= b,
@@ -67,6 +77,8 @@ proof fn digits_rise(text: Seq<u8>, a: nat, b: nat)
         number(text, b) < tens(count(text, b)),
     decreases b,
 {
+    reveal(count);
+    reveal(number);
     if a < b {
         digits_rise(text, a, (b - 1) as nat);
         let (more, short) = ((count(text, b) - count(text, a)) as nat, (count(text, (b - 1) as nat) - count(text, a)) as nat);
@@ -112,14 +124,23 @@ proof fn a_sign_keeps_the_nearest(negative: bool, number: int, unit: int, out: i
 ))]
 fn digits(text: &[u8]) -> (usize, usize) {
     let (mut i, mut seen) = (0usize, 0usize);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(count(text@, 0) == 0) by { reveal(count); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant i <= text@.len(), seen <= i, seen == count(text@, i as nat), mantissa(text@, 0) == mantissa(text@, i as nat),
         decreases text@.len() - i,
     ))]
     while i < text.len() && text[i] != 69 && text[i] != 101 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(mantissa(text@, i as nat) == mantissa(text@, i as nat + 1)) by { reveal(mantissa); }
+            count_next(text@, i as nat);
+        }
         if text[i] >= 48 && text[i] <= 57 { seen += 1; }
         i += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(mantissa(text@, i as nat) == i) by { reveal(mantissa); } }
     (i, seen)
 }
 
@@ -135,7 +156,11 @@ fn rounded(text: &[u8], end: usize, keep: usize) -> Option<Wide> {
     let mut out = of(0);
     let (mut i, mut seen, mut further) = (0usize, 0usize, false);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(0 * tens(0) == 0); }
+    proof! {
+        assert(count(text@, 0) == 0) by { reveal(count); }
+        assert(number(text@, 0) == 0) by { reveal(number); }
+        assert(0 * tens(0) == 0);
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= end, end <= text@.len(), seen <= i, seen == count(text@, i as nat), keep <= count(text@, end as nat),
@@ -148,6 +173,13 @@ fn rounded(text: &[u8], end: usize, keep: usize) -> Option<Wide> {
     ))]
     while i < end {
         let byte = text[i];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            count_next(text@, i as nat);
+            let before = number(text@, i as nat);
+            assert(number(text@, i as nat + 1) == if is_digit(byte) { before * 10 + (byte - 48) } else { before })
+                by { reveal(number); }
+        }
         if byte >= 48 && byte <= 57 {
             let digit = byte - 48;
             #[cfg(verus_keep_ghost)]
