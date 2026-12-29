@@ -11577,6 +11577,48 @@
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
       },
       "controls": {
+        "blob_key_empty_text": {
+          "function": "rtdb_blob::key::path::ObjectKey::as_str",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "self.0.as_str()",
+          "replace": "\"\"",
+          "defect": "Expose an empty name for a validated object key."
+        },
+        "blob_key_reverses_order": {
+          "function": "rtdb_blob::key::path::ObjectKey::cmp",
+          "file": "rust/crates/blob/src/key/order.rs",
+          "find": "left.cmp(right)",
+          "replace": "right.cmp(left)",
+          "defect": "Order distinct object names by descending bytes."
+        },
+        "blob_key_equal_length": {
+          "function": "rtdb_blob::key::path::ObjectKey::eq",
+          "file": "rust/crates/blob/src/key/order.rs",
+          "find": "left == right",
+          "replace": "left.as_bytes().len() == right.as_bytes().len()",
+          "defect": "Treat different names of equal byte length as the same object."
+        },
+        "blob_location_repeats_family": {
+          "function": "rtdb_blob::key::path::ObjectKey::located",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "path.push_str(name);",
+          "replace": "path.push_str(label);",
+          "defect": "Append the family label again in place of the requested object name."
+        },
+        "blob_extent_skips_root_separator": {
+          "function": "rtdb_blob::key::space::FamilySpace::extent",
+          "file": "rust/crates/blob/src/key/space.rs",
+          "find": "base.as_str().as_bytes().len().saturating_add(1).saturating_add(n)",
+          "replace": "base.as_str().as_bytes().len().saturating_add(n)",
+          "defect": "Omit the slash between a mount root and its family from the address size."
+        },
+        "blob_units_use_lease_prefix": {
+          "function": "rtdb_blob::key::space::FamilySpace::prefix",
+          "file": "rust/crates/blob/src/key/space.rs",
+          "find": "Self::Unit => \"units\",",
+          "replace": "Self::Unit => \"leases\",",
+          "defect": "Route unit objects into the lease directory."
+        },
         "blob_digest_skips_last_byte": {
           "function": "rtdb_blob::digest_step::digest_is",
           "file": "rust/crates/blob/src/digest_step.rs",
@@ -98370,6 +98412,76 @@
         "rtdb_index_witness::written::totalled": "rust/crates/index-witness/src/written.rs"
       },
       "controls": {
+        "witness_merge_loses_tail": {
+          "function": "rtdb_index_witness::cover::merged",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "if let Some(range) = last { out.push(range); }",
+          "replace": "if let Some(range) = last { if out.len() == 0 { out.push(range); } }",
+          "defect": "Drop the pending final range when a disjoint range was already emitted."
+        },
+        "witness_pair_loses_left_range": {
+          "function": "rtdb_index_witness::cover::paired",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "out.push((range.0, next.1));",
+          "replace": "out.push((next.0, next.1));",
+          "defect": "Start a joined pair at the second range and lose every key in the first."
+        },
+        "witness_separation_accepts_empty_range": {
+          "function": "rtdb_index_witness::cover::is_separated",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "if !KeySpan::of(range).is_open() {",
+          "replace": "if next > 0 && !KeySpan::of(range).is_open() {",
+          "defect": "Skip the open-range requirement for the first entry."
+        },
+        "witness_copy_pads_bound": {
+          "function": "rtdb_index_witness::cover::copied",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "copy.extend_from_slice(bytes);",
+          "replace": "copy.extend_from_slice(bytes);\n    copy.push(0);",
+          "defect": "Append a zero byte to the copied range bound."
+        },
+        "witness_clip_discards_intersections": {
+          "function": "rtdb_index_witness::cover::clipped",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "if open { out.push(kept); }",
+          "replace": "if !open { out.push(kept); }",
+          "defect": "Discard all nonempty intersections during clipping."
+        },
+        "witness_contains_skips_first": {
+          "function": "rtdb_index_witness::cover::contains",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "let held = started > 0 && KeySpan::of(&ranges[started - 1]).reaches(key);",
+          "replace": "let held = started > 1 && KeySpan::of(&ranges[started - 1]).reaches(key);",
+          "defect": "Miss keys covered by the first range in a separated list."
+        },
+        "witness_sharing_empty_window": {
+          "function": "rtdb_index_witness::cover::sharing",
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "(first, end)",
+          "replace": "(first, first)",
+          "defect": "Collapse the candidate window even when a range shares a key."
+        },
+        "witness_append_skips_first": {
+          "function": "rtdb_index_witness::reach::append",
+          "file": "rust/crates/index-witness/src/reach.rs",
+          "find": "all.push(&from[next]);",
+          "replace": "if next > 0 { all.push(&from[next]); }",
+          "defect": "Omit the first incoming range from the accumulated references."
+        },
+        "witness_touching_slices_overlap": {
+          "function": "rtdb_index_witness::witness::summary_stay::overlap",
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "one.from < other.to && other.from < one.to\n}",
+          "replace": "one.from < other.to && other.from <= one.to\n}",
+          "defect": "Count a slice beginning at the exclusive end of another as overlapping it."
+        },
+        "witness_total_reverses_delta": {
+          "function": "rtdb_index_witness::written::totalled",
+          "file": "rust/crates/index-witness/src/written.rs",
+          "find": "count(sum, ranges, entry.key, entry.new, rows)",
+          "replace": "count(sum, ranges, entry.key, !entry.new, rows)",
+          "defect": "Subtract new entries and add removed entries to the running total."
+        },
         "a_selection_without_parts_is_dropped": {
           "function": "rtdb_index_witness::touch::touches",
           "file": "rust/crates/index-witness/src/touch.rs",
@@ -169054,6 +169166,104 @@
         "rtdb_tx::record_codec::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs"
       },
       "controls": {
+        "tx_bind_zeros_place": {
+          "function": "rtdb_tx::family::request::placed::bind",
+          "file": "rust/crates/tx/src/family/request/placed.rs",
+          "find": "bytes.extend_from_slice(&place);",
+          "replace": "bytes.extend_from_slice(&[0u8; 4]);",
+          "defect": "Encode every request at place zero while preserving the field width."
+        },
+        "tx_key_uses_longer_window": {
+          "function": "rtdb_tx::ledger::key_admission::judge_key",
+          "file": "rust/crates/tx/src/ledger/key_admission.rs",
+          "find": "let cap = if history_micros < longest_micros",
+          "replace": "let cap = if history_micros > longest_micros",
+          "defect": "Use the larger of the history and retry limits to admit a key."
+        },
+        "tx_frame_append_loses_prefix": {
+          "function": "rtdb_tx::replay::frame_index::append",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "bytes.extend_from_slice(data);",
+          "replace": "bytes.clear();\n    bytes.extend_from_slice(data);",
+          "defect": "Erase previously gathered frame bytes before appending the next run."
+        },
+        "tx_frame_pivot_returns_search_start": {
+          "function": "rtdb_tx::replay::frame_index::Index::pivot",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "let at = cut::partition_within(self.runs.as_slice(), from, runs, test);\n        at",
+          "replace": "let at = cut::partition_within(self.runs.as_slice(), from, runs, test);\n        if at == runs { at } else { from }",
+          "defect": "Return the search start for an interior pivot and miss preceding runs."
+        },
+        "tx_frame_trim_keeps_one_expired_run": {
+          "function": "rtdb_tx::replay::frame_index::Index::trim",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "if removed != 0 {",
+          "replace": "if removed > 1 {",
+          "defect": "Retain the expired run when exactly one run falls below the floor."
+        },
+        "tx_rotate_demotes_renamed_root": {
+          "function": "rtdb_tx::replay::roots::rotate",
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "fn rotate<R>(held: Option<(Option<R>, R)>, newest: R, renames: bool) -> (Option<R>, R) {\n    match held {\n        None => (None, newest),\n        Some((older, current)) => (if renames { older } else { Some(current) }, newest),",
+          "replace": "fn rotate<R>(held: Option<(Option<R>, R)>, newest: R, renames: bool) -> (Option<R>, R) {\n    match held {\n        None => (None, newest),\n        Some((older, current)) => (if !renames { older } else { Some(current) }, newest),",
+          "defect": "Demote the current root only on a rename, losing the distinct older root."
+        },
+        "tx_resident_rejects_empty_interval": {
+          "function": "rtdb_tx::replay::rows_below::resident",
+          "file": "rust/crates/tx/src/replay/rows_below.rs",
+          "find": "if from > end { return None; }",
+          "replace": "if from >= end { return None; }",
+          "defect": "Reject the permitted empty interval starting immediately after the inclusive last row."
+        },
+        "tx_staged_hides_bound_rows": {
+          "function": "rtdb_tx::replay::staged::BoundRows::as_slice",
+          "file": "rust/crates/tx/src/replay/staged.rs",
+          "find": "self.writes.as_slice()",
+          "replace": "&[]",
+          "defect": "Expose an empty slice even when the binding holds staged writes."
+        },
+        "tx_staged_rejects_matching_frame": {
+          "function": "rtdb_tx::replay::staged::bound",
+          "file": "rust/crates/tx/src/replay/staged.rs",
+          "find": "if !same { return None; }",
+          "replace": "if same { return None; }",
+          "defect": "Reject a current frame whose entry agrees with its decision."
+        },
+        "tx_window_includes_deadline": {
+          "function": "rtdb_tx::time_window::fit::TimeWindow::fit",
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "find": "if at.0 >= before.0 => WindowFit::Late,",
+          "replace": "if at.0 > before.0 => WindowFit::Late,",
+          "defect": "Allow a transaction at the exclusive upper time bound."
+        },
+        "tx_peer_rejects_maximum_part": {
+          "function": "rtdb_tx::transact::peer::part::put",
+          "file": "rust/crates/tx/src/transact/peer/part.rs",
+          "find": "if held.len() > 65535 { return None; }",
+          "replace": "if held.len() >= 65535 { return None; }",
+          "defect": "Refuse the largest part representable by the two-byte length."
+        },
+        "tx_peer_requires_trailing_byte": {
+          "function": "rtdb_tx::transact::peer::part::take",
+          "file": "rust/crates/tx/src/transact/peer/part.rs",
+          "find": "if body.len() < held { return None; }",
+          "replace": "if body.len() <= held { return None; }",
+          "defect": "Reject a complete part that ends exactly at the input boundary."
+        },
+        "tx_receipt_loses_present_row": {
+          "function": "rtdb_tx::transact::receipts::query::require",
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "find": "Ok(value) => Some(value),",
+          "replace": "Ok(_) => None,",
+          "defect": "Return no row after a successful receipt read."
+        },
+        "tx_receipt_ignores_single_miss": {
+          "function": "rtdb_tx::transact::receipts::query::answer",
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "find": "if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }",
+          "replace": "if misses.len() > 1 { return Ok(Lookup::NeedReads(misses)); }",
+          "defect": "Release a result while one required receipt read remains outstanding."
+        },
         "answer_single_returns_envelope": {
           "function": "rtdb_tx::transact::answer::single",
           "file": "rust/crates/tx/src/transact/answer.rs",
