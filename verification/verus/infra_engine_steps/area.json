@@ -98,6 +98,12 @@
     "proof::session_state_step::snapshot_refused": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::manual_end": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::failure_observer": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::basis_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::schema_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::snapshot_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::rollback_baseline": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::default_sql_instant": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::live_write_clock": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::laws::sealer_precheck_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::verify_read_outcome_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::family_edges_limit_bounded": "verification/verus/infra_engine_steps/laws.rs",
@@ -106,6 +112,36 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "session_state_step_basis_bytes_defect": {
+      "defect": "Omit the token from the retained basis charge.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "header.checked_add(token)", "replace": "Some(header)"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "basis_bytes", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_schema_bytes_defect": {
+      "defect": "Exclude the owned string slot from each schema charge.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "with_text.checked_add(slot)", "replace": "Some(with_text)"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "schema_bytes", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_snapshot_bytes_defect": {
+      "defect": "Drop the fixed snapshot charge and its overflow check.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "with_values.checked_add(256)", "replace": "Some(with_values)"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "snapshot_bytes", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_rollback_baseline_defect": {
+      "defect": "Keep settings changed during an implicit unit after rollback.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(before) => before,", "replace": "Some(_) => current,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "rollback_baseline", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_default_sql_instant_defect": {
+      "defect": "Supply a default instant even when an explicit clock was requested.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if use_default { Some(now) } else { None }", "replace": "Some(now)"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "default_sql_instant", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_live_write_clock_defect": {
+      "defect": "Allow a write using a fixed clock.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if fixed { Err(()) } else { Ok(()) }", "replace": "if !fixed { Err(()) } else { Ok(()) }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "live_write_clock", "category": "postcondition not satisfied"}]
+    },
     "session_state_step_unresolved_key_defect": {
       "defect": "Treat a resolved key as unresolved.",
       "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "matches!(scoped, Some(true))", "replace": "matches!(scoped, Some(false))"}],

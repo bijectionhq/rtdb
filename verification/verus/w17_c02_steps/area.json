@@ -62,6 +62,8 @@
     "proof::client_step::retry_wait": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::ending_code": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::ending_message": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::ledger_kind": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::statement_budget_ns": "rust/crates/session/src/txn/client_step.rs",
     "proof::laws::events_have_one_order": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_split_scan_finds_the_same_first_output": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_split_scan_finds_the_same_last_output": "verification/verus/w17_c02_steps/laws.rs",
@@ -72,6 +74,16 @@
     "proof::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
   },
   "controls": {
+    "client_step_ledger_kind_defect": {
+      "defect": "Route resumable submissions to the session ledger.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if resumable { client } else { session }", "replace": "session"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ledger_kind", "category": "postcondition not satisfied"}]
+    },
+    "client_step_statement_budget_ns_defect": {
+      "defect": "Discard an explicit statement timeout.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Some(duration_ns) => duration_ns,", "replace": "Some(_) => 0,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "statement_budget_ns", "category": "postcondition not satisfied"}]
+    },
     "client_step_elapsed_or_max_defect": {
       "defect": "Charge the entire retry budget even when elapsed time is known.",
       "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Some(delta) => delta,", "replace": "Some(_) => maximum,"}],
