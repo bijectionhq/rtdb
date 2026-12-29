@@ -438,6 +438,22 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Scoped delivery across parking, movement and loss
+
+`scoped-delivery` follows a tagged standing record and the log state in the requested pool.
+The cell checks the standing against the observed revision and cut, refuses movement and distinguishes retirement and departure before serving a local head.
+Only a request for epoch zero before the first writer takes the admission path without a writer epoch comparison.
+That path still checks quarantine, resumption and suspension.
+
+The writer now holds batch admission before calling park on the log.
+It withdraws before propagating an unknown outcome.
+A move checks the standing again after parking and records departure against the parked revision and position.
+The mutation cases cover bypassing the hold, returning before withdrawal and recording a different position.
+
+A reserved loss can still land only for its intended successor at the recorded revision.
+Sealed reads distinguish a drop from a terminal seal and preserve the successor of a loss even when the loss record is absent.
+The controls also reject inferring a drop solely from a freed name.
+
 ## Restore floors and birth packets
 
 `inherited-restore` reads the floor from the database standing and checks the inherited cut against the folded version and lineage.
