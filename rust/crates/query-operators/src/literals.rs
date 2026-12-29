@@ -213,13 +213,14 @@ pub fn pack_bound_values_column(
     use rtdb_columnar::Column;
 
     let cell = |row: &Vec<Expr>| row.get(position).and_then(|expression| bound_table_cell(expression, execution));
-    let first = rows.first().and_then(cell).filter(|_| rows.iter().all(|row| cell(row).is_some()));
-    let Some((first, _)) = first else {
-        return Err(invalid(crate::errors::COLUMN_LITERAL, "A bound VALUES column has a cell that is not an Arrow parameter"));
-    };
-    let packing = literals_step::packing(rows.len(), nulls, first.data_type() == &DataType::Utf8);
-    let data_type = if packing == Packing::Null { DataType::Null } else { first.data_type().clone() };
-    let field = Arc::new(Field::new("value", data_type, literals_step::nullable(nulls)));
+    let first = rows.first().and_then(cell).map(|(array, _)| {
+        let ty = array.data_type();
+        (ty, ty == &DataType::Utf8)
+    });
+    let (packing, data_type) = literals_step::bound_column_step(
+        rows.len(), nulls, first, &DataType::Null, || rows.iter().skip(1).all(|row| cell(row).is_some()),
+    ).ok_or_else(|| invalid(crate::errors::COLUMN_LITERAL, "A bound VALUES column has a cell that is not an Arrow parameter"))?;
+    let field = Arc::new(Field::new("value", data_type.clone(), literals_step::nullable(nulls)));
     let logical = rtdb_columnar::from_field(&field)?;
     let (array, reservation) = pack_cells(packing, rows, position, &field, execution)?;
     execution.context.check_cancelled()?;

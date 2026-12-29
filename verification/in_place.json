@@ -105880,6 +105880,7 @@
         "rtdb_query_operators::literals::literals_step::all_null": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::cell_allowed": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::cell_type_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::bound_column_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::copy_bound": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::evaluate_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::field_bytes": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -106068,6 +106069,7 @@
         "rtdb_query_operators::runtime_schema::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::binary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::call_result_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::case_branch_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::declares": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -107838,6 +107840,12 @@
           "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
           "find": "(wide + 0x1_0000_0000) as u32",
           "replace": "(wide + 0x8000_0000) as u32"
+        },
+        "runtime_case_ignores_comparison_refusal": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::case_branch_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if let Some(ty) = operand { compare(ty)?; }",
+          "replace": "if let Some(ty) = operand { let _comparison = compare(ty); }"
         },
         "runtime_call_reuses_stale_result": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::call_result_step",
@@ -110296,6 +110304,12 @@
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "find": "    valid || nullable\n",
           "replace": "    valid\n"
+        },
+        "values_keeps_source_type_for_null_column": {
+          "function": "rtdb_query_operators::literals::literals_step::bound_column_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Packing::Null => Some((Packing::Null, null)),",
+          "replace": "Packing::Null => Some((Packing::Null, source)),"
         },
         "values_accepts_wrong_arrow_type": {
           "function": "rtdb_query_operators::literals::literals_step::cell_type_step",

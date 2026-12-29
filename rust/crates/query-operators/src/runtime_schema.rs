@@ -398,10 +398,9 @@ fn conditional_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Resul
         let mut types = Vec::with_capacity(branches.len() + 1);
         rtdb_storage_encoding::walks::each(&mut types, branches.iter(), |types, (test, value)| -> Result<()> {
             let candidate = child(test)?;
-            if let Some(operand) = &operand {
-                rtdb_plan::validate_equality_types(operand, &candidate)?;
-            }
-            types.push(child(value)?);
+            types.push(schema_step::case_branch_step(
+                operand.as_ref(), |ty| rtdb_plan::validate_equality_types(ty, &candidate), || child(value),
+            )?);
             Ok(())
         })?;
         types.push(child(otherwise)?);

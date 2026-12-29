@@ -201,6 +201,43 @@ pub(super) fn packing(rows: usize, nulls: usize, utf8: bool) -> Packing {
     else { Packing::Copy }
 }
 
+/// Only a complete column can be packed.
+/// Its field keeps the first cell's type unless every cell is null.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires first is Some ==> call_requires(rest, ()),
+    ensures match first {
+        None => out is None,
+        Some((source, utf8)) => match out {
+            None => call_ensures(rest, (), false),
+            Some((mode, ty)) => call_ensures(rest, (), true)
+                && (mode is Null <==> rows == nulls)
+                && (mode is Utf8 <==> (rows != nulls && utf8))
+                && (mode is Copy <==> (rows != nulls && !utf8))
+                && ty == (if rows == nulls { null } else { source }),
+        },
+    },
+))]
+pub(super) fn bound_column_step<T, F: FnOnce() -> bool>(
+    rows: usize, nulls: usize, first: Option<(T, bool)>, null: T, rest: F,
+) -> Option<(Packing, T)> {
+    let (source, utf8) = first?;
+    if !rest() { return None; }
+    match packing(rows, nulls, utf8) {
+        Packing::Null => Some((Packing::Null, null)),
+        mode => Some((mode, source)),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn bound_columns_require_every_cell_and_use_the_packed_field_type() {
+    assert_eq!(bound_column_step(0, 0, None, 0, || panic!()), None);
+    assert_eq!(bound_column_step(2, 2, Some((7, true)), 0, || false), None);
+    assert_eq!(bound_column_step(2, 2, Some((7, true)), 0, || true), Some((Packing::Null, 0)));
+    assert_eq!(bound_column_step(2, 1, Some((7, true)), 0, || true), Some((Packing::Utf8, 7)));
+    assert_eq!(bound_column_step(2, 0, Some((9, false)), 0, || true), Some((Packing::Copy, 9)));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> offsets(payload),
 ))]

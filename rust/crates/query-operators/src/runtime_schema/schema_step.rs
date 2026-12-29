@@ -329,6 +329,35 @@ pub(super) fn dependent_scopes<T>(mut scopes: Vec<T>, input: T) -> Vec<T> {
     scopes
 }
 
+/// A simple CASE checks the test against its operand before typing the result.
+/// A searched CASE has no operand to compare.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match operand {
+        None => call_requires(value, ()),
+        Some(ty) => call_requires(compare, (ty,))
+            && (call_ensures(compare, (ty,), Ok::<(), E>(())) ==> call_requires(value, ())),
+    },
+    ensures match operand {
+        None => call_ensures(value, (), out),
+        Some(ty) => (call_ensures(compare, (ty,), Ok::<(), E>(())) && call_ensures(value, (), out))
+            || (out matches Err(error) && call_ensures(compare, (ty,), Err::<(), E>(error))),
+    },
+))]
+pub(super) fn case_branch_step<A, T, E, C: FnOnce(A) -> Result<(), E>, V: FnOnce() -> Result<T, E>>(
+    operand: Option<A>, compare: C, value: V,
+) -> Result<T, E> {
+    if let Some(ty) = operand { compare(ty)?; }
+    value()
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn case_comparison_refusal_precedes_the_branch_result() {
+    assert_eq!(case_branch_step(None::<u8>, |_| panic!(), || Ok::<_, u8>(3)), Ok(3));
+    assert_eq!(case_branch_step(Some(5), Err, || -> Result<u8, _> { panic!() }), Err(5));
+    assert_eq!(case_branch_step(Some(5), |_| Ok(()), || Err::<u8, _>(7)), Err(7));
+}
+
 /// An absent argument gets the empty type.
 /// An argument error takes precedence over errors in the filter or ordering.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
