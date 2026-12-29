@@ -682,9 +682,7 @@ impl RootRegister {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holding(root)))]
     pub fn holds(&self, root: RegisteredRoot) -> bool {
         if self.pending_slot(root).is_some() { return true; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        let mut inspected = verus_exec_expr! { Ghost(0nat) };
-        self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_some()
+        self.publication(root).is_some()
     }
 
     /// The newest covered cut. Covered roots ascend, so it is stored last.
@@ -942,11 +940,9 @@ impl RootRegister {
                 (old(self).withheld(r) || (r == root && old(self).lookup(root).is_none())),
     ))]
     fn hold(&mut self, root: RegisteredRoot) {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        let mut inspected = verus_exec_expr! { Ghost(0nat) };
         #[cfg(verus_keep_ghost)]
         proof! { self.publication_occupies(root); }
-        if self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_some() { return; }
+        if self.publication(root).is_some() { return; }
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant

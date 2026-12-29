@@ -440,18 +440,24 @@ impl<'a> PublishedRoot<'a> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootRegister {
     /// Resolve one exact identity with a single pass through the winners.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == self.lookup(root).is_some(),
         out matches Some(entry) ==> entry.key() == root && self.lookup(root) == Some(entry.constraint()),
     ))]
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    pub fn publication(&self, root: RegisteredRoot) -> Option<PublishedRoot<'_>> {
+        #[cfg(verus_keep_ghost)]
+        let mut inspected = verus_exec_expr! { Ghost(0nat) };
+        self.scan_publication(root, #[cfg(verus_keep_ghost)] &mut inspected)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == self.lookup(root).is_some(),
         out matches Some(entry) ==> entry.key() == root && self.lookup(root) == Some(entry.constraint()),
         self.inspected(root, final(inspected)@),
     ))]
-    pub fn publication(
+    fn scan_publication(
         &self, root: RegisteredRoot,
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected: &mut Ghost<nat>,
+        #[cfg(verus_keep_ghost)] inspected: &mut Ghost<nat>,
     ) -> Option<PublishedRoot<'_>> {
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -467,35 +473,41 @@ impl RootRegister {
                 proof! {
                     self.found(root, i as int);
                     assert(self.listed(root));
+                    *inspected = Ghost(i as nat + 1);
                 }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof! { *inspected = Ghost(i as nat + 1); }
                 return Some(PublishedRoot(held));
             }
             i += 1;
         }
         #[cfg(verus_keep_ghost)]
-        proof! { assert forall|j: int| !self.first(root, j) by {} }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! { *inspected = Ghost(i as nat); }
+        proof! {
+            assert forall|j: int| !self.first(root, j) by {}
+            *inspected = Ghost(i as nat);
+        }
         None
     }
 
     /// Check the current publication and any installed seal together.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == allows(self.lookup(root), *object),
         out matches Some(entry) ==> entry.key() == root && self.lookup(root) == Some(entry.constraint()),
     ))]
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    pub fn published_image(&self, root: RegisteredRoot, object: &[u8; 32]) -> Option<PublishedRoot<'_>> {
+        #[cfg(verus_keep_ghost)]
+        let mut inspected = verus_exec_expr! { Ghost(0nat) };
+        self.scan_image(root, object, #[cfg(verus_keep_ghost)] &mut inspected)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == allows(self.lookup(root), *object),
         out matches Some(entry) ==> entry.key() == root && self.lookup(root) == Some(entry.constraint()),
         self.inspected(root, final(inspected)@),
     ))]
-    pub fn published_image(
+    fn scan_image(
         &self, root: RegisteredRoot, object: &[u8; 32],
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected: &mut Ghost<nat>,
+        #[cfg(verus_keep_ghost)] inspected: &mut Ghost<nat>,
     ) -> Option<PublishedRoot<'_>> {
-        let entry = self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected)?;
+        let entry = self.scan_publication(root, #[cfg(verus_keep_ghost)] inspected)?;
         if entry.admits(object) { Some(entry) } else { None }
     }
 

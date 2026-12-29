@@ -221,12 +221,10 @@ impl RootRegister {
         ))]
         while j < self.pending.len() {
             let root = self.pending[j];
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-            let mut inspected = verus_exec_expr! { Ghost(0nat) };
             #[cfg(verus_keep_ghost)]
             proof! { self.occurrence(root); }
             if (j > 0 && !before(self.pending[j - 1], root))
-                || self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_some()
+                || self.publication(root).is_some()
             {
                 #[cfg(verus_keep_ghost)]
                 proof! {

@@ -220,8 +220,7 @@ fn writer_probe(
     let required = std::collections::BTreeSet::new();
     proof { projection::key_order(); }
     let (book, _) = empty.for_writer(1, history, Some(root), None, &required);
-    let mut inspected = Ghost(0nat);
-    let entry = book.published_image(root, &image, &mut inspected);
+    let entry = book.published_image(root, &image);
     proof {
         assert(winners::demands(required@, Some(root), None).contains(root.0));
         assert(coverage::lookup(empty.covered@, root.0).is_none());
@@ -660,8 +659,7 @@ fn boundary_retry(
         landed.retry_preserves(register, epoch, record);
         assert(installed == reply);
     }
-    let mut inspected = Ghost(0nat);
-    let admitted = register.published_image(reply, &candidate, &mut inspected).is_some();
+    let admitted = register.published_image(reply, &candidate).is_some();
     Some((reply, admitted))
 }
 
@@ -705,8 +703,7 @@ fn installed_checkpoint(
     };
     let valid = register.valid_entries();
     assert(valid);
-    let mut inspected = Ghost(0nat);
-    let admitted = register.published_image(winner, &candidate, &mut inspected).is_some();
+    let admitted = register.published_image(winner, &candidate).is_some();
     Some((winner, admitted))
 }
 

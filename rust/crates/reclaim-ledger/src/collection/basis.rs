@@ -150,9 +150,7 @@ impl RootRegister {
         match evidence {
             TrimEvidence::Published { catalog, checkpoint } => {
                 let root = (checkpoint.cursor().through().0, catalog);
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                let mut inspected = verus_exec_expr! { Ghost(0nat) };
-                if self.published_image(root, &checkpoint.digest(), #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_none() {
+                if self.published_image(root, &checkpoint.digest()).is_none() {
                     return None;
                 }
                 #[cfg(verus_keep_ghost)]

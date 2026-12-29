@@ -50,6 +50,8 @@
     "proof::register::PublishedRoot::root": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::PublishedRoot::object": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::PublishedRoot::admits": "rust/crates/reclaim-ledger/src/collection/register.rs",
+    "proof::register::RootRegister::scan_publication": "rust/crates/reclaim-ledger/src/collection/register.rs",
+    "proof::register::RootRegister::scan_image": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RootRegister::publication": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RootRegister::published_image": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::selection::meet_iff": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
@@ -1194,13 +1196,13 @@
         }
       ]
     },
-    "register_position": {
-      "defect": "Let the catalog digest alone match an entry.",
+    "publication_queries_zero_position": {
+      "defect": "Query position zero for every catalog.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "find": "if same_root(held.root, root) {",
-          "replace": "if digest_eq(&held.root.1, &root.1) {"
+          "find": "self.scan_publication(root, #[cfg(verus_keep_ghost)] &mut inspected)",
+          "replace": "self.scan_publication((0, root.1), #[cfg(verus_keep_ghost)] &mut inspected)"
         }
       ],
       "expect": [
@@ -1208,10 +1210,44 @@
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
           "function": "publication",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "published_image_queries_catalog": {
+      "defect": "Pass the catalog digest in place of the requested image.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "self.scan_image(root, object, #[cfg(verus_keep_ghost)] &mut inspected)",
+          "replace": "self.scan_image(root, &root.1, #[cfg(verus_keep_ghost)] &mut inspected)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "function": "published_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "register_position": {
+      "defect": "Let the catalog digest alone match an entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "if same_root(held.root, root) {",
+          "replace": "if held.root.1 == root.1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "function": "scan_publication",
+          "category": "postcondition not satisfied"
         },
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "function": "publication",
+          "function": "scan_publication",
           "category": "precondition not satisfied"
         }
       ]
@@ -1228,12 +1264,12 @@
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "function": "publication",
+          "function": "scan_publication",
           "category": "postcondition not satisfied"
         },
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "function": "publication",
+          "function": "scan_publication",
           "category": "precondition not satisfied"
         }
       ]
@@ -1250,7 +1286,7 @@
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "function": "publication",
+          "function": "scan_publication",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1318,7 +1354,7 @@
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "function": "published_image",
+          "function": "scan_image",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1335,7 +1371,7 @@
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "function": "publication",
+          "function": "scan_publication",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1352,7 +1388,7 @@
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "function": "publication",
+          "function": "scan_publication",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2149,8 +2185,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "if self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected).is_some() { return; }",
-          "replace": "if self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected).is_some() || !self.covered.is_empty() { return; }"
+          "find": "if self.publication(root).is_some() { return; }",
+          "replace": "if self.publication(root).is_some() || !self.covered.is_empty() { return; }"
         }
       ],
       "expect": [
@@ -2465,7 +2501,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "find": "\n                || self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected).is_some()",
+          "find": "\n                || self.publication(root).is_some()",
           "replace": ""
         }
       ],
@@ -2725,7 +2761,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected).is_some()\n",
+          "find": "self.publication(root).is_some()\n",
           "replace": "false\n"
         }
       ],
@@ -2844,8 +2880,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let admitted = register.published_image(winner, &candidate, &mut inspected).is_some();",
-          "replace": "let admitted = register.publication(winner, &mut inspected).is_some();"
+          "find": "let admitted = register.published_image(winner, &candidate).is_some();",
+          "replace": "let admitted = register.publication(winner).is_some();"
         }
       ],
       "expect": [
@@ -3889,8 +3925,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let entry = book.published_image(root, &image, &mut inspected);",
-          "replace": "let entry = book.published_image(root, &root.1, &mut inspected);"
+          "find": "let entry = book.published_image(root, &image);",
+          "replace": "let entry = book.published_image(root, &root.1);"
         }
       ],
       "expect": [
@@ -3940,8 +3976,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let entry = book.published_image(root, &image, &mut inspected);",
-          "replace": "let entry = book.publication(root, &mut inspected);"
+          "find": "let entry = book.published_image(root, &image);",
+          "replace": "let entry = book.publication(root);"
         }
       ],
       "expect": [

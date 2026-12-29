@@ -122514,6 +122514,8 @@
         "rtdb_reclaim_ledger::collection::register::RootRegister::publication": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::published_image": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::resume_seals": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::scan_image": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::scan_publication": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::select": "rust/crates/reclaim-ledger/src/collection/basis.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::selects_seal": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::stage": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -123848,15 +123850,43 @@
           "replace": "            ImageConstraint::Seal { .. } => None,\n            ImageConstraint::Catalog => None,\n",
           "defect": "Reads a sealed image as one that any object satisfies."
         },
-        "publication_misses_the_covered_root": {
+        "publication_queries_zero_position": {
           "function": "rtdb_reclaim_ledger::collection::register::RootRegister::publication",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "self.scan_publication(root, #[cfg(verus_keep_ghost)] &mut inspected)",
+          "replace": "self.scan_publication((0, root.1), #[cfg(verus_keep_ghost)] &mut inspected)",
+          "defect": "Query position zero for every catalog."
+        },
+        "published_image_queries_catalog": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::published_image",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "self.scan_image(root, object, #[cfg(verus_keep_ghost)] &mut inspected)",
+          "replace": "self.scan_image(root, &root.1, #[cfg(verus_keep_ghost)] &mut inspected)",
+          "defect": "Pass the catalog digest in place of the requested image."
+        },
+        "publication_omits_matching_read": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::scan_publication",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "*inspected = Ghost(i as nat + 1);",
+          "replace": "*inspected = Ghost(i as nat);",
+          "defect": "Omit the matching record from the inspected prefix."
+        },
+        "publication_omits_absent_reads": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::scan_publication",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "*inspected = Ghost(i as nat);",
+          "replace": "*inspected = Ghost(0nat);",
+          "defect": "Charge no read for a missing publication."
+        },
+        "publication_misses_the_covered_root": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::scan_publication",
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
           "find": "return Some(PublishedRoot(held));",
           "replace": "return None;",
           "defect": "Finds the root and says that it is not published."
         },
         "published_image_admits_any_object": {
-          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::published_image",
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::scan_image",
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
           "find": "if entry.admits(object) { Some(entry) } else { None }",
           "replace": "Some(entry)",
