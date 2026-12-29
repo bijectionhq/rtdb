@@ -13587,4 +13587,5 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the Verus area `stored_frame` with its controls.
   - [ ] Run `python3 verification/in_place.py rust/crates/frame-evidence --verify` and `--controls`.
   - [ ] Run `cargo test --locked -p rtdb-frame-evidence stored_frame`.
+  - [ ] Run `python3 verification/rtdb/shell_gate.py --selftest` for `frame-address`, whose law now follows `FrameHeader::address` in taking the RTDB `Lsn` as it is.
   - [ ] Run `python3 verification/rtdb/census.py`.

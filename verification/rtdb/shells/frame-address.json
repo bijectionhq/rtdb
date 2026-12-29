@@ -18,7 +18,7 @@
         "rust/crates/frame-evidence/src/frame_header/header.rs"
       ],
       "require": {
-        "a header takes the address of its authenticated coordinates": "Self::Genesis\\s+\\{\\s+coordinates,\\s+\\.\\.\\s+\\}\\s+=>\\s+Ok\\(\\*coordinates\\),\\s+Self::Continuing\\(header\\)\\s+=>\\s+Ok\\(header\\.coordinates\\),\\s+Self::Local\\(header\\)\\s+=>\\s+Ok\\(header\\.coordinates\\(\\)\\),\\s+Self::Extension\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\(super::extension_unsupported\\(\\)\\),[\\s\\S]*?pub\\s+fn\\s+address\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<FrameAddress>\\s+\\{\\s+match\\s+self\\.coordinates\\(\\)\\s+\\{\\s+Ok\\(coordinates\\)\\s+=>\\s+coordinates\\.address\\(rtdb_storage_encoding::coord::Lsn\\(at\\.0\\)\\),"
+        "a header takes the address of its authenticated coordinates": "Self::Genesis\\s+\\{\\s+coordinates,\\s+\\.\\.\\s+\\}\\s+=>\\s+Ok\\(\\*coordinates\\),\\s+Self::Continuing\\(header\\)\\s+=>\\s+Ok\\(header\\.coordinates\\),\\s+Self::Local\\(header\\)\\s+=>\\s+Ok\\(header\\.coordinates\\(\\)\\),\\s+Self::Extension\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\(super::extension_unsupported\\(\\)\\),[\\s\\S]*?pub\\s+fn\\s+address\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<FrameAddress>\\s+\\{\\s+match\\s+self\\.coordinates\\(\\)\\s+\\{\\s+Ok\\(coordinates\\)\\s+=>\\s+coordinates\\.address\\(at\\),"
       }
     },
     {
