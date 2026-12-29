@@ -107,7 +107,8 @@ pub(super) fn install_patch<T>(seed: &mut T, candidate: T, accepted: bool) -> bo
 }
 
 /// The rows that a relation holds, copies counted, against the most that it may hold.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HeldRows {
     live: usize,
@@ -194,6 +195,21 @@ impl HeldRows {
         self.live = next as usize;
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_refused_batch_preserves_the_last_accepted_row_count() {
+    let mut held = HeldRows::within(3);
+    held.take_row(2).unwrap();
+    let accepted = held;
+    let mut batch = RowsMoved::none();
+    batch.add(2).unwrap();
+    assert_eq!(held.take(batch), Err(Refusal::RowBound));
+    assert_eq!(held, accepted);
+    held.take_row(1).unwrap();
+    assert_eq!(held.live, 3);
+    assert_eq!(accepted.live, 2);
 }
 
 /// Takes the change into the count, which a refused change leaves as it is.

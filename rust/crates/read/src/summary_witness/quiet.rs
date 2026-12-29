@@ -10,7 +10,8 @@ use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Extreme { Least, Greatest }
 
@@ -59,7 +60,8 @@ mod tests {
     #[test]
     fn only_a_worse_value_is_passed_over() {
         use Ordering::{Equal, Greater, Less};
-        assert_eq!([Less, Equal, Greater].map(|order| outdone(Extreme::Least, order)), [true, false, false]);
-        assert_eq!([Less, Equal, Greater].map(|order| outdone(Extreme::Greatest, order)), [false, false, true]);
+        let decisions = |extreme: &Extreme| [Less, Equal, Greater].map(|order| outdone(*extreme, order));
+        assert_eq!(decisions(&Extreme::Least), [true, false, false]);
+        assert_eq!(decisions(&Extreme::Greatest), [false, false, true]);
     }
 }

@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::a_refused_change_leaves_room_for_a_valid_retry": "verification/verus/maintained_total/proof.rs",
     "proof::tens::tens_add": "rust/crates/scalar/src/tens.rs",
     "proof::exact_sum::top_bit_is_sign": "rust/crates/storage-encoding/src/exact_sum.rs",
     "proof::exact_sum::written_same_low": "rust/crates/storage-encoding/src/exact_sum.rs",
@@ -46,6 +47,23 @@
     "proof::exact_sum::signed_size": "rust/crates/storage-encoding/src/exact_sum.rs"
   },
   "controls": {
+    "retry_the_refused_weight": {
+      "defect": "The retry repeats the refused weight instead of applying the valid change.",
+      "mutate": [
+        {
+          "file": "verification/verus/maintained_total/proof.rs",
+          "find": "let accepted = candidate.take_row(retry);",
+          "replace": "let accepted = candidate.take_row(weight);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/maintained_total/proof.rs",
+          "function": "a_refused_change_leaves_room_for_a_valid_retry",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "exclude_zero_limbs": {
       "defect": "Exclude zero from the range of a limb prefix.",
       "mutate": [{"file": "rust/crates/scalar/src/limbs.rs", "find": "ensures 0 <= low(limbs, n) < place(n),", "replace": "ensures 0 < low(limbs, n) < place(n),"}],

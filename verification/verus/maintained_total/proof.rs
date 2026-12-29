@@ -30,4 +30,21 @@ pub mod counts;
 #[path = "../../../rust/crates/storage-encoding/src/exact_sum.rs"]
 pub mod exact_sum;
 
+use vstd::prelude::*;
+
+verus! {
+
+fn a_refused_change_leaves_room_for_a_valid_retry(held: &counts::HeldRows, weight: i64, retry: i64)
+    requires 0 <= held.live() + retry <= held.max(),
+{
+    let mut candidate = *held;
+    if let Err(_) = candidate.take_row(weight) {
+        let accepted = candidate.take_row(retry);
+        assert(accepted is Ok);
+        assert(candidate.live() == held.live() + retry);
+    }
+}
+
+}
+
 fn main() {}
