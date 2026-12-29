@@ -9147,7 +9147,7 @@ rust/crates/conformance/src/lib.rs	admitted	shell	Checks Selection admission and
 rust/crates/conformance/src/lib.rs	answer	shell	Dispatches the expected answer and compares literal samples or whole typed answers.
 rust/crates/conformance/src/lib.rs	answer_guard	shell	Reads and attaches the held guard after applied_position confirms the intervening write.
 rust/crates/conformance/src/lib.rs	check_read	shell	Supplies the requested position to at_cut and the fixture expectation, query shape and answer to row_shape before dispatching the answer.
-rust/crates/conformance/src/lib.rs	complete	shell	Strips origins and scores in page order and forwards aggregate and description payloads after whole_answer admits the result.
+rust/crates/conformance/src/lib.rs	complete	shell	Preserves the resume key of a continuing row page and sends all other answers through whole_answer.
 rust/crates/conformance/src/lib.rs	contributors	shell	Passes the marked count to count_origin, redeems the handle and compares contributor_page and each occurrence to the fixture.
 rust/crates/conformance/src/lib.rs	decision	shell	Checks named_digest, compares literal receipt fields, saves fresh marks and forwards failures to refusal.
 rust/crates/conformance/src/lib.rs	description	shell	Compares the staged definition, checks stage_identity and supplies both coverage samples to progressed.
@@ -9155,6 +9155,7 @@ rust/crates/conformance/src/lib.rs	events	shell	Resolves held interests and mark
 rust/crates/conformance/src/lib.rs	evidence	shell	Saves the bytes returned by sealed_witness and redeems witnesses or recorded answers by mark.
 rust/crates/conformance/src/lib.rs	evolution	shell	Compares the outcome of TableDef evolution to the supplied schema example.
 rust/crates/conformance/src/lib.rs	execute	shell	Dispatches each operation to its port or observation method.
+rust/crates/conformance/src/lib.rs	from_whole	shell	Strips origins and scores in page order and forwards aggregate and description payloads after whole_answer admits the result.
 rust/crates/conformance/src/lib.rs	images	shell	Compares literal keys or full images and delegates optional evidence checks to transition.
 rust/crates/conformance/src/lib.rs	raise_floor	shell	Resolves both marks and passes the floor, clamp position and holder to pinned_floor.
 rust/crates/conformance/src/lib.rs	read	shell	Resolves the optional mark, reads from the named database and forwards to check_read.

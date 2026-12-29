@@ -180,12 +180,15 @@ pub enum ReadAnswer {
 
 impl ReadAnswer {
     pub fn complete<C: std::fmt::Debug, D: std::fmt::Debug>(answer: Answer<rtdb_client_api::AdapterRow, C, D>) -> Result<Self> {
-        use checks::WholeAnswer;
         if let Answer::Rows { rows, resume: Some(resume) } = answer {
             return Ok(Self::Page { rows: rows.into_iter().map(|(row, _)| row).collect(), resume });
         }
-        let whole = checks::whole_answer(answer).map_err(|other| format!("unexpected typed answer {other:?}"))?;
-        Ok(match whole {
+        checks::whole_answer(answer).map(Self::from_whole).map_err(|other| format!("unexpected typed answer {other:?}"))
+    }
+
+    fn from_whole(whole: checks::WholeAnswer<rtdb_client_api::AdapterRow>) -> Self {
+        use checks::WholeAnswer;
+        match whole {
             WholeAnswer::Rows(rows) => Self::Rows(rows.into_iter().map(|(row, _)| row).collect()),
             WholeAnswer::Ranked(rows) => Self::Ranked(rows.into_iter().map(|((row, _), _)| row).collect()),
             WholeAnswer::Nearest(rows) => Self::Nearest(rows.into_iter().map(|((row, _), _)| row).collect()),
@@ -194,7 +197,7 @@ impl ReadAnswer {
             WholeAnswer::Groups(groups) => Self::Groups(groups),
             WholeAnswer::Total { count, sums } => Self::Total { count, sums },
             WholeAnswer::Described(description) => Self::Described(description),
-        })
+        }
     }
 }
 
