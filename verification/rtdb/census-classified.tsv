@@ -31016,7 +31016,7 @@ rust/crates/tx-derive/src/erased_units.rs	marker_id	shell	names the digest of th
 rust/crates/tx-derive/src/erased_units.rs	marker_table	shell	names the marker table; erased-units holds this text and a test compares it with is_marker
 rust/crates/tx-derive/src/erased_units.rs	names_no_unit	shell	Passes the optional decoded count unchanged to no_units, preserving malformed evidence
 rust/crates/tx-derive/src/erased_units.rs	row_units	shell	listed_units decides what an unreadable cell names
-rust/crates/tx/src/errors.rs	invalid_record	shell	Builds the typed invalid-record anomaly with a fixed message
+rust/crates/tx-derive/src/errors.rs	invalid_record	shell	Constructs the INVALID_RESOLVED_TRANSACTION anomaly with a fixed message.
 rust/crates/tx/src/family.rs	bounds	shell	family_step::bounds decides; names the missing bound
 rust/crates/tx/src/family.rs	cut	shell	puts each value in its field
 rust/crates/tx/src/family.rs	date_message	shell	Passes the epoch day and the family_step date unit code to the stored date.
