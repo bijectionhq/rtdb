@@ -4,8 +4,12 @@
 //! This is the contract of every function of the table, and each trusts nothing else about its caller. Until the call
 //! returns, an input pointer is null or readable for the length beside it, and an output pointer is null or a
 //! writable, aligned value of its type that no other argument overlaps. An Arrow structure is one that the C Data
-//! Interface allows. A null pointer that the call needs is refused. Handles are looked up and never dereferenced.
-#![allow(unsafe_code)]
+//! Interface allows.
+//! If `statement_bind_retained` takes the Arrow structures, the producer keeps their backing live until release.
+//! The host supplies the keystore and its callbacks under the contract of `include/rtdb_types.h`.
+//! A null pointer that the call needs is refused.
+//! Handles are looked up and never dereferenced.
+#![deny(unsafe_code)]
 #![recursion_limit = "256"]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
@@ -149,6 +153,7 @@ pub fn sql_abi() -> &'static RtdbSqlAbi {
 }
 
 #[cfg(feature = "sql")]
+#[allow(unsafe_code)]
 unsafe extern "C" fn directory_query(database: u64, source: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     // SAFETY: the caller supplies the input span and output slots under the table contract.
     unsafe {
@@ -306,6 +311,7 @@ fn mul(left: usize, right: usize) -> Result<usize> {
 
 /// # Safety
 /// The pointer is null or an output of the table's contract, and the reference does not outlive the call.
+#[allow(unsafe_code)]
 unsafe fn output<'a, T>(pointer: *mut T) -> Result<&'a mut T> {
     if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
     // SAFETY: the caller's contract, and the pointer is aligned. Null gives no reference.
@@ -313,6 +319,7 @@ unsafe fn output<'a, T>(pointer: *mut T) -> Result<&'a mut T> {
 }
 /// # Safety
 /// The pointer is null or a structure that the caller lends for the call, and the reference does not outlive that.
+#[allow(unsafe_code)]
 unsafe fn input<'a, T>(pointer: *const T) -> Result<&'a T> {
     if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
     // SAFETY: the caller's contract, and the pointer is aligned. Null gives no reference.
@@ -320,6 +327,7 @@ unsafe fn input<'a, T>(pointer: *const T) -> Result<&'a T> {
 }
 /// # Safety
 /// The span is an input of the table's contract, and the slice does not outlive the call.
+#[allow(unsafe_code)]
 unsafe fn bytes<'a>(span: RtdbSlice) -> Result<&'a [u8]> {
     if span.length == 0 {
         return Ok(&[]);
@@ -332,6 +340,7 @@ unsafe fn bytes<'a>(span: RtdbSlice) -> Result<&'a [u8]> {
 }
 /// # Safety
 /// As for [`bytes`].
+#[allow(unsafe_code)]
 unsafe fn text<'a>(span: RtdbSlice) -> Result<&'a str> {
     // SAFETY: the caller's contract.
     std::str::from_utf8(unsafe { bytes(span) }?).map_err(|_| invalid("Text input is not UTF-8"))
@@ -340,6 +349,7 @@ unsafe fn text<'a>(span: RtdbSlice) -> Result<&'a str> {
 ///
 /// # Safety
 /// The pointer is null or an output of the table's contract.
+#[allow(unsafe_code)]
 unsafe fn call<L: Library>(error: *mut u64, work: impl FnOnce(&'static Handles) -> Answer<()>) -> i32 {
     let answer = catch_unwind(AssertUnwindSafe(|| {
         keystore::refuse_reentry()?;
@@ -371,6 +381,7 @@ fn vacant(schema: &FFI_ArrowSchema) -> Result<()> {
     Ok(())
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn retain<L: Library>(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -382,10 +393,12 @@ unsafe extern "C" fn retain<L: Library>(handle: u64, out: *mut u64, error: *mut 
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn release<L: Library>(handle: u64, error: *mut u64) -> i32 {
     unsafe { call::<L>(error, |handles| handles.release(handle)) }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn close<L: Library>(handle: u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -412,6 +425,7 @@ unsafe extern "C" fn close<L: Library>(handle: u64, error: *mut u64) -> i32 {
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn cancel<L: Library>(handle: u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -439,6 +453,7 @@ unsafe extern "C" fn cancel<L: Library>(handle: u64, error: *mut u64) -> i32 {
 }
 
 /// Lends the bytes of an error, which are an `rtdb.embedded.v1.Error`.
+#[allow(unsafe_code)]
 unsafe extern "C" fn error_bytes<L: Library>(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -459,6 +474,7 @@ unsafe extern "C" fn error_bytes<L: Library>(handle: u64, out: *mut RtdbSlice, e
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn read_bytes<L: Library>(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -474,6 +490,7 @@ unsafe extern "C" fn read_bytes<L: Library>(handle: u64, out: *mut RtdbSlice, er
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn database_open<L: Library>(
     config: RtdbSlice, keystore: *const RtdbKeystore, memory_bytes: usize, out: *mut u64, error: *mut u64,
 ) -> i32 {
@@ -491,6 +508,7 @@ unsafe extern "C" fn database_open<L: Library>(
 }
 
 #[cfg(feature = "ephemeral")]
+#[allow(unsafe_code)]
 unsafe extern "C" fn database_open_ephemeral(name: RtdbSlice, memory_bytes: usize, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<RtdbAbi>(error, |handles| {
@@ -503,6 +521,7 @@ unsafe extern "C" fn database_open_ephemeral(name: RtdbSlice, memory_bytes: usiz
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn database_status<L: Library>(database: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -522,6 +541,7 @@ unsafe extern "C" fn database_status<L: Library>(database: u64, out: *mut u64, e
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn database_drive<L: Library>(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -535,6 +555,7 @@ unsafe extern "C" fn database_drive<L: Library>(database: u64, request: RtdbSlic
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn write_open<L: Library>(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -546,10 +567,12 @@ unsafe extern "C" fn write_open<L: Library>(database: u64, request: RtdbSlice, o
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn write_change<L: Library>(write: u64, change: RtdbSlice, error: *mut u64) -> i32 {
     unsafe { call::<L>(error, |handles| handles.write(write)?.change(bytes(change)?)) }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn write_rows<L: Library>(
     write: u64, table: RtdbSlice, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
@@ -562,6 +585,7 @@ unsafe extern "C" fn write_rows<L: Library>(
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn write_commit<L: Library>(write: u64, receipt: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -573,6 +597,7 @@ unsafe extern "C" fn write_commit<L: Library>(write: u64, receipt: *mut u64, err
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn commit_settle<L: Library>(write: u64, receipt: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -584,6 +609,7 @@ unsafe extern "C" fn commit_settle<L: Library>(write: u64, receipt: *mut u64, er
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn database_query<L: Library>(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -595,6 +621,7 @@ unsafe extern "C" fn database_query<L: Library>(database: u64, request: RtdbSlic
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn cursor_schema<L: Library>(cursor: u64, out: *mut FFI_ArrowSchema, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -614,6 +641,7 @@ unsafe extern "C" fn cursor_schema<L: Library>(cursor: u64, out: *mut FFI_ArrowS
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn cursor_next<L: Library>(
     cursor: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, has_batch: *mut u32, error: *mut u64,
 ) -> i32 {
@@ -646,6 +674,7 @@ unsafe extern "C" fn cursor_next<L: Library>(
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_ArrowArray, has_batch: *mut u32, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -675,6 +704,7 @@ unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_
     }
 }
 
+#[allow(unsafe_code)]
 unsafe extern "C" fn cursor_consumer_error<L: Library>(cursor: u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -690,4 +720,5 @@ unsafe extern "C" fn cursor_consumer_error<L: Library>(cursor: u64, error: *mut 
 
 #[cfg(test)]
 #[cfg(feature = "ephemeral")]
+#[allow(unsafe_code)]
 mod tests;

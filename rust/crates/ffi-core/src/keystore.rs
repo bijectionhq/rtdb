@@ -1,9 +1,8 @@
 //! The host's C keystore. It wraps the key of a database directory, and no other key passes through it.
 //!
 //! # Safety
-//! [`RtdbKeystore`] is the C struct of `include/rtdb.h`, and its contract is stated there. [`Bridge::adopt`] checks what can
-//! be checked of a struct, and every callback is called with slices that outlive the call.
-#![allow(unsafe_code)]
+//! [`RtdbKeystore`] follows the callback and ownership contract in `include/rtdb_types.h`.
+//! The bridge lends each callback its input slices and output storage only for that call.
 
 use std::{cell::Cell, ffi::c_void};
 use parking_lot::Mutex;
@@ -18,7 +17,7 @@ pub struct RtdbKey {
     pub algorithm: u32,
 }
 
-/// The host's keys, as `include/rtdb.h` declares them.
+/// The host's keys, as `include/rtdb_types.h` declares them.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct RtdbKeystore {
@@ -78,10 +77,14 @@ pub(crate) struct Bridge {
 }
 
 impl Bridge {
-    /// Copies the struct at `keys`. From here on every failure releases it.
+    /// Copies the struct at `keys` and assumes ownership of the context once a release callback is present.
     ///
     /// # Safety
-    /// `keys` is null or points to a `size_t` with the size of the struct that starts there.
+    /// A non-null, aligned `keys` must have a readable size field.
+    /// If the size matches, the entire initialized `RtdbKeystore` must be readable for the copy.
+    /// The host must keep the callbacks and context valid through release and respect the bounds
+    /// and lifetimes of the buffers lent to each callback.
+    #[allow(unsafe_code)]
     pub(crate) unsafe fn adopt(keys: *const RtdbKeystore) -> Answer<Self> {
         let invalid = |message: &'static str| Fault::refused(errors::INVALID_KEYSTORE, message);
         if keys.is_null() || !keys.is_aligned() {
@@ -91,7 +94,7 @@ impl Bridge {
         if unsafe { (&raw const (*keys).size).read() } != size_of::<RtdbKeystore>() {
             return Err(invalid("The keystore has another size than sizeof(RtdbKeystore)"));
         }
-        // SAFETY: the caller's struct has the size of this one.
+        // SAFETY: the matching size obliges the caller to supply the whole initialized struct.
         let callbacks = unsafe { keys.read() };
         if callbacks.release.is_none() {
             return Err(invalid("The keystore has no release"));
@@ -113,6 +116,7 @@ impl Bridge {
         }
     }
 
+    #[allow(unsafe_code)]
     pub(crate) fn wrap(&self, key: &HostKey<'_>, context: &[u8], directory_key: &[u8; 32]) -> Answer<Vec<u8>> {
         let wrap = self.callbacks.wrap.ok_or_else(missing)?;
         let key = RtdbKey { id: borrowed(key.id), algorithm: key.algorithm };
@@ -129,6 +133,7 @@ impl Bridge {
         Ok(wrapped)
     }
 
+    #[allow(unsafe_code)]
     pub(crate) fn unwrap(&self, key: &HostKey<'_>, context: &[u8], wrapped: &[u8]) -> Answer<Zeroizing<[u8; 32]>> {
         let unwrap = self.callbacks.unwrap.ok_or_else(missing)?;
         let key = RtdbKey { id: borrowed(key.id), algorithm: key.algorithm };
@@ -144,6 +149,7 @@ impl Bridge {
 fn missing() -> Fault { Fault::failed(errors::KEYSTORE_FAILED, "The callback is null") }
 
 impl Drop for Bridge {
+    #[allow(unsafe_code)]
     fn drop(&mut self) {
         if let Some(release) = self.callbacks.release {
             // SAFETY: nothing else holds the bridge, so this is the last call.
@@ -153,6 +159,7 @@ impl Drop for Bridge {
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use super::*;

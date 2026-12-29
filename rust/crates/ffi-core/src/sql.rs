@@ -2,7 +2,6 @@
 //!
 //! # Safety
 //! The callers of these functions keep the contract that `lib.rs` states for the whole table.
-#![allow(unsafe_code)]
 
 mod settings;
 
@@ -45,6 +44,7 @@ fn commit_result(result: rtdb_session::session::CommitResult) -> wire::CommitRes
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn session_open(
     database: u64, name: RtdbSlice, application_name: RtdbSlice, out: *mut u64, error: *mut u64,
 ) -> i32 {
@@ -75,6 +75,7 @@ pub(crate) unsafe extern "C" fn session_open(
 }
 
 /// Applies typed `rtdb.session.v1.Settings` and/or `rtdb.session.v1.TxnCharacteristics` protobuf bytes.
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn session_configure(
     session: u64, operation: u64, settings: RtdbSlice, characteristics: RtdbSlice, error: *mut u64,
 ) -> i32 {
@@ -152,6 +153,7 @@ pub(crate) unsafe extern "C" fn session_configure(
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn session_driver_info(session: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
@@ -176,6 +178,7 @@ pub(crate) unsafe extern "C" fn session_driver_info(session: u64, out: *mut u64,
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn operation_new(session: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
@@ -199,6 +202,7 @@ pub(crate) unsafe extern "C" fn operation_new(session: u64, out: *mut u64, error
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn session_action(session: u64, operation: u64, action: u32, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
@@ -255,6 +259,7 @@ fn act(session: &Arc<statement::SessionHandle>, token: tokio_util::sync::Cancell
     })
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn session_commit_result(
     session: u64, operation: u64, asynchronous: u32, out: *mut u64, error: *mut u64,
 ) -> i32 {
@@ -293,6 +298,7 @@ pub(crate) unsafe extern "C" fn session_commit_result(
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_new(
     session: u64, source: RtdbSlice, bulk: u32, out: *mut u64, error: *mut u64,
 ) -> i32 {
@@ -313,6 +319,7 @@ pub(crate) unsafe extern "C" fn statement_new(
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_set_sql(statement: u64, source: RtdbSlice, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
@@ -322,6 +329,7 @@ pub(crate) unsafe extern "C" fn statement_set_sql(statement: u64, source: RtdbSl
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_prepare(statement: u64, operation: u64, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
@@ -332,6 +340,7 @@ pub(crate) unsafe extern "C" fn statement_prepare(statement: u64, operation: u64
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_bind(
     statement: u64, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
@@ -346,6 +355,7 @@ pub(crate) unsafe extern "C" fn statement_bind(
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_bind_retained(
     statement: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
@@ -360,6 +370,7 @@ pub(crate) unsafe extern "C" fn statement_bind_retained(
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_schema(
     statement: u64, operation: u64, parameters: u32, out: *mut FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
@@ -378,6 +389,7 @@ pub(crate) unsafe extern "C" fn statement_schema(
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
     statement: u64, operation: u64, parameters: *const FFI_ArrowSchema, out: *mut FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
@@ -402,6 +414,7 @@ pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_query(statement: u64, operation: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
@@ -417,6 +430,7 @@ pub(crate) unsafe extern "C" fn statement_query(statement: u64, operation: u64, 
     }
 }
 
+#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_update(statement: u64, operation: u64, affected: *mut i64, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
