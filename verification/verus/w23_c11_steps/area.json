@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/unit-store/src/collection_kind.rs",
     "rust/crates/cell-registers/src/records/quarantine.rs",
-    "rust/crates/fold-persisted/src/index/derive.rs",
+    "rust/crates/fold-persisted/src/persisted/section_read/derive.rs",
     "rust/crates/index/src/kept_total.rs",
     "rust/crates/query/src/index_source.rs"
   ],
@@ -26,14 +26,14 @@
     "proof::quarantine_step::evidence_suffix": "rust/crates/cell-registers/src/records/quarantine_step.rs",
     "proof::quarantine_step::clear": "rust/crates/cell-registers/src/records/quarantine_step.rs",
     "proof::quarantine_step::recorded": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-    "proof::derive_step::source_version": "rust/crates/fold-persisted/src/index/derive_step.rs",
-    "proof::derive_step::transaction": "rust/crates/fold-persisted/src/index/derive_step.rs",
-    "proof::derive_step::ordinal": "rust/crates/fold-persisted/src/index/derive_step.rs",
-    "proof::derive_step::coordinates": "rust/crates/fold-persisted/src/index/derive_step.rs",
-    "proof::derive_step::version_fields": "rust/crates/fold-persisted/src/index/derive_step.rs",
-    "proof::derive_step::lower_bound": "rust/crates/fold-persisted/src/index/derive_step.rs",
-    "proof::derive_step::upper_bound": "rust/crates/fold-persisted/src/index/derive_step.rs",
-    "proof::derive_step::replacement": "rust/crates/fold-persisted/src/index/derive_step.rs",
+    "proof::derive_step::source_version": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
+    "proof::derive_step::transaction": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
+    "proof::derive_step::ordinal": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
+    "proof::derive_step::coordinates": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
+    "proof::derive_step::version_fields": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
+    "proof::derive_step::lower_bound": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
+    "proof::derive_step::upper_bound": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
+    "proof::derive_step::replacement": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
     "proof::kept_total_step::has_field": "rust/crates/index/src/kept_total_step.rs",
     "proof::kept_total_step::has_payload": "rust/crates/index/src/kept_total_step.rs",
     "proof::kept_total_step::retained": "rust/crates/index/src/kept_total_step.rs",
@@ -258,14 +258,14 @@
       "defect": "Drops the version of a positive transaction.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "find": "    tx as u64\n",
           "replace": "    0u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "function": "source_version",
           "category": "postcondition not satisfied"
         }
@@ -275,14 +275,14 @@
       "defect": "Invents a transaction for an unpositioned event.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "find": "        None => 0,\n",
           "replace": "        None => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "function": "transaction",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "Ignores a positioned event's ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "find": "        Some((_, order)) => order,\n",
           "replace": "        Some((_, order)) => commit as u64,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "function": "ordinal",
           "category": "postcondition not satisfied"
         }
@@ -309,14 +309,14 @@
       "defect": "Exchanges version and ordinal in the source position.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "find": "    (transaction(at), ordinal(at, commit))\n",
           "replace": "    (ordinal(at, commit), transaction(at))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "function": "coordinates",
           "category": "postcondition not satisfied"
         }
@@ -326,14 +326,14 @@
       "defect": "Loses the source event's system time.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "find": "    (system, version, order)\n",
           "replace": "    (0, version, order)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "function": "version_fields",
           "category": "postcondition not satisfied"
         }
@@ -343,14 +343,14 @@
       "defect": "Limits the beginning of an erase to the event interval.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "find": "    if erase { i64::MIN } else { lower }\n",
           "replace": "    if erase { lower } else { lower }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "function": "lower_bound",
           "category": "postcondition not satisfied"
         }
@@ -360,14 +360,14 @@
       "defect": "Leaves later valid time untouched by an erase.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "find": "    if erase { i64::MAX } else { upper }\n",
           "replace": "    if erase { upper } else { upper }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "function": "upper_bound",
           "category": "postcondition not satisfied"
         }
@@ -377,14 +377,14 @@
       "defect": "Collapses an ordinary replacement to its lower bound.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "find": "    (lower_bound(erase, valid.0), upper_bound(erase, valid.1))\n",
           "replace": "    (lower_bound(erase, valid.0), upper_bound(erase, valid.0))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs",
           "function": "replacement",
           "category": "postcondition not satisfied"
         }

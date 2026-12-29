@@ -99,7 +99,7 @@ pub struct ReadSet {
     counted: BTreeMap<(TableRef, CountRange), Counted>,
     receipts: BTreeMap<slot::Slot<rtdb_storage_encoding::id::Place>, ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
-    coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
+    coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::persisted::section_read::SectionCoverage>,
     account: Account,
 }
 
@@ -304,7 +304,7 @@ impl ReadSet {
     }
 
     /// What the signed sections say of the index of projection `identity` of `table` under `generation`.
-    pub fn coverage(&self, table: &TableRef, identity: &[u8; 32], generation: u64) -> Result<crate::index::SectionCoverage> {
+    pub fn coverage(&self, table: &TableRef, identity: &[u8; 32], generation: u64) -> Result<crate::persisted::section_read::SectionCoverage> {
         self.coverages.get(&(table.clone(), *identity, generation)).cloned().ok_or_else(miss)
     }
 

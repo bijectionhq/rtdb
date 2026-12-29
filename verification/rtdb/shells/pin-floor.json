@@ -67,7 +67,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/index.rs"
+        "rust/crates/fold-persisted/src/persisted/section_read.rs"
       ],
       "require": {
         "a segment visible at the cut with no section is missing, never passed over as predating it": "let sections = trie\\.index_sections\\(\\);\\s*let mut runs = sections\\.runs\\(key\\)\\.peekable\\(\\);\\s*(?://[^\\n]*\\n\\s*)*match\\s*section_status::section_status\\(runs\\.peek\\(\\)\\.is_some\\(\\),\\s*sections\\.last_written,\\s*key\\.generation\\)\\s*\\{\\s*section_status::SectionStatus::Advertised\\s*=>\\s*FileSection::Advertised\\(runs\\),\\s*section_status::SectionStatus::Predates\\s*=>\\s*FileSection::Predates,\\s*section_status::SectionStatus::Missing\\s*=>\\s*FileSection::Missing,\\s*\\}",

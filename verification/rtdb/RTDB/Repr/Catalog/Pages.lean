@@ -5,7 +5,7 @@ namespace RTDB.Repr.Catalog.Pages
 abbrev Bytes := List UInt8
 
 /-!
-The first field of fold-persisted/src/catalog/pages/codec.rs LeafPage is
+The first field of fold-persisted/src/catalog_image/pages/codec.rs LeafPage is
 live : Vec<Vec<u8>>. Model its singleton case under fixed little-endian
 u64 vector lengths. The following life vector belongs to the same leaf.
 The projections below expose the parent digest and lifetime name checks.

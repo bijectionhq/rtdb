@@ -47,7 +47,7 @@
     "proof::lease_step::window_end": "rust/crates/blob/src/read_lease/lease_step.rs",
     "proof::lease_step::counted_end": "rust/crates/blob/src/read_lease/lease_step.rs",
     "proof::lease_step::ends_sooner": "rust/crates/blob/src/read_lease/lease_step.rs",
-    "proof::line_point::retained_upper": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+    "proof::line_point::retained_upper": "rust/crates/adapter-feeds/src/line_point.rs",
     "proof::batch_step::retain_id": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
     "proof::laws::a_failed_decode_cannot_erase_the_last_named_put": "verification/verus/w20_c04_steps/laws.rs",
     "proof::batch_step::batch_clock": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
@@ -56,7 +56,7 @@
     "proof::batch_step::starts_at_birth": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
     "proof::batch_step::reads_batch_time": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
     "proof::batch_step::position_before": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
-    "proof::line_point::recorded_version": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+    "proof::line_point::recorded_version": "rust/crates/adapter-feeds/src/line_point.rs",
     "proof::batch_step::told_restore": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
     "proof::batch_step::event_charge": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
     "proof::laws::a_passed_projection_comes_back": "verification/verus/w20_c04_steps/laws.rs",
@@ -242,14 +242,14 @@
       "defect": "A protected written basis is ignored, making ties depend on time.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "find": "(Some(position), _) => Some(position),",
           "replace": "(Some(_), _) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "function": "recorded_version",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "A retained scan reaches the requested end beyond the captured head.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "find": "let end = if head < requested { head } else { requested };",
           "replace": "let end = requested;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "function": "retained_upper",
           "category": "postcondition not satisfied"
         }
@@ -276,14 +276,14 @@
       "defect": "An empty scan asks for a batch at the cursor.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "find": "if end <= cursor { None } else { Some(end) }",
           "replace": "if end < cursor { None } else { Some(end) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "function": "retained_upper",
           "category": "postcondition not satisfied"
         }

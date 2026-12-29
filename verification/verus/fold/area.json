@@ -1,9 +1,9 @@
 {
   "summary": "The SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, contiguity, exact byte charges and trim rules. Every prefix the replay builds steps one production visit, which admits only the next position under no older epoch, so a finished replay visited each position from its opening through its head once. When each step folds the log's record there and the image is the fold through its cut, the state is the fold of the whole log through the head. When the image is a checkpoint that stores less than that state, such as receipts without the rows its own floor expired, the replay agrees with that fold as far as a reader or a later record can tell. The retained read itself is one value that takes each frame at the next position only, restarts at a trimmed floor still owing its target, and ends only with an unbroken range from its floor through the target or up to a frame it cannot read.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/catalog/pages.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/root.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/root.rs",
     "rust/crates/fold-persisted/src/catalog/roots.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
     "rust/crates/frame-evidence/src/certificate.rs",

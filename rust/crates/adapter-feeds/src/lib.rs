@@ -8,8 +8,13 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod change_step;
 pub mod errors;
 pub mod feeds;
+mod file_access;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod line_point;
 pub mod ordered_reads;
 pub mod read;
 pub mod read_capture;
@@ -20,3 +25,4 @@ pub mod read_progress;
 pub mod read_tokens;
 pub mod retained_batches;
 pub mod scope_filter;
+mod stored_event;

@@ -25,7 +25,7 @@
     "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
-    "rust/crates/fold-persisted/src/index.rs",
+    "rust/crates/fold-persisted/src/persisted/section_read.rs",
     "rust/crates/writer/src/pipeline/erasure.rs",
     "rust/crates/erase-ledger/src/erase_ledger.rs",
     "rust/crates/erase-ledger/src/purge_archive.rs"

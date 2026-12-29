@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell-registers/src/records/control_members.rs",
     "rust/crates/storage-encoding/src/scalar_list.rs",
-    "rust/crates/fold-persisted/src/index/paged.rs",
+    "rust/crates/fold-persisted/src/persisted/section_read/paged.rs",
     "rust/crates/writer/src/pipeline/turns.rs",
     "rust/crates/format/src/trie/metadata.rs",
     "rust/crates/format/src/trie/published.rs",
@@ -34,18 +34,18 @@
     "proof::scalar_list_step::day_number": "rust/crates/storage-encoding/src/scalar_list/scalar_list_step.rs",
     "proof::scalar_list_step::judged_rows": "rust/crates/storage-encoding/src/scalar_list/scalar_list_step.rs",
     "proof::scalar_list_step::judges_row": "rust/crates/storage-encoding/src/scalar_list/scalar_list_step.rs",
-    "proof::paged_step::decoded_bytes": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::search_bytes": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::reads_pages": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::front_plan": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::worth_keeping": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::page_bytes": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::with_part": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::wants_most": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::next_piece": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::outer_pages": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::key_read_end": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
-    "proof::paged_step::key_end": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+    "proof::paged_step::decoded_bytes": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::search_bytes": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::reads_pages": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::front_plan": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::worth_keeping": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::page_bytes": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::with_part": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::wants_most": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::next_piece": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::outer_pages": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::key_read_end": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
+    "proof::paged_step::key_end": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
     "proof::turns_step::conflict_origin": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
     "proof::turns_step::ended_by_restore": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
     "proof::turns_step::below_floor": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
@@ -386,14 +386,14 @@
       "defect": "Says that the longest runs take no memory.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "if length > u64::MAX / DECODED_GROWTH { u64::MAX }",
           "replace": "if length > u64::MAX / DECODED_GROWTH { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "decoded_bytes",
           "category": "postcondition not satisfied"
         }
@@ -403,14 +403,14 @@
       "defect": "Says that the most searches cost nothing.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "if ranges > u64::MAX / SEARCH_BYTES { u64::MAX }",
           "replace": "if ranges > u64::MAX / SEARCH_BYTES { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "search_bytes",
           "category": "postcondition not satisfied"
         }
@@ -420,14 +420,14 @@
       "defect": "Reads by pages where the searches cost more than the run.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "    length > SMALL_RUN && searches < length\n",
           "replace": "    length > SMALL_RUN\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "reads_pages",
           "category": "postcondition not satisfied"
         }
@@ -437,14 +437,14 @@
       "defect": "Reads a whole run into memory that has no room for it.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "        FrontPlan::WholeWithRoom\n    } else {\n        FrontPlan::ByPages\n    }\n}\n\n/// Whether the reads",
           "replace": "        FrontPlan::Whole\n    } else {\n        FrontPlan::ByPages\n    }\n}\n\n/// Whether the reads"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "front_plan",
           "category": "postcondition not satisfied"
         }
@@ -454,14 +454,14 @@
       "defect": "Fills the cache with one run.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "    taken >= length && decoded <= cache / 4\n",
           "replace": "    taken >= length\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "worth_keeping",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +471,14 @@
       "defect": "Charges nothing for a page that is read in part.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "{ 0 } else { 1 };",
           "replace": "{ 0 } else { 0 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "page_bytes",
           "category": "postcondition not satisfied"
         }
@@ -488,14 +488,14 @@
       "defect": "Leaves a part out of the count.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "{ u64::MAX } else { total + length }",
           "replace": "{ u64::MAX } else { total }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "with_part",
           "category": "postcondition not satisfied"
         }
@@ -505,14 +505,14 @@
       "defect": "Reads nearly all of a run by its pages.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "    bytes > u64::MAX / 2 || bytes * 2 >= length\n",
           "replace": "    bytes >= length\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "wants_most",
           "category": "postcondition not satisfied"
         }
@@ -522,14 +522,14 @@
       "defect": "Reads a long front in pieces of one size.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "{ LAST_PIECE } else { size * 2 }",
           "replace": "{ LAST_PIECE } else { size }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "next_piece",
           "category": "postcondition not satisfied"
         }
@@ -539,14 +539,14 @@
       "defect": "Reads no end of a run of less than a page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "{ (length, 0) } else",
           "replace": "{ (length, length) } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "outer_pages",
           "category": "postcondition not satisfied"
         }
@@ -556,14 +556,14 @@
       "defect": "Reads a key past the end of the run.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "    if past < end { past } else { end }",
           "replace": "    past"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "key_read_end",
           "category": "postcondition not satisfied"
         }
@@ -573,14 +573,14 @@
       "defect": "Takes a key that the end of the run cuts off for a whole one.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "find": "length > end - offset { None } else",
           "replace": "length > end - offset { Some(end) } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
           "function": "key_end",
           "category": "postcondition not satisfied"
         }

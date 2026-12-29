@@ -2014,7 +2014,7 @@
         ]
       },
       "sources": [
-        "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+        "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
         "rust/crates/host/src/meters/root_sizes.rs"
       ]
     },

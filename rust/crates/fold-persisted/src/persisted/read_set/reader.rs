@@ -1484,7 +1484,7 @@ impl<'a> Reader<'a> {
     /// a count difference, a unique holder or a capacity it judged discloses the rows it counted.
     pub(super) async fn count(&self, table: &TableRef, range: &CountRange, counted: &mut Counted) -> Result<u64> {
         if let CountRange::OrderedPrefix { identity, generation, prefix, at, sliced: valid_time } = range {
-            use crate::index::{NoIndexes, Repair, repaired_sections_at};
+            use crate::persisted::section_read::{NoIndexes, Repair, repaired_sections_at};
             use rtdb_index::section::{ScanDirection, ValidSlice};
 
             let key = SectionKey { table: table.clone(), identity: *identity, generation: *generation };

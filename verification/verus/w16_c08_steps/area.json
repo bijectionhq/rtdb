@@ -2,7 +2,7 @@
   "summary": "Pure decisions for unread log history, live witnesses, census pages, Arrow output, retirement passes and span budgets.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/census_pages.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs",
     "rust/crates/pg-codec/src/output/arrow.rs",
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/telemetry/src/metrics/trace.rs"
@@ -25,17 +25,17 @@
     "proof::witness_step::is_judged": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
     "proof::witness_step::ends_now": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
     "proof::witness_step::named_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
-    "proof::census_pages_step::leaf_edit": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
-    "proof::census_pages_step::keeps_page": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
-    "proof::census_pages_step::revision": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
-    "proof::census_pages_step::weighed": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
-    "proof::census_pages_step::localizing": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
-    "proof::census_pages_step::keeps_branch": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
-    "proof::census_pages_step::shifting": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
-    "proof::census_pages_step::is_new_child": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
-    "proof::census_pages_step::knows_format": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
-    "proof::census_pages_step::admits_page": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
-    "proof::census_pages_step::admits_row": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+    "proof::census_pages_step::leaf_edit": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
+    "proof::census_pages_step::keeps_page": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
+    "proof::census_pages_step::revision": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
+    "proof::census_pages_step::weighed": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
+    "proof::census_pages_step::localizing": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
+    "proof::census_pages_step::keeps_branch": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
+    "proof::census_pages_step::shifting": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
+    "proof::census_pages_step::is_new_child": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
+    "proof::census_pages_step::knows_format": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
+    "proof::census_pages_step::admits_page": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
+    "proof::census_pages_step::admits_row": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
     "proof::arrow_step::fits": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
     "proof::arrow_step::is_annotated": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
     "proof::arrow_step::hex_digit": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
@@ -254,14 +254,14 @@
       "defect": "Removes a row that the leaf does not hold.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "(false, false) => LeafEdit::Lost,",
           "replace": "(false, false) => LeafEdit::Remove,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "leaf_edit",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "Drops a page with one entry.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "{ entries > 0 }",
           "replace": "{ entries > 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "keeps_page",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "Packs a page for a census without rows.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "else if rows == 0 { Revision::Empty } else { Revision::Pack }",
           "replace": "else { let _ = rows; Revision::Pack }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "revision",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "Forgets the weight of the page that passes the limit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "{ weight + bytes } else { usize::MAX }",
           "replace": "{ weight + bytes } else { weight }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "weighed",
           "category": "postcondition not satisfied"
         }
@@ -322,14 +322,14 @@
       "defect": "Keeps a leaf under the name of another database.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "else if owned { Renaming::Keep } else { Renaming::Rename }",
           "replace": "else { let _ = owned; Renaming::Keep }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "localizing",
           "category": "postcondition not satisfied"
         }
@@ -339,14 +339,14 @@
       "defect": "Keeps a branch whose child got a new name.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "{ owned && same_children }",
           "replace": "{ let _ = same_children; owned }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "keeps_branch",
           "category": "postcondition not satisfied"
         }
@@ -356,14 +356,14 @@
       "defect": "Renames a branch without its children.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "else if leaf { Renaming::Rename } else { Renaming::Descend }",
           "replace": "else { let _ = leaf; Renaming::Rename }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "shifting",
           "category": "postcondition not satisfied"
         }
@@ -373,14 +373,14 @@
       "defect": "Adds no child of a tree that is new.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "Some(held) => !held, None => true",
           "replace": "Some(held) => !held, None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "is_new_child",
           "category": "postcondition not satisfied"
         }
@@ -390,14 +390,14 @@
       "defect": "Reads a snapshot in an older format.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "{ format == written }",
           "replace": "{ format <= written }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "knows_format",
           "category": "postcondition not satisfied"
         }
@@ -407,14 +407,14 @@
       "defect": "Admits a page whose keys do not ascend.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "{ bounded && ascending }",
           "replace": "{ let _ = ascending; bounded }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "admits_page",
           "category": "postcondition not satisfied"
         }
@@ -424,14 +424,14 @@
       "defect": "Admits a row that another leaf holds.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "find": "{ under && !held }",
           "replace": "{ let _ = held; under }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
           "function": "admits_row",
           "category": "postcondition not satisfied"
         }

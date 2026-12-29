@@ -2106,14 +2106,14 @@ No shared descriptor source changed in S3E.
 
 ### C1 MOVED retained catalog bindings
 
-- `anchor-table-compaction` · the top's authenticated anchor reference is a page-walk dependency · `rust/crates/fold-persisted/src/catalog/pages/codec.rs`
+- `anchor-table-compaction` · the top's authenticated anchor reference is a page-walk dependency · `rust/crates/fold-persisted/src/catalog_image/pages/codec.rs`
 - `erase-shards` · the purge plans objects through each retained root of the member · `rust/crates/erasure/src/passes/erasure/plan.rs`
 - `sealed-changes` · an aligned head holds the full history without a retired admission · `rust/crates/fold-persisted/src/head.rs`
 
 ### C1 MOVED aligned catalog checks
 
-- `expiry-folded-total` · checkpoint compaction uses the catalog's surviving read floor · `rust/crates/fold-persisted/src/catalog/pages/root.rs`
-- `multi-replay` · catalog opening refuses retired schema admission before walking references · `rust/crates/fold-persisted/src/catalog/pages/root.rs`
+- `expiry-folded-total` · checkpoint compaction uses the catalog's surviving read floor · `rust/crates/fold-persisted/src/catalog_image/pages/root.rs`
+- `multi-replay` · catalog opening refuses retired schema admission before walking references · `rust/crates/fold-persisted/src/catalog_image/pages/root.rs`
 - `owned-mask` · the aligned baseline rejects composed merges and reads of masked files · `rust/crates/writer/src/pipeline/tests/differential.rs`
 
 ### C1 MOVED aligned cut evidence
@@ -2185,7 +2185,7 @@ No shared descriptor source changed in S3E.
 
 ### S3E MOVED reworded base laws
 
-- `anchor-table-compaction` · the top's authenticated anchor reference is a page-walk dependency (SHARD-v2 §5.1 §2) moves to the top's authenticated anchor reference is a page-walk dependency · `rust/crates/fold-persisted/src/catalog/pages/codec.rs`
+- `anchor-table-compaction` · the top's authenticated anchor reference is a page-walk dependency (SHARD-v2 §5.1 §2) moves to the top's authenticated anchor reference is a page-walk dependency · `rust/crates/fold-persisted/src/catalog_image/pages/codec.rs`
 - `anchored-receipts` · recovery propagates the fingerprint to the owner or durable Home lookup moves to An anchor-addressed recovery checks its receipt and fingerprint in the durable lookup · `rust/crates/writer/src/pipeline/writer.rs`
 - `answer-guard` · placed and local answers both seal the combined observation at the captured cut moves to A local answer seals the combined observation at the captured cut · `rust/crates/adapter-services/src/data/adapter.rs`
 - `change-feed` · positioned feed scans signed historical owners at its inclusive receipt with bounded work moves to the positioned feed scans signed Home addresses from its inclusive receipt with bounded work · `rust/crates/adapter-feeds/src/feeds/adapter_changes.rs`
@@ -2200,7 +2200,7 @@ No shared descriptor source changed in S3E.
   A hold-close visit reparks a transient seat and retries only an unreachable Home.
   The peer decoder admits the existing `Nothing` and `Elsewhere` results and refuses retired replies.
 - `hold-close-due` · a one-log hold close leaves nothing without a running hold-closing runtime moves to H.2.5 local hold-close dispatch settles at the held Home · `rust/crates/cell/src/maintenance/executor.rs`
-- `multi-replay` · the authenticated admission selects the catalog reference interpreter moves to catalog opening refuses retired schema admission before walking references · `rust/crates/fold-persisted/src/catalog/pages/root.rs`
+- `multi-replay` · the authenticated admission selects the catalog reference interpreter moves to catalog opening refuses retired schema admission before walking references · `rust/crates/fold-persisted/src/catalog_image/pages/root.rs`
 - `n1-idle-floor` · An unseated same-pool caller reaches only a held seat unless a placed endpoint takes precedence moves to An unseated same-pool caller must find a held seat after the live member check · `rust/crates/cell/src/peer/idle_owner.rs`
 - `n1-idle-floor` · The node installs the owner-time client and protocol independently of the placed extension moves to The node installs the owner-time client and protocol · `rust/crates/host/src/process.rs`
 - `owned-mask` · the N = 1 structural law refuses a root in the critical placed format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES) moves to the aligned baseline rejects composed merges and reads of masked files · `rust/crates/writer/src/pipeline/tests/differential.rs`
@@ -2431,7 +2431,7 @@ No shared descriptor source changed in S3E.
 | `typed-place` · typed submissions reach a set of cells and placed point, scan and index reads open per-owner cuts | GONE WITH MECHANISM | S3E/P7 removed owner-set routing and separately captured read paths. Typed placement declarations and row locality still have controls. |
 | `typed-place` and `no-place-owner` · declaration, locator and owner-call forbids | MOVED CONTROL | The forbidden constructs are now injected at the typed table definition and its surviving table-scoped place and cell locators. |
 | `placed-typed-reads` · section collection does no ordering | MOVED CONTROL | `adapter-feeds/src/feeds/adapter_read.rs::owner_sections` delegates to the single Home source. The mutants still introduce sorting or a heap in section collection. |
-| `record-extension` · the shared record family cannot select the placed runtime | MOVED CONTROL | `fold-persisted/src/catalog/placed.rs` lists retired identifiers by their stored names. The mutant puts the surviving operation family on that list. |
+| `record-extension` · the shared record family cannot select the placed runtime | MOVED CONTROL | `fold-persisted/src/catalog_image/placed.rs` lists retired identifiers by their stored names. The mutant puts the surviving operation family on that list. |
 | `drop-deadline` · node startup does not scan drop records to restore timers | MOVED CONTROL | `cell/src/agent.rs::run` now moves the final cancellation token into the writer tick. The mutant still adds a restoration scan at startup. |
 | `erase-follow-up-dues` · the erase job does not reach the issuer's writer directly | MOVED CONTROL | `cell/src/due_runner/node_executor.rs` removed the old router helper. The negative control introduces it adjacent to the current follow-up entry point. |
 | `member-network-ipv6` · the Logkeeper module consumes the Cell's trusted IPv6 list | MOVED CONTROL | The Terraform assignment uses one space before the equals sign. The mutant still substitutes an empty list. |

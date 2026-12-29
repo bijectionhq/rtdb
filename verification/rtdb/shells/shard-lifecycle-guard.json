@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/placed.rs"
+        "rust/crates/fold-persisted/src/catalog_image/placed.rs"
       ],
       "require": {
         "runtime selection reads the catalog admissions including inherited families (seam decision 5)": "pub fn placed\\(&self\\) -> bool \\{\\s*placed\\(self\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\)\\s*\\}"

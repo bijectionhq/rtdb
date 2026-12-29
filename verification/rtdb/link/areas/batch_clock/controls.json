@@ -36,7 +36,7 @@
   },
   {
     "name": "a_restored_head_answers_its_own_time",
-    "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "file": "rust/crates/fold-persisted/src/basis_head.rs",
     "find": "if newest <= at || committed_before { TrailingTime::Restore }",
     "replace": "if committed_before { TrailingTime::Restore }",
     "theorem": "link_trailing"

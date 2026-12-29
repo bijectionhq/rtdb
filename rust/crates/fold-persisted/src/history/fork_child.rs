@@ -13,7 +13,7 @@ use {rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::error::{Anomaly, Re
 use rtdb_storage_encoding::coord::{Lsn, TimedCut as Cut, Version};
 use rtdb_value::timestamp::Timestamp;
 
-use crate::{census::CensusHostRegister, history::DbHead, meta::{Defined, HeadLimits, Map}};
+use crate::{census::CensusHostRegister, history::{DbHead, Defined, HeadLimits, Map}};
 use rtdb_catalog::ForkCap;
 
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage, Retention};

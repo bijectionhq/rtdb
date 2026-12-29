@@ -148,7 +148,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+        "rust/crates/fold-persisted/src/history/definition.rs"
       ],
       "require": {
         "a definition stands on its line at its own version, time and generation": "DefinitionLine \\{\\s*position: self\\.basis\\.position\\(\\), set: self\\.system_time\\.map\\(\\|set\\| set\\.0\\),\\s*generation: self\\.definition\\.generation, dropped: self\\.definition\\.dropped,\\s*\\}"

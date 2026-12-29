@@ -14,7 +14,7 @@ mod admission_step;
 mod batch_step;
 #[path = "../../../rust/crates/storage-encoding/src/order/order_step.rs"]
 mod order_step;
-#[path = "../../../rust/crates/fold-persisted/src/meta/fold_meta_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/fold_meta_step.rs"]
 mod fold_meta_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs"]
 mod reader_step;

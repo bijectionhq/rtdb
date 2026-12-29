@@ -24,7 +24,7 @@ use {
 };
 
 use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_span, page_start::PageStart};
-use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}, retained_batches::recorded_position};
+use crate::{read_capture::{CapturedHead, UnopenedHead}, read_files::{DatabaseFiles, ReadBudget}, stored_event::recorded_position};
 
 /// What a page that starts after a cursor reads the rows of one table under.
 pub struct FeedDefinition {
@@ -34,8 +34,20 @@ pub struct FeedDefinition {
     pub through: u64,
 }
 
+impl UnopenedHead {
+    pub async fn definition(&self, storage: &DatabaseFiles, table: &TableName) -> Result<Defined> {
+        super::read_definition(self.registers(), storage, table).await
+    }
+
+    pub async fn feed_definition(
+        &self, storage: &DatabaseFiles, table: &TableName, after: u64, inside: bool,
+    ) -> Result<FeedDefinition> {
+        read_applied_feed_definition(self.registers(), storage, table, (after, inside)).await
+    }
+}
+
 /// [`read_feed_definition`] of the history that `head` applied.
-pub(crate) async fn read_applied_feed_definition(
+async fn read_applied_feed_definition(
     head: &CapturedHead, storage: &DatabaseFiles, table: &TableName, page: (u64, bool),
 ) -> Result<FeedDefinition> {
     read_feed_definition(head, storage, table, page, super::applied_position(head)).await

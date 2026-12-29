@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_catalog::proto::publication;
 use rtdb_catalog::CatalogTrie;
-use crate::catalog::OutputSketches;
+use crate::catalog_image::OutputSketches;
 use rtdb_store::ObjectRead;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget, rtdb_format_keys::table_keys::TableSlug};
 

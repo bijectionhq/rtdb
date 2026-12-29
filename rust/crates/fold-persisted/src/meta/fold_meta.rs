@@ -1,10 +1,6 @@
 use rtdb_domain::scope::ScopeTagColumn;
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
-
-/// Persistent ordered map: cloning is O(1) and an insert through a shared clone copies only the path to the changed
-/// leaf. Internal to this module; no signature exposes it.
-pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use {
     rtdb_storage_encoding::{id::Iid, order_time::OrderTime, coord::Version, coord::Cut as Basis},
@@ -15,14 +11,14 @@ use {
     rtdb_keys::names::LineageId,
 };
 use rtdb_fold_core::ancestry::Ancestor;
-use serde::{Deserialize, Serialize};
+use crate::fold_meta_step;
 use rtdb_catalog::ForkCap;
 
 use crate::branch_table::{BranchTable, CountRange, GroupedCount, IndexDefinition};
-use super::{fold_meta_step, key_bounds};
+use super::key_bounds;
 use crate::history::{
-    Absence, Addresses, DbHead, DefinitionLine, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
-    RestoreCoverage, Retention, TableSchema, keeps_group_counts,
+    Absence, Addresses, DbHead, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
+    RestoreCoverage, Retention, TableSchema, HeadLimits, require_limits,
 };
 use crate::named_cut::goes_on;
 use crate::census::LiveRows;
@@ -117,135 +113,6 @@ pub fn index_key(value: &Value) -> Option<&[u8]> {
         _ => None,
     }
 }
-
-/// One definition of a table, at the transaction that set it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(from = "DefinedWire", into = "DefinedWire")]
-pub(crate) struct Defined {
-    pub(crate) basis: Basis,
-    /// `None` only for a definition folded before definitions carried their time.
-    pub(crate) system_time: Option<Timestamp>,
-    pub(crate) definition: BranchTable,
-    /// What the evicted definitions before this one contributed to the runs that reach back through them; set only on
-    /// the oldest retained definition.
-    pub(crate) carried: Carried,
-}
-
-/// The start of each run an evicted definition belonged to and its oldest retained successor continues, so that
-/// eviction changes no index version and no counting epoch.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Carried {
-    /// By index name: the basis since which the index has been declared unchanged.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) index_since: BTreeMap<String, Basis>,
-    /// By grouped constraint: the position of its counting epoch.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) count_epochs: BTreeMap<String, u64>,
-}
-
-impl Carried {
-    fn is_empty(&self) -> bool {
-        fold_meta_step::carried_is_empty(self.index_since.is_empty(), self.count_epochs.is_empty())
-    }
-}
-
-impl Defined {
-    /// Where this definition stands on its table's line of definitions.
-    pub(crate) fn line(&self) -> DefinitionLine {
-        DefinitionLine {
-            position: self.basis.position(), set: self.system_time.map(|set| set.0),
-            generation: self.definition.generation, dropped: self.definition.dropped,
-        }
-    }
-
-    /// Whether a read at `basis` has this definition or a later one behind it.
-    pub(crate) fn reached_by(&self, basis: Basis) -> bool {
-        fold_meta_step::defined_reached_by(
-            self.basis.database_id() == basis.database_id(),
-            self.line().reached_by(basis.position()),
-        )
-    }
-
-    fn carry_indexes(&self, current: &BranchTable, carried: &mut Carried) {
-        let previous = &self.definition;
-        for (name, index) in &current.indexes {
-            if fold_meta_step::defined_carry_index(previous.dropped, current.dropped, previous.indexes.get(name) == Some(index)) {
-                let since = fold_meta_step::run_start(self.carried.index_since.get(name).copied(), self.basis);
-                carried.index_since.insert(name.clone(), since);
-            }
-        }
-    }
-
-    fn carry_count_epochs(&self, current: &BranchTable, carried: &mut Carried) {
-        let previous = &self.definition;
-        for constraint in current.grouped_constraints.keys() {
-            if keeps_group_counts(Some(previous), current, constraint) {
-                let epoch = fold_meta_step::run_start(self.carried.count_epochs.get(constraint).copied(), self.basis.position());
-                carried.count_epochs.insert(constraint.clone(), epoch);
-            }
-        }
-    }
-
-    /// The runs `next` continues from this definition, which is being evicted.
-    pub(crate) fn carry_into(&self, next: &mut Self) {
-        let mut carried = Carried::default();
-        self.carry_indexes(&next.definition, &mut carried);
-        self.carry_count_epochs(&next.definition, &mut carried);
-        next.carried = carried;
-    }
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-enum DefinedWire {
-    Carrying(Basis, BranchTable, Timestamp, Carried),
-    Timed(Basis, BranchTable, Timestamp),
-    Untimed(Basis, BranchTable),
-}
-
-impl From<DefinedWire> for Defined {
-    fn from(wire: DefinedWire) -> Self {
-        match wire {
-            DefinedWire::Carrying(basis, definition, time, carried) => Self { basis, system_time: Some(time), definition, carried },
-            DefinedWire::Timed(basis, definition, time) => Self { basis, system_time: Some(time), definition, carried: Carried::default() },
-            DefinedWire::Untimed(basis, definition) => Self { basis, system_time: None, definition, carried: Carried::default() },
-        }
-    }
-}
-
-impl From<Defined> for DefinedWire {
-    fn from(defined: Defined) -> Self {
-        match (fold_meta_step::defined_wire_kind(defined.system_time.is_some(), defined.carried.is_empty()), defined.system_time) {
-            (fold_meta_step::DefinedWireKind::Carrying, Some(time)) => Self::Carrying(defined.basis, defined.definition, time, defined.carried),
-            (fold_meta_step::DefinedWireKind::Timed, Some(time)) => Self::Timed(defined.basis, defined.definition, time),
-            _ => Self::Untimed(defined.basis, defined.definition),
-        }
-    }
-}
-
-/// One cap per DbHead map (G20). Anything else that would grow with rows or batches is not held here at all.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeadLimits {
-    pub tables: usize,
-    pub definitions_per_table: usize,
-    pub scoped_holds: usize,
-    /// The pin register's budget per class (R45).
-    pub pins: rtdb_history::history_pin::PinLimits,
-    /// Resident series metadata reserved for a decision that puts samples. Replay never refuses by this limit.
-    pub instant_series_bytes: usize,
-}
-
-impl Default for HeadLimits {
-    fn default() -> Self {
-        Self {
-            tables: 16_384, definitions_per_table: 256, scoped_holds: 256,
-            pins: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
-            instant_series_bytes: rtdb_series::instant::MAX_INSTANT_SERIES_BYTES,
-        }
-    }
-}
-
-
 
 /// The history window of a database whose log sets none (O7).
 pub const DEFAULT_HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -905,36 +772,11 @@ impl DbHead {
 
 }
 
-/// Refuses once a register holds more than its cap allows (G20): every fold of a control record checks it
-/// after the record's effect, so a refusal leaves the previous head standing.
-pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, retention: &Retention) -> Result<()> {
-    let full = [
-        ("tables", fold_meta_step::register_limit_exceeded(definitions.tables.len(), limits.tables)),
-        ("scoped-holds", fold_meta_step::register_limit_exceeded(retention.scoped.len(), limits.scoped_holds)),
-    ];
-    match full.into_iter().find(|(_, full)| *full) {
-        Some((map, _)) => Err(Anomaly::from_code(crate::errors::FOLD_META_FULL, format!("The database's {map} budget is full"))
-            .with_context("map", map.into())),
-        None => {
-            use rtdb_history::history_pin::{PinClass, PinOccupancy};
-            // Every record's own class was judged on admission; this is the register's backstop per class.
-            let held = PinOccupancy::after_settlement(retention.pins.values());
-            match [PinClass::Read, PinClass::Durable, PinClass::System].into_iter().find(|class| !rtdb_storage_encoding::budget::count_admits(0, held.of_class(*class), limits.pins.of(*class))) {
-                Some(class) => Err(rtdb_history::history_pin::class_refusal(class)),
-                None => Ok(()),
-            }
-        },
-    }
-}
-
-/// A hold that names a row reached a fold with no catalog to key it by: no transaction's write carried it.
-pub(crate) fn unaddressed() -> Anomaly {
-    Anomaly::from_code(crate::errors::UNADDRESSED_EFFECT, "A hold names a row no write keyed")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+    use crate::history::{Carried, Defined};
     use rtdb_storage_encoding::{id::EntityId, logical::LogicalType};
 
     fn cut(position: u64) -> Cut {

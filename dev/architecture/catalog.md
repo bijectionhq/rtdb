@@ -141,7 +141,7 @@ The writer rechecks its publication basis before ordering.
 [Replay](../../rust/crates/tx/src/replay.rs) reconstructs the checkpoint once before installing it.
 The normal case reproduces the two digests locally.
 If a page move or missing sketch digest requires storage, a single authenticated top supplies the counter and the sketch references.
-The [candidate](../../rust/crates/fold-persisted/src/catalog/pages/root.rs) accepts either the original counter or a positive translation disjoint from the original interval.
+The [candidate](../../rust/crates/fold-persisted/src/catalog_image/pages/root.rs) accepts either the original counter or a positive translation disjoint from the original interval.
 This identifies exactly the translations the writer could choose for some observed cursor.
 It does not attest what the writer actually listed.
 The checkpoint must reproduce both the root digest and the fold digest before any change to the installed catalog.
@@ -164,7 +164,7 @@ A first publication allocates the table once, after its leaves, so a new registr
 A failed registry change, event, fork localization or checkpoint discards the private candidate image.
 The resident fold reports `PageSpaceExhausted`, which loaded replay propagates as a resource error before deciding whether the event changed the catalog.
 
-The [catalog page walk](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) holds one stack of pending references with their traversal roles.
+The [catalog page walk](../../rust/crates/fold-persisted/src/catalog_image/pages/walk.rs) holds one stack of pending references with their traversal roles.
 The root is emitted first, followed by terminal references, the census subtree and tables in registry order.
 Each table contributes its own reference before any leaves.
 A census task carries the number of row key bytes left, starting at 32.

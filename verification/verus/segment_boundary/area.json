@@ -106,17 +106,17 @@
     "proof::pipeline::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::pipeline::Serving::starts": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::pipeline::Serving::captures": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::basis_head::trailing_time": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::BasisHead::version": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::BasisHead::advance": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::BasisHead::capture": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::BasisHead::lookup": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::AppliedBasis::at_row": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::AppliedBasis::rebased": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::AppliedBasis::advanced": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::AppliedBasis::capture": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::AppliedBasis::head": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::AppliedBasis::row_cut": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "proof::basis_head::trailing_time": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::BasisHead::version": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::BasisHead::advance": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::BasisHead::capture": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::BasisHead::lookup": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::AppliedBasis::at_row": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::AppliedBasis::rebased": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::AppliedBasis::advanced": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::AppliedBasis::capture": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::AppliedBasis::head": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::AppliedBasis::row_cut": "rust/crates/fold-persisted/src/basis_head.rs",
     "proof::inquiry::answer": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
     "proof::laws::recovered_inquiry": "verification/verus/segment_boundary/laws.rs",
     "proof::durable::forward": "rust/crates/writer/src/speculation/durable.rs",
@@ -313,7 +313,7 @@
       "defect": "The capture's contract forgets that the row cut lies at or below the captured position, so a durable decision beyond the head is not excluded.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "o.basis() == applied(at, recorded) && self.row().0 <= at.0,",
           "replace": "o.basis() == applied(at, recorded),"
         }
@@ -347,14 +347,14 @@
       "defect": "A fork that reads an earlier cut gives its first version the time of a parent batch it does not hold.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if below_root { TrailingTime::Index } else { TrailingTime::Head }",
           "replace": "TrailingTime::Head"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "trailing_time",
           "category": "postcondition not satisfied"
         }
@@ -1403,14 +1403,14 @@
       "defect": "A capture labels an already newer head, so a decision beyond the fresh head survives capture.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if at.0 < self.version().0 { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "capture",
           "category": "postcondition not satisfied"
         }
@@ -1420,14 +1420,14 @@
       "defect": "Advancing to a newer row cut keeps the older applied position, so capture no longer sees the row cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if next.0 > self.version().0 { Self::Applied(next) } else { self }",
           "replace": "self"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -1437,14 +1437,14 @@
       "defect": "Replacing a head's metadata keeps the older basis, so the applied position may lie below the new row cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "Self { row, basis: self.basis.advance(row) }",
           "replace": "Self { row, basis: self.basis }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "rebased",
           "category": "constructed value may fail to meet its declared type invariant"
         }
@@ -1454,14 +1454,14 @@
       "defect": "A capture that does not rely on the basis covering the row cut cannot show the captured head holds no row beyond its position.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "        proof! { use_type_invariant(&self); }\n        let basis = self.basis.capture(at, recorded)?;",
           "replace": "        let basis = self.basis.capture(at, recorded)?;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "capture",
           "category": "constructed value may fail to meet its declared type invariant"
         }
@@ -1471,14 +1471,14 @@
       "defect": "Advancing the applied position without the invariant cannot keep the basis above the row cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "        proof! { use_type_invariant(&self); }\n        Self { row: self.row, basis: self.basis.advance(next) }",
           "replace": "        Self { row: self.row, basis: self.basis.advance(next) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "advanced",
           "category": "constructed value may fail to meet its declared type invariant"
         }
@@ -1488,14 +1488,14 @@
       "defect": "A read of the applied basis that does not rely on the invariant cannot show it covers the row cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "        proof! { use_type_invariant(&self); }\n        self.basis\n",
           "replace": "        self.basis\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "head",
           "category": "postcondition not satisfied"
         }
@@ -2186,14 +2186,14 @@
       "defect": "`lookup` omits the check `version.0 == at.0`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if let Self::Recorded { version, time } = self {\n            if version.0 == at.0 { return Some(time); }",
           "replace": "if let Self::Recorded { version, time } = self {\n            if false && version.0 == at.0 { return Some(time); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "lookup",
           "category": "postcondition not satisfied"
         }
@@ -2276,14 +2276,14 @@
       "defect": "`BasisHead::version` answers version zero.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "=> version,",
           "replace": "=> { let _ = version; Version(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "version",
           "category": "postcondition not satisfied"
         }
@@ -2293,14 +2293,14 @@
       "defect": "`AppliedBasis::at_row` answers a basis past its row.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "        Self { row, basis: BasisHead::Applied(row)",
           "replace": "        Self { row, basis: BasisHead::Applied(Version(u64::MAX))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "at_row",
           "category": "postcondition not satisfied"
         }
@@ -2310,14 +2310,14 @@
       "defect": "`AppliedBasis::row_cut` answers version zero.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "    pub(crate) fn row_cut(self) -> Version { self.row }",
           "replace": "    pub(crate) fn row_cut(self) -> Version { Version(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "row_cut",
           "category": "postcondition not satisfied"
         }

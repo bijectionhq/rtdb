@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/placed.rs"
+        "rust/crates/fold-persisted/src/catalog_image/placed.rs"
       ],
       "require": {
         "The head checks every admitted family through the placed selector": "pub use placed_step::selects_placed;[\\s\\S]*?admissions\\.into_iter\\(\\)\\.any\\(\\|\\(family, _\\)\\| selects_placed\\(family\\)\\)[\\s\\S]*?placed\\(self\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\)"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/placed_step.rs"
+        "rust/crates/fold-persisted/src/catalog_image/placed_step.rs"
       ],
       "require": {
         "Either retired purge schema in the authenticated admissions selects the unsupported catalog": "pub fn selects_placed\\(family: &str\\) -> bool \\{[^}]*?\\|\\| same_name\\(family, \"rtdb\\.fold\\.PurgeLogged\"\\)\\s*\\|\\| same_name\\(family, \"rtdb\\.fold\\.PurgeFrontiers\"\\)"
@@ -55,7 +55,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs"
       ],
       "require": {
         "a top page refuses the retired anchor-table reference": "(?s)if codec_step::has_tail\\(rest\\.len\\(\\)\\) \\{\\s*read_top_tail\\(&mut page, rest\\)\\?;\\s*\\}.*?fn read_top_tail\\(.*?if codec_step::has_tail\\(rest\\.len\\(\\)\\) \\{\\s*let _anchor: PageRef = read\\(&mut rest\\)\\?;\\s*return Err\\(match codec_w50_step::anchor_fault\\(rest\\.len\\(\\)\\) \\{\\s*codec_w50_step::AnchorFault::TrailingBytes => corrupt\\(\"Bytes follow a top page's anchor table\"\\),\\s*codec_w50_step::AnchorFault::Retired => super::extension::retired_layout\\(\\),\\s*\\}\\);\\s*\\}"
@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/codec/codec_step.rs"
       ],
       "require": {
         "a single trailing byte already counts as a page tail": "fn has_tail\\(remaining: usize\\) -> bool \\{\\s*remaining != 0\\s*\\}"

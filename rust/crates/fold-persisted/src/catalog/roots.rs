@@ -32,7 +32,10 @@ use rtdb_catalog::page_names::database_id;
 use crate::catalog::PageCache;
 use roots_step::{Imported, Owner, Request, RootWrite, Writing};
 use rtdb_catalog::Successors;
+use crate::catalog_image::put_page;
+#[cfg(test)]
 use rtdb_storage_encoding::page_layout::FIXED;
+#[cfg(test)]
 use rtdb_unit_store::unit_name::UnitName;
 
 /// Where replay reads the catalog root it opens from.
@@ -236,7 +239,7 @@ fn install_failed(error: Anomaly) -> Anomaly {
     if told { error } else { install_refused(&error) }
 }
 
-pub use super::inventory::base_inventory;
+pub use crate::catalog_image::inventory::base_inventory;
 
 /// The head opened from a published root: the catalog and fold metadata `HeadState::install` restores, the state after the
 /// record at `through`, with an empty live index above it.
@@ -562,7 +565,7 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
 }
 
 /// The largest page of a new root. An opener reads each page whole, and a sixteenth is left for what sealing adds.
-pub use crate::catalog::pages::ROOT_PAGE_BYTES;
+pub use crate::catalog_image::ROOT_PAGE_BYTES;
 
 /// Refuses a root of which one page is larger than `limit`. The older root stays, and the database opens from it and its log.
 fn require_whole_reads(pages: impl IntoIterator<Item = usize>, limit: usize) -> Result<()> {
@@ -632,7 +635,7 @@ async fn write_salted(
         // finite inventory even when it discloses no child ordinal.
         let shift = rtdb_catalog::page_names::readback::retry(
             since.next_page(), catalog.next_page(), candidate.next_page(), &mut state, refusal,
-        )?.ok_or(super::decision::PageLimit)?;
+        )?.ok_or(crate::page_names::PageLimit)?;
         inventory = Some(state);
         candidate = catalog.with_shifted_fresh_pages(since.next_page(), shift).await?;
     }
@@ -663,16 +666,6 @@ async fn write_candidate(
         put_page(store, key, bytes).await?;
     }
     Ok(Some((root, sealed.stored_series()?)))
-}
-
-/// Stores a page of a root under its number. Late bytes of an attempt whose keyring is retired hold a name and open for
-/// nobody, so such a name refuses like any other that holds another page, and a new root passes it.
-pub(in crate::catalog) async fn put_page(store: &UnitStore, key: rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) -> Result<rtdb_unit_store::StoredUnit> {
-    match store.put_unit(&UnitName::new(key.clone())?, &FIXED, bytes).await {
-        Ok(stored) => Ok(stored),
-        Err(error) if store.holds_another_unit(&key, &error).await? => Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()).into()),
-        Err(error) => Err(error.into()),
-    }
 }
 
 fn rootless() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_FLUSH, "A catalog delta always ends with its top page") }

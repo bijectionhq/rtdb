@@ -91,7 +91,7 @@
         "the files answer a seek at a cut only for the head of a read there": "pub\\(crate\\)\\s*async\\s*fn\\s*seek_ranges\\(\\s*\\&self,\\s*head:\\s*\\&HeadAt<'_>,[\\s\\S]*?pub\\(crate\\)\\s*async\\s*fn\\s*seek_row_window\\(\\s*\\&self,\\s*head:\\s*\\&HeadAt<'_>,"
       },
       "forbid": {
-        "rows of an older cut read past the head of a read": "persisted::(?:read_with_limit|prefetch|seek_\\w+)\\((?!head\\.fold\\(\\), &self\\.0, (?:&keys|table), head\\.selected\\(\\),|head, &self\\.0, keys, head\\.cut\\(\\),)"
+        "rows of an older cut read past the head of a read": "persisted::(?:read_with_limit|prefetch|seek_\\w+)\\((?!head\\.fold\\(\\), self\\.engine_files\\(\\), (?:&keys|table), head\\.selected\\(\\),|head, self\\.engine_files\\(\\), keys, head\\.cut\\(\\),)"
       }
     },
     {

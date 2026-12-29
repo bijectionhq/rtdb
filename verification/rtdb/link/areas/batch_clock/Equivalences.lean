@@ -3,7 +3,7 @@ import RTDB.Core.History.Time
 import RTDB.System.Compose.WriterClock
 
 /-! `tx-derive/src/model/granted.rs` `covers_time`, which `GrantedTime::covers` is, `fold-persisted/src/meta/clock.rs` `later`, the
-contract of `latest`, `predecessor` and `grant_predecessor`, its `read_order`, the contract of `order_time`, and `fold-persisted/src/persisted/basis_head.rs` `trailing`, the
+contract of `latest`, `predecessor` and `grant_predecessor`, its `read_order`, the contract of `order_time`, and `fold-persisted/src/basis_head.rs` `trailing`, the
 contract of `trailing_time`, are Lean `History.Time.covers`, `History.Time.later`,
 `WriterClock.readOrder` and `WriterClock.trailing`.
 The applied batch lookup in `persisted/batch_times/asked.rs` tests both cut bounds and then the recorded time. -/

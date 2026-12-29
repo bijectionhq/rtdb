@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/census_pages.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs"
       ],
       "require": {
         "the writer persists the same canonical root encoding used to derive the digest": "fn encode_snapshot[\\s\\S]*?encode\\(&SnapshotPage::Root \\{ format: SNAPSHOT_FORMAT, summary: census\\.summary\\(\\), rows \\}\\)\\?;[\\s\\S]*?let digest = encode_snapshot\\(census,"
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
       ],
       "require": {
         "the canonical root comparator refuses a different digest": "let derived = super::census_pages::encode_snapshot\\(census, \\|_, _\\| \\{\\}\\)\\?;\\s*if derived != expected \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SNAPSHOT_MISMATCH,"

@@ -12,7 +12,7 @@ use {rtdb_storage_encoding::coord::Version, rtdb_catalog::publish::ForkEdge, rtd
 use rtdb_fold_core::ancestry::Ancestor;
 
 use rtdb_catalog::ForkCap;
-use crate::meta::Map;
+use crate::history::Map;
 
 use super::restore_record::Restore;
 

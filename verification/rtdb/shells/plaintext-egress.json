@@ -189,7 +189,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/read.rs"
       ],
       "require": {
         "a decoded catalog page leaves its cache by its age, used or not": "pub const PAGE_AGE: std::time::Duration = std::time::Duration::from_secs\\(600\\);[\\s\\S]*?filter\\(\\|\\(_, page\\)\\| page_age::leaves\\(page\\.turn, inner\\.turn\\)\\)[\\s\\S]*?inner\\.held\\.retain\\(\\|_, \\(read_in, _\\)\\| !page_age::leaves\\(\\*read_in, turn\\)\\);\\s*inner\\.turn \\+= 1;[\\s\\S]*?monotonic\\.sleep\\(PAGE_AGE / 2\\)\\.await;\\s*let Some\\(cache\\) = cache\\.upgrade\\(\\) else \\{ return \\};\\s*cache\\.turn_over\\(\\);"
@@ -229,7 +229,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/index.rs"
+        "rust/crates/fold-persisted/src/persisted/section_read.rs"
       ],
       "require": {
         "every hit on a decoded section asks its lease": "\\A(?![\\s\\S]*?get_decoded(?:_held)?::<\\w+>\\((?![^|]*\\|cached\\|\\s*(?:\\{\\s*)?cached\\.lease\\.admits\\())[\\s\\S]*?get_decoded(?:_held)?::<"
@@ -262,7 +262,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/index/paged.rs"
+        "rust/crates/fold-persisted/src/persisted/section_read/paged.rs"
       ],
       "require": {
         "a hit on the outline of a run asks its lease and its digest": "held\\.digest == self\\.digest \\&\\& held\\.lease\\.admits\\(self\\.storage, self\\.key\\)"

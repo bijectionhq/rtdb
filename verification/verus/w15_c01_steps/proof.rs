@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/history/src/history_pin_order_step.rs"]
 mod history_pin_order_step;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs"]
 mod sketch_images_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/erasure_step.rs"]
 mod erasure_step;

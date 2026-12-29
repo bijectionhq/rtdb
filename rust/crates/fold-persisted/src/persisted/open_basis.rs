@@ -11,7 +11,7 @@ use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::HeadState;
-use super::{BasisHead, basis_head::{TrailingTime, trailing_time}};
+use crate::basis_head::{BasisHead, TrailingTime, trailing_time};
 
 #[derive(Clone, Copy)]
 pub enum BasisRequest {

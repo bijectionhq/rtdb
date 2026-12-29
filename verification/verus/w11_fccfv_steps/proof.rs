@@ -8,9 +8,9 @@ mod values_step;
 mod text_epochs_step;
 #[path = "../../../rust/crates/fold-persisted/src/live/state/index_step.rs"]
 mod index_step;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/root_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs"]
 mod root_step;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/pages_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs"]
 mod pages_step;
 #[path = "../../../rust/crates/storage-encoding/src/ordered_step.rs"]
 mod ordered_step;

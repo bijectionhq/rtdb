@@ -311,6 +311,12 @@ fn withdrawal_preserves_shadowed_shared_and_translated_postings() {
 }
 
 
+impl UnopenedHead {
+    pub fn router_rows_changed(&self, after: u64) -> bool {
+        router_rows_changed(self.registers().fold(), after)
+    }
+}
+
 impl FeedWatch {
     pub fn for_feed<'a>(&'a self, head: &'a UnopenedHead) -> AppliedFeedWatch<'a> {
         self.applied(head.registers().state())

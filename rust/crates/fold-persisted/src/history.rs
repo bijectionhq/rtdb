@@ -15,6 +15,8 @@ mod addresses;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod definitions;
+mod definition;
+mod limits;
 mod edits;
 mod erasure;
 mod decided_through;
@@ -125,7 +127,14 @@ use {
     rtdb_storage_encoding::id::TableRef,
     rtdb_domain::lapse::WitnessedLower,
 };
-use crate::meta::BranchTable;
+use crate::branch_table::BranchTable;
+pub(crate) use definition::{Carried, Defined};
+pub use limits::HeadLimits;
+pub(crate) use limits::require_limits;
+
+/// Persistent ordered map: cloning is O(1) and an insert through a shared clone copies only the path to the changed
+/// leaf. Internal to this module; no signature exposes it.
+pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
 use lineage_mask::LineageMask;
 use event_listener::Event;
 use parking_lot::RwLock;
@@ -158,7 +167,7 @@ pub struct IndexHead {
     pub(crate) revocations: PrincipalRevocationCheckpoint,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) live: LiveRows,
-    pub(crate) limits: crate::meta::HeadLimits,
+    pub(crate) limits: HeadLimits,
     /// The versions of the catalog, the erases and the tables, and the bounded history of their advances (spec/writer.allium).
     pub(crate) table_versions: TableVersionHistory,
     /// The newest version whose record can have changed an answer, RTDB's own expiry sweeps aside.
@@ -381,7 +390,7 @@ impl IndexHead {
             owner_counters: OwnerCounterSnapshot::default(),
             revocations: PrincipalRevocationCheckpoint::default(),
             live: LiveRows::default(),
-            limits: crate::meta::HeadLimits::default(),
+            limits: HeadLimits::default(),
             table_versions: TableVersionHistory::default(),
             decided_through: DecidedThrough::at(cut.basis.version()),
             index_rows: IndexRows::default(),
@@ -793,7 +802,7 @@ impl IndexHead {
     }
 
     fn require_limits(&self) -> Result<()> {
-        crate::meta::require_limits(&self.limits, &self.definitions, &self.retention)
+        require_limits(&self.limits, &self.definitions, &self.retention)
     }
 
     fn push_optional_snapshots_a(&self, sections: &mut Vec<Section>) -> Result<()> {
@@ -976,7 +985,7 @@ impl IndexHead {
             owner_counters,
             revocations: optional_snapshot(snapshots)?,
             live: snapshot(snapshots)?,
-            limits: crate::meta::HeadLimits::default(),
+            limits: HeadLimits::default(),
             table_versions,
             decided_through: optional_snapshot(snapshots)?,
             index_rows: optional_snapshot(snapshots)?,
@@ -1110,7 +1119,7 @@ impl Head<HostRegisters> {
     /// image installs, so it counts a later write of such a row twice.
     #[cfg(test)]
     pub(crate) fn restore(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
-        crate::HeadExtension::open(&crate::BaseHead, snapshots, inventory, Version(0))?.with_limits(crate::meta::HeadLimits::default())
+        crate::HeadExtension::open(&crate::BaseHead, snapshots, inventory, Version(0))?.with_limits(HeadLimits::default())
     }
 
     /// Repeats the lazy families the birth root carries in the new log's genesis.
@@ -1201,8 +1210,8 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
     }
 
     /// This head with the register caps `limits` (G20), which a host sets from its configuration.
-    pub fn with_limits(mut self, limits: crate::meta::HeadLimits) -> Result<Self> {
-        crate::meta::require_limits(&limits, &self.index.definitions, &self.index.retention)?;
+    pub fn with_limits(mut self, limits: HeadLimits) -> Result<Self> {
+        require_limits(&limits, &self.index.definitions, &self.index.retention)?;
         Arc::make_mut(&mut self.index).limits = limits;
         Ok(self)
     }
@@ -1770,7 +1779,7 @@ mod tests {
     #[test]
     fn a_pin_past_the_register_cap_refuses_capacity_and_keeps_the_head() {
         let inventory = crate::catalog::roots::base_inventory();
-        let limits = crate::meta::HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..crate::meta::HeadLimits::default() };
+        let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..HeadLimits::default() };
         let head = initial(()).with_limits(limits).unwrap();
         let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None })
             .unwrap();

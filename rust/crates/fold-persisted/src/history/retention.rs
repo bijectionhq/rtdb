@@ -9,7 +9,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_history::history_pin::{ClosedPins, HistoryPinState, MAX_HISTORY_WINDOW};
 use serde::{Deserialize, Serialize};
 
-use crate::{meta::Map, scoped_hold::{HoldFloor, ScopedHold}};
+use crate::{history::Map, scoped_hold::{HoldFloor, ScopedHold}};
 
 use super::DbHead;
 

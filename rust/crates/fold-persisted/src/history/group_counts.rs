@@ -29,7 +29,7 @@ use {
 };
 use serde::{Deserialize, Serialize};
 
-use crate::meta::BranchTable;
+use crate::branch_table::BranchTable;
 
 use super::{Definitions, group_steps};
 

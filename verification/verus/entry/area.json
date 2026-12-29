@@ -5,10 +5,10 @@
     "rust/crates/history/src/entry.rs",
     "rust/crates/tx-derive/src/log_entry.rs",
     "rust/crates/tx/src/log_entry.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/root.rs",
-    "rust/crates/fold-persisted/src/catalog/pages.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+    "rust/crates/fold-persisted/src/catalog_image/pages/root.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/read.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -80,12 +80,12 @@
     "proof::checkpoint::catalog": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::payload": "verification/verus/entry/checkpoint.rs",
     "proof::wire::descriptor": "rust/crates/history/src/entry/wire.rs",
-    "proof::head_pages::bounds": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
-    "proof::head_pages::count": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
-    "proof::head_pages::length": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
-    "proof::head_pages::page": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
-    "proof::head_pages::decode": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
-    "proof::head_pages::append": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+    "proof::head_pages::bounds": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+    "proof::head_pages::count": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+    "proof::head_pages::length": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+    "proof::head_pages::page": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+    "proof::head_pages::decode": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+    "proof::head_pages::append": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
     "proof::checkpoint::installed_bytes": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::renamed": "verification/verus/entry/checkpoint.rs",
     "proof::submessage::sized": "rust/crates/storage-encoding/src/submessage.rs"
@@ -648,14 +648,14 @@
       "defect": "Page an entry exactly at the inline bound.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "find": "if size <= INLINE",
           "replace": "if size < INLINE"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "function": "count",
           "category": "postcondition not satisfied"
         }
@@ -665,14 +665,14 @@
       "defect": "Lose the second byte of the little-endian extent.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "find": "((n >> 8) & 255) as u8",
           "replace": "((n >> 16) & 255) as u8"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "function": "length",
           "category": "assertion failed"
         }
@@ -682,14 +682,14 @@
       "defect": "Publish the leading payload again in place of each later child.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "find": "&bytes[start..start + len]",
           "replace": "&bytes[..len]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "function": "page",
           "category": "assertion failed"
         }
@@ -699,14 +699,14 @@
       "defect": "Accept a short child before the last slot.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "find": "    if slot + 1 != total && bytes.len() != WIDTH { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "function": "decode",
           "category": "postcondition not satisfied"
         }
@@ -716,14 +716,14 @@
       "defect": "Permit a child occupying exactly the inline bound.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "find": "if total == 1 && bytes.len() <= INLINE",
           "replace": "if total == 1 && bytes.len() < INLINE"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "function": "decode",
           "category": "postcondition not satisfied"
         }
@@ -733,14 +733,14 @@
       "defect": "Skip the declared length of a one-byte final child.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "find": "if !input.starts_with(&length(bytes.len()))",
           "replace": "if bytes.len() > 1 && !input.starts_with(&length(bytes.len()))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "function": "decode",
           "category": "assertion failed"
         }
@@ -750,14 +750,14 @@
       "defect": "Append a child at the wrong offset.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "find": "    if slot.checked_mul(WIDTH) != Some(prefix.len()) { return false; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "function": "append",
           "category": "postcondition not satisfied"
         }
@@ -767,14 +767,14 @@
       "defect": "Refuse an exact-fit child.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "find": "prefix.len() > limit - bytes.len()",
           "replace": "prefix.len() >= limit - bytes.len()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "function": "append",
           "category": "postcondition not satisfied"
         }
@@ -784,14 +784,14 @@
       "defect": "Include the length word in the reassembled entry.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "find": "prefix.extend_from_slice(bytes);",
           "replace": "prefix.extend_from_slice(input);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "function": "append",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@
   "summary": "Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and database administration calls.",
   "caller_sources": [
     "rust/crates/grpc/src/admission.rs",
-    "rust/crates/fold-persisted/src/head/row_lookup.rs",
+    "rust/crates/fold-persisted/src/head_reads/row_lookup.rs",
     "rust/crates/text/src/score/stability.rs",
     "rust/crates/domain/src/cell.rs",
     "rust/crates/adapter-services/src/admin/mod.rs"
@@ -27,15 +27,15 @@
     "proof::admission_step::nameless_places": "rust/crates/grpc/src/admission_step.rs",
     "proof::admission_step::header_bytes": "rust/crates/grpc/src/admission_step.rs",
     "proof::admission_step::one_actor": "rust/crates/grpc/src/admission_step.rs",
-    "proof::row_lookup_step::version_fate": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
-    "proof::row_lookup_step::taken_at": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
-    "proof::row_lookup_step::same_version": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
-    "proof::row_lookup_step::keeps_count": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
-    "proof::row_lookup_step::has_room": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
-    "proof::row_lookup_step::spent_after": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
-    "proof::row_lookup_step::sum": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
-    "proof::row_lookup_step::group_bytes": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
-    "proof::row_lookup_step::row_bytes": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+    "proof::row_lookup_step::version_fate": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
+    "proof::row_lookup_step::taken_at": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
+    "proof::row_lookup_step::same_version": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
+    "proof::row_lookup_step::keeps_count": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
+    "proof::row_lookup_step::has_room": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
+    "proof::row_lookup_step::spent_after": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
+    "proof::row_lookup_step::sum": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
+    "proof::row_lookup_step::group_bytes": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
+    "proof::row_lookup_step::row_bytes": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
     "proof::counts::CountBand::around": "rust/crates/text/src/score/counts.rs",
     "proof::counts::retained": "rust/crates/text/src/score/counts.rs",
     "proof::counts::divisors": "rust/crates/text/src/score/counts.rs",
@@ -458,14 +458,14 @@
       "defect": "Counts the versions of an earlier table of the name.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "find": "    } else if left_out || at < shown_from {\n",
           "replace": "    } else if left_out {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "function": "version_fate",
           "category": "postcondition not satisfied"
         }
@@ -475,14 +475,14 @@
       "defect": "Lets a redacted version stand once its mask is retired.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "find": "        None => if redacted { Some(i64::MIN) } else { None },\n",
           "replace": "        None => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "function": "taken_at",
           "category": "postcondition not satisfied"
         }
@@ -492,14 +492,14 @@
       "defect": "Takes another write of the same transaction for the version.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "find": "    held.0 == named.0 && held.1 == named.1 && held.2 == named.2\n",
           "replace": "    held.0 == named.0 && held.1 == named.1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "function": "same_version",
           "category": "postcondition not satisfied"
         }
@@ -509,14 +509,14 @@
       "defect": "Forgets the totals that fold expired rows.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "find": "    on_erase || on_expiry\n",
           "replace": "    on_erase\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "function": "keeps_count",
           "category": "postcondition not satisfied"
         }
@@ -526,14 +526,14 @@
       "defect": "Looks one more row up when the room is full.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "find": "    spent < room\n",
           "replace": "    spent <= room\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "function": "has_room",
           "category": "postcondition not satisfied"
         }
@@ -543,14 +543,14 @@
       "defect": "Forgets the bytes that were spent before.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "find": "{ u64::MAX } else { spent + bytes }",
           "replace": "{ u64::MAX } else { bytes }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "function": "spent_after",
           "category": "postcondition not satisfied"
         }
@@ -560,14 +560,14 @@
       "defect": "Drops the right part.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "find": "{ usize::MAX } else { left + right }",
           "replace": "{ usize::MAX } else { left }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "function": "sum",
           "category": "postcondition not satisfied"
         }
@@ -577,14 +577,14 @@
       "defect": "Leaves the fixed part of a group out.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "find": "    sum(sum(bytes, 48), sum(key, sums))\n",
           "replace": "    sum(bytes, sum(key, sums))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "function": "group_bytes",
           "category": "postcondition not satisfied"
         }
@@ -594,14 +594,14 @@
       "defect": "Leaves the groups of a row out.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "find": "sum(projections, groups))\n}",
           "replace": "projections)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "file": "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs",
           "function": "row_bytes",
           "category": "postcondition not satisfied"
         }

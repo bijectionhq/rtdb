@@ -20,7 +20,8 @@ use {rtdb_value::{
 }};
 
 use crate::{
-    meta::{BranchTable, Carried, CountRange, Defined, GroupedCount, HistoryAccess, IndexDefinition, Map},
+    branch_table::{BranchTable, CountRange, GroupedCount, HistoryAccess, IndexDefinition},
+    history::{Carried, Defined, Map},
     proto,
     schemas::{
         CATALOG_HEAD_SNAPSHOT_ID, CATALOG_HEAD_SNAPSHOT_NAME, DEFINITIONS_SNAPSHOT_ID,

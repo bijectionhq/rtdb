@@ -17,7 +17,7 @@ use {rtdb_value::error::Anomaly, rtdb_storage_encoding::id::TableRef};
 
 use rtdb_storage_encoding::coord::{TimedCut as Cut, Version};
 
-use crate::{history::DbHead, meta::Map};
+use crate::{history::{DbHead, Map}};
 
 /// The kept counts of some logical places, keyed as a head holds them: projection section, place and admission coordinate.
 pub type KeptCarries = std::collections::BTreeMap<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>;

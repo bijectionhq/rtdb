@@ -5,7 +5,7 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/grpc/src/admission_step.rs"]
 mod admission_step;
-#[path = "../../../rust/crates/fold-persisted/src/head/row_lookup_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs"]
 mod row_lookup_step;
 #[path = "../../../rust/crates/text/src/score/counts.rs"]
 mod counts;

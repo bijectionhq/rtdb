@@ -120,7 +120,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
       ],
       "require": {
         "catalog install resolves the exact published root through the shared cache": "cache\\.installed_image\\(&store,\\s*PageRef::from\\(root\\)\\)\\.await\\?",
@@ -130,7 +130,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/read.rs"
       ],
       "require": {
         "the top reader fetches by the published digest and checks the format and database id": "(?s)fn fetch\\(&self, page: PageRef\\).*?ObjectRead::Expecting\\(&page\\.digest\\).*?fn read_top\\(&self, root: PageRef\\).*?let bytes = self\\.fetch\\(root\\)\\.await\\?;\\s*let top = decode_top_at\\(&bytes, root\\)\\?;",
@@ -140,7 +140,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs"
       ],
       "require": {
         "the verified top matches its physical catalog space and top-page name": "fn decode_top_at\\(bytes: &\\[u8\\], root: PageRef\\).*?\\{\\s*let top = decode_top\\(bytes\\)\\?;\\s*if !readback::top_in_space\\(root\\.name\\.seq, &top\\.database_id, &root\\.name\\.space\\.bytes\\(\\)\\) \\{\\s*return Err\\(",
@@ -153,11 +153,11 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
       ],
       "require": {
-        "checkpoint opening refuses retired families before using the composed Home interpreter": "let Some\\(snapshots\\) = self\\.head_sections\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let admitted = IndexHead::checkpoint_admissions\\(&snapshots, inventory\\)\\?;\\s*if crate::catalog::placed\\(admitted\\.schemas\\(\\)\\) \\{ return Err\\(retired_layout\\(\\)\\); \\}\\s*let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;",
-        "catalog opening refuses retired schema admission before walking references": "let sections = head_sections\\(&head, &schema_page, &series_catalog\\)\\?;\\s*if let Some\\(sections\\) = &sections \\{[\\s\\S]*?if crate::catalog::placed\\(admission\\.schemas\\(\\)\\) \\{\\s*return Err\\(retired_layout\\(\\)\\);"
+        "checkpoint opening refuses retired families before using the composed Home interpreter": "let Some\\(snapshots\\) = self\\.head_sections\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let admitted = IndexHead::checkpoint_admissions\\(&snapshots, inventory\\)\\?;\\s*if crate::catalog_image::placed\\(admitted\\.schemas\\(\\)\\) \\{ return Err\\(retired_layout\\(\\)\\); \\}\\s*let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;",
+        "catalog opening refuses retired schema admission before walking references": "let sections = head_sections\\(&head, &schema_page, &series_catalog\\)\\?;\\s*if let Some\\(sections\\) = &sections \\{[\\s\\S]*?if crate::catalog_image::placed\\(admission\\.schemas\\(\\)\\) \\{\\s*return Err\\(retired_layout\\(\\)\\);"
       }
     },
     {
@@ -252,7 +252,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/extension.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/extension.rs"
       ],
       "require": {
         "unadmitted placed catalog references return the typed format refusal": "fn missing_admission\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(rtdb_value::errors::FORMAT_UNSUPPORTED,"

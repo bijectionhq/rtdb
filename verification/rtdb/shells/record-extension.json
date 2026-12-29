@@ -13,8 +13,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/placed.rs",
-        "rust/crates/fold-persisted/src/catalog/placed_step.rs"
+        "rust/crates/fold-persisted/src/catalog_image/placed.rs",
+        "rust/crates/fold-persisted/src/catalog_image/placed_step.rs"
       ],
       "forbid": {
         "the shared operation family cannot select the placed runtime": "ShardOperation|log_record::Record::NAME"

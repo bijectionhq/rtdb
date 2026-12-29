@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/index.rs"
+        "rust/crates/fold-persisted/src/persisted/section_read.rs"
       ],
       "require": {
         "a census admits only retained versions at its cut under lineage erasure (R77)": "entry\\.at <= cut && snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*&& !hidden\\(erased, table, &entry\\.version\\) && !occupancy::closed\\(entry, \\|unit\\| erased\\.closes_in_memory\\(unit\\)\\)\\?",
@@ -50,7 +50,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "the durable ordered count reads the requested prefix at its predecessor": "if let CountRange::OrderedPrefix \\{ identity, generation, prefix, at, sliced: valid_time \\} = range \\{\\s*use crate::index::\\{NoIndexes, Repair, repaired_sections_at\\};\\s*use rtdb_index::section::\\{ScanDirection, ValidSlice\\};\\s*let key = SectionKey \\{ table: table\\.clone\\(\\), identity: \\*identity, generation: \\*generation \\};\\s*let range = rtdb_storage_encoding::index_key::prefix_range\\(prefix\\.clone\\(\\)\\);\\s*let sections = repaired_sections_at\\(\\&self\\.snapshot, self\\.storage, \\&key, \\&range, self\\.cut\\.basis\\.position\\(\\),\\s*Repair \\{ memory: \\&self\\.memory, derivation: \\&NoIndexes \\}\\)\\.await\\?;\\s*let temporal = reader_step::count_slice\\(\\*valid_time, at\\.0\\)\\.map\\(\\|\\(from, to\\)\\| \\(ValidSlice \\{ from, to \\}, from\\)\\);\\s*let count = rtdb_index::derive::ordered_keys\\(\\&sections\\.read\\(\\), \\&range, ScanDirection::Forward, temporal\\)\\.count\\(\\) as u64;"
+        "the durable ordered count reads the requested prefix at its predecessor": "if let CountRange::OrderedPrefix \\{ identity, generation, prefix, at, sliced: valid_time \\} = range \\{\\s*use crate::persisted::section_read::\\{NoIndexes, Repair, repaired_sections_at\\};\\s*use rtdb_index::section::\\{ScanDirection, ValidSlice\\};\\s*let key = SectionKey \\{ table: table\\.clone\\(\\), identity: \\*identity, generation: \\*generation \\};\\s*let range = rtdb_storage_encoding::index_key::prefix_range\\(prefix\\.clone\\(\\)\\);\\s*let sections = repaired_sections_at\\(\\&self\\.snapshot, self\\.storage, \\&key, \\&range, self\\.cut\\.basis\\.position\\(\\),\\s*Repair \\{ memory: \\&self\\.memory, derivation: \\&NoIndexes \\}\\)\\.await\\?;\\s*let temporal = reader_step::count_slice\\(\\*valid_time, at\\.0\\)\\.map\\(\\|\\(from, to\\)\\| \\(ValidSlice \\{ from, to \\}, from\\)\\);\\s*let count = rtdb_index::derive::ordered_keys\\(\\&sections\\.read\\(\\), \\&range, ScanDirection::Forward, temporal\\)\\.count\\(\\) as u64;"
       }
     }
   ]

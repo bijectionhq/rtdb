@@ -1,7 +1,6 @@
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod change_step;
+use crate::change_step;
 pub use change_step::ChangeImages;
-pub(crate) use change_step::follows;
+pub use crate::retained_batches::cursor_expired;
 use change_step::DropNotice;
 
 use rtdb_domain::scope::{ScopeFilter, RowAccess};
@@ -30,7 +29,8 @@ use rtdb_query::changes::Coverage;
 use rtdb_changes::changes::{
     erase_notice, expired_by_version, within, EraseNotice, ErasedRow,
 };
-use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches, recorded_position};
+use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
+use crate::stored_event::recorded_position;
 use {
     rtdb_storage_encoding::{id::Iid, time::NewestEvent, coord::{Cut as Basis, Version}},
     rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
@@ -138,14 +138,6 @@ impl ChangeRow {
         let (before, after) = self.written;
         self.before.as_mut().map(|image| (image, before)).into_iter().chain(self.after.as_mut().map(|image| (image, after)))
     }
-}
-
-/// No page follows the cursor: it is below the retained floor, or an erase removed a row the reader may hold and left nothing
-/// to show it by. The SQL feeds answer both alike for every reader and do not say which, so the answer claims of no version that
-/// it is gone, and tells of no row, no erase and no range. The reader takes a new read and follows from its cut. The typed
-/// feeds turn it into a [`rtdb_changes::changes::FeedEnd`].
-pub fn cursor_expired() -> Anomaly {
-    Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The feed cannot go on from this changes cursor. Read again and follow from the basis of that read")
 }
 
 /// The answer to a cursor that a drop at version `at` left behind, both counted as the reader counts. The code is that of

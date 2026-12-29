@@ -16,12 +16,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::fold_meta_step::origin_on_history": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::run_start": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::recorded_time": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::exact_erase": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::probe_byte_keys": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::rules_out_group": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+    "proof::fold_meta_step::origin_on_history": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::run_start": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::recorded_time": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::exact_erase": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::probe_byte_keys": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::rules_out_group": "rust/crates/fold-persisted/src/fold_meta_step.rs",
     "proof::reader_step::count_slice": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::laws::no_neighbor_contributes_to_a_sliced_count": "verification/verus/w10_ffcv_steps/laws.rs",
     "proof::reader_step::add_counted": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
@@ -79,22 +79,22 @@
     "proof::cold_manifest_step::source_matches_entry": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
     "proof::cold_manifest_step::str_len_fits": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
     "proof::cold_manifest_step::time_bounds_valid": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-    "proof::fold_meta_step::rewrite_cap_first": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::carried_is_empty": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::census_floor_timestamp": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::closing_in_resolved_window": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::count_range_check_verdict": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::count_range_unbounded": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::defined_carry_index": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::defined_reached_by": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::defined_wire_kind": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::definition_in_window": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::definition_strictly_after": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::erase_after_birth": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::left_erase_effective": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::register_limit_exceeded": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::same_erase_history_check": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::fold_meta_step::sighting_decision": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+    "proof::fold_meta_step::rewrite_cap_first": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::carried_is_empty": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::census_floor_timestamp": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::closing_in_resolved_window": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::count_range_check_verdict": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::count_range_unbounded": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::defined_carry_index": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::defined_reached_by": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::defined_wire_kind": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::definition_in_window": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::definition_strictly_after": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::erase_after_birth": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::left_erase_effective": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::register_limit_exceeded": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::same_erase_history_check": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::sighting_decision": "rust/crates/fold-persisted/src/fold_meta_step.rs",
     "proof::order_step::arrow_cell_is_null": "rust/crates/storage-encoding/src/order/order_step.rs",
     "proof::order_step::cross_family_bytes": "rust/crates/storage-encoding/src/order/order_step.rs",
     "proof::order_step::day_uses_utc_fast_path": "rust/crates/storage-encoding/src/order/order_step.rs",
@@ -149,33 +149,33 @@
   "controls": {
     "fold-origin-on-history": {
       "defect": "Reject the successor root at its inclusive head.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    shared || (root && successor && position <= head)\n}", "replace": "    shared || (root && successor && position < head)\n}"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "origin_on_history", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "find": "    shared || (root && successor && position <= head)\n}", "replace": "    shared || (root && successor && position < head)\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "function": "origin_on_history", "category": "postcondition not satisfied"}]
     },
     "fold-run-start": {
       "defect": "Restart a carried run at the previous basis.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    match carried { Some(start) => start, None => previous }\n}", "replace": "    match carried { Some(_) => previous, None => previous }\n}"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "run_start", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "find": "    match carried { Some(start) => start, None => previous }\n}", "replace": "    match carried { Some(_) => previous, None => previous }\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "function": "run_start", "category": "postcondition not satisfied"}]
     },
     "fold-recorded-time": {
       "defect": "Discard zero instead of the unknown timestamp sentinel.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    if time == i64::MIN { None } else { Some(time) }\n}", "replace": "    if time == 0 { None } else { Some(time) }\n}"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "recorded_time", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "find": "    if time == i64::MIN { None } else { Some(time) }\n}", "replace": "    if time == 0 { None } else { Some(time) }\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "function": "recorded_time", "category": "postcondition not satisfied"}]
     },
     "fold-exact-erase": {
       "defect": "Erase a shared version absent from the named versions.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    shared && named()\n}", "replace": "    shared && !named()\n}"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "exact_erase", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "find": "    shared && named()\n}", "replace": "    shared && !named()\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "function": "exact_erase", "category": "postcondition not satisfied"}]
     },
     "fold-probe-byte-keys": {
       "defect": "Invert the byte-key result for a bounded simple index.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    !unbounded && !compound && probe()\n}", "replace": "    !unbounded && !compound && !probe()\n}"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "probe_byte_keys", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "find": "    !unbounded && !compound && probe()\n}", "replace": "    !unbounded && !compound && !probe()\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "function": "probe_byte_keys", "category": "postcondition not satisfied"}]
     },
     "fold-rules-out-group": {
       "defect": "Exclude a group when its value matches the predicate.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    !missing && !equal()\n}", "replace": "    !missing && equal()\n}"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "rules_out_group", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "find": "    !missing && !equal()\n}", "replace": "    !missing && equal()\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "function": "rules_out_group", "category": "postcondition not satisfied"}]
     },
     "artefact_pack_accepts_either_check": {
       "defect": "Admits an artefact pack that satisfies only one of membership and canonical spelling.",
@@ -266,14 +266,14 @@
       "defect": "A unit index jumps ahead of ordinary compaction without a restore, and a restore promotes unrelated tables.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "accelerators || restored && units",
           "replace": "accelerators || restored || units"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "rewrite_cap_first",
           "category": "postcondition not satisfied"
         }
@@ -1068,14 +1068,14 @@
       "defect": "Drops carried count epochs when index_since is empty.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    index_since_empty && count_epochs_empty\n}",
           "replace": "    index_since_empty || count_epochs_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "carried_is_empty",
           "category": "postcondition not satisfied"
         }
@@ -1085,14 +1085,14 @@
       "defect": "Carries index run across a table drop.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    !prev_dropped && !curr_dropped && same_index\n}",
           "replace": "    !prev_dropped && !curr_dropped || same_index\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "defined_carry_index",
           "category": "postcondition not satisfied"
         }
@@ -1102,14 +1102,14 @@
       "defect": "Returns minimum instead of maximum for census floor.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "            if lo > moment_time {\n                lo",
           "replace": "            if lo < moment_time {\n                lo"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "census_floor_timestamp",
           "category": "postcondition not satisfied"
         }
@@ -1119,14 +1119,14 @@
       "defect": "Includes erase at lower boundary n == at in resolved closing window.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "        Some(n) => at < n && n <= last,",
           "replace": "        Some(n) => at <= n && n <= last,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "closing_in_resolved_window",
           "category": "postcondition not satisfied"
         }
@@ -1136,14 +1136,14 @@
       "defect": "Includes definition at boundary pos == after in defined_after.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    same_db && pos > after\n}",
           "replace": "    same_db && pos >= after\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "definition_strictly_after",
           "category": "postcondition not satisfied"
         }
@@ -1153,14 +1153,14 @@
       "defect": "Includes definition at boundary pos == after.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    same_db && after < pos && pos <= through\n}",
           "replace": "    same_db && after <= pos && pos <= through\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "definition_in_window",
           "category": "postcondition not satisfied"
         }
@@ -1170,14 +1170,14 @@
       "defect": "Counts inherited erase at birth as database's own erase.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    at > born\n}",
           "replace": "    at >= born\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "erase_after_birth",
           "category": "postcondition not satisfied"
         }
@@ -1187,14 +1187,14 @@
       "defect": "Treats unreflected ledger erase as ineffective.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "        Some(at) => at >= from,\n        None => true,",
           "replace": "        Some(at) => at >= from,\n        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "left_erase_effective",
           "category": "postcondition not satisfied"
         }
@@ -1204,14 +1204,14 @@
       "defect": "Admits bounded range on a compound index.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    } else if is_compound {\n        CountRangeVerdict::CompoundRange",
           "replace": "    } else if is_compound {\n        CountRangeVerdict::Ok"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "count_range_check_verdict",
           "category": "postcondition not satisfied"
         }
@@ -1221,14 +1221,14 @@
       "defect": "Accepts definition from a foreign database.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    same_db && line_reached\n}",
           "replace": "    same_db || line_reached\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "defined_reached_by",
           "category": "postcondition not satisfied"
         }
@@ -1238,14 +1238,14 @@
       "defect": "Refuses register at exact configured limit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    count > limit\n}",
           "replace": "    count >= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "register_limit_exceeded",
           "category": "postcondition not satisfied"
         }
@@ -1255,14 +1255,14 @@
       "defect": "Treats different database histories as equal when masks match.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    same_db && same_ancestors && same_masks\n}",
           "replace": "    same_db && same_ancestors || same_masks\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "same_erase_history_check",
           "category": "postcondition not satisfied"
         }
@@ -1272,14 +1272,14 @@
       "defect": "Swaps Outside and Unread sighting verdicts.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    } else if outside {\n        SightingMode::Outside\n    } else {\n        SightingMode::Unread",
           "replace": "    } else if outside {\n        SightingMode::Unread\n    } else {\n        SightingMode::Outside"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "sighting_decision",
           "category": "postcondition not satisfied"
         }
@@ -1289,14 +1289,14 @@
       "defect": "Treats half-bounded range as unbounded.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    !has_lower && !has_upper\n}",
           "replace": "    !has_lower || !has_upper\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "count_range_unbounded",
           "category": "postcondition not satisfied"
         }
@@ -1306,14 +1306,14 @@
       "defect": "Drops carried state on Timed wire encoding.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "find": "    } else if !carried_empty {\n        DefinedWireKind::Carrying\n    } else {\n        DefinedWireKind::Timed",
           "replace": "    } else if !carried_empty {\n        DefinedWireKind::Timed\n    } else {\n        DefinedWireKind::Carrying"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "defined_wire_kind",
           "category": "postcondition not satisfied"
         }

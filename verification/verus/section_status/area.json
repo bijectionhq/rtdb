@@ -200,7 +200,7 @@
     }
   },
   "caller_sources": [
-    "rust/crates/fold-persisted/src/index.rs",
+    "rust/crates/fold-persisted/src/persisted/section_read.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",
     "rust/crates/catalog/src/cold_manifest.rs"
   ]

@@ -85,12 +85,12 @@
     "proof::row_commit::RowCommit::replaced_hidden": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
     "proof::row_commit::RowCommit::is_settled": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
     "proof::row_commit::RowCommit::origin": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
-    "proof::line_point::recorded_version": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
-    "proof::line_point::retained_upper": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+    "proof::line_point::recorded_version": "rust/crates/adapter-feeds/src/line_point.rs",
+    "proof::line_point::retained_upper": "rust/crates/adapter-feeds/src/line_point.rs",
     "proof::laws::retained_writes_use_the_exact_version": "verification/verus/feed_delivery/laws.rs",
-    "proof::line_point::LinePoint::in_window": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
-    "proof::line_point::LinePoint::is_through": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
-    "proof::line_point::LinePoint::is_before": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+    "proof::line_point::LinePoint::in_window": "rust/crates/adapter-feeds/src/line_point.rs",
+    "proof::line_point::LinePoint::is_through": "rust/crates/adapter-feeds/src/line_point.rs",
+    "proof::line_point::LinePoint::is_before": "rust/crates/adapter-feeds/src/line_point.rs",
     "proof::clear_history::is_clear": "rust/crates/adapter-feeds/src/feeds/clear_history.rs",
     "proof::laws::a_page_stays_before_both_stops": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::only_a_visible_successor_continues_the_page": "verification/verus/feed_delivery/laws.rs",
@@ -672,14 +672,14 @@
       "defect": "An empty scan asks for a batch at the cursor.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "find": "if end <= cursor { None } else { Some(end) }",
           "replace": "if end < cursor { None } else { Some(end) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "function": "retained_upper",
           "category": "postcondition not satisfied"
         }
@@ -689,14 +689,14 @@
       "defect": "A retained scan reaches the requested end beyond the captured head.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "find": "let end = if head < requested { head } else { requested };",
           "replace": "let end = requested;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "function": "retained_upper",
           "category": "postcondition not satisfied"
         }
@@ -706,14 +706,14 @@
       "defect": "A protected written basis is ignored, making ties depend on time.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "find": "(Some(position), _) => Some(position),",
           "replace": "(Some(_), _) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "function": "recorded_version",
           "category": "postcondition not satisfied"
         }
@@ -723,14 +723,14 @@
       "defect": "An unplaced write with a negative transaction number sorts as a late write.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "find": "if tx >= 0 => Some(tx as u64)",
           "replace": "if tx < 0 => Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "function": "recorded_version",
           "category": "postcondition not satisfied"
         }
@@ -808,14 +808,14 @@
       "defect": "A retained scan drops the commit exactly at its upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "find": "&& self.is_through(Self { version: Some(upper), time: through })",
           "replace": "&& self.is_before(Self { version: Some(upper), time: through })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "function": "in_window",
           "category": "postcondition not satisfied"
         }
@@ -1600,14 +1600,14 @@
       "defect": "An event that records no version and ties the time of the erase is left out, so a follower lacks the slice.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "find": "    pub(super) fn is_through(self, cut: Self) -> bool {\n        match (self.version, cut.version) { (Some(own), Some(end)) => own <= end, _ => self.time <= cut.time }",
           "replace": "    pub(super) fn is_through(self, cut: Self) -> bool {\n        match (self.version, cut.version) { (Some(own), Some(end)) => own <= end, _ => self.time < cut.time }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "function": "is_through",
           "category": "postcondition not satisfied"
         }
@@ -1617,14 +1617,14 @@
       "defect": "An image at the version of the erase counts as an earlier one, so a reader that could read none is told.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "find": "    pub(super) fn is_before(self, cut: Self) -> bool {\n        match (self.version, cut.version) { (Some(own), Some(end)) => own < end,",
           "replace": "    pub(super) fn is_before(self, cut: Self) -> bool {\n        match (self.version, cut.version) { (Some(own), Some(end)) => own <= end,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+          "file": "rust/crates/adapter-feeds/src/line_point.rs",
           "function": "is_before",
           "category": "postcondition not satisfied"
         }

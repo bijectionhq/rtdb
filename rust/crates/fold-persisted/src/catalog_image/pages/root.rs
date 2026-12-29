@@ -29,7 +29,7 @@ use rtdb_storage_encoding::schema::Schema;
 use rtdb_history::Entry;
 use rtdb_catalog::NoSuccessors;
 use crate::HeadExtension;
-use crate::catalog::decision::{PageAllocation, PageLimit};
+use crate::catalog_image::decision::{PageAllocation, PageLimit};
 use rtdb_history::admission::SchemaInventory;
 use rtdb_catalog::{TableCatalog, TableMeta};
 use super::extension::{missing_admission, required_extension, retired_layout};
@@ -290,7 +290,7 @@ impl RootImage {
         let Some(snapshots) = self.head_sections()? else { return Ok(None) };
         let frontier = self.fold.frontier(Lsn(self.at.0));
         let admitted = IndexHead::checkpoint_admissions(&snapshots, inventory)?;
-        if crate::catalog::placed(admitted.schemas()) { return Err(retired_layout()); }
+        if crate::catalog_image::placed(admitted.schemas()) { return Err(retired_layout()); }
         let mut head = extension.open(&snapshots, inventory, frontier)?;
         let through = head.head().basis.version();
         let mut series = self.series_catalog.index().clone();
@@ -355,7 +355,7 @@ impl PageStore {
         if let Some(sections) = &sections {
             let admission: rtdb_history::admission::SchemaAdmitted = sections.decode_section()?
                 .ok_or_else(|| corrupt("The catalog checkpoint lacks schema admission"))?;
-            if crate::catalog::placed(admission.schemas()) {
+            if crate::catalog_image::placed(admission.schemas()) {
                 return Err(retired_layout());
             }
             IndexHead::checkpoint_admissions(sections, &self.codec.inventory()?)?;
@@ -665,7 +665,7 @@ impl BoundedCatalog {
 
     /// Move only local children in the prepared interval [since_next_page, next_page).
     /// Rebuild parent references and their digests after moving the children.
-    pub(in crate::catalog) async fn with_shifted_fresh_pages(&self, since_next_page: u64, shift: u64) -> Result<Self> {
+    pub(crate) async fn with_shifted_fresh_pages(&self, since_next_page: u64, shift: u64) -> Result<Self> {
         use rtdb_catalog::page_names::readback;
         let end = self.root.next_page;
         if !root_step::shift_start_valid(since_next_page, end) {
@@ -731,7 +731,7 @@ impl BoundedCatalog {
         }
     }
 
-    pub(in crate::catalog) fn stored_series(mut self) -> Result<Self> {
+    pub(crate) fn stored_series(mut self) -> Result<Self> {
         self.root.series.stored(self.store.series_reader());
         self.root.series_catalog.stored();
         Ok(self)
@@ -739,7 +739,7 @@ impl BoundedCatalog {
 
     /// This image under a salt of its own, for a root that is about to be written. A root that kept the salt of an earlier
     /// one would let its page confirm a guess against the digest of the earlier page.
-    pub(in crate::catalog) fn with_drawn_salt(&self, entropy: &dyn bijection_effects::Entropy) -> Result<Self> {
+    pub(crate) fn with_drawn_salt(&self, entropy: &dyn bijection_effects::Entropy) -> Result<Self> {
         let mut next = self.clone();
         next.root.salt = TopSalt::draw(entropy)?;
         Ok(next)
@@ -830,7 +830,7 @@ impl BoundedCatalog {
     }
 
     /// Validate the cut and interval before sealing a sketch or creating a page.
-    pub(in crate::catalog) fn require_delta(&self, since: &BoundedCatalog, through: Lsn) -> Result<()> {
+    pub(crate) fn require_delta(&self, since: &BoundedCatalog, through: Lsn) -> Result<()> {
         if !root_step::delta_base_valid(
             since.root.database_id == self.root.database_id,
             since.root.next_page,
@@ -855,7 +855,7 @@ impl BoundedCatalog {
     /// the node's own limits, that it matches the publication, and that every bound's parent row lies at its place.
     ///
     /// A floor raised since the last image is on no page, so an image that leaves it out would open with a lower one.
-    pub(in crate::catalog) fn require_openable(&self) -> Result<()> {
+    pub(crate) fn require_openable(&self) -> Result<()> {
         if !self.root.fold.records_floor() {
             return Err(corrupt("A root records the history floor its files were pruned under"));
         }
@@ -883,7 +883,7 @@ impl BoundedCatalog {
 
     /// An installed image being rewritten can name stored pages newer than the
     /// chosen base. Only those pages and imports need bytes for this delta.
-    pub(in crate::catalog) async fn prepare_series_delta(&mut self, since: &BoundedCatalog) -> Result<()> {
+    pub(crate) async fn prepare_series_delta(&mut self, since: &BoundedCatalog) -> Result<()> {
         let range = self.series_range(since.next_page());
         let budget = Arc::clone(self.series_budget());
         let values = self.root.series.prepared(range.clone(), &budget).await?;

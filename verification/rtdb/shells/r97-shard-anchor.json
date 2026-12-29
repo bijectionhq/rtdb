@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/inventory.rs"
+        "rust/crates/fold-persisted/src/catalog_image/inventory.rs"
       ],
       "require": {
         "the current transaction batch descriptor is admitted on open": "inventory\\.add::<crate::sections::TxBatch>\\(\\)\\.expect\\(\"unique schema family\"\\);"

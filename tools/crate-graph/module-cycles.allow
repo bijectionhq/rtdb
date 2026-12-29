@@ -1,5 +1,4 @@
 rtdb-adapter-api: evidence, status, typed
-rtdb-adapter-feeds: feeds, ordered_reads, read_capture, read_files, read_progress, read_tokens, retained_batches, scope_filter
 rtdb-arrow-ipc: compression, convert, reader, writer
 rtdb-blob: error, key
 rtdb-bounds: bound, client_write
@@ -13,8 +12,6 @@ rtdb-eval: program, selection
 rtdb-ffi-core: arrow, calls, durable, handles, held, region, statement
 rtdb-ffi-core: slots, sql
 rtdb-flight-sql: auth, service, sessions, state
-rtdb-fold-persisted: catalog, head, index, persisted
-rtdb-fold-persisted: history, meta
 rtdb-format: alp, dod, series_pack, timeseries
 rtdb-format: batch, event
 rtdb-format: ipc, page_directory

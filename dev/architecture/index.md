@@ -30,7 +30,7 @@ A ranged decode binary-searches the restart keys in place, decodes forward and s
 It checks directory order and bounds and every visited entry; the unit store's sealed object digest covers bytes it does not visit.
 An unranged decode, used by fork clipping, merge, erasure audit and patch, validates every entry and the exact restart placement.
 
-A read of key ranges in a run of more than 4 MiB fetches only the pages that hold them (`fold-persisted/src/index/paged.rs`).
+A read of key ranges in a run of more than 4 MiB fetches only the pages that hold them (`fold-persisted/src/persisted/section_read/paged.rs`).
 A unit is sealed page by page and one name never holds two contents, so the read needs no digest of the whole run.
 It first learns the outline of the run (`section::part::SectionOutline`): the size of the directory, the first key and the last key.
 A range outside of them costs no fetch.

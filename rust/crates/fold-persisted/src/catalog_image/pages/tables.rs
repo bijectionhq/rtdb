@@ -16,7 +16,7 @@ use super::{
 };
 use rtdb_catalog::{TableCatalog, publish::LiveFile};
 use rtdb_keys::names::UnitSeal;
-use crate::catalog::decision::PageAllocation;
+use crate::catalog_image::decision::PageAllocation;
 
 /// The lifetimes of taken files that a table holds before a root forgets any. A small table is left alone, or each root of a
 /// quiet database would cost a record.

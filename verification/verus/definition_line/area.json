@@ -5,6 +5,7 @@
     "rust/crates/fold-persisted/src/typed_cell.rs",
     "rust/crates/fold-persisted/src/typed_columns.rs",
     "rust/crates/fold-persisted/src/history/definitions.rs",
+    "rust/crates/fold-persisted/src/history/definition.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
     "rust/crates/fold-persisted/src/snapshot/drops.rs",
     "rust/crates/fold-persisted/src/history/restore.rs",

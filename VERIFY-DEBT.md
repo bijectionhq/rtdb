@@ -14038,3 +14038,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Compile and test rtdb-crypto keyed messages and symmetric providers with defaults, test-support and dst-fast-crypto, and rtdb-reclaim-ledger register, recovery and receipt seals with and without test-support.
   - [ ] Replay affected Verus areas and in-place checks for all nine crates, including fair_shares, tenant_share, sim_values, keyed_message, lang_kernel, decimal_row, decimal_total, capability_admission, settled_names and segment_collection.
     Run the mutation controls, Lean links and proof census refresh after the moves.
+
+- [ ] Pure-DAG Phase 3B (unverified) — Compile `rtdb-adapter-feeds`, `rtdb-tx` and `rtdb-fold-persisted` with locked dependencies, default features, test targets, `test-support` and `verus`.
+  Include feed `writer` and persisted `key-home` and `parquet` configurations.
+  - [ ] Exercise capture, retained batches and cursor visibility, transaction frame decoding and fenced follower replay, persisted catalog roots, row evidence, section repair and definition history with targeted crate tests.
+  - [ ] Replay affected Verus areas, in-place proofs and mutation controls, check Lean links including fenced replay, run shell controls and regenerate the verification census after the moves.

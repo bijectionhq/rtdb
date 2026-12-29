@@ -23,7 +23,7 @@ pub mod basis { pub use crate::interval::RestoreLink; }
 #[path = "../../../rust/crates/history/src/basis/selection.rs"]
 mod selection;
 
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/floor_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs"]
 mod time_floor;
 #[path = "../../../rust/crates/writer-retention/src/retention/floor_step.rs"]
 mod version_floor;

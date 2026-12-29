@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs"]
 mod series_catalog_step;
 #[path = "../../../rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs"]
 mod values_step;

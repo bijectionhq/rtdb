@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the wire form of a loss, pages of forks, root sections, the end of a process, canonical sizes and cut times.",
   "caller_sources": [
     "rust/crates/adapter-services/src/cell/lifecycle/reads.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs",
     "rust/crates/host/src/driver.rs",
     "rust/crates/storage-encoding/src/canonical_size.rs",
     "rust/crates/session/src/serving/multi.rs"
@@ -16,14 +16,14 @@
   ],
   "required_functions": {
     "proof::laws::a_field_charges_one_tag_then_its_name_and_value": "verification/verus/w21_c04_steps/laws.rs",
-    "proof::section_step::section_name": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
-    "proof::section_step::section_page": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
-    "proof::section_step::lies_on": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
-    "proof::section_step::register_section": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
-    "proof::section_step::grown": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
-    "proof::section_step::page_bytes": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
-    "proof::section_step::takes_of": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
-    "proof::section_step::larger": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+    "proof::section_step::section_name": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
+    "proof::section_step::section_page": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
+    "proof::section_step::lies_on": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
+    "proof::section_step::register_section": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
+    "proof::section_step::grown": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
+    "proof::section_step::page_bytes": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
+    "proof::section_step::takes_of": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
+    "proof::section_step::larger": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
     "proof::ending_step::component_end": "rust/crates/host/src/driver/ending_step.rs",
     "proof::ending_step::failure_of": "rust/crates/host/src/driver/ending_step.rs",
     "proof::ending_step::first_failure": "rust/crates/host/src/driver/ending_step.rs",
@@ -69,14 +69,14 @@
       "defect": "Reports instant series as text counts.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "find": "RootSection::InstantSeries => \"instant_series\",",
           "replace": "RootSection::InstantSeries => \"text_counts\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "function": "section_name",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "Counts the statistics among the registers.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "find": "        RootSection::Statistics => RootPage::Statistics,\n        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr",
           "replace": "        RootSection::Statistics => RootPage::Registers,\n        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "function": "section_page",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "Finds no register on its page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "find": "(RootPage::Registers, RootPage::Registers) => true,",
           "replace": "(RootPage::Registers, RootPage::Schema) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "function": "lies_on",
           "category": "postcondition not satisfied"
         }
@@ -120,14 +120,14 @@
       "defect": "Counts a register of the head among those that nobody knows.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "find": "None if of_head => RootSection::Retention,",
           "replace": "None if of_head => RootSection::Other,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "function": "register_section",
           "category": "postcondition not satisfied"
         }
@@ -137,14 +137,14 @@
       "defect": "Drops the bytes that a section already holds.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "find": "{ held + bytes } else { usize::MAX }\n}\n\n/// The bytes of",
           "replace": "{ bytes } else { usize::MAX }\n}\n\n/// The bytes of"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "function": "grown",
           "category": "postcondition not satisfied"
         }
@@ -154,14 +154,14 @@
       "defect": "Counts every section on every page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "find": "if lies_on(section, page) { grown(held, bytes) } else { held }",
           "replace": "grown(held, bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "function": "page_bytes",
           "category": "postcondition not satisfied"
         }
@@ -171,14 +171,14 @@
       "defect": "Names a section that takes nothing.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "find": "if bytes > 0 && lies_on(section, page)",
           "replace": "if lies_on(section, page)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "function": "takes_of",
           "category": "postcondition not satisfied"
         }
@@ -188,14 +188,14 @@
       "defect": "Keeps the smaller section.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "find": "if first.1 > second.1 {",
           "replace": "if first.1 < second.1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs",
           "function": "larger",
           "category": "postcondition not satisfied"
         }

@@ -10,16 +10,17 @@
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/blob/src/key.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/read.rs",
-    "rust/crates/fold-persisted/src/catalog/pages.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/root.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/read.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/root.rs",
+    "rust/crates/fold-persisted/src/catalog_image.rs",
     "rust/crates/fold-persisted/src/catalog/roots.rs",
     "rust/crates/tx/src/replay.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/tables.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/census_pages.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs",
-    "rust/crates/fold-persisted/src/catalog/decision.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/tables.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs",
+    "rust/crates/fold-persisted/src/catalog_image/decision.rs",
     "rust/crates/fold-persisted/src/head.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/writer/src/pipeline/fork.rs",
@@ -49,11 +50,11 @@
     "proof::catalog_candidates::protect": "rust/crates/gc/src/catalog_candidates.rs",
     "proof::one_more": "verification/verus/page_reach/proof.rs",
     "proof::walk": "verification/verus/page_reach/proof.rs",
-    "proof::tasks::copy": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
-    "proof::tasks::leaves": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
-    "proof::tasks::TopDependencies::children": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
-    "proof::tasks::TopDependencies::schedule": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
-    "proof::tasks::descend": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+    "proof::tasks::copy": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
+    "proof::tasks::leaves": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
+    "proof::tasks::TopDependencies::children": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
+    "proof::tasks::TopDependencies::schedule": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
+    "proof::tasks::descend": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
     "proof::schedule::tagged": "verification/verus/page_reach/schedule.rs",
     "proof::schedule::reversed": "verification/verus/page_reach/schedule.rs",
     "proof::schedule::present": "verification/verus/page_reach/schedule.rs",
@@ -2254,14 +2255,14 @@
       "defect": "Drop the stats reference from publication edges.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "find": "        if let Some(page) = self.stats { out.push(page); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "function": "children",
           "category": "assertion failed"
         }
@@ -2271,14 +2272,14 @@
       "defect": "Omit the register children from a root walk.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "find": "        leaves(&mut out, &self.meta);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "function": "schedule",
           "category": "assertion failed"
         }
@@ -2288,14 +2289,14 @@
       "defect": "Pop tables in reverse registry order.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "find": "out.push((Task::Table, self.tables[i]));",
           "replace": "out.push((Task::Table, self.tables[self.tables.len() - 1 - i]));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "function": "schedule",
           "category": "assertion failed"
         }
@@ -2305,14 +2306,14 @@
       "defect": "Treat the census as a terminal leaf.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "find": "out.push((Task::Census(KEY_BYTES), page));",
           "replace": "out.push((Task::Page, page));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "function": "schedule",
           "category": "assertion failed"
         }
@@ -2322,14 +2323,14 @@
       "defect": "Select sketches only for an index walk.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "find": "if sketches { leaves(&mut out, &self.sketches); }",
           "replace": "if !sketches { leaves(&mut out, &self.sketches); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "function": "schedule",
           "category": "assertion failed"
         }
@@ -2339,14 +2340,14 @@
       "defect": "End the walk at a census branch.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "find": "Task::Census(left) if left > 0 => Task::Census(left - 1),",
           "replace": "Task::Census(left) if left > 0 => Task::Page,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "function": "descend",
           "category": "postcondition not satisfied"
         }
@@ -2704,14 +2705,14 @@
       "defect": "Follow a nonempty branch after exhausting the row key.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "find": "        _ => return false,\n    };",
           "replace": "        _ => return true,\n    };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "function": "descend",
           "category": "postcondition not satisfied"
         }
@@ -3146,14 +3147,14 @@
       "defect": "`copy` passes over a page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "find": "out.push(pages[i]);",
           "replace": ";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "function": "copy",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -3163,14 +3164,14 @@
       "defect": "`leaves` passes over a page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "find": "out.push((Task::Page, pages[i]));",
           "replace": ";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs",
           "function": "leaves",
           "category": "assertion failed"
         }

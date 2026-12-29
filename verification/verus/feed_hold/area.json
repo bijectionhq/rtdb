@@ -7,8 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::change_step::starts_after": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::starts_empty": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::starts_after": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::starts_empty": "rust/crates/adapter-feeds/src/change_step.rs",
     "proof::delivery::expired": "rust/crates/changes/src/changes/delivery.rs",
     "proof::delivery::expired_by_version": "rust/crates/changes/src/changes/delivery.rs",
     "proof::laws::a_hold_starting_at_the_floor_agrees_with_change_page": "verification/verus/feed_hold/laws.rs",
@@ -26,14 +26,14 @@
       "defect": "Clamps an explicit stale cursor to the retained floor and skips missing changes.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
           "find": "match cursor { Some(at) => at, None => floor }",
           "replace": "match cursor { Some(at) => if at < floor { floor } else { at }, None => floor }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
           "function": "starts_after",
           "category": "postcondition not satisfied"
         }
@@ -43,14 +43,14 @@
       "defect": "Treats a reader resuming at a positive floor as a fresh reader.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
           "find": "match cursor { Some(at) => at == 0, None => true }",
           "replace": "match cursor { Some(_) => true, None => true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
           "function": "starts_empty",
           "category": "postcondition not satisfied"
         }

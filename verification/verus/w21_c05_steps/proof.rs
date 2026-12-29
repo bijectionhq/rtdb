@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-feeds/src/feeds/feed/change_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/change_step.rs"]
 mod change_step;
 #[path = "../../../rust/crates/flight-sql/src/upload_step.rs"]
 mod upload_step;

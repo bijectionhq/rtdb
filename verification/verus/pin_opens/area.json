@@ -16,10 +16,10 @@
     "proof::cut_selection::select_cut": "rust/crates/domain/src/cut_selection.rs",
     "proof::selection::classify_version": "rust/crates/history/src/basis/selection.rs",
     "proof::selection::before_time_floor": "rust/crates/history/src/basis/selection.rs",
-    "proof::time_floor::trailing": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::time_floor::CatalogFloor::default": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::time_floor::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::time_floor::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::time_floor::trailing": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
+    "proof::time_floor::CatalogFloor::default": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
+    "proof::time_floor::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
+    "proof::time_floor::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
     "proof::version_floor::kept_floor": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::laws::the_lowest_is_at_most_a_hold": "verification/verus/pin_opens/laws.rs",
     "proof::laws::a_root_leaves_the_time_of_a_pin": "verification/verus/pin_opens/laws.rs",
@@ -31,14 +31,14 @@
       "defect": "A fresh catalog excludes reads before the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "Self { recorded: None, raised: None }",
           "replace": "Self { recorded: None, raised: Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "function": "default",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "A later window start overrides an older pin.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "Some(at) => if at < start { at } else { start },",
           "replace": "Some(at) => if at > start { at } else { start },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "function": "trailing",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "A catalog ignores its first floor increase after an image.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "if time > self.at() { self.raised = Some(time); }",
           "replace": "if self.raised.is_some() && time > self.at() { self.raised = Some(time); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "function": "raise",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "An empty catalog starts its time floor at the epoch and loses earlier timestamps.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => at,\n            None => match self.recorded { Some(at) => at, None => i64::MIN },",
           "replace": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => at,\n            None => match self.recorded { Some(at) => at, None => 0 },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "function": "at",
           "category": "postcondition not satisfied"
         }
@@ -303,12 +303,12 @@
       "defect": "A root lets the time floor rise to the start of the window, past the oldest pin.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "    ensures out <= start, pin is Some ==> out <= pin->Some_0, out == start || pin == Some(out),\n",
           "replace": "    ensures out == start,\n"
         },
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "        Some(at) => if at < start { at } else { start },\n        None => start,",
           "replace": "        Some(_) => start,\n        None => start,"
         }

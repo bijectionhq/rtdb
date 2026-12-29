@@ -1,7 +1,7 @@
 {
   "summary": "Retired admissions, text scorer bindings, local maintenance passes, credential refresh, untaken job counters and inclusive IID ranges.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/catalog/placed.rs",
+    "rust/crates/fold-persisted/src/catalog_image/placed.rs",
     "rust/crates/query/src/text_scores.rs",
     "rust/crates/cell/src/seat/maintenance.rs",
     "rust/crates/outbound/src/refresh.rs",
@@ -16,15 +16,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::placed_step::selects_placed": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
-    "proof::placed_step::same_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
-    "proof::placed_step::folded_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
-    "proof::placed_step::versioned_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
-    "proof::placed_step::folded": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
-    "proof::placed_step::versioned": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
-    "proof::placed_step::carry_format": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
-    "proof::placed_step::selects": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
-    "proof::placed_step::carry_family": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+    "proof::placed_step::selects_placed": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
+    "proof::placed_step::same_name": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
+    "proof::placed_step::folded_name": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
+    "proof::placed_step::versioned_name": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
+    "proof::placed_step::folded": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
+    "proof::placed_step::versioned": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
+    "proof::placed_step::carry_format": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
+    "proof::placed_step::selects": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
+    "proof::placed_step::carry_family": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
     "proof::text_scores_step::singleton": "rust/crates/query/src/text_scores_step.rs",
     "proof::text_scores_step::lookup": "rust/crates/query/src/text_scores_step.rs",
     "proof::text_scores_step::same_column": "rust/crates/query/src/text_scores_step.rs",
@@ -139,14 +139,14 @@
       "defect": "Ignores an authenticated purge frontier without a purge log.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "find": "same_name(family, \"rtdb.fold.PurgeFrontiers\")",
           "replace": "same_name(family, \"rtdb.fold.PurgeLogged\")"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "function": "selects_placed",
           "category": "postcondition not satisfied"
         }
@@ -156,14 +156,14 @@
       "defect": "Accepts a different family name.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "find": "family == expected",
           "replace": "family != expected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "function": "same_name",
           "category": "postcondition not satisfied"
         }
@@ -173,14 +173,14 @@
       "defect": "Misspells the retired CarriesFolded admission.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "find": "    \"rtdb.fold.CarriesFolded\"\n",
           "replace": "    \"rtdb.fold.CarriesFoldedX\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "function": "folded_name",
           "category": "postcondition not satisfied"
         }
@@ -190,14 +190,14 @@
       "defect": "Misspells the retired VersionedCarries admission.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "find": "    \"rtdb.fold.VersionedCarries\"\n",
           "replace": "    \"rtdb.fold.VersionedCarriesX\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "function": "versioned_name",
           "category": "postcondition not satisfied"
         }
@@ -207,14 +207,14 @@
       "defect": "Inverts the CarriesFolded test.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "find": "same_name(family, folded_name())",
           "replace": "!same_name(family, folded_name())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "function": "folded",
           "category": "postcondition not satisfied"
         }
@@ -224,14 +224,14 @@
       "defect": "Inverts the VersionedCarries test.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "find": "same_name(family, versioned_name())",
           "replace": "!same_name(family, versioned_name())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "function": "versioned",
           "category": "postcondition not satisfied"
         }
@@ -241,14 +241,14 @@
       "defect": "Misidentifies folded carries as versioned.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "find": "if folded(family) { Carry::Folded }",
           "replace": "if folded(family) { Carry::Versioned }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "function": "carry_format",
           "category": "postcondition not satisfied"
         }
@@ -258,14 +258,14 @@
       "defect": "Selects the placed runtime for unknown admissions.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "find": "Carry::Other => false,",
           "replace": "Carry::Other => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "function": "selects",
           "category": "postcondition not satisfied"
         }
@@ -275,14 +275,14 @@
       "defect": "Forgets the versioned format.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "find": "selects(carry_format(family))",
           "replace": "folded(family)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/placed_step.rs",
           "function": "carry_family",
           "category": "postcondition not satisfied"
         }

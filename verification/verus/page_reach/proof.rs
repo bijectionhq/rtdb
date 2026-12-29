@@ -4,7 +4,7 @@ extern crate self as rtdb_scalar;
 
 #[path = "../../../rust/crates/gc/src/catalog_candidates.rs"]
 mod catalog_candidates;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/walk.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/walk.rs"]
 mod tasks;
 #[path = "../../../rust/crates/catalog/src/page_names/readback.rs"]
 pub(crate) mod readback;

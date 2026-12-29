@@ -10,7 +10,7 @@ What maintenance may change of a history that is still read: nothing.
 A merge, a roll-up, a tier move or a rebuild works from a root it read some time ago and takes its place in one append.
 While it was built a reader may have pinned an old cut, a hold may have been placed, the history may have been restored.
 So the append is judged again by the bounds that hold there (`admits`, linked to
-`fold-persisted/src/catalog/pages/publication_step.rs` `bounds_hold` by the area `compaction_step`).
+`fold-persisted/src/catalog_image/pages/publication_step.rs` `bounds_hold` by the area `compaction_step`).
 
 * A step that drops old versions keeps every answer from its horizon on. That is the law of one merge
   (`Removal.only_what_was_meant_to_go`, and Verus `a_merge_loses_only_what_an_erase_hides`), and it is the premise

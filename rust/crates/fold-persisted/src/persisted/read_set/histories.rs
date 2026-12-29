@@ -25,7 +25,7 @@ pub async fn label_index_versions(
         if cancellation.is_cancelled() {
             return Err(Anomaly::from_code(rtdb_catalog::errors::CANCELLED, "Text statistics read cancelled"));
         }
-        let version = crate::index::derive::version_of(&event);
+        let version = crate::persisted::section_read::derive::version_of(&event);
         if let StoredOperation::Put(cells) = &event.operation
             && versions.remove(&version)
         {
@@ -38,7 +38,7 @@ pub async fn label_index_versions(
         }
         Ok(())
     }).await?;
-    if !step::complete(versions.len()) { return Err(crate::index::section_missing(table)); }
+    if !step::complete(versions.len()) { return Err(crate::persisted::section_read::section_missing(table)); }
     Ok(admitted)
 }
 

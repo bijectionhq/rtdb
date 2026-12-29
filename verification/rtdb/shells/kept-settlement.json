@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/head/row_lookup.rs"
+        "rust/crates/fold-persisted/src/head_reads/row_lookup.rs"
       ],
       "require": {
         "the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)": "let\\s*open\\s*=\\s*self\\.without_masks\\(\\);\\s*let keys: BTreeSet<ReadKey> = \\[\\s*ReadKey::Point \\{ table: registry\\.clone\\(\\), iid: definition_iid \\},",
@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/head/row_lookup.rs"
+        "rust/crates/fold-persisted/src/head_reads/row_lookup.rs"
       ],
       "require": {
         "the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)": "(?s)maintained_keys\\(&defined, 0, self\\.cut\\(\\)\\.system_time\\.0\\).*?counts_ended\\(projection, deadline, erased_at\\.0\\)\\s*&& AdmittedKeptTotal::admit\\(projection, ErasedColumns::Except\\(&defined\\.uncovered_fields\\)\\)\\.is_ok\\(\\).*?if let Some\\(group\\) = groups\\.group\\(&defined, projection, added, key, valid, stored, cells\\)\\? \\{\\s*grouped\\.push\\(MaskedGroup \\{ projection: section\\.identity, expiry_folded: folds_expired\\(projection\\), group \\}\\);"

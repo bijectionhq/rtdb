@@ -317,7 +317,7 @@ impl SeenRangeErase {
     /// One version under the newest erase of its key and under its own mask, `slot`.
     fn judged<'e>(&self, event: &'e StoredEvent, slot: Option<Slot>) -> ErasedEdit<&'e StoredEvent> {
         ErasedEdit {
-            valid: super::feeds::valid_slice(event.valid_time),
+            valid: crate::stored_event::valid_slice(event.valid_time),
             gone: slot == Some(Slot::Erased) || self.covers(event),
             masked: slot.is_some(),
             put: matches!(event.operation, StoredOperation::Put(_)),
@@ -351,6 +351,18 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
             error
         }
     })
+}
+
+impl CapturedHead {
+    /// The put of one row's newest-first history visible at `at` under this head's masks.
+    /// A masked version still covers every earlier version over its own valid-time slice.
+    pub fn visible_event<'e>(
+        &self, table: &TableRef, events: &'e [rtdb_format::event::StoredEvent], at: rtdb_value::timestamp::Timestamp,
+    ) -> Option<&'e rtdb_format::event::StoredEvent> {
+        visible(events, at, |event| {
+            rtdb_fold_persisted::erasure::stored_event_slot(self.fold().snapshot().lineage_erasures(), table, event)
+        })
+    }
 }
 
 /// The put visible at `at` in a newest-first history: the newest version that still holds that instant after every erase

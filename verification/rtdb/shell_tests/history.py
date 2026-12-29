@@ -4215,7 +4215,7 @@ class HistoryShellTests(ShellCase):
              "message BranchTableEntry { bytes placed_stage = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/catalog/proto/publication.proto", "    message Derivation {",
              "    message Derivation { bytes placed_owner = 98;", "PO-1 descriptor source changed"),
-            ("rust/crates/fold-persisted/src/catalog/inventory.rs", "inventory.add_lazy::<crate::history::SetGlobals>()",
+            ("rust/crates/fold-persisted/src/catalog_image/inventory.rs", "inventory.add_lazy::<crate::history::SetGlobals>()",
              "inventory.add::<crate::history::SetGlobals>()", "PO-1 open admission set changed"),
         ):
             with self.subTest(path=path, original=original), tempfile.TemporaryDirectory() as directory:

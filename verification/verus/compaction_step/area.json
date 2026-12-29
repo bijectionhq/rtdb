@@ -1,7 +1,7 @@
 {
   "summary": "The compaction predicates elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A rebuild of a whole state counts each row of every file and of the live index it reads, and its new file is accepted only when each source was read whole, each row left out has a reason that such a rebuild may have, and the file holds as many rows as were kept. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore. The history floor rises or stays with every record and every image, so no rewrite of the files a catalog holds dropped a version from its floor on. Only a merge that takes every live file of its table has a horizon, so no unread file holds half of a pair that it leaves out. The cells of a version tell at each instant of it when a newer version ended it, and a visit is silent exactly behind an erase, so a merge of the versions of one entity keeps what a read can show without a premise on its cells. The outputs hold exactly the rows kept, each in the one output it was dealt to.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/catalog/pages/publication_view.rs"
+    "rust/crates/fold-persisted/src/catalog_image/pages/publication_view.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -121,9 +121,9 @@
     "proof::laws::a_merge_loses_only_what_an_erase_hides": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_same_time_row_goes_only_where_a_newer_one_decides": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_masked_version_never_comes_back": "verification/verus/compaction_step/laws.rs",
-    "proof::publication_step::bounds": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
-    "proof::publication_step::permits_reclaim": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
-    "proof::publication_step::permits_drop": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+    "proof::publication_step::bounds": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
+    "proof::publication_step::permits_reclaim": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
+    "proof::publication_step::permits_drop": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
     "proof::laws::publication_omissions": "verification/verus/compaction_step/laws.rs",
     "proof::laws::an_admitted_publication_drops_nothing_readable": "verification/verus/compaction_step/laws.rs",
     "proof::rebuild_account::count_up": "rust/crates/catalog/src/rebuild_account.rs",
@@ -137,12 +137,12 @@
     "proof::laws::a_rebuilt_table_holds_what_its_sources_held": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_rebuild_forgets_no_source": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_version_from_the_floor_on_stays": "verification/verus/compaction_step/laws.rs",
-    "proof::floor_step::CatalogFloor::default": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::floor_step::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::floor_step::CatalogFloor::is_recorded": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::floor_step::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::floor_step::CatalogFloor::record": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::floor_step::trailing": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::floor_step::CatalogFloor::default": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
+    "proof::floor_step::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
+    "proof::floor_step::CatalogFloor::is_recorded": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
+    "proof::floor_step::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
+    "proof::floor_step::CatalogFloor::record": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
+    "proof::floor_step::trailing": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
     "proof::laws::no_rewrite_dropped_from_the_floor_on": "verification/verus/compaction_step/laws.rs",
     "proof::laws::the_floor_never_falls": "verification/verus/compaction_step/laws.rs",
     "proof::range_walk::each_range": "rust/crates/fold-core/src/temporal/range_walk.rs",
@@ -153,14 +153,14 @@
       "defect": "The first image records an explicit minimum before any floor was raised.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "Self { recorded: None, raised: None }",
           "replace": "Self { recorded: Some(i64::MIN), raised: None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "function": "default",
           "category": "postcondition not satisfied"
         }
@@ -215,18 +215,18 @@
     },
     "reclaim_beyond_the_head": {
       "defect": "The record reclaims receipts past the witnessed floor.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","find":"Some(seen) => seen >= floor","replace":"Some(seen) => seen <= floor"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","function":"permits_reclaim","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs","find":"Some(seen) => seen >= floor","replace":"Some(seen) => seen <= floor"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs","function":"permits_reclaim","category":"postcondition not satisfied"}]
     },
     "a_missing_claim_demands_a_drop": {
       "defect": "A publication leaving all generations in place needs evidence of a drop.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","find":"let Some(below) = claim else { return true };","replace":"let Some(below) = claim else { return false };"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","function":"permits_drop","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs","find":"let Some(below) = claim else { return true };","replace":"let Some(below) = claim else { return false };"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs","function":"permits_drop","category":"postcondition not satisfied"}]
     },
     "drop_without_evidence": {
       "defect": "Failure to open the table suffices to discard all of its generations.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","find":"Some(limit) => limit >= below, None => false","replace":"Some(limit) => limit >= below, None => true"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","function":"permits_drop","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs","find":"Some(limit) => limit >= below, None => false","replace":"Some(limit) => limit >= below, None => true"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs","function":"permits_drop","category":"postcondition not satisfied"}]
     },
     "a_part_stays_before_the_first": {
       "defect": "a part counts as staying before the first one is seen",
@@ -1116,14 +1116,14 @@
       "defect": "A merge drops versions that a hold, a pin or a running read still keeps.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
           "find": "        if first > kept { return Bounds::AboveHolds; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
           "function": "bounds",
           "category": "postcondition not satisfied"
         }
@@ -1133,14 +1133,14 @@
       "defect": "A merge planned before a restore publishes the undone rows as rows of a new file.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
           "find": "rewrites && base < at",
           "replace": "rewrites && false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
           "function": "bounds",
           "category": "postcondition not satisfied"
         }
@@ -1286,14 +1286,14 @@
       "defect": "A root under a wider window takes the floor back below versions that a merge dropped.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "if time > self.at() { self.raised = Some(time); }",
           "replace": "self.raised = Some(time);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "function": "raise",
           "category": "postcondition not satisfied"
         }
@@ -1303,14 +1303,14 @@
       "defect": "An image records the floor of the image before it, so its catalog opens with a lower one.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "if self.raised.is_some() { self.recorded = self.raised; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "function": "record",
           "category": "postcondition not satisfied"
         }
@@ -1320,14 +1320,14 @@
       "defect": "The floor rises past the time of a pin.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "if at < start { at } else { start }",
           "replace": "start"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "function": "trailing",
           "category": "postcondition not satisfied"
         }
@@ -1405,14 +1405,14 @@
       "defect": "`at` answers `match self.recorded { Some(at) => at, None => i64::MIN }` where it must answer `at` for `Some(at)`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => at,",
           "replace": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => match self.recorded { Some(at) => at, None => i64::MIN },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "function": "at",
           "category": "postcondition not satisfied"
         }
@@ -1422,14 +1422,14 @@
       "defect": "`is_recorded` calls `is_some` in place of `is_none` in `self.raised.is_none()`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "find": "pub(super) fn is_recorded(&self) -> bool { self.raised.is_none() }",
           "replace": "pub(super) fn is_recorded(&self) -> bool { self.raised.is_some() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs",
           "function": "is_recorded",
           "category": "postcondition not satisfied"
         }

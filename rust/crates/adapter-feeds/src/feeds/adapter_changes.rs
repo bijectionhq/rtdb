@@ -20,7 +20,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{FeedWindow, PageRows, feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddress, RowAddresses, RowSlot}};
-use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{EventPosition, Marker}, line_point::LinePoint, noted_erases::{NotedErase, all_named, note}, opening::{Cursor, Opening, floor_of, last_passed, shows}, page_span, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
+use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{EventPosition, Marker}, noted_erases::{NotedErase, all_named, note}, opening::{Cursor, Opening, floor_of, last_passed, shows}, page_span, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
 use rtdb_domain::cell::KeyHashRange;
 use rtdb_storage_encoding::coord::Version;
 use rtdb_changes::{
@@ -33,8 +33,10 @@ use rtdb_query::{
     interest::{IndexedChangeWindow, RegistryHistory, RegistrySnapshot, indexed_change_window},
     changes::feed::{self, FeedSpan, TypedChangeStream},
 };
+use crate::line_point::LinePoint;
 use crate::read_capture::CapturedHead;
-use crate::retained_batches::{FeedHistory, recorded_position};
+use crate::stored_event::{readable_at, recorded_position, valid_slice};
+use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use rtdb_fold_persisted::persisted::{FeedRanges, timeseries_store::{Displaced, DisplacedSamples, Revisions}};
@@ -2411,10 +2413,6 @@ pub async fn read_adapter_progress(
     }
 }
 
-pub(crate) fn valid_slice(interval: Interval) -> ValidTime {
-    ValidTime::stored(interval.lower().0, interval.upper().0)
-}
-
 /// Whether the erase recorded at `at` ends the request's feed: its reader may hold the erased row and `visible` says that
 /// the feed cannot show it the erase.
 #[allow(clippy::too_many_arguments)]
@@ -2438,14 +2436,6 @@ pub(super) fn generation_at(head: &CapturedHead, table: &TableRef, at: u64) -> u
 /// dropped table still stand in the history, and a table defined again never held them.
 pub(super) fn of_generation(event: &StoredEvent, generation: u64) -> bool {
     !rtdb_fold_persisted::census::predates_generation(generation, recorded_position(event))
-}
-
-pub(crate) fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ScopeFilter) -> bool {
-    readable_at(head, table, event, event.system_from, recorded_position(event), scope)
-}
-
-fn readable_at(head: &CapturedHead, table: &TableRef, event: &StoredEvent, time: Timestamp, position: Option<u64>, scope: &ScopeFilter) -> bool {
-    matches!(event.operation, StoredOperation::Put(_)) && scope.access().is_allowed()
 }
 
 fn written(cells: &rtdb_storage_encoding::ordered::StructFields<Value>) -> Option<u64> {

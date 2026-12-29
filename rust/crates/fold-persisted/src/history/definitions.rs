@@ -16,7 +16,8 @@ use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_storage_encoding::keyed::change_one;
 use definition_step::Since;
 use line::Asked;
-use crate::meta::{BranchTable, Carried, CountRange, Defined, GroupedCount, IndexDefinition, Map};
+use crate::branch_table::{BranchTable, CountRange, GroupedCount, IndexDefinition};
+use super::{Carried, Defined, Map};
 
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

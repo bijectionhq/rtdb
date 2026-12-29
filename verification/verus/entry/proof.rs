@@ -22,7 +22,7 @@ mod wire;
 mod placement;
 #[path = "../../../rust/crates/history/src/entry/validation.rs"]
 mod validation;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/head.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/head.rs"]
 mod head_pages;
 mod checkpoint;
 

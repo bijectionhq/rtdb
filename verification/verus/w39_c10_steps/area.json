@@ -8,7 +8,7 @@
     "rust/crates/domain/src/placement.rs",
     "rust/crates/embedded/src/maintenance.rs",
     "rust/crates/adapter-api/src/typed/read_admission/materialized.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+    "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
   ],
   "flags": [
     "--edition",
@@ -40,8 +40,8 @@
     "proof::maintenance_step::next_pause": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
     "proof::maintenance_step::is_unchanged": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
     "proof::maintenance_step::blocked_after": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
-    "proof::root_w39_step::slices_hold": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
-    "proof::root_w39_step::slice_of": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+    "proof::root_w39_step::slices_hold": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w39_step.rs",
+    "proof::root_w39_step::slice_of": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w39_step.rs",
     "proof::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
@@ -482,14 +482,14 @@
       "defect": "Takes slices that leave the end of the image out.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w39_step.rs",
           "find": "before < bytes && bytes - before <= width,",
           "replace": "before < bytes,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w39_step.rs",
           "function": "slices_hold",
           "category": "postcondition not satisfied"
         }
@@ -499,14 +499,14 @@
       "defect": "Runs every slice on to the end of the image.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w39_step.rs",
           "find": "Some(start) if start < bytes => (start, if width <= bytes - start { start + width } else { bytes }),",
           "replace": "Some(start) if start < bytes => (start, bytes),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w39_step.rs",
           "function": "slice_of",
           "category": "postcondition not satisfied"
         }

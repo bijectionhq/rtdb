@@ -21,7 +21,7 @@ use {
 
 use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut};
 
-use crate::{history::DbHead, meta::{Defined, Map}};
+use crate::{history::{DbHead, Defined, Map}};
 use rtdb_catalog::ForkCap;
 
 use super::lineage::EvictedRestore;

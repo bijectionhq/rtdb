@@ -10,7 +10,7 @@ mod budget_step;
 mod change_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs"]
 mod turn_step;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs"]
 mod read_step;
 
 mod laws;

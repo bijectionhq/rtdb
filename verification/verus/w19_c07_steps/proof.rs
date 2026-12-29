@@ -23,7 +23,7 @@ mod delivery;
 mod batch_order;
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/page_end.rs"]
 mod page_end;
-#[path = "../../../rust/crates/adapter-feeds/src/feeds/feed/change_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/change_step.rs"]
 mod change_step;
 
 mod laws;

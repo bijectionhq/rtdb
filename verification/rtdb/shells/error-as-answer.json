@@ -60,7 +60,7 @@
         "rust/crates/erasure/src/passes/collector.rs",
         "rust/crates/erasure/src/passes/erasure.rs",
         "rust/crates/erasure/src/storage.rs",
-        "rust/crates/fold-persisted/src/index.rs",
+        "rust/crates/fold-persisted/src/persisted/section_read.rs",
         "rust/crates/grpc/src/admission.rs",
         "rust/crates/identity/src/network_caps/members.rs",
         "rust/crates/keys/src/keyrings/leases.rs",

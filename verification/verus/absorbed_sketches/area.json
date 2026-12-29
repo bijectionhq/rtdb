@@ -10,11 +10,11 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/fold-persisted/src/catalog/pages.rs"
+    "rust/crates/fold-persisted/src/catalog_image/pages.rs"
   ],
   "required_functions": {
-    "proof::absorb_read::begin": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
-    "proof::absorb_read::AbsorbRead::step": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+    "proof::absorb_read::begin": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
+    "proof::absorb_read::AbsorbRead::step": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
     "proof::laws::every_read_of_a_rewrite_ends_alike": "verification/verus/absorbed_sketches/laws.rs"
   },
   "controls": {
@@ -22,14 +22,14 @@
       "defect": "The read of a rewrite starts as if it had no output.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
           "find": "Next::Ask(Ask::OnRecord, AbsorbRead::OnRecord { outputs, empty })",
           "replace": "Next::Ask(Ask::OnRecord, AbsorbRead::OnRecord { outputs: outputs / 2, empty })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +39,14 @@
       "defect": "The read ends one output early, so the estimate misses the values of the last one.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
           "find": "outputs - output == 1 {",
           "replace": "outputs - output <= 2 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +56,14 @@
       "defect": "Outputs that the table records already are read, though they may be collected.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
           "find": "if recorded { return Next::Done(Ok(End::OnRecord)); }",
           "replace": "if recorded && outputs == 0 { return Next::Done(Ok(End::OnRecord)); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "The read begins at the second output.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
           "find": "Ask::Join { output: 0, so_far: empty }, AbsorbRead::Join { outputs, output: 0 }",
           "replace": "Ask::Join { output: 1, so_far: empty }, AbsorbRead::Join { outputs, output: 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "The read asks again for the output that it has just joined.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
           "find": "Ask::Join { output: output + 1, so_far: joined }",
           "replace": "Ask::Join { output, so_far: joined }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }

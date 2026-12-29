@@ -5,7 +5,7 @@ set_option autoImplicit false
 /-!
 # Canonical catalog page decoding
 
-Every catalog page decoder in `fold-persisted/src/catalog/pages/codec.rs` (`decode`, `decode_top`,
+Every catalog page decoder in `fold-persisted/src/catalog_image/pages/codec.rs` (`decode`, `decode_top`,
 `decode_table`, `decode_schema`) decodes the stored bytes with bincode and then accepts the page
 only when the verified decision `canonical::is_encoding(stored, encode(page))` holds
 (Verus area `codec`, function `is_encoding`: `out == (stored@ == encoded@)`).

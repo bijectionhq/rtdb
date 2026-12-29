@@ -15,7 +15,7 @@ use rtdb_domain::{
 };
 
 use crate::{
-    meta::Map, proto,
+    history::Map, proto,
     schemas::{ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_NAME},
     sections::{KeyedRowAddress, RowAddresses},
 };

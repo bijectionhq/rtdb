@@ -4,7 +4,7 @@
 mod collection_kind_step;
 #[path = "../../../rust/crates/cell-registers/src/records/quarantine_step.rs"]
 mod quarantine_step;
-#[path = "../../../rust/crates/fold-persisted/src/index/derive_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs"]
 mod derive_step;
 #[path = "../../../rust/crates/index/src/kept_total_step.rs"]
 mod kept_total_step;

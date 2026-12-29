@@ -6,26 +6,40 @@ pub(crate) use batch_step::batch_clock;
 
 use rtdb_fold_persisted::history::restore::{FeedBound, feed_restored};
 use rtdb_query::changes::Interval;
-use super::feeds::line_point::{LinePoint, recorded_version, retained_upper};
-use super::read_capture::CapturedHead;
+use crate::line_point::{LinePoint, retained_upper};
+use crate::stored_event::recorded_position;
+use crate::read_capture::{CapturedHead, UnopenedHead};
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_storage_encoding::coord::TimedCut as Cut;
-use rtdb_format::event::written_basis;
 use rtdb_fold_persisted::persisted::ReadKey;
 use super::{read_capture, read_files::{DatabaseFiles, ReadBudget}};
 use rtdb_fold_core::temporal::time_map;
 use {
     rtdb_storage_encoding::{id::Iid, coord::Version, coord::Cut as Basis},
     rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value},
-    rtdb_value::{error::Result, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
 };
 use tokio_util::sync::CancellationToken;
 
+
+impl UnopenedHead {
+    pub async fn feed_time(&self, storage: &DatabaseFiles, position: u64) -> Result<Timestamp> {
+        batch_clock(storage.recorded_time(self.registers(), position).await, Timestamp::MIN)
+    }
+}
+
+/// No page follows the cursor: it is below the retained floor, or an erase removed a row the reader may hold and left nothing
+/// to show it by. The SQL feeds answer both alike for every reader and do not say which, so the answer claims of no version that
+/// it is gone, and tells of no row, no erase and no range. The reader takes a new read and follows from its cut. The typed
+/// feeds turn it into a [`rtdb_changes::changes::FeedEnd`].
+pub fn cursor_expired() -> Anomaly {
+    Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The feed cannot go on from this changes cursor. Read again and follow from the basis of that read")
+}
 
 /// The bytes the rows, batch times and identities of one change read may hold, charged to the caller's memory budget;
 /// a read past it, or past what that budget has left, refuses `ResourceExhausted`.
@@ -77,7 +91,7 @@ impl<'a> FeedHistory<'a> {
         after: u64, until: Option<u64>, head: u64, read: u64, descending: bool, bound: &FeedBound,
     ) -> Result<Interval> {
         Interval::new(after, until, head, read, descending)
-            .ok_or_else(|| batch_step::told_restore(bound.stop, bound.restored).map_or_else(crate::feeds::cursor_expired, feed_restored))
+            .ok_or_else(|| batch_step::told_restore(bound.stop, bound.restored).map_or_else(cursor_expired, feed_restored))
     }
 }
 
@@ -136,7 +150,7 @@ async fn end_time(head: &CapturedHead, storage: &DatabaseFiles, upper: u64) -> R
 fn feed_tables(head: &CapturedHead, tables: &BTreeSet<TableRef>) -> Vec<TableRef> {
     if tables.is_empty() {
         head.fold().snapshot().tables().into_iter()
-            .filter(|table| crate::feeds::follows(None, table.schema == time_map::SCHEMA))
+            .filter(|table| crate::change_step::follows(None, table.schema == time_map::SCHEMA))
             .collect()
     } else {
         tables.iter().cloned().collect()
@@ -292,12 +306,6 @@ struct Window {
     upper: u64,
     from: Timestamp,
     through: Timestamp,
-}
-
-/// The position of the batch that wrote `event`, where it records one. Versions that tie a system time (SHARD-v2 V11)
-/// are told apart by it alone, so a window over positions never drops or repeats a version at a tie.
-pub(crate) fn recorded_position(event: &StoredEvent) -> Option<u64> {
-    recorded_version(written_basis(event).map(Basis::position), event.position.map(|position| position.transaction.0))
 }
 
 fn event_bytes(event: &StoredEvent) -> Result<u64> {

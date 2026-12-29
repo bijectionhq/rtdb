@@ -229,7 +229,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages.rs"
       ],
       "require": {
         "a rebuilt catalog takes the fold of its source, and no other crate installs one": "pub fn with_history_of\\(&self, source: &BoundedCatalog\\) -> Self \\{ self\\.with_fold\\(source\\.root\\.fold\\.clone\\(\\)\\) \\}\\s*pub\\(crate\\) fn with_fold\\(",
@@ -241,10 +241,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
       ],
       "require": {
-        "no root is stored without its history floor": "pub\\(in crate::catalog\\) fn require_openable\\(&self\\) -> Result<\\(\\)> \\{\\s*if !self\\.root\\.fold\\.records_floor\\(\\) \\{\\s*return Err\\(",
+        "no root is stored without its history floor": "pub\\(crate\\) fn require_openable\\(&self\\) -> Result<\\(\\)> \\{\\s*if !self\\.root\\.fold\\.records_floor\\(\\) \\{\\s*return Err\\(",
         "a fork child keeps the fold of the image it is made from": "pub fn reincarnate\\(&self, child: SpaceId, basis: Version\\) -> Result<Self> \\{[^}]*\\}\\s*if !self\\.image_complete\\(basis\\) \\{[^}]*\\}\\s*let mut next = self\\.clone\\(\\);\\s*next\\.tables\\.clear_pruning_frontiers\\(\\);\\s*next\\.root\\.database_id = child;\\s*next\\.root\\.version_line = child;\\s*next\\.root\\.next_page = 0;\\s*next\\.root\\.at = basis;\\s*Ok\\(next\\)"
       },
       "forbid": {

@@ -1,9 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/walk.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/walk.rs"]
 mod walk;
 
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/census_shape.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs"]
 mod census_shape;
 
 mod laws;

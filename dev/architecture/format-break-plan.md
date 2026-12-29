@@ -76,7 +76,7 @@ This is right for a rolling upgrade and wrong on the day of the reset, so the re
 
 ## The paths that read without a writer
 
-**The claim holds for every path that opens a root**, by reading. They all go through one function, `PageStore::checked_top` (`fold-persisted/src/catalog/pages/root.rs`): the opening of a published root, of the birth of a fork and of an imported birth, each walk of collection and export, and the reads of erasure and maintenance.
+**The claim holds for every path that opens a root**, by reading. They all go through one function, `PageStore::checked_top` (`fold-persisted/src/catalog_image/pages/root.rs`): the opening of a published root, of the birth of a fork and of an imported birth, each walk of collection and export, and the reads of erasure and maintenance.
 It compares the admitted ids before it reads the statistics, the census, a table or a file. `IndexHead::restore_snapshots` compares them again before it decodes another register.
 A record of the log carries the id of each section, so a follower and the suffix of a certified image get `behind-schema` from the section itself.
 

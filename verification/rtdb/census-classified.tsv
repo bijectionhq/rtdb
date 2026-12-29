@@ -1063,8 +1063,8 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_keyed_owner_page	she
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_keyed_owner_touches	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_keyed_page_with_closings	shell	reads the owner page, checks the unsigned erases and adds the closing touches
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_sealed_registry_window	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable	shell	passes the event with its recorded position to readable_at, which decides; open callees: recorded_position (this file)
-rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/stored_event.rs	readable	shell	passes the event with its recorded position to readable_at, which decides; open callees: recorded_position (this file)
+rust/crates/adapter-feeds/src/stored_event.rs	readable_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable_floor	shell	Resolves the surviving_floor when needed, applies floor_after and follows successive closing records.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	reads_every_row	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	redaction_disclosed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
@@ -1325,7 +1325,7 @@ rust/crates/adapter-feeds/src/feeds/feed.rs	append_change_rows	shell	slices the 
 rust/crates/adapter-feeds/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (adapter-feeds/src/retained_batches.rs)
 rust/crates/adapter-feeds/src/feeds/feed.rs	change_page	shell	bounds the page, reads its batches and its stop, and gathers its groups; page_end and resumes_at decide how it ends; open callees: page_groups (adapter-feeds/src/feeds/feed.rs)
 rust/crates/adapter-feeds/src/feeds/feed.rs	close_slice	shell	close_plan decides; shows the previous image only while its lifetime goes on
-rust/crates/adapter-feeds/src/feeds/feed.rs	cursor_expired	shell	Constructs the fixed cursor expiry anomaly
+rust/crates/adapter-feeds/src/retained_batches.rs	cursor_expired	shell	Constructs the fixed cursor expiry anomaly
 rust/crates/adapter-feeds/src/feeds/feed.rs	drop_end	shell	selects the minimum over oldest-first histories using follows, drops_within and the supplied may_hold predicate
 rust/crates/adapter-feeds/src/feeds/feed.rs	erase_end	shell	visits the erases of the followed tables in order until is_past or erase_ends stops it
 rust/crates/adapter-feeds/src/feeds/feed.rs	erase_ends	shell	read_erased and erase_notice decide for each row that the erase took
@@ -1395,14 +1395,14 @@ rust/crates/adapter-feeds/src/read_capture.rs	check_erasure_pending	shell	thin r
 rust/crates/adapter-feeds/src/read_capture.rs	check_not_undone	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	check_selector_floor	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	contains_table	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
-rust/crates/adapter-feeds/src/read_capture.rs	definition	shell	Calls read_definition on the unopened head and storage.
+rust/crates/adapter-feeds/src/feeds/definitions.rs	definition	shell	Calls read_definition on the unopened head and storage.
 rust/crates/adapter-feeds/src/read_capture.rs	empty_fold	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	empty_in_memory	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	erasure_fingerprint	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	exact	shell	passes the basis to resolve as an exact selector; open callees: resolve (this file)
 rust/crates/adapter-feeds/src/read_capture.rs	expiry_at	shell	Reads the selected row fold’s order timestamp and falls back to the cut’s system time when absent.
-rust/crates/adapter-feeds/src/read_capture.rs	feed_definition	shell	Supplies the cursor position and in-commit flag to read_applied_feed_definition.
-rust/crates/adapter-feeds/src/read_capture.rs	feed_time	shell	Looks up the recorded time and passes both absence and read failure to batch_clock.
+rust/crates/adapter-feeds/src/feeds/definitions.rs	feed_definition	shell	Supplies the cursor position and in-commit flag to read_applied_feed_definition.
+rust/crates/adapter-feeds/src/retained_batches.rs	feed_time	shell	Looks up the recorded time and passes both absence and read failure to batch_clock.
 rust/crates/adapter-feeds/src/read_capture.rs	feed_window	shell	Collects the head ordering position, placement and restore evidence for the observed cursor.
 rust/crates/adapter-feeds/src/read_capture.rs	floor_held_flags	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	from_head_cut	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
@@ -1417,9 +1417,9 @@ rust/crates/adapter-feeds/src/read_capture.rs	opened	shell	passes the masks to f
 rust/crates/adapter-feeds/src/read_capture.rs	opened_alone	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	opened_as_owner	shell	admit_lineage_erasures and for_readers decide; open callees: admit_lineage_erasures (fold-persisted/src/head.rs)
 rust/crates/adapter-feeds/src/read_capture.rs	pins_before	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
-rust/crates/adapter-feeds/src/read_capture.rs	point_histories	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
+rust/crates/adapter-feeds/src/read_files.rs	point_histories	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	read	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
-rust/crates/adapter-feeds/src/read_capture.rs	read_budget	shell	passes the memory to analytical_budget; open callees: analytical_budget (adapter-feeds/src/read_files.rs)
+rust/crates/adapter-feeds/src/read_files.rs	read_budget	shell	passes the memory to analytical_budget; open callees: analytical_budget (adapter-feeds/src/read_files.rs)
 rust/crates/adapter-feeds/src/read_capture.rs	reader_scope_digest	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	reads_file	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	require_erasure_digest	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
@@ -1427,13 +1427,13 @@ rust/crates/adapter-feeds/src/read_capture.rs	resident	shell	thin read-capture w
 rust/crates/adapter-feeds/src/read_capture.rs	resolve	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	restore_coverage	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	router_places	shell	Passes the held fold, engine files and version window to changed_router_places.
-rust/crates/adapter-feeds/src/read_capture.rs	router_rows_changed	shell	Supplies the held fold to the feed watch routing probe.
+rust/crates/adapter-feeds/src/read_progress.rs	router_rows_changed	shell	Supplies the held fold to the feed watch routing probe.
 rust/crates/adapter-feeds/src/read_capture.rs	row_iids	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	snapshot_before_floor	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	tables	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	telling	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	undone_floor	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
-rust/crates/adapter-feeds/src/read_capture.rs	visible_event	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
+rust/crates/adapter-feeds/src/ordered_reads.rs	visible_event	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	with_system_time_cap	shell	passes the cap to the inner cut, which decides
 rust/crates/adapter-feeds/src/read_capture.rs	within_residency	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_files.rs	admit	shell	passes the call to charge
@@ -1525,7 +1525,7 @@ rust/crates/adapter-feeds/src/retained_batches.rs	identities	shell	Folds retain_
 rust/crates/adapter-feeds/src/retained_batches.rs	interval	shell	Asks Interval for the readable interval and maps told_restore to the refusal on a rejected interval.
 rust/crates/adapter-feeds/src/retained_batches.rs	place_by_time	shell	Looks up each missing position in batch history once per timestamp.
 rust/crates/adapter-feeds/src/retained_batches.rs	read_applied_batches	shell	Opens the retained_upper window at the captured cut after resume and pending-erasure checks, then groups its admitted writes.
-rust/crates/adapter-feeds/src/retained_batches.rs	recorded_position	shell	Projects the written basis and transaction number into recorded_version.
+rust/crates/adapter-feeds/src/stored_event.rs	recorded_position	shell	Projects the written basis and transaction number into recorded_version.
 rust/crates/adapter-feeds/src/retained_batches.rs	restore	shell	Asks the same captured fold for the restore marker at the cursor.
 rust/crates/adapter-feeds/src/retained_batches.rs	retained_writes	shell	Applies masked_stored_event and LinePoint::in_window before charging each write and resolving missing positions.
 rust/crates/adapter-feeds/src/retained_batches.rs	start_time	shell	Uses starts_at_birth to select the minimum timestamp or read the cursor clock.
@@ -12098,7 +12098,7 @@ rust/crates/erasure/src/storage.rs	disposed	shell	passes the call to is_disposed
 rust/crates/erasure/src/storage.rs	ledger_sweep_begun	shell	Reads admission before lineage and passes both observations to overlooked::sweep_begun, propagating either failure
 rust/crates/erasure/src/storage.rs	lineage_keys	shell	reads the keys of the database
 rust/crates/erasure/src/storage.rs	object_names	shell	takes the names of lineage_keys
-rust/crates/erasure/src/storage.rs	open_head	shell	reads the head image with the codec's inventory; open callees: head_image_with (fold-persisted/src/catalog/pages/root.rs)
+rust/crates/erasure/src/storage.rs	open_head	shell	reads the head image with the codec's inventory; open callees: head_image_with (fold-persisted/src/catalog_image/pages/root.rs)
 rust/crates/erasure/src/storage.rs	page_cache	shell	Fund and age the bounded cache with the configured clock
 rust/crates/erasure/src/storage.rs	parked_retention_floor	shell	passes the call to the parked floor, which decides
 rust/crates/erasure/src/storage.rs	purge_archive	shell	Obtains the archive from the configured masking marks and store
@@ -13048,341 +13048,341 @@ rust/crates/fold-persisted/src/branch_table.rs	declaration	shell	Copies the orde
 rust/crates/fold-persisted/src/branch_table.rs	group_counts_table	shell	Constructs the fixed store.group_counts table reference.
 rust/crates/fold-persisted/src/branch_table.rs	maintained_sql_indexes	shell	Iterates the installed side declarations without filtering them by time.
 rust/crates/fold-persisted/src/branch_table.rs	uses_byte_keys	shell	Supplies the declared key family lookup to the lazy byte_range check.
-rust/crates/fold-persisted/src/catalog/decision.rs	from	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/catalog/decision.rs	into_table	shell	returns the table decision or translates the catalog refusal variant into its typed anomaly
-rust/crates/fold-persisted/src/catalog/inventory.rs	base_inventory	shell	Registers the fixed schema families with SchemaInventory and asserts uniqueness at registration.
-rust/crates/fold-persisted/src/catalog/inventory.rs	with_owner_counter_edit	shell	Clones the head, runs edit admission and folds owner counters at its captured system time and version.
-rust/crates/fold-persisted/src/catalog/inventory.rs	with_set_globals	shell	Clones the head, runs SetGlobals admission and folds the record at the captured version.
-rust/crates/fold-persisted/src/catalog/pages.rs	absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	admitted	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	changes_to	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	check_published_cold_targets	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_aux_edges	shell	Collects schema, stats, series and sketch dependencies present in the delta.
-rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_root_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_schema_edges	shell	Checks each supplied extent and decodes only the complete image selected by schema_payload_step.
-rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_table_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	decide	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	empty	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	empty_projection	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	fold_publish	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	follow	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	handle_absorbed_ask	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	is_patched	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	joined	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	life_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	live_descriptor	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	names_any_life	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	objects	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	of	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	published_table	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	record_census_page_changes	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	record_fixed_page_changes	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	record_table_changes	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	record_table_object_diffs	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	release_stored_bodies	shell	gives back what `release_stored_bodies` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages.rs	removed_table	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	rename_registry_pages	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	require_directory	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	require_registered	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	resident_step	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	retired_at	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	root	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	step	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	step_drop_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	step_erase	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	step_publish	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	step_removed	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	stored_key	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	table_pages	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	unaccounted	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	with_absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	with_allocations_of	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	with_erases_of	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	with_fork_file	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	with_table_catalog	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	without_absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	write_census_snapshot	shell	gives back what `write_snapshot` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/cache_key.rs	new	shell	Combines the page and lineage with the head codec’s runtime type id.
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	branch	shell	gives back what `record` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	changes	shell	walks two trees together; census_pages_step::is_new_child decides which children were added
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	checked	shell	refuses an empty branch; the order and the names of its children are for `require_directory`; open callees: require_directory (catalog/pages.rs)
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	children	shell	gives the children of a checked branch, and none for a leaf
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	cut	shell	puts each row under the byte of `key_at` with `push_under`
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	edited	shell	applies each change of a map difference to the tree
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	encode_snapshot	shell	packs the rows of a census and emits its root page
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	life_edges	shell	walks the pages of a test census and records each edge once
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	localize	shell	passes the root to its node; census_pages_step::localizing and keeps_branch decide there
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	pack	shell	packs rows into a leaf, or into the children that cut gives, as census_shape::splits decides
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	pack_snapshot	shell	packs rows into a snapshot leaf or branch, as census_shape::splits decides
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	read	shell	reads the tree from its root page, where there is one
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	read_snapshot	shell	reads the root page of a snapshot; census_pages_step::knows_format judges its format
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	read_snapshot_rows	shell	reads a snapshot branch by branch; census_pages_step::admits_page judges each
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	record	shell	encodes and names one page
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	revised	shell	census_pages_step::revision decides between no tree, a new one and an edited one
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	shift_fresh	shell	passes the root to its node; census_pages_step::shifting decides there
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	snapshot_key	shell	one address in the object space of the catalog
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	take_leaf	shell	admits rows by census_pages_step::admits_page and admits_row
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	update	shell	passes one change to the leaf or the child that holds its row
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	update_branch	shell	replaces one child; census_pages_step::keeps_page drops an empty branch
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	update_leaf	shell	carries out the edit that census_pages_step::leaf_edit decides
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	write	shell	writes the fresh pages of a tree, children first
-rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	write_snapshot	shell	puts each page of a snapshot
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	canonical	shell	refuses the bytes that `is_encoding` refuses
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	counts_anything	shell	projects the count and sketch state into statistics_present
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode	shell	deserializes with bincode and delegates byte acceptance to canonical
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_schema	shell	reads placements only when has_tail finds a suffix and delegates exact byte acceptance to canonical
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_table	shell	reads the page, refuses what is left behind it, and hands the rest to `require_directory` and `canonical`; open callees: require_directory (catalog/pages.rs)
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_top	shell	Dispatches format_of, reads the positional page and tail, and maps the digest, head size, address and canonical checks to decode errors.
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_top_at	shell	decodes the authenticated top and maps top_in_space on its database and the physical name to catalog corruption
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_bytes	shell	looks up the referenced object and maps same_digest on its hash and parent digest to catalog corruption
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_page	shell	gives back what `delta_bytes`, `decode` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_top	shell	gives back what `delta_bytes`, `decode_top_at` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	dependencies	shell	projects register, census, schema, statistics, sketch and table references from the admitted top into the dependency walk
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	draw	shell	fills the salt from the entropy port and delegates validation to require
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode_schema	shell	serializes the positional fields and writes the placement section selected by is_counted
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode_table	shell	gives back what `encoded`, `encode` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode_top	shell	writes the positional fields then serializes the sections selected by catalog_tail
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	encoded	shell	unwraps the catalog page serializer result
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	into_leaf	shell	decodes the files and lifetimes of a leaf
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	life_edges	shell	collects the named objects of live descriptors
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	named_edge	shell	the name and digest of one object, or the refusal of its absence
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	of	shell	2 functions of this name, each: puts each value in the field that names it; every field is written and none has a default
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	read	shell	invokes the fixed-width bincode decoder bounded by the remaining slice and maps its error
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	read_top_tail	shell	Reads frontier, retired slots and pruning entries in order and maps anchor_fault to the typed refusal.
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	require	shell	refuses the one salt that says that there is none
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	require_addresses	shell	enumerates the six child sources and delegates the high-water mark, space comparison and child checks to valid_count, same_digest and child
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	require_distinct_table_oids	shell	collects the distinct table identifiers and maps repeats to catalog corruption
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	require_top_head	shell	Maps inline_fault and paged_fault on the corresponding register shape to catalog corruption.
-rust/crates/fold-persisted/src/catalog/pages/extension.rs	missing_admission	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/catalog/pages/extension.rs	required_extension	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/catalog/pages/extension.rs	retired_layout	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	hold	shell	locks the shared reservation, obtains a unique mutable handle and passes the exact requested size to settle_to
-rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	new	shell	wraps the database and node budget in a shared handle with an empty reservation slot
-rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	require	shell	maps a failed hold to the memory budget anomaly with the database and largest section
-rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	check_bounds	shell	maps publication bounds and the witnessed retry check to catalog anomalies
-rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	decide	shell	orders bound, catalog, drop and grant checks and propagates publication refusals
-rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	drops_only_dead	shell	looks up the published table only for a claimed drop and passes its horizon evidence to permits_drop
-rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	granted	shell	projects ledger and input erase evidence into catalog grants and restricts receipts
-rust/crates/fold-persisted/src/catalog/pages/read.rs	ageing	shell	Drives turn_over at half the configured page lifetime while the weak cache reference upgrades. The page_age step selects evictions.
-rust/crates/fold-persisted/src/catalog/pages/read.rs	cache_key	shell	gives back what `new`, `name` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/read.rs	default	shell	makes an empty cache
-rust/crates/fold-persisted/src/catalog/pages/read.rs	evict	shell	takes one page out of the maps and the count
-rust/crates/fold-persisted/src/catalog/pages/read.rs	evict_oldest	shell	takes the first page of the order
-rust/crates/fold-persisted/src/catalog/pages/read.rs	fetch	shell	one read by the digest that the parent records
-rust/crates/fold-persisted/src/catalog/pages/read.rs	fetching_sketches	shell	gives back what `get`, `default` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/read.rs	funding_reads_from	shell	passes the default number of fetches on
-rust/crates/fold-persisted/src/catalog/pages/read.rs	get	shell	looks a page up and moves it to the end of the order
-rust/crates/fold-persisted/src/catalog/pages/read.rs	insert	shell	makes room and keeps the page; read_step::is_taken and must_evict decide
-rust/crates/fold-persisted/src/catalog/pages/read.rs	insert_table	shell	holds a table weakly and passes it on
-rust/crates/fold-persisted/src/catalog/pages/read.rs	installed_image	shell	takes the image from the cache or reads it
-rust/crates/fold-persisted/src/catalog/pages/read.rs	key	shell	gives back what `stored_key` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/read.rs	load_table	shell	reads a table with its leaves; read_step weighs them
-rust/crates/fold-persisted/src/catalog/pages/read.rs	new	shell	gathers the fields of a key or a cache
-rust/crates/fold-persisted/src/catalog/pages/read.rs	reachable_index_pages	shell	passes the walk on without sketches
-rust/crates/fold-persisted/src/catalog/pages/read.rs	reachable_pages	shell	gives back what `recorded_pages`, `map_ok` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/read.rs	read_top	shell	gives back what `fetch`, `decode_top_at`, `len` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/read.rs	recorded_pages	shell	passes the walk on
-rust/crates/fold-persisted/src/catalog/pages/read.rs	schedule_children	shell	reads one page; walk::schedule and walk::descend decide what follows
-rust/crates/fold-persisted/src/catalog/pages/read.rs	schedule_leaves	shell	takes the leaves from the cache or the page; walk::descend decides
-rust/crates/fold-persisted/src/catalog/pages/read.rs	table	shell	looks a table up among the cached and the held
-rust/crates/fold-persisted/src/catalog/pages/read.rs	turn_over	shell	takes out what page_age::leaves names
-rust/crates/fold-persisted/src/catalog/pages/read.rs	walk_pages	shell	takes one task after another; walk orders them
-rust/crates/fold-persisted/src/catalog/pages/root.rs	advance_leaf_walk	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	advance_table_walk	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	build_schema_page	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	check_census_digest	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	checked_top	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	collect_schema_entries	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	empty	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	ensure_schema	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	finish_checked_top	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	fixed_pages	shell	chains the stored head and schema page references with the optional statistics page
-rust/crates/fold-persisted/src/catalog/pages/root.rs	fold_digest	shell	gives back what `publication_digests` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/root.rs	follow_memory	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	for_publication	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	fresh_page	shell	catalog::readback::fresh decides; compares the space
-rust/crates/fold-persisted/src/catalog/pages/root.rs	head	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	head_image_with	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	head_sections	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	held_bytes	shell	root_step::held_root_bytes decides; adds the series pages without wrapping
-rust/crates/fold-persisted/src/catalog/pages/root.rs	index_stats_tables	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	install	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	install_charged	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	installed	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	load_head_image	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	load_schema_page	shell	fetches the tail first, reserves the size from schema_image_size, checks each prefix extent and joins the slices for decode_schema
-rust/crates/fold-persisted/src/catalog/pages/root.rs	localize_fork_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	localize_leaf_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	localize_root_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	localize_table_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	matches_publication	shell	gives back what `publication_digests`, `same_image` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/root.rs	name_bytes	shell	gives back what `rename`, `sha256` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/root.rs	name_page	shell	gives back what `name_bytes`, `encoded`, `encode` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/root.rs	named_tables	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	next_name	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	prepare_series_delta	shell	asks fresh_page of each series page
-rust/crates/fold-persisted/src/catalog/pages/root.rs	pruned	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	publication_digests	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	reachable_files	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	read	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	read_census_snapshot	shell	gives back what `read_snapshot` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/root.rs	recheck	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	record_head	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	record_head_snapshots	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	register_page	shell	hands the slot to `head::page` and names its refusal
-rust/crates/fold-persisted/src/catalog/pages/root.rs	reincarnate	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	rename	shell	gives back what `next_name` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/root.rs	rename_schema	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	rename_stats	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	require_delta	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	require_memory	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	require_openable	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	require_schema_extent	shell	maps a failed schema_extent check at the fixed slice width to a corrupt page
-rust/crates/fold-persisted/src/catalog/pages/root.rs	section_sizes	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	series_range	shell	wraps the bounds from root_w43_step::series_bounds in page references of this database
-rust/crates/fold-persisted/src/catalog/pages/root.rs	staging_image	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	step_reachable_files	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	stored_series	shell	installs the series pages from their directory and attaches the store
-rust/crates/fold-persisted/src/catalog/pages/root.rs	top_digest	shell	gives back what `top_page` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/root.rs	top_page	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	visit_staging_objects	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	with_drawn_salt	shell	makes the same change on a copy: `draw` with its own arguments
-rust/crates/fold-persisted/src/catalog/pages/root.rs	with_floor_raised	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	with_head_image_with	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	with_published	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	with_shifted_fresh_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	write_delta	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	add	shell	one entry of the map grows by section_step::grown
-rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	bytes	shell	one lookup, and no bytes for a section that is absent
-rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	fixture	shell	collects the given sizes for tests
-rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	largest	shell	folds the pages with section_step::larger; open callee: largest_on (this file)
-rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	largest_on	shell	folds the sections with section_step::takes_of and section_step::larger
-rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	of	shell	looks a register up by its name and section_step::register_section decides, or adds each register through add
-rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	on	shell	folds the sections with section_step::page_bytes
-rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	with_catalog	shell	adds the two sections of the catalog; open callee: add (this file)
-rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	with_series	shell	installs the resident series byte count only when series_bytes supplies a reservation
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	append_part	shell	Extends matching records or directories under may_append_record, same_directory_step, extends_directory and accepts_part.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	apply	shell	partitions sorted edits at the radix split depth and recurses on the two child intervals
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	changes	shell	projects additions and removals from the ordered name diff
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	child	shell	sets the branch_mask for the high child or looks up the first covered path
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	children	shell	lists the pages that a node names
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	combine	shell	writes a fork for two surviving children and removes a collapsed fork
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	covers	shell	compares the masked prefix and delegates depth containment to the radix step
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	fetch	shell	holds the scratch charge across the store read and rejects oversized metadata
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	forget	shell	removes the link from both indexes and the pending pages
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	held_bytes	shell	Supplies manifest emptiness and the catalog charge to resident_bytes.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	install	shell	Decodes records or applies directory_charge and registers each extent name once before installing the directory.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	install_parts	shell	joins an overflow leaf and registers its part names in order
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	join	shell	Reads both ends, checks value directories with starts_directory_step and reserves overflow_room before reading the interior.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	leaf	shell	constructs a full-width path and installs or removes its leaf after trimming overflow
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	life_edges	shell	walks the pages of a delta and notes the edges of each
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	localized	shell	Reserves patch_charge across the radix rebuild and attaches a reservation to each pending output page.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	open	shell	Checks width, shape and nesting for decoded nodes, admits page visits through may_open and settles scratch to retained buffer capacity.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	overflow	shell	chunks oversized records or directories for write_parts and drops obsolete parts for inline leaves
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	pages	shell	lists the names of the nodes
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	prefix	shell	applies prefix_mask to each byte of a digest
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	prepare	shell	fetches missing bytes for the interval to be renamed
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	prior_children	shell	opens both links of an existing fork or routes the prior root by its branch bit
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	put	shell	keeps the page that already has the bytes, and names a new one otherwise
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	read	shell	Walks the radix tree in child order, validates prefixes and settles the completed catalog charge before checking its directory.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	recheck	shell	fetches every indexed page under the store checks
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	remember	shell	indexes the page in both directions and reports duplicate paths
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	require_open	shell	Asks the configured memory budget to cover the peak returned by read_charge.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	reserve	shell	Acquires a fresh budget reservation and reports the catalog admission anomaly if the reservation is shared.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	reserve_overflow	shell	Covers the full buffer_bytes charge for existing and incoming elements before extending the vector.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	revised	shell	merges record and directory edits by address and applies the sorted batch
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	root	shell	reads the first link of the ordered radix index
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	shift_children	shell	rewrites metadata links through the moved map and value links through the supplied shift
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	shifted	shell	puts each child under its new name, and names each changed page by its new bytes
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	stored	shell	Clears the pending page bodies after publication while retaining both radix indexes and the manifest.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	trim_parts	shell	forgets consecutive overflow links beyond the retained parts
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	valid_shape	shell	dispatches branch, record, directory and overflow bounds to the page and radix steps
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	value_key	shell	hashes the value domain and the record identifier
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	write	shell	writes the pages that the caller calls fresh
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	write_parts	shell	writes consecutive overflow pages up to the is_full bound and trims their old suffix
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	adopted	shell	takes_page and differs of sketch_images_step.rs decide; reads the page and replaces the entry
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	adopts	shell	awaits_root of sketch_images_step.rs decides for each entry
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	adopts_sketches	shell	gives back what `adopts` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	carry_renewed	shell	renewed_from of sketch_images_step.rs decides; moves the entry to the new oid
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	holding	shell	names the variant for the step functions
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	insert	shell	gives back what `insert` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	is_unreadable	shell	is_readable of sketch_images_step.rs decides; looks the entry up
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	keep_counted	shell	collects the oids with metadata and retains those entries
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	load	shell	reads the referenced pages concurrently and files them by oid
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	localize	shell	differs of sketch_images_step.rs decides; names a page of its own for each inherited one
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	name	shell	reads the object name of the variant
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	page	shell	reads the page reference of the variant or of the table's entry
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	pages	shell	lists the page references of the entries
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	pending	shell	is_pending of sketch_images_step.rs decides; lists the oids it holds for
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	plaintext	shell	copies the bytes of the variant that holds them
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	reached_sketch	shell	may_hold_erased of sketch_images_step.rs decides; reads the catalog and names the key
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	read_sketch_page	shell	reads and decodes one page; a punctured key gives the punctured image and any other failure is an error
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	readable	shell	is_readable of sketch_images_step.rs decides
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	remove	shell	removes the entry of the oid from the map
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	rename	shell	renaming and forgets of sketch_images_step.rs decide for each table; reads the registry and applies the answer
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	rename_page	shell	applies the Renaming that sketch_images_step.rs chose: removes the entry, or names and encodes a page
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	retain	shell	removes the entries that the caller's predicate does not keep
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	sealed	shell	stores each unsealed page and records the digest of its bytes; one without bytes is an error
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	shift_fresh	shell	maps the names that the caller's predicate selects through the caller's shift
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	sketch_drops	shell	drop_list::sketch_drops decides; collects its arguments and wraps its answer in order
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	sketch_page_key	shell	gives back what `page`, `key` answer for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	sketches_pending	shell	is_pending of sketch_images_step.rs decides; asks whether any entry is pending
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	top	shell	lists the stored pages; an entry without a digest is an error
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	undropped_oids	shell	sketched_before of sketch_images_step.rs decides; reads each table's metadata
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	unreadable	shell	is_readable of sketch_images_step.rs decides; lists the oids it does not hold for
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	with_adopted_sketches	shell	copies the sketches that `adopted` read into the registry
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	with_publication_pages	shell	readback::published_shift decides; reads the top page and applies the shift and the adopted sketches
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	with_sealed_sketches	shell	gives back this image with what `sealed` answers
-rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	without_pending_sketches	shell	clears the sketches of each table that `pending` lists
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	append_cold_manifest_entries	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	apply_object_delta	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	changed_files	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	changed_pages	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	clear_prepared	shell	gives back what `clear` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	clear_pruning_frontiers	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	edit_scalars	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	ensure_table	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	eq	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	erasure_tries	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	flushed	shell	gives back what `get` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	forgettable	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	from_wire	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	get	shell	gives back what `get` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	get_mut	shell	gives back what `get_mut` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	history_pruned_through	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	hold_replacement	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	image_complete	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	indexed	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	is_resident	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	keys	shell	gives back a field, or the same view of each entry of a field
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	l0_count	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	last_erase	shell	gives back what `get` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	last_erases	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	load_resident	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	lookup_resident	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	of	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	prepare_tables	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	pruned_through	shell	gives back what `get` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	pruning_frontiers	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	publication_body	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	publication_pages	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	publication_resident	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	put_table	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	release_stored_bodies	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	resident	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	resident_tries	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	resolve_publication_body	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	restore_pruning_frontiers	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	retired_seals	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	shift_fresh	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	table_cat	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	tables	shell	gives back a field, or the same view of each entry of a field
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	top	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	tries	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	tries_as_published	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	write_pages	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/placed.rs	placed	shell	Asks selects_placed about each admitted family, including the inherited admissions of a head.
+rust/crates/fold-persisted/src/catalog_image/decision.rs	from	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog_image/decision.rs	into_table	shell	returns the table decision or translates the catalog refusal variant into its typed anomaly
+rust/crates/fold-persisted/src/catalog_image/inventory.rs	base_inventory	shell	Registers the fixed schema families with SchemaInventory and asserts uniqueness at registration.
+rust/crates/fold-persisted/src/catalog_image/inventory.rs	with_owner_counter_edit	shell	Clones the head, runs edit admission and folds owner counters at its captured system time and version.
+rust/crates/fold-persisted/src/catalog_image/inventory.rs	with_set_globals	shell	Clones the head, runs SetGlobals admission and folds the record at the captured version.
+rust/crates/fold-persisted/src/catalog_image/pages.rs	absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	admitted	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	changes_to	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	check_published_cold_targets	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	collect_delta_aux_edges	shell	Collects schema, stats, series and sketch dependencies present in the delta.
+rust/crates/fold-persisted/src/catalog_image/pages.rs	collect_delta_root_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	collect_delta_schema_edges	shell	Checks each supplied extent and decodes only the complete image selected by schema_payload_step.
+rust/crates/fold-persisted/src/catalog_image/pages.rs	collect_delta_table_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	decide	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	empty	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	empty_projection	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	fold_publish	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	follow	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	handle_absorbed_ask	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	is_patched	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	joined	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	life_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	live_descriptor	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	names_any_life	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	objects	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	of	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	published_table	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	record_census_page_changes	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	record_fixed_page_changes	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	record_table_changes	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	record_table_object_diffs	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	release_stored_bodies	shell	gives back what `release_stored_bodies` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages.rs	removed_table	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	rename_registry_pages	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	require_directory	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	require_registered	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	resident_step	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	retired_at	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	root	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	step	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	step_drop_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	step_erase	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	step_publish	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	step_removed	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	stored_key	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	table_pages	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	unaccounted	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	with_absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	with_allocations_of	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	with_erases_of	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	with_fork_file	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	with_table_catalog	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	without_absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog_image/pages.rs	write_census_snapshot	shell	gives back what `write_snapshot` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/cache_key.rs	new	shell	Combines the page and lineage with the head codec’s runtime type id.
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	branch	shell	gives back what `record` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	changes	shell	walks two trees together; census_pages_step::is_new_child decides which children were added
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	checked	shell	refuses an empty branch; the order and the names of its children are for `require_directory`; open callees: require_directory (catalog/pages.rs)
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	children	shell	gives the children of a checked branch, and none for a leaf
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	cut	shell	puts each row under the byte of `key_at` with `push_under`
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	edited	shell	applies each change of a map difference to the tree
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	encode_snapshot	shell	packs the rows of a census and emits its root page
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	life_edges	shell	walks the pages of a test census and records each edge once
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	localize	shell	passes the root to its node; census_pages_step::localizing and keeps_branch decide there
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	pack	shell	packs rows into a leaf, or into the children that cut gives, as census_shape::splits decides
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	pack_snapshot	shell	packs rows into a snapshot leaf or branch, as census_shape::splits decides
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	read	shell	reads the tree from its root page, where there is one
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	read_snapshot	shell	reads the root page of a snapshot; census_pages_step::knows_format judges its format
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	read_snapshot_rows	shell	reads a snapshot branch by branch; census_pages_step::admits_page judges each
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	record	shell	encodes and names one page
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	revised	shell	census_pages_step::revision decides between no tree, a new one and an edited one
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	shift_fresh	shell	passes the root to its node; census_pages_step::shifting decides there
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	snapshot_key	shell	one address in the object space of the catalog
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	take_leaf	shell	admits rows by census_pages_step::admits_page and admits_row
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update	shell	passes one change to the leaf or the child that holds its row
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update_branch	shell	replaces one child; census_pages_step::keeps_page drops an empty branch
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update_leaf	shell	carries out the edit that census_pages_step::leaf_edit decides
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	write	shell	writes the fresh pages of a tree, children first
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	write_snapshot	shell	puts each page of a snapshot
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	canonical	shell	refuses the bytes that `is_encoding` refuses
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	counts_anything	shell	projects the count and sketch state into statistics_present
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode	shell	deserializes with bincode and delegates byte acceptance to canonical
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode_schema	shell	reads placements only when has_tail finds a suffix and delegates exact byte acceptance to canonical
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode_table	shell	reads the page, refuses what is left behind it, and hands the rest to `require_directory` and `canonical`; open callees: require_directory (catalog/pages.rs)
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode_top	shell	Dispatches format_of, reads the positional page and tail, and maps the digest, head size, address and canonical checks to decode errors.
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode_top_at	shell	decodes the authenticated top and maps top_in_space on its database and the physical name to catalog corruption
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	delta_bytes	shell	looks up the referenced object and maps same_digest on its hash and parent digest to catalog corruption
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	delta_page	shell	gives back what `delta_bytes`, `decode` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	delta_top	shell	gives back what `delta_bytes`, `decode_top_at` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	dependencies	shell	projects register, census, schema, statistics, sketch and table references from the admitted top into the dependency walk
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	draw	shell	fills the salt from the entropy port and delegates validation to require
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	encode	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	encode_schema	shell	serializes the positional fields and writes the placement section selected by is_counted
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	encode_table	shell	gives back what `encoded`, `encode` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	encode_top	shell	writes the positional fields then serializes the sections selected by catalog_tail
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	encoded	shell	unwraps the catalog page serializer result
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	into_leaf	shell	decodes the files and lifetimes of a leaf
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	life_edges	shell	collects the named objects of live descriptors
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	named_edge	shell	the name and digest of one object, or the refusal of its absence
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	of	shell	2 functions of this name, each: puts each value in the field that names it; every field is written and none has a default
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	read	shell	invokes the fixed-width bincode decoder bounded by the remaining slice and maps its error
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	read_top_tail	shell	Reads frontier, retired slots and pruning entries in order and maps anchor_fault to the typed refusal.
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	require	shell	refuses the one salt that says that there is none
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	require_addresses	shell	enumerates the six child sources and delegates the high-water mark, space comparison and child checks to valid_count, same_digest and child
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	require_distinct_table_oids	shell	collects the distinct table identifiers and maps repeats to catalog corruption
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	require_top_head	shell	Maps inline_fault and paged_fault on the corresponding register shape to catalog corruption.
+rust/crates/fold-persisted/src/catalog_image/pages/extension.rs	missing_admission	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog_image/pages/extension.rs	required_extension	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog_image/pages/extension.rs	retired_layout	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs	hold	shell	locks the shared reservation, obtains a unique mutable handle and passes the exact requested size to settle_to
+rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs	new	shell	wraps the database and node budget in a shared handle with an empty reservation slot
+rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs	require	shell	maps a failed hold to the memory budget anomaly with the database and largest section
+rust/crates/fold-persisted/src/catalog_image/pages/publication_view.rs	check_bounds	shell	maps publication bounds and the witnessed retry check to catalog anomalies
+rust/crates/fold-persisted/src/catalog_image/pages/publication_view.rs	decide	shell	orders bound, catalog, drop and grant checks and propagates publication refusals
+rust/crates/fold-persisted/src/catalog_image/pages/publication_view.rs	drops_only_dead	shell	looks up the published table only for a claimed drop and passes its horizon evidence to permits_drop
+rust/crates/fold-persisted/src/catalog_image/pages/publication_view.rs	granted	shell	projects ledger and input erase evidence into catalog grants and restricts receipts
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	ageing	shell	Drives turn_over at half the configured page lifetime while the weak cache reference upgrades. The page_age step selects evictions.
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	cache_key	shell	gives back what `new`, `name` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	default	shell	makes an empty cache
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	evict	shell	takes one page out of the maps and the count
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	evict_oldest	shell	takes the first page of the order
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	fetch	shell	one read by the digest that the parent records
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	fetching_sketches	shell	gives back what `get`, `default` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	funding_reads_from	shell	passes the default number of fetches on
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	get	shell	looks a page up and moves it to the end of the order
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	insert	shell	makes room and keeps the page; read_step::is_taken and must_evict decide
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	insert_table	shell	holds a table weakly and passes it on
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	installed_image	shell	takes the image from the cache or reads it
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	key	shell	gives back what `stored_key` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	load_table	shell	reads a table with its leaves; read_step weighs them
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	new	shell	gathers the fields of a key or a cache
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	reachable_index_pages	shell	passes the walk on without sketches
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	reachable_pages	shell	gives back what `recorded_pages`, `map_ok` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	read_top	shell	gives back what `fetch`, `decode_top_at`, `len` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	recorded_pages	shell	passes the walk on
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	schedule_children	shell	reads one page; walk::schedule and walk::descend decide what follows
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	schedule_leaves	shell	takes the leaves from the cache or the page; walk::descend decides
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	table	shell	looks a table up among the cached and the held
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	turn_over	shell	takes out what page_age::leaves names
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	walk_pages	shell	takes one task after another; walk orders them
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	advance_leaf_walk	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	advance_table_walk	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	build_schema_page	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	check_census_digest	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	checked_top	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	collect_schema_entries	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	empty	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	ensure_schema	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	finish_checked_top	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	fixed_pages	shell	chains the stored head and schema page references with the optional statistics page
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	fold_digest	shell	gives back what `publication_digests` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	follow_memory	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	for_publication	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	fresh_page	shell	catalog::readback::fresh decides; compares the space
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	head	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	head_image_with	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	head_sections	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	held_bytes	shell	root_step::held_root_bytes decides; adds the series pages without wrapping
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	index_stats_tables	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	install	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	install_charged	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	installed	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	load_head_image	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	load_schema_page	shell	fetches the tail first, reserves the size from schema_image_size, checks each prefix extent and joins the slices for decode_schema
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	localize_fork_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	localize_leaf_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	localize_root_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	localize_table_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	matches_publication	shell	gives back what `publication_digests`, `same_image` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	name_bytes	shell	gives back what `rename`, `sha256` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	name_page	shell	gives back what `name_bytes`, `encoded`, `encode` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	named_tables	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	next_name	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	prepare_series_delta	shell	asks fresh_page of each series page
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	pruned	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	publication_digests	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	reachable_files	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	read	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	read_census_snapshot	shell	gives back what `read_snapshot` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	recheck	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	record_head	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	record_head_snapshots	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	register_page	shell	hands the slot to `head::page` and names its refusal
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	reincarnate	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	rename	shell	gives back what `next_name` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	rename_schema	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	rename_stats	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	require_delta	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	require_memory	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	require_openable	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	require_schema_extent	shell	maps a failed schema_extent check at the fixed slice width to a corrupt page
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	section_sizes	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	series_range	shell	wraps the bounds from root_w43_step::series_bounds in page references of this database
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	staging_image	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	step_reachable_files	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	stored_series	shell	installs the series pages from their directory and attaches the store
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	top_digest	shell	gives back what `top_page` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	top_page	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	visit_staging_objects	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	with_drawn_salt	shell	makes the same change on a copy: `draw` with its own arguments
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	with_floor_raised	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	with_head_image_with	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	with_published	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	with_shifted_fresh_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	write_delta	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	add	shell	one entry of the map grows by section_step::grown
+rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	bytes	shell	one lookup, and no bytes for a section that is absent
+rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	fixture	shell	collects the given sizes for tests
+rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	largest	shell	folds the pages with section_step::larger; open callee: largest_on (this file)
+rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	largest_on	shell	folds the sections with section_step::takes_of and section_step::larger
+rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	of	shell	looks a register up by its name and section_step::register_section decides, or adds each register through add
+rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	on	shell	folds the sections with section_step::page_bytes
+rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	with_catalog	shell	adds the two sections of the catalog; open callee: add (this file)
+rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs	with_series	shell	installs the resident series byte count only when series_bytes supplies a reservation
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	append_part	shell	Extends matching records or directories under may_append_record, same_directory_step, extends_directory and accepts_part.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	apply	shell	partitions sorted edits at the radix split depth and recurses on the two child intervals
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	changes	shell	projects additions and removals from the ordered name diff
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	child	shell	sets the branch_mask for the high child or looks up the first covered path
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	children	shell	lists the pages that a node names
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	combine	shell	writes a fork for two surviving children and removes a collapsed fork
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	covers	shell	compares the masked prefix and delegates depth containment to the radix step
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	fetch	shell	holds the scratch charge across the store read and rejects oversized metadata
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	forget	shell	removes the link from both indexes and the pending pages
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	held_bytes	shell	Supplies manifest emptiness and the catalog charge to resident_bytes.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	install	shell	Decodes records or applies directory_charge and registers each extent name once before installing the directory.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	install_parts	shell	joins an overflow leaf and registers its part names in order
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	join	shell	Reads both ends, checks value directories with starts_directory_step and reserves overflow_room before reading the interior.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	leaf	shell	constructs a full-width path and installs or removes its leaf after trimming overflow
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	life_edges	shell	walks the pages of a delta and notes the edges of each
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	localized	shell	Reserves patch_charge across the radix rebuild and attaches a reservation to each pending output page.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	open	shell	Checks width, shape and nesting for decoded nodes, admits page visits through may_open and settles scratch to retained buffer capacity.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	overflow	shell	chunks oversized records or directories for write_parts and drops obsolete parts for inline leaves
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	pages	shell	lists the names of the nodes
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	prefix	shell	applies prefix_mask to each byte of a digest
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	prepare	shell	fetches missing bytes for the interval to be renamed
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	prior_children	shell	opens both links of an existing fork or routes the prior root by its branch bit
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	put	shell	keeps the page that already has the bytes, and names a new one otherwise
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	read	shell	Walks the radix tree in child order, validates prefixes and settles the completed catalog charge before checking its directory.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	recheck	shell	fetches every indexed page under the store checks
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	remember	shell	indexes the page in both directions and reports duplicate paths
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	require_open	shell	Asks the configured memory budget to cover the peak returned by read_charge.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	reserve	shell	Acquires a fresh budget reservation and reports the catalog admission anomaly if the reservation is shared.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	reserve_overflow	shell	Covers the full buffer_bytes charge for existing and incoming elements before extending the vector.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	revised	shell	merges record and directory edits by address and applies the sorted batch
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	root	shell	reads the first link of the ordered radix index
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	shift_children	shell	rewrites metadata links through the moved map and value links through the supplied shift
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	shifted	shell	puts each child under its new name, and names each changed page by its new bytes
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	stored	shell	Clears the pending page bodies after publication while retaining both radix indexes and the manifest.
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	trim_parts	shell	forgets consecutive overflow links beyond the retained parts
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	valid_shape	shell	dispatches branch, record, directory and overflow bounds to the page and radix steps
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	value_key	shell	hashes the value domain and the record identifier
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	write	shell	writes the pages that the caller calls fresh
+rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs	write_parts	shell	writes consecutive overflow pages up to the is_full bound and trims their old suffix
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	adopted	shell	takes_page and differs of sketch_images_step.rs decide; reads the page and replaces the entry
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	adopts	shell	awaits_root of sketch_images_step.rs decides for each entry
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	adopts_sketches	shell	gives back what `adopts` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	carry_renewed	shell	renewed_from of sketch_images_step.rs decides; moves the entry to the new oid
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	holding	shell	names the variant for the step functions
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	insert	shell	gives back what `insert` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	is_unreadable	shell	is_readable of sketch_images_step.rs decides; looks the entry up
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	keep_counted	shell	collects the oids with metadata and retains those entries
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	load	shell	reads the referenced pages concurrently and files them by oid
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	localize	shell	differs of sketch_images_step.rs decides; names a page of its own for each inherited one
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	name	shell	reads the object name of the variant
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	page	shell	reads the page reference of the variant or of the table's entry
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	pages	shell	lists the page references of the entries
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	pending	shell	is_pending of sketch_images_step.rs decides; lists the oids it holds for
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	plaintext	shell	copies the bytes of the variant that holds them
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	reached_sketch	shell	may_hold_erased of sketch_images_step.rs decides; reads the catalog and names the key
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	read_sketch_page	shell	reads and decodes one page; a punctured key gives the punctured image and any other failure is an error
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	readable	shell	is_readable of sketch_images_step.rs decides
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	remove	shell	removes the entry of the oid from the map
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	rename	shell	renaming and forgets of sketch_images_step.rs decide for each table; reads the registry and applies the answer
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	rename_page	shell	applies the Renaming that sketch_images_step.rs chose: removes the entry, or names and encodes a page
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	retain	shell	removes the entries that the caller's predicate does not keep
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	sealed	shell	stores each unsealed page and records the digest of its bytes; one without bytes is an error
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	shift_fresh	shell	maps the names that the caller's predicate selects through the caller's shift
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	sketch_drops	shell	drop_list::sketch_drops decides; collects its arguments and wraps its answer in order
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	sketch_page_key	shell	gives back what `page`, `key` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	sketches_pending	shell	is_pending of sketch_images_step.rs decides; asks whether any entry is pending
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	top	shell	lists the stored pages; an entry without a digest is an error
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	undropped_oids	shell	sketched_before of sketch_images_step.rs decides; reads each table's metadata
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	unreadable	shell	is_readable of sketch_images_step.rs decides; lists the oids it does not hold for
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	with_adopted_sketches	shell	copies the sketches that `adopted` read into the registry
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	with_publication_pages	shell	readback::published_shift decides; reads the top page and applies the shift and the adopted sketches
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	with_sealed_sketches	shell	gives back this image with what `sealed` answers
+rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs	without_pending_sketches	shell	clears the sketches of each table that `pending` lists
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	append_cold_manifest_entries	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	apply_object_delta	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	changed_files	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	changed_pages	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	clear_prepared	shell	gives back what `clear` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	clear_pruning_frontiers	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	edit_scalars	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	ensure_table	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	eq	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	erasure_tries	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	flushed	shell	gives back what `get` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	forgettable	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	from_wire	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	get	shell	gives back what `get` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	get_mut	shell	gives back what `get_mut` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	history_pruned_through	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	hold_replacement	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	image_complete	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	indexed	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	is_resident	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	keys	shell	gives back a field, or the same view of each entry of a field
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	l0_count	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	last_erase	shell	gives back what `get` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	last_erases	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	load_resident	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	lookup_resident	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	of	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	prepare_tables	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	pruned_through	shell	gives back what `get` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	pruning_frontiers	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	publication_body	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	publication_pages	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	publication_resident	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	put_table	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	release_stored_bodies	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	resident	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	resident_tries	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	resolve_publication_body	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	restore_pruning_frontiers	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	retired_seals	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	shift_fresh	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	table_cat	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	tables	shell	gives back a field, or the same view of each entry of a field
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	top	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	tries	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	tries_as_published	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	write_pages	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/placed.rs	placed	shell	Asks selects_placed about each admitted family, including the inherited admissions of a head.
 rust/crates/fold-persisted/src/catalog/retirement.rs	image_changes	shell	Resolves published keys and seals, then extends both sets with the staging graph differences.
 rust/crates/fold-persisted/src/catalog/retirement.rs	published	shell	gives back what `new`, `published_object_key` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/retirement.rs	root_changes	shell	Resolves the optional retired root and mandatory added root after applying image changes.
@@ -13410,7 +13410,7 @@ rust/crates/fold-persisted/src/catalog/roots.rs	open_inherited_catalog	shell	bui
 rust/crates/fold-persisted/src/catalog/roots.rs	open_projected_birth	shell	reads the image of a fork, compares it with its record and stands the child on it
 rust/crates/fold-persisted/src/catalog/roots.rs	open_published_basis	shell	opens a published root and asks `open_basis` for the cut
 rust/crates/fold-persisted/src/catalog/roots.rs	own_projection	shell	takes over the projection as `owner_of` says
-rust/crates/fold-persisted/src/catalog/roots.rs	put_page	shell	stores one page and names a taken one as a conflict
+rust/crates/fold-persisted/src/catalog_image.rs	put_page	shell	stores one page and names a taken one as a conflict
 rust/crates/fold-persisted/src/catalog/roots.rs	require_certified	shell	hands what the catalog and the certificate say to `is_certified`
 rust/crates/fold-persisted/src/catalog/roots.rs	require_cold_depth	shell	Translates depth_agrees into the typed fork depth refusal.
 rust/crates/fold-persisted/src/catalog/roots.rs	require_projected_cut	shell	compares the cut of a projection with its record by `census_fits` and `is_met`
@@ -13759,14 +13759,14 @@ rust/crates/fold-persisted/src/head.rs	admit_lineage_erasures	shell	thin head-st
 rust/crates/fold-persisted/src/head.rs	apply_instant_series_delta	shell	makes the same change on a copy: `apply_instant_series_delta`, `with_meta` with its own arguments
 rust/crates/fold-persisted/src/head.rs	asking	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	attach_cold_archives	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
-rust/crates/fold-persisted/src/head.rs	birth_census	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
+rust/crates/fold-persisted/src/head_reads.rs	birth_census	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	catalog_event_absorbed	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	catalog_event_live	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	catalog_event_meta	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	catalog_event_sketches_and_declarations	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	catalog_event_stats	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	catalog_event_view	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
-rust/crates/fold-persisted/src/head.rs	census_at_restore	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
+rust/crates/fold-persisted/src/head_reads.rs	census_at_restore	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	census_for_lineage_masks	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	check_answer_erasure	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	check_cold_archive	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
@@ -13851,23 +13851,23 @@ rust/crates/fold-persisted/src/head/frontier.rs	frontier	shell	puts each value i
 rust/crates/fold-persisted/src/head/rewritten.rs	covered	shell	Projects batch time membership and the rebuild_gap of each live table into rebuilt for the same database and cut.
 rust/crates/fold-persisted/src/head/rewritten.rs	oldest_missing	shell	Reserves set_bytes, projects header positions through rebuild_row, and feeds the lazy file and mask observations from asks_file and oldest_lacking to oldest_lost.
 rust/crates/fold-persisted/src/head/rewritten.rs	wrote	shell	Reports refusals from rebuild_count and RebuildAccount::closes, collects batch positions from the batches table and stores oldest_missing under its table.
-rust/crates/fold-persisted/src/head/row_lookup.rs	admitted_deadline	shell	rescales the stored expiry and refuses one of another type
-rust/crates/fold-persisted/src/head/row_lookup.rs	capture_masked_rows	shell	walks the tables with an inherited erase; has_room and spent_after bound the evidence
-rust/crates/fold-persisted/src/head/row_lookup.rs	cell_of	shell	takes the cell of the iid unless the table is at Home
-rust/crates/fold-persisted/src/head/row_lookup.rs	counts_ended_rows	shell	reads the definition of the table and asks keeps_ended_counts
-rust/crates/fold-persisted/src/head/row_lookup.rs	ended_rows	shell	collects the rows whose visible version the masks erase, by the text that the settlement rules pin
-rust/crates/fold-persisted/src/head/row_lookup.rs	evidence_bytes	shell	folds group_bytes and row_bytes over the lengths of one row
-rust/crates/fold-persisted/src/head/row_lookup.rs	invalid_row	shell	builds the anomaly of a row that does not decode
-rust/crates/fold-persisted/src/head/row_lookup.rs	keeps_ended_counts	shell	asks keeps_count of each maintained projection
-rust/crates/fold-persisted/src/head/row_lookup.rs	kept_totals	shell	collects the sections that counts_ended and the admission of kept totals select, with their groups
-rust/crates/fold-persisted/src/head/row_lookup.rs	latest_definition	shell	decodes the put of the version with the highest precedence
-rust/crates/fold-persisted/src/head/row_lookup.rs	lost	shell	names the evidence of a lost image by whether a total can count it
-rust/crates/fold-persisted/src/head/row_lookup.rs	put_of	shell	finds the put that same_version matches
-rust/crates/fold-persisted/src/head/row_lookup.rs	readable	shell	turns the fault of a lost key into no rows and passes every other fault on
-rust/crates/fold-persisted/src/head/row_lookup.rs	row_lookup	shell	finds the table and its visible version, reads both rows under no mask and hands them to version_evidence
-rust/crates/fold-persisted/src/head/row_lookup.rs	rows_under_masks	shell	reads the storage keys of the rows that the inherited masks name
-rust/crates/fold-persisted/src/head/row_lookup.rs	take	shell	moves the evidence of one row into the record and returns its bytes
-rust/crates/fold-persisted/src/head/row_lookup.rs	version_evidence	shell	projects the stored image and refuses a definition of another table
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	admitted_deadline	shell	rescales the stored expiry and refuses one of another type
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	capture_masked_rows	shell	walks the tables with an inherited erase; has_room and spent_after bound the evidence
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	cell_of	shell	takes the cell of the iid unless the table is at Home
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	counts_ended_rows	shell	reads the definition of the table and asks keeps_ended_counts
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	ended_rows	shell	collects the rows whose visible version the masks erase, by the text that the settlement rules pin
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	evidence_bytes	shell	folds group_bytes and row_bytes over the lengths of one row
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	invalid_row	shell	builds the anomaly of a row that does not decode
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	keeps_ended_counts	shell	asks keeps_count of each maintained projection
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	kept_totals	shell	collects the sections that counts_ended and the admission of kept totals select, with their groups
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	latest_definition	shell	decodes the put of the version with the highest precedence
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	lost	shell	names the evidence of a lost image by whether a total can count it
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	put_of	shell	finds the put that same_version matches
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	readable	shell	turns the fault of a lost key into no rows and passes every other fault on
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	row_lookup	shell	finds the table and its visible version, reads both rows under no mask and hands them to version_evidence
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	rows_under_masks	shell	reads the storage keys of the rows that the inherited masks name
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	take	shell	moves the evidence of one row into the record and returns its bytes
+rust/crates/fold-persisted/src/head_reads/row_lookup.rs	version_evidence	shell	projects the stored image and refuses a definition of another table
 rust/crates/fold-persisted/src/head/settlement.rs	birth	shell	Projects the live fork edge to its root frontier.
 rust/crates/fold-persisted/src/head/settlement.rs	held	shell	Collects held_archive and loads each catalog table, passing file cap and admission coordinates to Held::file.
 rust/crates/fold-persisted/src/head/settlement.rs	held_archive	shell	Passes every cold manifest maximum and the inherited birth version to Held::archived.
@@ -13878,9 +13878,9 @@ rust/crates/fold-persisted/src/head/sketches.rs	read	shell	funds and reads one m
 rust/crates/fold-persisted/src/head/sketches.rs	sketch_read_bound	shell	hands the length to `read_bound` and names its refusal
 rust/crates/fold-persisted/src/head/sketches.rs	stated_length	shell	names the refusal of each variant that stated answers
 rust/crates/fold-persisted/src/head/sketches.rs	too_long	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/catalog/head_extension.rs	checkpoint	shell	refuses an inventory that cannot read the head and writes its base sections
-rust/crates/fold-persisted/src/catalog/head_extension.rs	inventory	shell	gives back what `base_inventory` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/head_extension.rs	open	shell	refuses a section that `placed` names and opens the checkpoint
+rust/crates/fold-persisted/src/catalog_image/head_extension.rs	checkpoint	shell	refuses an inventory that cannot read the head and writes its base sections
+rust/crates/fold-persisted/src/catalog_image/head_extension.rs	inventory	shell	gives back what `base_inventory` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/head_extension.rs	open	shell	refuses a section that `placed` names and opens the checkpoint
 rust/crates/fold-persisted/src/history.rs	address_coverage	shell	gives back what `coverage`, `signed_from`, `last_reflection` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	admit_schemas	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	admits_row_addresses	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
@@ -14474,90 +14474,90 @@ rust/crates/fold-persisted/src/history/text_sample.rs	invalid	shell	puts one fix
 rust/crates/fold-persisted/src/history/text_sample.rs	publish	shell	advances the history and refuses one that text_sample_step::same_history tells from the recorded one
 rust/crates/fold-persisted/src/history/text_sample.rs	published_digest	shell	one SHA-256 of the encoded history
 rust/crates/fold-persisted/src/history/text_sample.rs	try_decode	shell	one protobuf read of the frame, handed to decode_frame
-rust/crates/fold-persisted/src/index.rs	add	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	build_live_sections	shell	Collects one slot per sections_at source, calling live_section only for missing entries and passing the ordered slots to with_live_sections.
-rust/crates/fold-persisted/src/index.rs	cached_run	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	cap_run	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	capped	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	classify_full_decode_result	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	cold_runs	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	cold_sectioned	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	cold_unsectioned	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	collect_unit_mask_iids	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	collect_unit_mask_versions	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	add	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	build_live_sections	shell	Collects one slot per sections_at source, calling live_section only for missing entries and passing the ordered slots to with_live_sections.
+rust/crates/fold-persisted/src/persisted/section_read.rs	cached_run	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	cap_run	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	capped	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	classify_full_decode_result	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	cold_runs	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	cold_sectioned	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	cold_unsectioned	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	collect_unit_mask_iids	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	collect_unit_mask_versions	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
 rust/crates/fold-persisted/src/index.rs	declarations_at	shell	gives back what `tables_at_version` answers for its own arguments and fields
-rust/crates/fold-persisted/src/index.rs	decode_uncached_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	derive_section_runs	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	decode_uncached_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	derive_section_runs	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
 rust/crates/fold-persisted/src/index.rs	detached_stages	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	failed_read	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	file_fronts	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	file_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	file_sections	shell	Transfers the complete staged run charge or clears the partial set and charges only selected rebuilt runs.
-rust/crates/fold-persisted/src/index.rs	first_signed	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	initial_table_erase_mask	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	iter	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	live_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	failed_read	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	file_fronts	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	file_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	file_sections	shell	Transfers the complete staged run charge or clears the partial set and charges only selected rebuilt runs.
+rust/crates/fold-persisted/src/persisted/section_read.rs	first_signed	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	initial_table_erase_mask	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	iter	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	live_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
 rust/crates/fold-persisted/src/index.rs	maintained	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	observe_unit_mask_event	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	occupancy_entry_admitted	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	occupancy_sections_at	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	open_advertised	shell	Reads each advertised object under its fork cap, charges its bytes and stops at the first missing run via stage_run.
-rust/crates/fold-persisted/src/index.rs	ordered_fronts_at	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	owning	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	publish_cached_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	read_and_decode_cached_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	read_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	read_section_cached	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	read_section_sealed	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	read_section_size	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	repairable	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	repaired_sections_at	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	observe_unit_mask_event	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	occupancy_entry_admitted	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	occupancy_sections_at	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	open_advertised	shell	Reads each advertised object under its fork cap, charges its bytes and stops at the first missing run via stage_run.
+rust/crates/fold-persisted/src/persisted/section_read.rs	ordered_fronts_at	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	owning	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	publish_cached_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	read_and_decode_cached_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	read_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	read_section_cached	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	read_section_sealed	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	read_section_size	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	repairable	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	repaired_sections_at	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
 rust/crates/fold-persisted/src/index.rs	require_read_owner	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	resolve_cached_object_size	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	retaining	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	run_fronts	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	scan_file_unit_mask	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	scan_live_unit_mask	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	section_cache_fingerprint	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	section_coverage	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	section_files	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	section_mask	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	resolve_cached_object_size	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	retaining	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	run_fronts	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	scan_file_unit_mask	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	scan_live_unit_mask	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	section_cache_fingerprint	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	section_coverage	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	section_files	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	section_mask	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
 rust/crates/fold-persisted/src/index.rs	section_snapshot	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	try_advertised_file_fronts	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	try_cache_full_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	try_paged_run_fronts	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	try_paged_section_read	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	unsectioned	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	update_stalled	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	viewing	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	visit_live_and_overlay_occupancy	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	visit_occupancy_entries	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	visit_occupancy_runs	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index.rs	visit_sections	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
-rust/crates/fold-persisted/src/index/derive.rs	claim_piece	shell	Consumes one history slot and passes its claim_input and retained fingerprint equality to claims.
-rust/crates/fold-persisted/src/index/derive.rs	derive_event	shell	passes the selected replacement interval and optional image to the index fold
-rust/crates/fold-persisted/src/index/derive.rs	derive_events	shell	returns the signed delta of the shared replay
-rust/crates/fold-persisted/src/index/derive.rs	derive_file	shell	Replays each file piece once, rejects unmatched pieces and checks the standing images of its rows.
-rust/crates/fold-persisted/src/index/derive.rs	file_pieces	shell	Indexes file events by version and valid start and refuses duplicate pieces.
-rust/crates/fold-persisted/src/index/derive.rs	inconsistent	shell	Constructs the typed corrupt-page refusal for an inconsistent file history.
-rust/crates/fold-persisted/src/index/derive.rs	replay	shell	replays validated events into per-row state with stamps only for selected events
-rust/crates/fold-persisted/src/index/derive.rs	replay_events	shell	sorts by precedence and valid start and checks for duplicate row ids within each tie
-rust/crates/fold-persisted/src/index/paged.rs	entries	shell	fetches the parts side by side and decodes each under one admission
-rust/crates/fold-persisted/src/index/paged.rs	fetch	shell	counts page_bytes and reads one range
-rust/crates/fold-persisted/src/index/paged.rs	from	shell	repairs a run that is missing or damaged and hands on every other error
-rust/crates/fold-persisted/src/index/paged.rs	front	shell	reads pieces of next_piece bytes until the front is full
-rust/crates/fold-persisted/src/index/paged.rs	fronts	shell	front_plan and worth_keeping decide on a read by pages; reads each front piece by piece
-rust/crates/fold-persisted/src/index/paged.rs	has_room	shell	tries one reservation of decoded_bytes
-rust/crates/fold-persisted/src/index/paged.rs	held	shell	takes the outline of the same bytes from the cache while its lease stands
-rust/crates/fold-persisted/src/index/paged.rs	keep	shell	adds to the count and publishes a new outline under its lease
-rust/crates/fold-persisted/src/index/paged.rs	known_outline	shell	takes the held outline or reads both ends of the run
-rust/crates/fold-persisted/src/index/paged.rs	outline	shell	reads the ranges of outer_pages, the first key and the last entries
-rust/crates/fold-persisted/src/index/paged.rs	pays_whole	shell	worth_keeping decides; asks for room and starts the count again
-rust/crates/fold-persisted/src/index/paged.rs	read	shell	reads_pages and worth_keeping decide on a read by pages; reads the ranges and keeps the outline
-rust/crates/fold-persisted/src/index/paged.rs	reads_fronts_whole	shell	front_plan decides; asks for room where the plan needs it
-rust/crates/fold-persisted/src/index/paged.rs	restart	shell	key_read_end and key_end decide what is read; a key past the end of the run is repaired
-rust/crates/fold-persisted/src/index/paged.rs	search	shell	reads the restarts that the outline asks for until it asks for none
-rust/crates/fold-persisted/src/index/paged.rs	section	shell	wants_most decides between the parts and the whole run
+rust/crates/fold-persisted/src/persisted/section_read.rs	try_advertised_file_fronts	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	try_cache_full_section	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	try_paged_run_fronts	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	try_paged_section_read	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	unsectioned	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	update_stalled	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	viewing	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	visit_live_and_overlay_occupancy	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	visit_occupancy_entries	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	visit_occupancy_runs	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read.rs	visit_sections	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	claim_piece	shell	Consumes one history slot and passes its claim_input and retained fingerprint equality to claims.
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	derive_event	shell	passes the selected replacement interval and optional image to the index fold
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	derive_events	shell	returns the signed delta of the shared replay
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	derive_file	shell	Replays each file piece once, rejects unmatched pieces and checks the standing images of its rows.
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	file_pieces	shell	Indexes file events by version and valid start and refuses duplicate pieces.
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	inconsistent	shell	Constructs the typed corrupt-page refusal for an inconsistent file history.
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	replay	shell	replays validated events into per-row state with stamps only for selected events
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	replay_events	shell	sorts by precedence and valid start and checks for duplicate row ids within each tie
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	entries	shell	fetches the parts side by side and decodes each under one admission
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	fetch	shell	counts page_bytes and reads one range
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	from	shell	repairs a run that is missing or damaged and hands on every other error
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	front	shell	reads pieces of next_piece bytes until the front is full
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	fronts	shell	front_plan and worth_keeping decide on a read by pages; reads each front piece by piece
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	has_room	shell	tries one reservation of decoded_bytes
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	held	shell	takes the outline of the same bytes from the cache while its lease stands
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	keep	shell	adds to the count and publishes a new outline under its lease
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	known_outline	shell	takes the held outline or reads both ends of the run
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	outline	shell	reads the ranges of outer_pages, the first key and the last entries
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	pays_whole	shell	worth_keeping decides; asks for room and starts the count again
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	read	shell	reads_pages and worth_keeping decide on a read by pages; reads the ranges and keeps the outline
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	reads_fronts_whole	shell	front_plan decides; asks for room where the plan needs it
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	restart	shell	key_read_end and key_end decide what is read; a key past the end of the run is repaired
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	search	shell	reads the restarts that the outline asks for until it asks for none
+rust/crates/fold-persisted/src/persisted/section_read/paged.rs	section	shell	wants_most decides between the parts and the whole run
 rust/crates/fold-persisted/src/index/sql.rs	append_ordered_field	shell	names the ordered atom of each value variant
 rust/crates/fold-persisted/src/index/sql.rs	at	shell	Filters the versioned table walk with includes_table and collects maintained targets with their placement classes.
 rust/crates/fold-persisted/src/index/sql.rs	at_read	shell	own_position of the verified sql_step decides where an own event stands
@@ -14909,9 +14909,9 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	apply_instant_series_delta	shel
 rust/crates/fold-persisted/src/meta/fold_meta.rs	archived_manifests	shell	gives back what `tables` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	binary_cell	shell	gives the bytes of a binary cell, and none for any other one
 rust/crates/fold-persisted/src/meta/fold_meta.rs	born	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
-rust/crates/fold-persisted/src/meta/fold_meta.rs	carry_count_epochs	shell	Copies the run_start epoch for each constraint continued by keeps_group_counts.
-rust/crates/fold-persisted/src/meta/fold_meta.rs	carry_indexes	shell	Copies each continued index run selected by defined_carry_index with its run_start basis.
-rust/crates/fold-persisted/src/meta/fold_meta.rs	carry_into	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
+rust/crates/fold-persisted/src/history/definition.rs	carry_count_epochs	shell	Copies the run_start epoch for each constraint continued by keeps_group_counts.
+rust/crates/fold-persisted/src/history/definition.rs	carry_indexes	shell	Copies each continued index run selected by defined_carry_index with its run_start basis.
+rust/crates/fold-persisted/src/history/definition.rs	carry_into	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	census_fold_mut	shell	gives back what `index_mut`, `census_mut` answer for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	check	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	closed_own_erase	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
@@ -14924,7 +14924,7 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	contains_origin	shell	Supplies 
 rust/crates/fold-persisted/src/meta/fold_meta.rs	counts	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	dead_below	shell	gives back what `dead_below` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	declares_accelerators	shell	gives back what `declares_accelerators` answers for its own arguments and fields
-rust/crates/fold-persisted/src/meta/fold_meta.rs	default	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
+rust/crates/fold-persisted/src/history/limits.rs	default	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	define	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	defined_after	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	defined_at	shell	gives back what `defined_at` answers for its own arguments and fields
@@ -14940,7 +14940,7 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	explain_missing_key	shell	gives
 rust/crates/fold-persisted/src/meta/fold_meta.rs	feed_restore	shell	gives back what `feed_restore` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	first_surviving_version	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	fork_edge	shell	gives back what `edge` answers for its own arguments and fields
-rust/crates/fold-persisted/src/meta/fold_meta.rs	from	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
+rust/crates/fold-persisted/src/history/definition.rs	from	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	genesis	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	genesis_with_limits	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	grant_predecessor	shell	gives back what `grant_predecessor`, `witnessed_lo`, `last_restore_commit` answer for its own arguments and fields
@@ -14964,7 +14964,7 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	oldest_scoped_hold_basis	shell	
 rust/crates/fold-persisted/src/meta/fold_meta.rs	oldest_scoped_hold_floor	shell	gives back what `oldest_scoped_hold_floor` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	own_erases	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	publication_order_time	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
-rust/crates/fold-persisted/src/meta/fold_meta.rs	reached_by	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
+rust/crates/fold-persisted/src/history/definition.rs	reached_by	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	read_order_time	shell	Filters clock sentinels through recorded_time and supplies the head clocks to order_time.
 rust/crates/fold-persisted/src/meta/fold_meta.rs	replace_cold_manifest	shell	gives back what `replace_manifest`, `with_cold_index` answer for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	require_applied	shell	gives back what `require_applied` answers for its own arguments and fields
@@ -14983,7 +14983,7 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	succeeding_loss	shell	sets `lin
 rust/crates/fold-persisted/src/meta/fold_meta.rs	table	shell	gives back what `table` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	tables	shell	gives back what `tables` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	tables_at_version	shell	gives back what `tables`, `new`, `head`, `database_id` answer for its own arguments and fields
-rust/crates/fold-persisted/src/meta/fold_meta.rs	unaddressed	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/limits.rs	unaddressed	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/meta/fold_meta.rs	uncaps_first	shell	passes accelerator declarations, lineage restore evidence and unit table identity to rewrite_cap_first
 rust/crates/fold-persisted/src/meta/fold_meta.rs	visibility	shell	gives the builtin rule or else the one of the definition at the head
 rust/crates/fold-persisted/src/meta/fold_meta.rs	visibility_columns	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
@@ -15775,7 +15775,7 @@ rust/crates/fold-persisted/src/read/capture.rs	temporal_basis_for_read	shell	rea
 rust/crates/fold-persisted/src/read/capture.rs	unloaded	shell	opens the read of the prefix with `read_prefix` and `statement_cap`
 rust/crates/fold-persisted/src/read/capture.rs	with_system_time_cap	shell	2 functions of this name, each: passes the cap to the read and keeps the other fields
 rust/crates/fold-persisted/src/read/partition_share.rs	require_extension	shell	extension_step judges the restores and the end of the staged writes
-rust/crates/fold-persisted/src/catalog/placed.rs	require_single_log_meta	shell	refuses a placed database
+rust/crates/fold-persisted/src/catalog_image/placed.rs	require_single_log_meta	shell	refuses a placed database
 rust/crates/fold-persisted/src/router_rows.rs	admitted_models	shell	collects the newest row of each model
 rust/crates/fold-persisted/src/router_rows.rs	calibrated_places	shell	collects the scopes that change_counts admits
 rust/crates/fold-persisted/src/router_rows.rs	calibrated_scope	shell	decodes the scope of a calibration
@@ -22043,7 +22043,7 @@ rust/crates/maintenance/src/jobs/domain.rs	note_unbuilt	shell	thin domain-jobs w
 rust/crates/maintenance/src/jobs/domain.rs	note_warm_files	shell	notes each run that the cold form cannot hold
 rust/crates/maintenance/src/jobs/domain.rs	object_names	shell	takes the names of lineage_keys
 rust/crates/maintenance/src/jobs/domain.rs	of	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
-rust/crates/maintenance/src/jobs/domain.rs	open_head	shell	reads the head image with the codec's inventory; open callees: head_image_with (fold-persisted/src/catalog/pages/root.rs)
+rust/crates/maintenance/src/jobs/domain.rs	open_head	shell	reads the head image with the codec's inventory; open callees: head_image_with (fold-persisted/src/catalog_image/pages/root.rs)
 rust/crates/maintenance/src/jobs/domain.rs	owed_files	shell	lists the owed files that were not read; owed_read_within_budget decides how many one pass reads
 rust/crates/maintenance/src/jobs/domain.rs	owing_manifest	shell	finds the manifest by its key; section_step::owes_cold decides
 rust/crates/maintenance/src/jobs/domain.rs	partition_at	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step

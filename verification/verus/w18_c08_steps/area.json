@@ -6,7 +6,7 @@
     "rust/crates/unit-store/src/cache_budget.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/cell/src/lifecycle/acts/wake.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+    "rust/crates/fold-persisted/src/catalog_image/pages/read.rs"
   ],
   "flags": [
     "--edition",
@@ -39,11 +39,11 @@
     "proof::turn_step::is_parked_at": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
     "proof::turn_step::still_holds": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
     "proof::turn_step::note_of": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
-    "proof::read_step::add_weight": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
-    "proof::read_step::indexed_weight": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
-    "proof::read_step::page_charge": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
-    "proof::read_step::is_taken": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
-    "proof::read_step::must_evict": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+    "proof::read_step::add_weight": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
+    "proof::read_step::indexed_weight": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
+    "proof::read_step::page_charge": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
+    "proof::read_step::is_taken": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
+    "proof::read_step::must_evict": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
     "proof::laws::a_later_watermark_forgets_no_less": "verification/verus/w18_c08_steps/laws.rs",
     "proof::laws::weights_ignore_the_order_of_leaves": "verification/verus/w18_c08_steps/laws.rs",
     "proof::laws::an_eviction_never_costs_room": "verification/verus/w18_c08_steps/laws.rs",
@@ -446,14 +446,14 @@
       "defect": "Reads bytes that no page weighs.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "find": "{ weight + more } else",
           "replace": "{ weight } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "function": "add_weight",
           "category": "postcondition not satisfied"
         }
@@ -463,14 +463,14 @@
       "defect": "Leaves out an index that is too large to count.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "find": "None => usize::MAX,",
           "replace": "None => weight,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "function": "indexed_weight",
           "category": "postcondition not satisfied"
         }
@@ -480,14 +480,14 @@
       "defect": "Charges nothing for an empty page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "find": "if bytes == 0 { 1 }",
           "replace": "if bytes == 0 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "function": "page_charge",
           "category": "postcondition not satisfied"
         }
@@ -497,14 +497,14 @@
       "defect": "Takes a page twice.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "find": "    bytes <= limit && !held\n",
           "replace": "    bytes <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "function": "is_taken",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "Evicts a page although the new one fits.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "find": "bytes > limit || used > limit - bytes",
           "replace": "bytes > limit || used >= limit - bytes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "function": "must_evict",
           "category": "postcondition not satisfied"
         }

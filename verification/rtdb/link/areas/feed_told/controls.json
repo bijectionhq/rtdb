@@ -29,14 +29,14 @@
   },
   {
     "name": "a_retained_read_uses_the_head_past_its_requested_end",
-    "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+    "file": "rust/crates/adapter-feeds/src/line_point.rs",
     "find": "if cursor < requested { Some(requested) } else { None }",
     "replace": "if cursor < requested { Some(head) } else { None }",
     "theorem": "link_retained_upper"
   },
   {
     "name": "a_retained_read_advances_at_the_head",
-    "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+    "file": "rust/crates/adapter-feeds/src/line_point.rs",
     "find": "if cursor < head { Some(head) } else { None }",
     "replace": "if cursor <= head { Some(head) } else { None }",
     "theorem": "link_retained_upper"
@@ -85,14 +85,14 @@
   },
   {
     "name": "a_tie_lies_after_the_cut",
-    "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+    "file": "rust/crates/adapter-feeds/src/line_point.rs",
     "find": "Some(b) => a <= b, None => own_time <= cut_time }",
     "replace": "Some(b) => a < b, None => own_time <= cut_time }",
     "theorem": "link_lies_through"
   },
   {
     "name": "a_tie_lies_before_the_cut",
-    "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
+    "file": "rust/crates/adapter-feeds/src/line_point.rs",
     "find": "Some(b) => a < b, None => own_time < cut_time }",
     "replace": "Some(b) => a <= b, None => own_time < cut_time }",
     "theorem": "link_lies_before"

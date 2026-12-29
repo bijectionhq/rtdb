@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
       ],
       "require": {
         "a fork starts a separate version line and persists it in the root": "(?s)version_line: SpaceId\\(top\\.version_line\\),.*?pub fn reincarnate\\(.*?next\\.root\\.database_id = child;\\s*next\\.root\\.version_line = child;.*?version_line: self\\.root\\.version_line\\.0,"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages.rs"
       ],
       "require": {
         "a publication takes the logical version line from the catalog separately from its admission producer": "\\.publish\\(at, self\\.root\\.database_id, self\\.root\\.version_line, record\\)\\?;"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs"
       ],
       "require": {
         "catalog pages retain the original publication catalog through checkpoint and install": "(?s)struct WireLife \\{.*?pub\\(super\\) source_catalog: Digest,.*?first: life\\.first\\.0, producer: life\\.producer\\.0, source_catalog: life\\.source_catalog\\.0,.*?producer: SpaceId\\(life\\.producer\\), source_catalog: SpaceId\\(life\\.source_catalog\\)"

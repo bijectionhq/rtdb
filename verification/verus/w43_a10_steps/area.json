@@ -1,7 +1,7 @@
 {
   "summary": "Terminal key sweeps retain prior work across pages and catalog series ranges preserve their half-open bounds.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+    "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
   ],
   "flags": [
     "--edition",
@@ -11,7 +11,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::root_w43_step::series_bounds": "rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs",
+    "proof::root_w43_step::series_bounds": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w43_step.rs",
     "proof::laws::adjacent_ranges_partition_the_series": "verification/verus/w43_a10_steps/laws.rs"
   },
   "controls": {
@@ -24,14 +24,14 @@
       "defect": "Collapses every nonempty series range to its starting page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w43_step.rs",
           "find": "    (base + first, base + end)",
           "replace": "    (base + first, base + first)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w43_step.rs",
           "function": "series_bounds",
           "category": "postcondition not satisfied"
         }

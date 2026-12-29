@@ -6,9 +6,9 @@
     "rust/crates/columnar/src/values.rs",
     "rust/crates/fold-persisted/src/history/text_epochs.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/root.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
-    "rust/crates/fold-persisted/src/catalog/pages.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/root.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages.rs",
     "rust/crates/storage-encoding/src/ordered.rs",
     "rust/crates/ipc/src/canonical.rs"
   ],
@@ -16,10 +16,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::root_step::series_memory": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::schema_payload_step": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::schema_extent": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::schema_image_size": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+    "proof::root_step::series_memory": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::schema_payload_step": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::schema_extent": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::schema_image_size": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
     "proof::laws::schema_tail_funds_every_slice": "verification/verus/w11_fccfv_steps/laws.rs",
     "proof::erase_path::kept_in_shares": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
     "proof::erase_path::erase_path": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
@@ -64,39 +64,39 @@
     "proof::ordered_step::maps_same_len": "rust/crates/storage-encoding/src/ordered_step.rs",
     "proof::ordered_step::sorted_needs_sort": "rust/crates/storage-encoding/src/ordered_step.rs",
     "proof::ordered_step::total_table_bytes": "rust/crates/storage-encoding/src/ordered_step.rs",
-    "proof::pages_step::catalog_tail": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::TopTail::with_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::TopTail::default": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::TopTail::is_empty": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::absent_slot": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "proof::pages_step::catalog_tail": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::TopTail::with_frontier": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::TopTail::default": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::TopTail::is_empty": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::absent_slot": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
     "proof::laws::neither_retired_slot_can_be_set": "verification/verus/w11_fccfv_steps/laws.rs",
-    "proof::pages_step::cold_target_matches": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::directory_is_valid": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::distinct_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::frontier_at": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "proof::pages_step::cold_target_matches": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::directory_is_valid": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::distinct_frontier": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::frontier_at": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
     "proof::laws::catalog_frontier_round_trip": "verification/verus/w11_fccfv_steps/laws.rs",
-    "proof::pages_step::erase_exceeds_catalog": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::file_is_tainted": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::horizon_check_needed": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::max_optional_erase": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::max_pruning_horizon": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::saturating_sub_nonneg_i64": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::schema_unchanged": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::should_skip_absorbed_read": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::statistics_present": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::pages_step::window_micros_i64": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
-    "proof::root_step::delta_base_valid": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::head_child_count_matches": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::head_sections_state": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::held_root_bytes": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::oids_are_unique": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::paged_register_bound": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::saturating_add_usize": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::schema_catalog_bytes": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::schema_next_oid_or_max": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::schema_page_is_empty": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::shift_is_noop": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
-    "proof::root_step::shift_start_valid": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+    "proof::pages_step::erase_exceeds_catalog": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::file_is_tainted": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::horizon_check_needed": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::max_optional_erase": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::max_pruning_horizon": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::saturating_sub_nonneg_i64": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::schema_unchanged": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::should_skip_absorbed_read": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::statistics_present": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::window_micros_i64": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::root_step::delta_base_valid": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::head_child_count_matches": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::head_sections_state": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::held_root_bytes": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::oids_are_unique": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::paged_register_bound": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::saturating_add_usize": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::schema_catalog_bytes": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::schema_next_oid_or_max": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::schema_page_is_empty": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::shift_is_noop": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+    "proof::root_step::shift_start_valid": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
     "proof::text_epochs_step::admits_text_stats": "rust/crates/fold-persisted/src/history/text_epochs/text_epochs_step.rs",
     "proof::text_epochs_step::checkpoint_is_current": "rust/crates/fold-persisted/src/history/text_epochs/text_epochs_step.rs",
     "proof::text_epochs_step::compact_floor_active": "rust/crates/fold-persisted/src/history/text_epochs/text_epochs_step.rs",
@@ -145,14 +145,14 @@
       "defect": "The empty tail overrides the root position with an explicit zero.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "Self::with_frontier(None)",
           "replace": "Self::with_frontier(Some(0))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "default",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "Charges a bounded opening to the read cache.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "Some(memory) => memory,\n        None => cache,",
           "replace": "Some(_) => cache,\n        None => cache,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "series_memory",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "Sends a complete but empty schema image to the decoder.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "Some(bytes) if !bytes.is_empty() => Some(bytes),",
           "replace": "Some(bytes) => Some(bytes),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "schema_payload_step",
           "category": "postcondition not satisfied"
         }
@@ -194,18 +194,18 @@
     },
     "a_short_interior_schema_slice_is_accepted": {
       "defect": "A short slice before the tail shifts every later byte.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/root_step.rs","find":"(slot + 1 == count || bytes == width)","replace":"(slot + 1 <= count || bytes == width)"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/root_step.rs","function":"schema_extent","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs","find":"(slot + 1 == count || bytes == width)","replace":"(slot + 1 <= count || bytes == width)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs","function":"schema_extent","category":"postcondition not satisfied"}]
     },
     "the_tail_is_free": {
       "defect": "Only the full slices count against the schema image limit.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/root_step.rs","find":"Some(size) if size <= limit => Some(size)","replace":"Some(size) if prefix <= limit => Some(size)"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/root_step.rs","function":"schema_image_size","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs","find":"Some(size) if size <= limit => Some(size)","replace":"Some(size) if prefix <= limit => Some(size)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs","function":"schema_image_size","category":"postcondition not satisfied"}]
     },
     "an_explicit_frontier_is_lost_on_open": {
       "defect": "The reader replaces the split stream's version by its log position.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","find":"Some(value) => value, None => through","replace":"Some(_) => through, None => through"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","function":"frontier_at","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs","find":"Some(value) => value, None => through","replace":"Some(_) => through, None => through"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs","function":"frontier_at","category":"postcondition not satisfied"}]
     },
     "discard_published_share": {
       "defect": "A published place loses its owner split after the last live share disappears.",
@@ -877,14 +877,14 @@
       "defect": "Admits cold target matching table from wrong database.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    table_eq && db_eq\n}",
           "replace": "    table_eq || db_eq\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "cold_target_matches",
           "category": "postcondition not satisfied"
         }
@@ -892,31 +892,31 @@
     },
     "catalog_tail_revives_a_retired_root": {
       "defect": "A new page sets the retired root slot.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","find":"Self { frontier, retired_places: None, retired_roots: None }","replace":"Self { frontier, retired_places: None, retired_roots: Some(()) }"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","function":"with_frontier","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs","find":"Self { frontier, retired_places: None, retired_roots: None }","replace":"Self { frontier, retired_places: None, retired_roots: Some(()) }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs","function":"with_frontier","category":"postcondition not satisfied"}]
     },
     "catalog_tail_loses_explicit_zero": {
       "defect": "A zero frontier disappears when the log position differs from zero.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","find":"{ self.frontier.is_none() }","replace":"{ self.frontier.is_none() || self.frontier == Some(0) }"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","function":"is_empty","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs","find":"{ self.frontier.is_none() }","replace":"{ self.frontier.is_none() || self.frontier == Some(0) }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs","function":"is_empty","category":"postcondition not satisfied"}]
     },
     "catalog_tail_reads_retired_slot": {
       "defect": "A present retired slot is accepted in the current layout.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","find":"{ slot.is_none() }","replace":"{ true }"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","function":"absent_slot","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs","find":"{ slot.is_none() }","replace":"{ true }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs","function":"absent_slot","category":"postcondition not satisfied"}]
     },
     "w11_pg_catalog_tail": {
       "defect": "Omits the positional tail when only pruning frontiers are present.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    (!empty_tail || !empty_frontiers, !empty_frontiers)",
           "replace": "    (!empty_tail, !empty_frontiers)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "catalog_tail",
           "category": "postcondition not satisfied"
         }
@@ -926,14 +926,14 @@
       "defect": "Discards a table whose only statistic is a sketch drop.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    rows != 0 || dropped || sketched",
           "replace": "    rows != 0 || (dropped && sketched)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "statistics_present",
           "category": "postcondition not satisfied"
         }
@@ -943,14 +943,14 @@
       "defect": "Admits unsorted or unissued directory child.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    sorted && all_nested\n}",
           "replace": "    sorted || all_nested\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "directory_is_valid",
           "category": "postcondition not satisfied"
         }
@@ -960,14 +960,14 @@
       "defect": "Rejects source erase at exact rebuilt catalog position.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    erase > at\n}",
           "replace": "    erase >= at\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "erase_exceeds_catalog",
           "category": "postcondition not satisfied"
         }
@@ -977,14 +977,14 @@
       "defect": "Records frontier even when equal to through.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    if frontier != through {\n        Some(frontier)\n    } else {\n        None\n    }",
           "replace": "    if frontier == through {\n        Some(frontier)\n    } else {\n        None\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "distinct_frontier",
           "category": "postcondition not satisfied"
         }
@@ -994,14 +994,14 @@
       "defect": "Runs horizon input check even on non-Applied decision.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    is_applied && has_horizon\n}",
           "replace": "    is_applied || has_horizon\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "horizon_check_needed",
           "category": "postcondition not satisfied"
         }
@@ -1011,14 +1011,14 @@
       "defect": "Regresses table last_erase to smaller version.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "            if p > erase {\n                p\n            } else {\n                erase\n            }",
           "replace": "            if p < erase {\n                p\n            } else {\n                erase\n            }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "max_optional_erase",
           "category": "postcondition not satisfied"
         }
@@ -1028,14 +1028,14 @@
       "defect": "Regresses pruning horizon to smaller timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "            if p > horizon {\n                p\n            } else {\n                horizon\n            }",
           "replace": "            if p < horizon {\n                p\n            } else {\n                horizon\n            }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "max_pruning_horizon",
           "category": "postcondition not satisfied"
         }
@@ -1045,14 +1045,14 @@
       "defect": "Returns t_through unchanged without subtracting window.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    if t_through >= i64::MIN + window {\n        t_through - window",
           "replace": "    if t_through >= i64::MIN + window {\n        t_through"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "saturating_sub_nonneg_i64",
           "category": "postcondition not satisfied"
         }
@@ -1062,14 +1062,14 @@
       "defect": "Renames schema pages when value equality holds without pointer equality.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    ptr_eq || val_eq\n}",
           "replace": "    ptr_eq && val_eq\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "schema_unchanged",
           "category": "postcondition not satisfied"
         }
@@ -1079,14 +1079,14 @@
       "defect": "Reads sketches even when publication does not absorb erase.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    !absorbs_erase || already_held\n}",
           "replace": "    !absorbs_erase && already_held\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "should_skip_absorbed_read",
           "category": "postcondition not satisfied"
         }
@@ -1096,14 +1096,14 @@
       "defect": "Marks file admitted at exact erase version as tainted.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    match last_erase {\n        Some(e) => admitted < e,",
           "replace": "    match last_erase {\n        Some(e) => admitted <= e,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "file_is_tainted",
           "category": "postcondition not satisfied"
         }
@@ -1113,14 +1113,14 @@
       "defect": "Clamps oversized history window to 0 instead of i64::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "    if micros <= i64::MAX as u128 {\n        micros as i64\n    } else {\n        i64::MAX\n    }",
           "replace": "    if micros <= i64::MAX as u128 {\n        micros as i64\n    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "function": "window_micros_i64",
           "category": "postcondition not satisfied"
         }
@@ -1130,14 +1130,14 @@
       "defect": "Admits catalog delta across mismatched databases.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "    same_db && since_next_page <= self_next_page\n}",
           "replace": "    same_db || since_next_page <= self_next_page\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "delta_base_valid",
           "category": "postcondition not satisfied"
         }
@@ -1147,14 +1147,14 @@
       "defect": "Admits fewer head register children than expected.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "    pages_len == expected_count\n}",
           "replace": "    pages_len <= expected_count\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "head_child_count_matches",
           "category": "postcondition not satisfied"
         }
@@ -1164,14 +1164,14 @@
       "defect": "Treats orphan schema registers without top head as Empty.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "        } else {\n            HeadSectionsState::MissingHead",
           "replace": "        } else {\n            HeadSectionsState::Empty"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "head_sections_state",
           "category": "postcondition not satisfied"
         }
@@ -1181,14 +1181,14 @@
       "defect": "Omits stats page bytes from held root memory.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "    let first = saturating_add_usize(head, schema);\n    saturating_add_usize(first, stats)",
           "replace": "    let first = saturating_add_usize(head, schema);\n    first"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "held_root_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1198,14 +1198,14 @@
       "defect": "Encodes exhausted next_oid as 0 instead of u32::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "        Some(v) => v,\n        None => u32::MAX,",
           "replace": "        Some(v) => v,\n        None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "schema_next_oid_or_max",
           "category": "postcondition not satisfied"
         }
@@ -1215,14 +1215,14 @@
       "defect": "Admits duplicate table OIDs in schema page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "    distinct_count == total_count\n}",
           "replace": "    distinct_count <= total_count\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "oids_are_unique",
           "category": "postcondition not satisfied"
         }
@@ -1232,14 +1232,14 @@
       "defect": "Adds instead of multiplying page count by page width.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "    match page_count.checked_mul(page_width) {",
           "replace": "    match page_count.checked_add(page_width) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "paged_register_bound",
           "category": "postcondition not satisfied"
         }
@@ -1249,14 +1249,14 @@
       "defect": "Drops delta in saturating usize addition.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "    if delta <= usize::MAX - acc {\n        acc + delta",
           "replace": "    if delta <= usize::MAX - acc {\n        acc"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "saturating_add_usize",
           "category": "postcondition not satisfied"
         }
@@ -1266,14 +1266,14 @@
       "defect": "Fails to subtract register bytes from schema page bytes.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "    if schema_bytes >= register_bytes {\n        schema_bytes - register_bytes",
           "replace": "    if schema_bytes >= register_bytes {\n        schema_bytes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "schema_catalog_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1283,14 +1283,14 @@
       "defect": "Treats schema page with placements as empty.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "    tables_empty && registers_empty && defs_empty && decls_empty && placements_empty\n}",
           "replace": "    tables_empty && registers_empty && defs_empty && decls_empty || placements_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "schema_page_is_empty",
           "category": "postcondition not satisfied"
         }
@@ -1300,14 +1300,14 @@
       "defect": "Inverts zero-shift no-op check.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "    shift == 0\n}",
           "replace": "    shift != 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "shift_is_noop",
           "category": "postcondition not satisfied"
         }
@@ -1317,14 +1317,14 @@
       "defect": "Rejects page shift starting at exact next_page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "find": "    since_next_page <= end\n}",
           "replace": "    since_next_page < end\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
           "function": "shift_start_valid",
           "category": "postcondition not satisfied"
         }

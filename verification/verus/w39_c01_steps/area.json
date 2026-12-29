@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the pages of a series catalog, series checkpoints, kept views, instant series reads and refused scan pages.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog.rs",
     "rust/crates/fold-persisted/src/timeseries_store/values.rs",
     "rust/crates/client-api/src/view.rs",
     "rust/crates/client/src/arrow.rs",
@@ -15,20 +15,20 @@
     "silent"
   ],
   "required_functions": {
-    "proof::series_catalog_step::prefix_mask": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::read_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::patch_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::overflow_room": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::accepts_part": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::resident_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::is_filled": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::exceeds_width": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::is_full": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::needs_level": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::may_open": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::held_with": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::after_chunk": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::may_append_record": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::prefix_mask": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::read_charge": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::patch_charge": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::overflow_room": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::accepts_part": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::resident_bytes": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::is_filled": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::exceeds_width": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::is_full": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::needs_level": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::may_open": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::held_with": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::after_chunk": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::may_append_record": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
     "proof::values_step::directory_cut": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
     "proof::values_step::is_committed": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
     "proof::values_step::is_projected": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
@@ -50,22 +50,22 @@
     "proof::laws::descending_reverses_ascending": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::a_full_view_stays_full": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::a_malformed_refusal_says_no_size": "verification/verus/w39_c01_steps/laws.rs",
-    "proof::series_catalog_step::buffer_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::directory_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs"
+    "proof::series_catalog_step::buffer_bytes": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::directory_charge": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs"
   },
   "controls": {
     "a_partial_prefix_keeps_the_suffix": {
       "defect": "A partial prefix keeps the low bits of its last byte.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "255u8 << (first + 8 - end)",
           "replace": "255u8 >> (first + 8 - end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "prefix_mask",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "Checks scratch against the total before adding the current page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "(held, held_with(held, scratch))",
           "replace": "(held, held_with(prior, scratch))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "read_charge",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "Reserves one copy while the patch and output coexist.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "    held_with(bytes, bytes)",
           "replace": "    held_with(bytes, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "patch_charge",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "Omits the last part from the assembled buffer.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "held_with(middle.saturating_mul(width), tail)",
           "replace": "middle.saturating_mul(width)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "overflow_room",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Accepts a short interior part.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "last || matches!(after_chunk(true, 0, length, width), Some(true))",
           "replace": "last || matches!(after_chunk(true, 0, length, width), Some(_))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "accepts_part",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "Charges an empty index for its manifest header.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "if empty { 0 } else { charge }",
           "replace": "charge"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "resident_bytes",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "An empty node is opened.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "    count >= 1 && count <= most\n",
           "replace": "    count <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "is_filled",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "A page exactly at the byte limit is refused.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "    bytes > width\n",
           "replace": "    bytes >= width\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "exceeds_width",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "A page ends at its first item.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "    items == most\n",
           "replace": "    items != most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "is_full",
           "category": "postcondition not satisfied"
         }
@@ -211,14 +211,14 @@
       "defect": "A root gets a level above it without end.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "    pages > 1\n",
           "replace": "    pages > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "needs_level",
           "category": "postcondition not satisfied"
         }
@@ -228,14 +228,14 @@
       "defect": "A page is read twice.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "    first_time && depth <= most\n",
           "replace": "    depth <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "may_open",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "A read that no memory could hold counts as less.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "if held > usize::MAX - more { usize::MAX } else { held + more }",
           "replace": "if held > usize::MAX - more { held } else { held + more }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "held_with",
           "category": "postcondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "A chunk follows a short one.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "{ Some(length == most) } else { None }",
           "replace": "{ Some(true) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "after_chunk",
           "category": "postcondition not satisfied"
         }
@@ -279,14 +279,14 @@
       "defect": "A short interior record chunk admits a successor.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "    bytes % chunk == 0\n",
           "replace": "    bytes % chunk != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "may_append_record",
           "category": "postcondition not satisfied"
         }
@@ -568,14 +568,14 @@
       "defect": "Leaves one bit unmasked in a fully covered byte.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "end >= first + 8 { 255 }",
           "replace": "end >= first + 8 { 254 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "prefix_mask",
           "category": "postcondition not satisfied"
         }
@@ -585,14 +585,14 @@
       "defect": "Adds the element width instead of pricing every item.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "    count.saturating_mul(width)",
           "replace": "    count.saturating_add(width)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "buffer_bytes",
           "category": "postcondition not satisfied"
         }
@@ -602,14 +602,14 @@
       "defect": "Omits one retained reference per directory page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "find": "held_with(2048, bytes.saturating_mul(5))",
           "replace": "held_with(2048, bytes.saturating_mul(4))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs",
           "function": "directory_charge",
           "category": "postcondition not satisfied"
         }

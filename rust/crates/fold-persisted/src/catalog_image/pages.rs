@@ -522,7 +522,7 @@ impl BoundedCatalog {
 
     /// Count all previous attempts at the destination, including names with
     /// no remaining bytes. The counter alone suffices at full capacity.
-    pub(super) async fn admitted(&self, destination: &UnitStore) -> Result<(u64, u64)> {
+    pub(crate) async fn admitted(&self, destination: &UnitStore) -> Result<(u64, u64)> {
         let base = self.root.next_page;
         if !readback::valid_count(base) {
             return Err(super::decision::PageLimit.into());

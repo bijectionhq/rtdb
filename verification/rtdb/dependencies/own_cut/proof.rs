@@ -9,7 +9,7 @@ pub mod record_field;
 #[path = "../../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
 
-#[path = "../../../../rust/crates/fold-persisted/src/persisted/basis_head.rs"]
+#[path = "../../../../rust/crates/fold-persisted/src/basis_head.rs"]
 mod basis_head;
 mod basis;
 
@@ -29,7 +29,7 @@ mod placement;
 mod validation;
 #[path = "../../../../rust/crates/history/src/entry/wire.rs"]
 mod wire;
-#[path = "../../../../rust/crates/fold-persisted/src/catalog/pages/head.rs"]
+#[path = "../../../../rust/crates/fold-persisted/src/catalog_image/pages/head.rs"]
 mod head_pages;
 #[path = "../../../verus/entry/checkpoint.rs"]
 mod checkpoint;

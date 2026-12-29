@@ -16,28 +16,28 @@
     "silent"
   ],
   "required_functions": {
-    "proof::change_step::admits_groups": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::reports_erase": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::starts_after": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::asked": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::is_drop": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::before_drop": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::put_for_table": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::told_of_drop": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::is_past": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::shows_before": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::shows_after": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::has_image": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::drops_image": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::image_limit": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::follows": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::drops_within": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::tells_no_erase": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::earliest": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::has_ended": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::starts_empty": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::resumes_at": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
-    "proof::change_step::images_through": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::admits_groups": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::reports_erase": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::starts_after": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::asked": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::is_drop": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::before_drop": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::put_for_table": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::told_of_drop": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::is_past": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::shows_before": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::shows_after": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::has_image": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::drops_image": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::image_limit": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::follows": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::drops_within": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::tells_no_erase": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::earliest": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::has_ended": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::starts_empty": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::resumes_at": "rust/crates/adapter-feeds/src/change_step.rs",
+    "proof::change_step::images_through": "rust/crates/adapter-feeds/src/change_step.rs",
     "proof::upload_step::transport_charge": "rust/crates/flight-sql/src/upload_step.rs",
     "proof::upload_step::command_charge": "rust/crates/flight-sql/src/upload_step.rs",
     "proof::upload_step::query_charge": "rust/crates/flight-sql/src/upload_step.rs",
@@ -147,14 +147,14 @@
       "defect": "Refuses a one-group page.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
           "find": "    limit != 0",
           "replace": "    limit > 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
           "function": "admits_groups",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "Skips backfills on changes with only one image.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
           "find": "    before || after",
           "replace": "    before && after"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
           "function": "has_image",
           "category": "postcondition not satisfied"
         }
@@ -181,14 +181,14 @@
       "defect": "An erase of another row in the same table lets the feed continue.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
           "find": "same_table && written == requested && erase",
           "replace": "same_table && erase"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
           "function": "reports_erase",
           "category": "postcondition not satisfied"
         }

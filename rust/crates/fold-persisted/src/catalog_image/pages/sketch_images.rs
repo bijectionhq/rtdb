@@ -24,7 +24,7 @@ use sketch_images_step::{Holding, Renaming};
 
 use super::{BoundedCatalog, PageRef, PageStore, RootImage, corrupt, decode, encode, encoded, page_key};
 use rtdb_catalog::TableCatalog;
-use crate::catalog::decision::PageAllocation;
+use crate::catalog_image::decision::PageAllocation;
 
 /// One table's sketch page as this replica holds it.
 /// A root names a sketch page by the digest of its bytes as stored, sealed, which only the writer that stores it
@@ -233,7 +233,7 @@ impl SketchImages {
             let SketchImage::Unsealed { name, bytes } = image else { continue };
             let bytes = bytes.clone().ok_or_else(|| Anomaly::from_code(crate::errors::SKETCH_UNREADABLE,
                 format!("Table oid {oid}'s sketch page changed since it was punctured, and this replica cannot encode it")))?;
-            let digest = crate::catalog::roots::put_page(store, page_key(name)?, bytes.clone()).await?.sha256;
+            let digest = crate::catalog_image::put_page(store, page_key(name)?, bytes.clone()).await?.sha256;
             next.0.insert(*oid, SketchImage::Held { page: PageRef { name: *name, digest }, bytes });
         }
         Ok(next)

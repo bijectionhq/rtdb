@@ -12,7 +12,7 @@ use rtdb_storage_encoding::id::Iid;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::{EntityId, TableRef}};
 
 use crate::{
-    meta::BranchTable,
+    branch_table::BranchTable,
     proto,
     schemas::{SCOPED_HOLD_EDIT_ID, SCOPED_HOLD_EDIT_NAME, TABLE_DEFINITIONS_ID, TABLE_DEFINITIONS_NAME},
     scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, WrittenAt, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand},
@@ -82,7 +82,7 @@ impl ScopedHoldEdit {
     pub fn resolve(command: &ScopedHoldCommand, observed_at: Timestamp, floor: HoldFloor, addresses: Option<&Addresses<'_>>) -> Result<Self> {
         let change = match command {
             ScopedHoldCommand::Retain(request) => {
-                let addresses = edits_step::retain_catalog(addresses).map_err(|()| crate::meta::unaddressed())?;
+                let addresses = edits_step::retain_catalog(addresses).map_err(|()| crate::history::limits::unaddressed())?;
                 let PublicationRow { table, id } = &request.publication;
                 HoldChange::Retain {
                     request: request.clone(),
@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn a_retain_without_the_carrying_write_s_catalog_faults() {
         let refused = ScopedHoldEdit::resolve(&ScopedHoldCommand::Retain(request()), Timestamp(10), HoldFloor(Timestamp(5)), None).unwrap_err();
-        assert_eq!(refused.code, crate::meta::unaddressed().code);
+        assert_eq!(refused.code, crate::history::limits::unaddressed().code);
         let release = ScopedHoldCommand::Release { id: [1; 16], owner: [2; 32] };
         assert_eq!(ScopedHoldEdit::resolve(&release, Timestamp(10), HoldFloor(Timestamp(5)), None).unwrap().command(), release);
     }

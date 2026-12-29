@@ -7,7 +7,7 @@ mod lowering_step;
 #[path = "../../../rust/crates/blob/src/read_lease/lease_step.rs"]
 mod lease_step;
 
-#[path = "../../../rust/crates/adapter-feeds/src/feeds/line_point.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/line_point.rs"]
 mod line_point;
 #[path = "../../../rust/crates/adapter-feeds/src/retained_batches/batch_step.rs"]
 mod batch_step;

@@ -1,4 +1,3 @@
-mod basis_head;
 mod batch_times;
 pub mod cold_manifests;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -24,13 +23,13 @@ use crate::point_routes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_ahead;
 mod read_set;
+pub(crate) mod section_read;
 pub use crate::timeseries_store;
 mod visible;
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 
-pub use basis_head::BasisHead;
-pub(crate) use basis_head::AppliedBasis;
+pub use crate::basis_head::BasisHead;
 pub use batch_times::{batch_time_event, records_transaction};
 pub use cold_manifests::{ColdReadStats, ColdReadWindow, cold_run_trie, cold_section_tries, load_cold_tries, load_cold_tries_covering, select_cold_manifests};
 pub use open_basis::{BasisRequest, batch_time, batch_written_at, first_surviving_version_at_or_after, open_basis, retention_version_at, surviving_data_time, trailing_data_time};

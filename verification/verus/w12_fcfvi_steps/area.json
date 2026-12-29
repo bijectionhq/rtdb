@@ -1,10 +1,10 @@
 {
   "summary": "Pure state-machine, validation, bounds, caching, and accounting steps carved from fold-persisted/{index,live/transaction,history/snapshots,catalog/pages/tables}, index/{projection,router}, value/numeric_list, columnar/cell, and format/parquet/read.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/index.rs",
+    "rust/crates/fold-persisted/src/persisted/section_read.rs",
     "rust/crates/fold-persisted/src/live/transaction.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/tables.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/tables.rs",
     "rust/crates/index/src/projection.rs",
     "rust/crates/index/src/router.rs",
     "rust/crates/storage-encoding/src/numeric_list.rs",
@@ -91,18 +91,18 @@
     "proof::router_step::trial_cell_position_valid": "rust/crates/index/src/router_step.rs",
     "proof::router_step::trial_neighbours_valid": "rust/crates/index/src/router_step.rs",
     "proof::router_step::trial_probes_valid": "rust/crates/index/src/router_step.rs",
-    "proof::section_step::cache_insert_eligible": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::cold_coverage_uncovered": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::cold_manifest_counts": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::failure_replaces_stalled": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::occupancy_entry_exceeds_valid_limit": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::paged_fronts_allowed": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::resident_section_bytes": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::saturating_add_u64": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::signed_entry_visible_at_cut": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::stop_is_nearer": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::try_full_cache_allowed": "rust/crates/fold-persisted/src/index/section_step.rs",
-    "proof::section_step::use_ranged_decode": "rust/crates/fold-persisted/src/index/section_step.rs",
+    "proof::section_step::cache_insert_eligible": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::cold_coverage_uncovered": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::cold_manifest_counts": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::failure_replaces_stalled": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::occupancy_entry_exceeds_valid_limit": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::paged_fronts_allowed": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::resident_section_bytes": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::saturating_add_u64": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::signed_entry_visible_at_cut": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::stop_is_nearer": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::try_full_cache_allowed": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
+    "proof::section_step::use_ranged_decode": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
     "proof::snapshots_step::applied_erase_ascending": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::cap_index_u32": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::decimal_bit_width_u16": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
@@ -114,18 +114,18 @@
     "proof::snapshots_step::restore_cap_count_valid": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::stage_owner_len_valid": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::time_bit_width_u8": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
-    "proof::tables_step::cold_admitted_version": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::history_floor_covers_horizon": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::leaf_unchanged": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::publication_pin_matches": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::refcount_decrement": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::refcount_is_zero": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::replacement_matches_catalog": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::resident_tries_allowed": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::table_needs_pruning_check": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::table_page_changed": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::table_retiring_eligible": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
-    "proof::tables_step::table_slot_equal": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+    "proof::tables_step::cold_admitted_version": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::history_floor_covers_horizon": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::leaf_unchanged": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::publication_pin_matches": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::refcount_decrement": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::refcount_is_zero": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::replacement_matches_catalog": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::resident_tries_allowed": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::table_needs_pruning_check": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::table_page_changed": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::table_retiring_eligible": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
+    "proof::tables_step::table_slot_equal": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
     "proof::transaction_step::declares_table": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
     "proof::transaction_step::batch_can_concat": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
     "proof::transaction_step::batch_has_rows": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
@@ -1295,14 +1295,14 @@
       "defect": "Counts cold manifests predating the index generation.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    reaches_generation && covers_key == want_covered\n}",
           "replace": "    reaches_generation || covers_key == want_covered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "cold_manifest_counts",
           "category": "postcondition not satisfied"
         }
@@ -1312,14 +1312,14 @@
       "defect": "Refuses full-cache admission at exact cache limit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    cache_limit > 0 && bytes_len <= cache_limit\n}",
           "replace": "    cache_limit > 0 && bytes_len < cache_limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "try_full_cache_allowed",
           "category": "postcondition not satisfied"
         }
@@ -1329,14 +1329,14 @@
       "defect": "Permits cache insertion for empty section byte buffers.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    size_bytes <= cache_limit && bytes_nonempty\n}",
           "replace": "    size_bytes <= cache_limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "cache_insert_eligible",
           "category": "postcondition not satisfied"
         }
@@ -1346,14 +1346,14 @@
       "defect": "Excludes occupancy entries starting exactly at the fork cap valid time.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    match limit {\n        Some(bound) => valid_from > bound,\n        None => false,\n    }\n}",
           "replace": "    match limit {\n        Some(bound) => valid_from >= bound,\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "occupancy_entry_exceeds_valid_limit",
           "category": "postcondition not satisfied"
         }
@@ -1363,14 +1363,14 @@
       "defect": "Allows paged fronts even when a bitemporal fork cap clips valid times.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    has_length && !cap_has_valid_time\n}",
           "replace": "    has_length\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "paged_fronts_allowed",
           "category": "postcondition not satisfied"
         }
@@ -1380,14 +1380,14 @@
       "defect": "Uses direct range decode even under a fork cap.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    has_ranges && !has_cap\n}",
           "replace": "    has_ranges\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "use_ranged_decode",
           "category": "postcondition not satisfied"
         }
@@ -1397,14 +1397,14 @@
       "defect": "Omits 1-byte floor on zero-sized resident section charge.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    let floored = if base_bytes == 0 { 1 } else { base_bytes };",
           "replace": "    let floored = base_bytes;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "resident_section_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1414,14 +1414,14 @@
       "defect": "Drops delta instead of adding to cold run count.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    if delta <= u64::MAX - acc {\n        acc + delta\n    } else {\n        u64::MAX\n    }",
           "replace": "    if delta <= u64::MAX - acc {\n        acc\n    } else {\n        u64::MAX\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "saturating_add_u64",
           "category": "postcondition not satisfied"
         }
@@ -1431,14 +1431,14 @@
       "defect": "Never upgrades an unpinned stalled failure to one naming a row.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    !has_stalled || (!stalled_has_row && candidate_has_row)\n}",
           "replace": "    !has_stalled && (!stalled_has_row && candidate_has_row)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "failure_replaces_stalled",
           "category": "postcondition not satisfied"
         }
@@ -1448,14 +1448,14 @@
       "defect": "Inverts forward and reverse nearest-stop comparison.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    } else if is_forward {\n        stop_lt_nearest\n    } else {\n        stop_gt_nearest\n    }",
           "replace": "    } else if is_forward {\n        stop_gt_nearest\n    } else {\n        stop_lt_nearest\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "stop_is_nearer",
           "category": "postcondition not satisfied"
         }
@@ -1465,14 +1465,14 @@
       "defect": "Ignores a single unsectioned cold run.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    unsectioned_count != 0\n}",
           "replace": "    unsectioned_count > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "cold_coverage_uncovered",
           "category": "postcondition not satisfied"
         }
@@ -1482,14 +1482,14 @@
       "defect": "Hides signed entries committed exactly at the read cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "find": "    entry_at <= cut && !is_hidden\n}",
           "replace": "    entry_at < cut && !is_hidden\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs",
           "function": "signed_entry_visible_at_cut",
           "category": "postcondition not satisfied"
         }
@@ -1686,14 +1686,14 @@
       "defect": "Carries foreign producer admitted version instead of zero.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    if same_producer {\n        admitted\n    } else {\n        0\n    }",
           "replace": "    if same_producer {\n        admitted\n    } else {\n        admitted\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "cold_admitted_version",
           "category": "postcondition not satisfied"
         }
@@ -1703,14 +1703,14 @@
       "defect": "Rejects pruning certification when read floor equals horizon.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    read_floor >= horizon && image_complete\n}",
           "replace": "    read_floor > horizon && image_complete\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "history_floor_covers_horizon",
           "category": "postcondition not satisfied"
         }
@@ -1720,14 +1720,14 @@
       "defect": "Reuses leaf page when lifetimes changed but live map pointer stayed equal.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    arc_ptr_eq || (live_ptr_eq && life_ptr_eq)\n}",
           "replace": "    arc_ptr_eq || (live_ptr_eq || life_ptr_eq)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "leaf_unchanged",
           "category": "postcondition not satisfied"
         }
@@ -1737,14 +1737,14 @@
       "defect": "Marks unchanged table pages as changed.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    !old_page_eq_new\n}",
           "replace": "    old_page_eq_new\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "table_page_changed",
           "category": "postcondition not satisfied"
         }
@@ -1754,14 +1754,14 @@
       "defect": "Accepts publication body whose leaf counts disagree with slot scalars.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    key_eq && counts_eq\n}",
           "replace": "    key_eq || counts_eq\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "publication_pin_matches",
           "category": "postcondition not satisfied"
         }
@@ -1771,14 +1771,14 @@
       "defect": "Rechecks live files for table already pruned through exact horizon.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    match pruned_through {\n        Some(p) => p < horizon,\n        None => true,\n    }\n}",
           "replace": "    match pruned_through {\n        Some(p) => p <= horizon,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "table_needs_pruning_check",
           "category": "postcondition not satisfied"
         }
@@ -1788,14 +1788,14 @@
       "defect": "Fails to decrement positive object occurrence count.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    if count > 0 {\n        count - 1\n    } else {\n        0\n    }",
           "replace": "    if count > 0 {\n        count\n    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "refcount_decrement",
           "category": "postcondition not satisfied"
         }
@@ -1805,14 +1805,14 @@
       "defect": "Removes live object still referenced once.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    count == 0\n}",
           "replace": "    count <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "refcount_is_zero",
           "category": "postcondition not satisfied"
         }
@@ -1822,14 +1822,14 @@
       "defect": "Admits replacement pin from another database when entry matches.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    db_eq && entry_eq\n}",
           "replace": "    db_eq || entry_eq\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "replacement_matches_catalog",
           "category": "postcondition not satisfied"
         }
@@ -1839,14 +1839,14 @@
       "defect": "Refuses synchronous resident tries even when no successors apply.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    !has_slot || no_successors_apply\n}",
           "replace": "    !has_slot && no_successors_apply\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "resident_tries_allowed",
           "category": "postcondition not satisfied"
         }
@@ -1856,14 +1856,14 @@
       "defect": "Skips forgetting lifetimes at exact FORGOTTEN_FROM threshold.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    retiring >= threshold\n}",
           "replace": "    retiring > threshold\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "table_retiring_eligible",
           "category": "postcondition not satisfied"
         }
@@ -1873,14 +1873,14 @@
       "defect": "Treats slots with different pages as equal when scalars match.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "find": "    scalars_eq && page_eq\n}",
           "replace": "    scalars_eq || page_eq\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs",
           "function": "table_slot_equal",
           "category": "postcondition not satisfied"
         }

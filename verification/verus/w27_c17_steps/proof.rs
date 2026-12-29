@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/outbound/src/refresh/life_step.rs"]
 mod life_step;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/placed_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/placed_step.rs"]
 mod placed_step;
 #[path = "../../../rust/crates/query/src/text_scores_step.rs"]
 mod text_scores_step;

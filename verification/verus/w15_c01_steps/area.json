@@ -2,7 +2,7 @@
   "summary": "Pure decisions for pin order, sketch pages, kept counts, operator names, erase settlement and footprints.",
   "caller_sources": [
     "rust/crates/history/src/history_pin.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs",
     "rust/crates/fold-persisted/src/history/erasure.rs",
     "rust/crates/domain/src/names.rs",
     "rust/crates/domain/src/names/syntax.rs",
@@ -22,16 +22,16 @@
     "proof::history_pin_order_step::first_record": "rust/crates/history/src/history_pin_order_step.rs",
     "proof::history_pin_order_step::records_release": "rust/crates/history/src/history_pin_order_step.rs",
     "proof::history_pin_order_step::is_enrollment": "rust/crates/history/src/history_pin_order_step.rs",
-    "proof::sketch_images_step::is_readable": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
-    "proof::sketch_images_step::is_pending": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
-    "proof::sketch_images_step::awaits_root": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
-    "proof::sketch_images_step::renewed_from": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
-    "proof::sketch_images_step::renaming": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
-    "proof::sketch_images_step::forgets": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
-    "proof::sketch_images_step::differs": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
-    "proof::sketch_images_step::takes_page": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
-    "proof::sketch_images_step::may_hold_erased": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
-    "proof::sketch_images_step::sketched_before": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::is_readable": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::is_pending": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::awaits_root": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::renewed_from": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::renaming": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::forgets": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::differs": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::takes_page": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::may_hold_erased": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::sketched_before": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
     "proof::erasure_step::extends_prefix": "rust/crates/fold-persisted/src/history/erasure_step.rs",
     "proof::erasure_step::retires": "rust/crates/fold-persisted/src/history/erasure_step.rs",
     "proof::erasure_step::settled_below": "rust/crates/fold-persisted/src/history/erasure_step.rs",
@@ -174,14 +174,14 @@
       "defect": "Reads a page that was punctured.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "find": "Holding::Stored | Holding::Named)",
           "replace": "Holding::Stored | Holding::Punctured)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "function": "is_readable",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
       "defect": "Counts a punctured page that nothing changed as pending.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "find": "matches!(page, Holding::Unencodable)",
           "replace": "matches!(page, Holding::Unencodable | Holding::Punctured)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "function": "is_pending",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +208,14 @@
       "defect": "A punctured page is not taken from the root that names it.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "find": "!matches!(page, Holding::Stored)\n",
           "replace": "matches!(page, Holding::Named | Holding::Unencodable)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "function": "awaits_root",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "Moves the page of a table whose oid stayed.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "find": "Some(was) if was != now => Some(was)",
           "replace": "Some(was) => Some(was)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "function": "renewed_from",
           "category": "postcondition not satisfied"
         }
@@ -242,14 +242,14 @@
       "defect": "Encodes the sketches of a page that this replica cannot read.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "find": "} else if unreadable && !cleared {",
           "replace": "} else if unreadable && cleared {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "function": "renaming",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "Keeps partial sketches beside a page that this replica cannot read.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "find": "&& (!changed || !cleared)\n",
           "replace": "&& changed && !cleared\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "function": "forgets",
           "category": "postcondition not satisfied"
         }
@@ -276,14 +276,14 @@
       "defect": "Takes something unknown for a difference.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "find": "Some(same) => !same, None => false",
           "replace": "Some(same) => !same, None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "function": "differs",
           "category": "postcondition not satisfied"
         }
@@ -293,14 +293,14 @@
       "defect": "Adopts a page that is named otherwise.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "find": "Holding::Named | Holding::Unencodable => same_name,\n    }",
           "replace": "Holding::Named | Holding::Unencodable => true,\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "function": "takes_page",
           "category": "postcondition not satisfied"
         }
@@ -310,14 +310,14 @@
       "defect": "Judges the issuer's own page by the drops of an inherited erase.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "find": "if own { before } else { undropped }",
           "replace": "if own { undropped } else { undropped }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "function": "may_hold_erased",
           "category": "postcondition not satisfied"
         }
@@ -327,14 +327,14 @@
       "defect": "Passes over a table whose sketches are in no register.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "find": "Some(predate) => predate, None => true",
           "replace": "Some(predate) => predate, None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs",
           "function": "sketched_before",
           "category": "postcondition not satisfied"
         }

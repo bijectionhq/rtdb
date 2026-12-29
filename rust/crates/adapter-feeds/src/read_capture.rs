@@ -10,7 +10,7 @@ pub use rtdb_fold_persisted::read::{DatabaseCapture, ReadCut};
 use rtdb_history::attachment::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};
-use super::read_files::DatabaseFiles;
+use crate::file_access::DatabaseFiles;
 use crate::read_capture_step::{
     FloorAction, erasure_digest_matches, floor_check_action,
     needs_left_rows_reload, needs_residency_load, pin_precedes_time,
@@ -77,14 +77,6 @@ impl UnopenedHead {
         (state.ordering_position(), state.meta.placed(), state.meta.restored_after(observed))
     }
 
-    pub async fn feed_time(&self, storage: &DatabaseFiles, position: u64) -> Result<rtdb_value::timestamp::Timestamp> {
-        crate::retained_batches::batch_clock(storage.recorded_time(&self.0, position).await, rtdb_value::timestamp::Timestamp::MIN)
-    }
-
-    pub fn router_rows_changed(&self, after: u64) -> bool {
-        crate::read_progress::router_rows_changed(self.0.fold(), after)
-    }
-
     pub async fn router_places(&self, storage: &DatabaseFiles, after: u64, through: u64) -> Result<BTreeSet<(TableRef, Vec<u8>)>> {
         rtdb_fold_persisted::router_rows::changed_router_places(
             self.0.fold(), storage.engine_files(), Version(after), self.0.cut(), Version(through),
@@ -94,16 +86,6 @@ impl UnopenedHead {
     pub fn keyed_history(&self) -> (bool, bool) {
         let meta = &self.0.fold().meta;
         (meta.placed(), meta.index().addresses_signed_from().is_some())
-    }
-
-    pub async fn definition(&self, storage: &DatabaseFiles, table: &rtdb_schema::model::TableName) -> Result<rtdb_schema::model::Defined> {
-        crate::feeds::read_definition(&self.0, storage, table).await
-    }
-
-    pub async fn feed_definition(
-        &self, storage: &DatabaseFiles, table: &rtdb_schema::model::TableName, after: u64, inside: bool,
-    ) -> Result<crate::feeds::FeedDefinition> {
-        crate::feeds::read_applied_feed_definition(&self.0, storage, table, (after, inside)).await
     }
 
     pub fn cut(&self) -> Cut { self.0.cut() }
@@ -270,16 +252,6 @@ impl CapturedHead {
 
     pub async fn check_erasure_pending(&self, cut: Cut, tables: &[TableRef]) -> Result<()> {
         rtdb_fold_persisted::read::check_erasure_pending(&self.0, cut.basis, tables).await
-    }
-
-    /// The put of one row's newest-first history visible at `at` under this head's masks.
-    /// A masked version still covers every earlier version over its own valid-time slice.
-    pub fn visible_event<'e>(
-        &self, table: &TableRef, events: &'e [rtdb_format::event::StoredEvent], at: rtdb_value::timestamp::Timestamp,
-    ) -> Option<&'e rtdb_format::event::StoredEvent> {
-        crate::ordered_reads::visible(events, at, |event| {
-            rtdb_fold_persisted::erasure::stored_event_slot(self.0.snapshot().lineage_erasures(), table, event)
-        })
     }
 
     pub fn restore_coverage(&self, through: u64) -> rtdb_fold_persisted::history::RestoreCoverage {
@@ -571,21 +543,6 @@ impl StatelessAnalyticalReader {
             ));
         }
         Ok(())
-    }
-
-    /// Allocates a read budget charged exclusively to this analytical reader's isolated memory budget.
-    pub fn read_budget(&self) -> Result<super::read_files::ReadBudget> {
-        self.storage.analytical_budget(&self.memory)
-    }
-
-    /// Reads point histories under this reader's pinned cut, isolated analytical memory budget, and scope.
-    pub async fn point_histories(
-        &self,
-        entities: impl IntoIterator<Item = (TableRef, rtdb_storage_encoding::id::Iid)>,
-    ) -> Result<super::read_files::PointHistories> {
-        self.storage
-            .point_histories(&self.head, self.cut, entities, self.memory.limit_bytes() as u64, &self.reader_scope)
-            .await
     }
 }
 

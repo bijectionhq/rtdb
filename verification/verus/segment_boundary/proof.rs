@@ -53,7 +53,7 @@ pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/position/key.rs"]
 pub mod position;
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/basis_head.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/basis_head.rs"]
 mod basis_head;
 
 #[path = "../../../rust/crates/fold-persisted/src/live/boundary.rs"]

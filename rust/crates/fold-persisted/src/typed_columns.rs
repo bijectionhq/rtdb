@@ -31,7 +31,7 @@ use crate::{
     HeadState,
     definition_memo::{DefinedVersion, DefinitionHistory, DefinitionMemo},
     erasure::masked_stored_event,
-    meta::{Defined as AppliedDefinition, Map},
+    history::{Defined as AppliedDefinition, Map},
     persisted::{ReadKey, read_with_limit},
     read::{AdmittedCut, Read},
     snapshot::Snapshot,

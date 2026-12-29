@@ -227,7 +227,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/index.rs"
+        "rust/crates/fold-persisted/src/persisted/section_read.rs"
       ],
       "require": {
         "a fork caps signed section edits at their own commit version": "let Some\\(cap\\) = cap else \\{ return section; \\};\\s*let window = cap\\.valid_cap_interval\\(\\);\\s*let mut entries = section\\.into_entries\\(\\);\\s*entries\\.retain_mut\\(\\|entry\\| \\{\\s*if !cap\\.includes\\(Timestamp\\(entry\\.time\\), Some\\(entry\\.at\\)\\)"
@@ -289,7 +289,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/index/derive.rs"
+        "rust/crates/fold-persisted/src/persisted/section_read/derive.rs"
       ],
       "require": {
         "index file derivation selects positioned source events from the file": "(?s)fn piece\\(event: &StoredEvent\\).*?\\(event\\.header\\(\\)\\.version\\(\\), event\\.valid_time\\.lower\\(\\)\\).*?let\\s+mut\\s+owned\\s+=\\s+file_pieces\\(file\\)\\?;\\s+let\\s+\\(mut\\s+derived,\\s+standing\\)\\s+=\\s+replay\\(\\s+std::slice::from_ref\\(target\\),\\s+histories\\.values\\(\\)\\.flatten\\(\\),\\s+\\|event\\|\\s+claim_piece\\(\\&mut\\s+owned,\\s+event\\),\\s+image,\\s+\\)\\?;\\s+if\\s+owned\\.values\\(\\)\\.any\\(Option::is_some\\)\\s+\\{\\s+return\\s+Err\\(inconsistent\\(\\)\\);\\s+\\}[\\s\\S]*?fn\\s+file_pieces\\(file:\\s+\\&\\[StoredEvent\\]\\)\\s+\\->\\s+Result<FilePieces<'_>>\\s+\\{\\s+let\\s+mut\\s+owned\\s+=\\s+BTreeMap::new\\(\\);\\s+for\\s+event\\s+in\\s+file\\s+\\{\\s+if\\s+owned\\.insert\\(piece\\(event\\),\\s+Some\\(event\\)\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(inconsistent\\(\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(owned\\)\\s+\\}[\\s\\S]*?fn\\s+claim_piece\\(owned:\\s+\\&mut\\s+FilePieces<'_>,\\s+event:\\s+\\&StoredEvent\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+let\\s+slot\\s+=\\s+owned\\.get_mut\\(\\&piece\\(event\\)\\);\\s+let\\s+\\(held,\\s+original\\)\\s+=\\s+derive_w50_step::claim_input\\(slot\\.map\\(Option::take\\)\\);.*?let same = match original \\{\\s*Some\\(original\\) => original\\.retained_history_fingerprint\\(\\)\\? == event\\.retained_history_fingerprint\\(\\)\\?,\\s*None => false,\\s*\\};\\s*match claims\\(held, original\\.is_some\\(\\), same\\) \\{\\s*Claim::Owned => Ok\\(true\\),\\s*Claim::Elsewhere => Ok\\(false\\),\\s*Claim::Refused => Err\\(inconsistent\\(\\)\\),\\s*\\}",

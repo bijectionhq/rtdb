@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs"
       ],
       "require": {
         "a salt is drawn whole, and a page without one is refused": "pub\\(super\\) fn draw\\(entropy: &dyn bijection_effects::Entropy\\) -> Result<Self> \\{\\s*let mut salt = Self::MISSING;\\s*entropy\\.fill_bytes\\(&mut salt\\.0\\)\\.map_err\\(\\|_\\| rtdb_value::errors::entropy_failed\\(\\)\\)\\?;\\s*salt\\.require\\(\\)\\s*\\}\\s*pub\\(super\\) fn require\\(self\\) -> Result<Self> \\{\\s*if self == Self::MISSING \\{ return Err\\(corrupt\\(",
@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
       ],
       "require": {
         "a root is adopted only from the page that holds its salt": "if base > self\\.next_page\\(\\) \\|\\| !readback::representable\\(publish\\.through\\.0\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let root = ObjectRef \\{ name: root_name\\(self\\.database_id\\(\\), publish\\.through\\), digest: publish\\.root \\};\\s*let Some\\(candidate\\) = self\\.with_publication_pages\\(base, root\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*match candidate\\.matches_publication\\(publish\\)",
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images.rs"
       ],
       "require": {
         "an adopted root takes the salt of its page": "self\\.store\\.read_top\\(PageRef::from\\(root\\)\\)\\.await \\{[\\s\\S]*?crate::errors::ROOT_COLLECTED,[\\s\\S]*?next\\.root\\.salt = top\\.salt;"

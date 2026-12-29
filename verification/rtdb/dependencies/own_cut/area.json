@@ -16,11 +16,11 @@
     "rust/crates/fold-persisted/src/history/snapshots.rs",
     "rust/crates/storage-encoding/src/schema.rs",
     "rust/crates/history/src/entry.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/root.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/root.rs",
     "rust/crates/fold-persisted/src/history.rs",
-    "rust/crates/fold-persisted/src/catalog/pages.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/read.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/read.rs",
     "rust/crates/fold-persisted/src/head.rs",
     "rust/crates/fold-persisted/src/persisted/open_basis.rs",
     "rust/crates/fold-persisted/src/persisted/mod.rs"
@@ -115,18 +115,18 @@
     "proof::checkpoint::catalog": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::payload": "verification/verus/entry/checkpoint.rs",
     "proof::wire::descriptor": "rust/crates/history/src/entry/wire.rs",
-    "proof::head_pages::bounds": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
-    "proof::head_pages::count": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
-    "proof::head_pages::length": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
-    "proof::head_pages::page": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
-    "proof::head_pages::decode": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
-    "proof::head_pages::append": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+    "proof::head_pages::bounds": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+    "proof::head_pages::count": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+    "proof::head_pages::length": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+    "proof::head_pages::page": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+    "proof::head_pages::decode": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
+    "proof::head_pages::append": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
     "proof::checkpoint::installed_bytes": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::renamed": "verification/verus/entry/checkpoint.rs",
-    "proof::basis_head::BasisHead::version": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::BasisHead::capture": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::BasisHead::advance": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::BasisHead::lookup": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "proof::basis_head::BasisHead::version": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::BasisHead::capture": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::BasisHead::advance": "rust/crates/fold-persisted/src/basis_head.rs",
+    "proof::basis_head::BasisHead::lookup": "rust/crates/fold-persisted/src/basis_head.rs",
     "proof::basis::replay": "verification/rtdb/dependencies/own_cut/basis.rs",
     "proof::basis::quotient": "verification/rtdb/dependencies/own_cut/basis.rs",
     "proof::basis::decode": "verification/rtdb/dependencies/own_cut/basis.rs",
@@ -470,14 +470,14 @@
       "defect": "Omit the last register child during reassembly.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "find": "prefix.extend_from_slice(bytes);",
           "replace": "if slot + 1 != total { prefix.extend_from_slice(bytes); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
           "function": "append",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "Attach the journal time to an already newer head.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if at.0 < self.version().0 { return None; }",
           "replace": "if false { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "capture",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +504,14 @@
       "defect": "Refuse a new register sample at the current version.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if at.0 < self.version().0",
           "replace": "if at.0 <= self.version().0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "capture",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +521,14 @@
       "defect": "Treat no record as a record with an explicitly absent data time.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "None => Self::Applied(at),",
           "replace": "None => Self::Recorded { version: at, time: None },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "capture",
           "category": "postcondition not satisfied"
         }
@@ -538,14 +538,14 @@
       "defect": "Forget the recorded timestamp while taking a new observation.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "Some(time) => Self::Recorded { version: at, time },",
           "replace": "Some(_) => Self::Recorded { version: at, time: None },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "capture",
           "category": "postcondition not satisfied"
         }
@@ -555,14 +555,14 @@
       "defect": "Take a recorded cut without a data time for no record.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "Some(match recorded {",
           "replace": "Some(match recorded {\n            Some(None) => Self::Applied(at),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "capture",
           "category": "postcondition not satisfied"
         }
@@ -572,14 +572,14 @@
       "defect": "Invalidate the register on a physical replacement at the same version.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if next.0 > self.version().0",
           "replace": "if next.0 >= self.version().0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -589,14 +589,14 @@
       "defect": "Transfer a recorded timestamp to a later control position.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if next.0 > self.version().0 { Self::Applied(next) } else { self }",
           "replace": "self"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -606,14 +606,14 @@
       "defect": "Permit inherited data to override an explicitly absent register time.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if let Self::Recorded { version, time } = self {",
           "replace": "if let Self::Recorded { version, time: time @ Some(_) } = self {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "lookup",
           "category": "postcondition not satisfied"
         }
@@ -623,14 +623,14 @@
       "defect": "Use an observed time at every requested version.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if let Self::Recorded { version, time } = self {\n            if version.0 == at.0",
           "replace": "if let Self::Recorded { version, time } = self {\n            if true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "lookup",
           "category": "postcondition not satisfied"
         }
@@ -640,14 +640,14 @@
       "defect": "Drop the inherited answer even on an exact inherited version.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "find": "if let Some((version, time)) = inherited {",
           "replace": "if let Some((version, time)) = None::<(Version, Option<Timestamp>)> {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "lookup",
           "category": "postcondition not satisfied"
         }

@@ -5,7 +5,7 @@ mod layout_step;
 #[path = "../../../rust/crates/fold-persisted/src/sections/text_erase_step.rs"]
 mod text_erase_step;
 extern crate self as rtdb_adapter_feeds;
-#[path = "../../../rust/crates/adapter-feeds/src/feeds/feed/change_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/change_step.rs"]
 mod change_step;
 pub mod feeds { pub use crate::change_step::ChangeImages; }
 

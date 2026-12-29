@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/tables.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/tables.rs"
       ],
       "require": {
         "image_complete compares versions against the root's frontier": "pub\\s+fn\\s+image_complete\\(\\&self,\\s*frontier:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.tables\\.slots\\.values\\(\\)\\.all\\(\\|slot\\|\\s*slot\\.scalars\\.flushed\\s*<=\\s*frontier\\)\\s*\\}"
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages.rs"
       ],
       "require": {
         "the frontier defaults to the log position only where the two agree": "pub\\s+fn\\s+frontier\\(\\&self,\\s*through:\\s*Lsn\\)\\s*\\->\\s*Version\\s*\\{\\s*Version\\(pages_step::frontier_at\\(self\\.frontier\\.map\\(\\|version\\| version\\.0\\), through\\.0\\)\\)\\s*\\}",
@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
       ],
       "require": {
         "the head opens at the frontier read from the top page": "let frontier = self\\.fold\\.frontier\\(Lsn\\(self\\.at\\.0\\)\\);[\\s\\S]*?extension\\.open\\(&snapshots, inventory, frontier\\)\\?;[\\s\\S]*?let frontier = top\\.tail\\.frontier\\.map\\(Version\\);[\\s\\S]*?fold: FoldImage \\{ frontier, \\.\\.top\\.fold \\}[\\s\\S]*?tail: TopTail::with_frontier\\(self\\.root\\.fold\\.frontier\\.map\\(\\|version\\| version\\.0\\)\\),"
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs"
       ],
       "require": {
         "format and retirement are judged before decoding the top": "let format: u32 = read\\(&mut rest\\)\\?;\\s*match codec_step::format_of\\(format, PAGE_FORMAT, RETIRED_MASKED_FORMAT, RETIRED_EXTENSION_FORMAT\\) \\{\\s*codec_step::Layout::Retired => return Err\\(super::extension::retired_layout\\(\\)\\),\\s*codec_step::Layout::Unsupported => return Err\\(Anomaly::from_code\\(\\s*rtdb_value::errors::FORMAT_UNSUPPORTED,[^}]*codec_step::Layout::Current => \\{\\}\\s*\\}\\s*let mut rest = bytes;\\s*let mut page: TopPage = read\\(&mut rest\\)\\?;",

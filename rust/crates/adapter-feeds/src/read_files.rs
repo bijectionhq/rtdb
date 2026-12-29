@@ -2,7 +2,8 @@
 mod read_files_step;
 
 use self::read_files_step::{Ended, PageKind};
-use super::read_capture::{CapturedHead, HeadAt};
+pub use crate::file_access::DatabaseFiles;
+use crate::read_capture::{CapturedHead, HeadAt, StatelessAnalyticalReader};
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -58,16 +59,6 @@ impl rtdb_budget::admission::Admission for ReadBudget {
     fn headroom(&self) -> Option<u64> { rtdb_budget::admission::Admission::headroom(&self.0) }
 }
 
-/// The file capability of one captured placement.
-#[derive(Clone)]
-pub struct DatabaseFiles(Arc<BufferPool>);
-
-impl From<Arc<BufferPool>> for DatabaseFiles {
-    fn from(buffers: Arc<BufferPool>) -> Self {
-        Self(buffers)
-    }
-}
-
 /// The future owns this observation across awaits, including a dropped request.
 struct FeedObservation {
     io: Option<Arc<rtdb_unit_store::cache::ReadIo>>,
@@ -97,31 +88,26 @@ impl Drop for FeedObservation {
 }
 
 impl DatabaseFiles {
-    /// Supplies files to a query or resolution engine at its existing typed entry point.
-    pub fn engine_files(&self) -> &Arc<BufferPool> {
-        &self.0
-    }
-
     /// Returns a view of these database files whose reads run under `ctx` (Pass G §3.2).
     pub fn with_read_context(&self, ctx: &rtdb_unit_store::ReadContext) -> Self {
-        Self(self.0.with_read_context(ctx))
+        Self::from(self.engine_files().with_read_context(ctx))
     }
 
     /// Returns a view of these database files bound to `source` (Pass G §3.2).
     pub fn with_read_context_source(&self, source: &rtdb_unit_store::ReadContextSource) -> Self {
-        Self(self.0.with_read_context_source(source.clone()))
+        Self::from(self.engine_files().with_read_context_source(source.clone()))
     }
 
     pub fn pool_retained_bytes(&self) -> usize {
-        self.0.pool_retained_bytes()
+        self.engine_files().pool_retained_bytes()
     }
 
     pub fn scan_byte_limit(&self) -> usize {
-        self.0.scan_byte_limit()
+        self.engine_files().scan_byte_limit()
     }
 
     pub fn read_budget(&self) -> Result<ReadBudget> {
-        ReadBudget::bounded(self.0.read_memory(), u64::MAX)
+        ReadBudget::bounded(self.engine_files().read_memory(), u64::MAX)
     }
 
     /// Builds an isolated analytical file view over the shared sealed [`rtdb_unit_store::unit_store::UnitStore`]
@@ -131,16 +117,16 @@ impl DatabaseFiles {
         cache_bytes: usize,
         monotonic: Arc<dyn bijection_effects::Monotonic>,
     ) -> Self {
-        Self(Arc::new(BufferPool::new(store, cache_bytes, monotonic)))
+        Self::from(Arc::new(BufferPool::new(store, cache_bytes, monotonic)))
     }
 
     /// Derives an isolated analytical file view sharing this handle's sealed object store and `rtdb-read-tiers`
     /// backing store under a separate `cache_bytes` cache budget.
     pub fn isolated_for_analytics(&self, cache_bytes: usize) -> Self {
         Self::analytical_isolated(
-            Arc::clone(self.0.object_store()),
+            Arc::clone(self.engine_files().object_store()),
             cache_bytes,
-            Arc::clone(self.0.monotonic()),
+            Arc::clone(self.engine_files().monotonic()),
         )
     }
 
@@ -154,7 +140,7 @@ impl DatabaseFiles {
     ) -> Result<PointHistories> {
         let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect();
         let head = &head.read_at(cut);
-        let mut reads = persisted::read_with_limit(head.fold(), &self.0, &keys, head.selected(), bytes).await?;
+        let mut reads = persisted::read_with_limit(head.fold(), self.engine_files(), &keys, head.selected(), bytes).await?;
         reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
         reads.project_point_redactions(|table| scope.access());
         Ok(PointHistories(reads))
@@ -167,7 +153,7 @@ impl DatabaseFiles {
     ) -> Result<StandingRows> {
         let keys = entities.into_iter().map(|(table, iid)| ReadKey::Believed { table, iid, from: Timestamp::MIN }).collect();
         let head = &head.read_at(cut);
-        let mut reads = persisted::read_with_limit(head.fold(), &self.0, &keys, head.selected(), bytes).await?;
+        let mut reads = persisted::read_with_limit(head.fold(), self.engine_files(), &keys, head.selected(), bytes).await?;
         reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
         reads.project_point_redactions(|table| scope.access());
         Ok(StandingRows(reads))
@@ -178,10 +164,10 @@ impl DatabaseFiles {
     fn feed_storage(&self, scope: &ScopeFilter, kind: &'static str) -> (Arc<BufferPool>, FeedObservation) {
         let enabled = tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG);
         let (storage, io) = if read_files_step::observes(matches!(scope, ScopeFilter::Database), enabled) {
-            let (storage, io) = self.0.observe_io();
+            let (storage, io) = self.engine_files().observe_io();
             (storage, Some(io))
         } else {
-            (Arc::clone(&self.0), None)
+            (Arc::clone(self.engine_files()), None)
         };
         (storage, FeedObservation { io, kind, outcome: "cancelled", retained_bytes: 0 })
     }
@@ -192,7 +178,7 @@ impl DatabaseFiles {
         columns: Option<&BTreeSet<String>>, scope: &ScopeFilter, budget: &mut ReadBudget,
     ) -> Result<ReadSet> {
         let (storage, mut observation) = self.feed_storage(scope, "keyed");
-        let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
+        let readable = |event: &StoredEvent| crate::stored_event::readable(head, table, event, scope);
         let reads = read_files_step::filters_events(matches!(scope, ScopeFilter::Database)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
@@ -215,7 +201,7 @@ impl DatabaseFiles {
         scope: &ScopeFilter, budget: &mut ReadBudget,
     ) -> Result<persisted::FeedRanges> {
         let (storage, mut observation) = self.feed_storage(scope, "range");
-        let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
+        let readable = |event: &StoredEvent| crate::stored_event::readable(head, table, event, scope);
         let reads = read_files_step::filters_events(matches!(scope, ScopeFilter::Database)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
@@ -237,7 +223,7 @@ impl DatabaseFiles {
             PageKind::Changed => "changed",
         };
         let (storage, mut observation) = self.feed_storage(scope, kind);
-        let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
+        let readable = |event: &StoredEvent| crate::stored_event::readable(head, table, event, scope);
         let reads = read_files_step::filters_events(matches!(scope, ScopeFilter::Database)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
@@ -252,7 +238,7 @@ impl DatabaseFiles {
     ) -> Result<RangeHistories> {
         let keys = Self::range_keys(table, ranges);
         let head = &head.read_at(cut);
-        let mut reads = persisted::prefetch(head.fold(), &self.0, &keys, head.selected(), &mut budget.0).await?;
+        let mut reads = persisted::prefetch(head.fold(), self.engine_files(), &keys, head.selected(), &mut budget.0).await?;
         reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
         Ok(RangeHistories(reads))
     }
@@ -261,45 +247,62 @@ impl DatabaseFiles {
     pub(crate) async fn read_under(
         &self, head: &HeadState, keys: &BTreeSet<ReadKey>, budget: &mut ReadBudget,
     ) -> Result<ReadSet> {
-        persisted::prefetch(head, &self.0, keys, head.cut(), &mut budget.0).await
+        persisted::prefetch(head, self.engine_files(), keys, head.cut(), &mut budget.0).await
     }
 
     pub async fn batch_time(&self, head: &CapturedHead, position: u64) -> Result<Timestamp> {
-        persisted::batch_time(head.fold(), &self.0, rtdb_storage_encoding::coord::Version(position)).await
+        persisted::batch_time(head.fold(), self.engine_files(), rtdb_storage_encoding::coord::Version(position)).await
     }
 
     pub async fn recorded_time(&self, head: &CapturedHead, position: u64) -> Result<Option<Timestamp>> {
-        persisted::surviving_data_time(head.fold(), &self.0, rtdb_storage_encoding::coord::Version(position)).await
+        persisted::surviving_data_time(head.fold(), self.engine_files(), rtdb_storage_encoding::coord::Version(position)).await
     }
 
     pub(crate) async fn first_surviving_version_at_or_after(&self, head: &CapturedHead, time: Timestamp) -> Result<Option<u64>> {
-        persisted::first_surviving_version_at_or_after(head.fold(), &self.0, time).await
+        persisted::first_surviving_version_at_or_after(head.fold(), self.engine_files(), time).await
             .map(|version| version.map(|version| version.0))
     }
 
     pub async fn batch_written_at(&self, head: &CapturedHead, time: Timestamp) -> Result<u64> {
-        persisted::batch_written_at(head.fold(), &self.0, time).await.map(|version| version.0)
+        persisted::batch_written_at(head.fold(), self.engine_files(), time).await.map(|version| version.0)
     }
 
     pub(crate) async fn seek_ranges(
         &self, head: &HeadAt<'_>, table: &TableRef, seeks: &[KeySeek<'_>],
         counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
     ) -> Result<RangeSeek> {
-        persisted::seek_ranges(head.fold(), &self.0, table, head.selected(), seeks, counts, admission).await
+        persisted::seek_ranges(head.fold(), self.engine_files(), table, head.selected(), seeks, counts, admission).await
     }
 
     pub(crate) async fn seek_row_window(
         &self, head: &HeadAt<'_>, table: &TableRef, range: &rtdb_storage_encoding::id::TypedRange,
         reverse: bool, wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance, admission: &mut Admission,
     ) -> Result<RangeSeek> {
-        persisted::seek_row_window(head.fold(), &self.0, table, head.selected(), range, reverse, wanted, allowance, admission).await
+        persisted::seek_row_window(head.fold(), self.engine_files(), table, head.selected(), range, reverse, wanted, allowance, admission).await
     }
 
     pub(crate) async fn visit_full_trie_events(
         &self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken, slug: &TableSlug, trie: &CatalogTrie,
         visit: impl FnMut(&EventBatch) -> Result<()>,
     ) -> Result<()> {
-        persisted::visit_full_trie_events(&self.0, memory, cancellation, slug, trie, visit).await
+        persisted::visit_full_trie_events(self.engine_files(), memory, cancellation, slug, trie, visit).await
+    }
+}
+
+impl StatelessAnalyticalReader {
+    /// Allocates a read budget charged exclusively to this analytical reader's isolated memory budget.
+    pub fn read_budget(&self) -> Result<ReadBudget> {
+        self.storage().analytical_budget(self.memory())
+    }
+
+    /// Reads point histories under this reader's pinned cut, isolated analytical memory budget, and scope.
+    pub async fn point_histories(
+        &self,
+        entities: impl IntoIterator<Item = (TableRef, rtdb_storage_encoding::id::Iid)>,
+    ) -> Result<PointHistories> {
+        self.storage()
+            .point_histories(self.head(), self.cut(), entities, self.memory().limit_bytes() as u64, self.reader_scope())
+            .await
     }
 }
 

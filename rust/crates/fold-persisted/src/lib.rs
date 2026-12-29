@@ -12,9 +12,11 @@ mod event_input_tests;
 pub mod row_groups;
 pub mod derived_kinds;
 mod definition_memo;
+mod basis_head;
 mod branch_table;
 mod table_schema;
 pub mod catalog;
+mod catalog_image;
 pub mod census;
 pub mod domain_reclaim;
 pub mod erasure;
@@ -22,7 +24,10 @@ pub mod errors;
 mod expiry_deadline;
 pub mod expiry_entries;
 mod folded_fields;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fold_meta_step;
 pub mod head;
+mod head_reads;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod header_range;
 pub mod history;
@@ -83,7 +88,7 @@ mod live_index_tests;
 mod transaction_tests;
 
 pub use head::{AppliedFrontier, HeadState, IndexRows};
-pub use catalog::head_extension::{BaseHead, HeadExtension};
+pub use catalog_image::head_extension::{BaseHead, HeadExtension};
 pub use partition::{PartitionState, PartitionValue};
 
 pub mod said_limits;

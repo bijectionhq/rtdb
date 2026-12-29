@@ -9,7 +9,7 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs"]
 pub mod absorb_read;
 
 mod laws;

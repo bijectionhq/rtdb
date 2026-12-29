@@ -16,12 +16,12 @@ use {
 
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use crate::snapshot::Snapshot;
-use crate::catalog::{BoundedCatalog, PageCache, TableTries};
+use crate::catalog_image::{BoundedCatalog, PageCache, TableTries};
 use rtdb_catalog::CatalogEvent;
-use crate::catalog::CatalogRefusal;
+use crate::catalog_image::CatalogRefusal;
 use crate::live::LiveIndex;
 use crate::live::coverage::{Coverage, Extent, decide, table_leaving};
-use crate::persisted::{AppliedBasis, BasisHead};
+use crate::basis_head::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
 use rtdb_storage_encoding::coord::{DatabaseId, TimedCut as Cut};
 use crate::{history::DbHead, meta::HeadLimits};
@@ -337,7 +337,7 @@ impl HeadState {
     /// The head of a published image: the catalog installed from `root`, the head its register snapshots record, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         Self::install_with(root, store, cache, live, lineage_keys, &crate::BaseHead, None, |catalog| {
-            catalog.head_image_with(&crate::BaseHead, &crate::catalog::inventory::base_inventory())
+            catalog.head_image_with(&crate::BaseHead, &crate::catalog_image::inventory::base_inventory())
         }).await?.with_limits(HeadLimits::default())
     }
 
@@ -345,7 +345,7 @@ impl HeadState {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn install_with(
         root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys,
-        codec: &'static dyn crate::HeadExtension, memory: Option<Arc<crate::catalog::HeadMemory>>,
+        codec: &'static dyn crate::HeadExtension, memory: Option<Arc<crate::catalog_image::HeadMemory>>,
         open_head: impl FnOnce(&BoundedCatalog) -> Result<Option<DbHead>>,
     ) -> Result<Self> {
         let (store, names) = (store.clone(), lineage_keys.object_names().clone());
@@ -600,26 +600,6 @@ impl HeadState {
         Ok(census)
     }
 
-    /// The census of the cut a capped birth inherits, `None` where the fold already is this database's own.
-    /// The parent's fold counts rows the cap hides and misses rows the parent changed after the cut. A row that the parent
-    /// erased after the cut is counted until the record of that mask.
-    pub async fn birth_census(
-        &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<Option<BirthCensus>> {
-        let owed = self.meta.census_fold();
-        let Some(cut) = owed.deferred_boundary() else { return Ok(None) };
-        let mut census = crate::persisted::rebuild_census(self, buffers, memory, cut).await?;
-        let mut gone = 0;
-        if let Some(parent) = self.meta.ancestors().first() {
-            let emptied = crate::persisted::count_rows_erased_after(self, buffers, memory, cut, parent.database_id, &mut census).await?;
-            for (table, rows) in emptied {
-                if self.counts_ended_rows(buffers, &table).await? { gone += rows; }
-            }
-        }
-        census.start_at(owed.moment_time());
-        Ok(Some(BirthCensus { census, gone }))
-    }
-
     /// The persisted census a capped fork's genesis names. Replay loads it, since a later rebuild could find rows purged.
     pub async fn load_birth_census(&self, snapshot: &crate::sections::CensusSnapshot) -> Result<crate::census::CensusFold> {
         let owed = self.meta.census_fold();
@@ -715,18 +695,6 @@ impl HeadState {
     ) -> Self {
         let meta = self.meta.record_lineage_masks(at, erases).with_census_fold(census);
         self.with_meta(Arc::new(meta))
-    }
-
-    pub async fn census_at_restore(
-        &self, restore: &Restore, at: Timestamp, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
-        memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<crate::census::CensusFold> {
-        let restored = self.restored(restore.clone())?;
-        let cut = Cut { basis: Basis::new(self.cut().basis.database_id(), restore.position), system_time: restore.cap };
-        let mut census = crate::persisted::rebuild_census(&restored, buffers, memory, cut).await?;
-        let before = self.meta.census_fold();
-        census.succeed(before, at)?;
-        Ok(census)
     }
 
     /// The tables whose leaves `step` needs resident to fold `event`.

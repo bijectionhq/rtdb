@@ -16,12 +16,12 @@
       ],
       "require": {
         "new roots check the entire delta before the first page write": "let writing = roots_step::writing\\(published\\.map\\(\\|published\\| published == root\\.digest\\)\\);\\s*if matches!\\(writing, Writing::Other\\) \\{ return Ok\\(None\\); \\}\\s*let pages = delta\\.objects\\(\\)\\?;\\s*(?://[^\\n]*\\s*)?if matches!\\(writing, Writing::New\\) \\{ require_whole_reads\\(pages\\.iter\\(\\)\\.map\\(\\|\\(_, bytes\\)\\| bytes\\.len\\(\\)\\), ROOT_PAGE_BYTES\\)\\?; \\}\\s*for \\(key, bytes\\) in pages \\{\\s*put_page\\(store, key, bytes\\)\\.await\\?;",
-        "the provider leaves a sixteenth and the largest excess refuses the root": "pub use crate::catalog::pages::ROOT_PAGE_BYTES;[\\s\\S]*?fn require_whole_reads\\(pages: impl IntoIterator<Item = usize>, limit: usize\\) -> Result<\\(\\)> \\{\\s*match page_limit::beyond\\(&pages\\.into_iter\\(\\)\\.collect::<Vec<_>>\\(\\), limit\\) \\{\\s*None => Ok\\(\\(\\)\\),\\s*Some\\(largest\\) => Err\\(Anomaly::from_code\\(crate::errors::ROOT_PAGE_UNREADABLE,"
+        "the provider leaves a sixteenth and the largest excess refuses the root": "pub use crate::catalog_image::ROOT_PAGE_BYTES;[\\s\\S]*?fn require_whole_reads\\(pages: impl IntoIterator<Item = usize>, limit: usize\\) -> Result<\\(\\)> \\{\\s*match page_limit::beyond\\(&pages\\.into_iter\\(\\)\\.collect::<Vec<_>>\\(\\), limit\\) \\{\\s*None => Ok\\(\\(\\)\\),\\s*Some\\(largest\\) => Err\\(Anomaly::from_code\\(crate::errors::ROOT_PAGE_UNREADABLE,"
       }
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages.rs"
       ],
       "require": {
         "a root keeps the highest retry floor its merges reclaimed under": "let mut reclaimed = HeadWitness\\(self\\.reclaimed_through\\.map\\(Timestamp\\)\\);\\s*reclaimed\\.witness\\(floor\\);\\s*self\\.reclaimed_through = reclaimed\\.0\\.map\\(\\|floor\\| floor\\.0\\);[\\s\\S]*?HeadWitness\\(retry_floor\\)\\.covers\\(HeadWitness\\(self\\.reclaimed_through\\.map\\(Timestamp\\)\\)\\)[\\s\\S]*?if let Some\\(floor\\) = record\\.retry_floor\\(\\) \\{ next\\.root\\.fold\\.fold_reclaimed\\(floor\\.0\\); \\}"
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
       ],
       "require": {
         "the provider leaves a sixteenth for root pages": "pub const ROOT_PAGE_BYTES: usize = rtdb_blob::WHOLE_OBJECT_BYTES / 16 \\* 15;",
@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/head_memory.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs"
       ],
       "require": {
         "the head settles its existing charge in place under the lock": "let mut held = self\\.held\\.lock\\(\\);\\s*if held\\.is_none\\(\\) \\{ \\*held = self\\.node\\.try_reserve\\(0\\); \\}\\s*let Some\\(charge\\) = held\\.as_mut\\(\\)\\.and_then\\(Arc::get_mut\\) else \\{ return false \\};\\s*charge\\.settle_to\\(bytes\\)\\.is_ok\\(\\)\\s*\\}[\\s\\S]*?if self\\.hold\\(bytes\\) \\{ return Ok\\(\\(\\)\\); \\}"
@@ -176,7 +176,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/publication_view.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/publication_view.rs"
       ],
       "require": {
         "a rewrite leaves out the rows a drop hides only below what the head and the horizon give": "if !drops_only_dead\\(self\\.catalog, self\\.meta, record, self\\.compaction_horizon\\) \\{\\s*return Err\\([\\s\\S]*?let claim = record\\.dropped_below\\(\\)\\.map\\(\\|below\\| \\(below\\.0\\)\\.0\\);\\s*let dead = claim\\.and_then\\(\\|_\\| catalog\\.published_table\\(record\\)\\.ok\\(\\)\\)\\.and_then\\(\\|table\\| meta\\.dead_below\\(table, horizon\\)\\);\\s*permits_drop\\(claim, dead\\.map\\(\\|at\\| at\\.0\\)\\)",

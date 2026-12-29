@@ -8,14 +8,14 @@
   },
   {
     "name": "a_missing_witness_permits_receipt_reclamation",
-    "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+    "file": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
     "find": "Some(time) => floor <= time, None => false",
     "replace": "Some(time) => floor <= time, None => true",
     "theorem": "link_receipts_covered"
   },
   {
     "name": "the_drop_cut_must_be_strictly_older",
-    "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+    "file": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
     "find": "Some(stop) => below <= stop",
     "replace": "Some(stop) => below < stop",
     "theorem": "link_drop_covered"
@@ -64,7 +64,7 @@
   },
   {
     "name": "a_restore_at_the_plan_is_ignored",
-    "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+    "file": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
     "find": "Some(at) => at <= base",
     "replace": "Some(at) => true",
     "theorem": "link_bounds_hold"

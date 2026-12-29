@@ -1,7 +1,7 @@
 {
   "summary": "Which events of the retained history a rebuilt run owns. An event that the run holds is owned once or the rebuild is refused, and an event of another run emits nothing.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/index/derive.rs"
+    "rust/crates/fold-persisted/src/persisted/section_read/derive.rs"
   ],
   "flags": [
     "--no-external-by-default"

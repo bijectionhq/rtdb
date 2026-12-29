@@ -689,7 +689,7 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     }
     if tx.staging_settlement().is_some()
         && (!tx.has_erasure_staging_release() || tx.adapter_frame().is_some_and(|frame| {
-            crate::adapter::SubmitFrame::decode(frame).map_or(true, |frame| frame.publication_manifest().is_some())
+            rtdb_tx_derive::adapter::SubmitFrame::decode(frame).map_or(true, |frame| frame.publication_manifest().is_some())
         }))
     {
         return true;

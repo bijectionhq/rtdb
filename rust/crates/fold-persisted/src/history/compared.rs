@@ -7,7 +7,7 @@ use rtdb_storage_encoding::schema::Schema;
 use rtdb_value::error::Result;
 
 use super::{DbHead, HeadCut, Retention};
-use crate::meta::Map;
+use crate::history::Map;
 
 #[path = "compared_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -22,12 +22,12 @@ pub fn version_of(event: &StoredEvent) -> VersionId {
 }
 
 /// Distinct valid-time pieces can share the same source version.
-pub(super) fn piece(event: &StoredEvent) -> (RowVersion, Timestamp) {
+pub(crate) fn piece(event: &StoredEvent) -> (RowVersion, Timestamp) {
     (event.header().version(), event.valid_time.lower())
 }
 
 /// Validate the whole timeline before a section or a text checkpoint consumes any image.
-pub(super) fn replay_events<'a, E: EncodedEvent + 'a>(
+pub(crate) fn replay_events<'a, E: EncodedEvent + 'a>(
     events: impl IntoIterator<Item = &'a E>,
 ) -> Result<Vec<&'a E>> {
     let replay_order = |event: &E| {

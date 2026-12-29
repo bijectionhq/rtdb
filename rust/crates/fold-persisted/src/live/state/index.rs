@@ -91,7 +91,7 @@ pub(super) struct LiveSegment {
 
 #[derive(Clone, Debug)]
 pub(super) struct LiveSection {
-    pub(super) entries: crate::index::HeadSection,
+    pub(super) entries: rtdb_index::section::HeadSection,
     /// Every write of this table in the generation was indexed in this segment.
     pub(super) complete: bool,
 }
@@ -104,7 +104,7 @@ impl LiveSegment {
 
     fn ids(&self) -> Ids { self.span.map(|(first, last)| (first.tx_id.0, last.tx_id.0)) }
 
-    pub(super) fn complete_section(&self, key: &rtdb_index::section::SectionKey) -> Option<&crate::index::HeadSection> {
+    pub(super) fn complete_section(&self, key: &rtdb_index::section::SectionKey) -> Option<&rtdb_index::section::HeadSection> {
         self.sections.get(key).filter(|section| section.complete).map(|section| &section.entries)
     }
 
@@ -189,13 +189,13 @@ pub struct FrozenLive {
     /// The first transaction of the frozen segment, at or below every frozen row.
     pub(super) oldest: Option<Version>,
     pub(super) tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
-    pub(super) sections: imbl::OrdMap<rtdb_index::section::SectionKey, crate::index::HeadSection>,
+    pub(super) sections: imbl::OrdMap<rtdb_index::section::SectionKey, rtdb_index::section::HeadSection>,
     pub(super) batches: BTreeMap<u64, LiveBatch>,
 }
 
 impl FrozenLive {
     /// The head sections of `table`'s indexes, each written beside the file the flush publishes for the table.
-    pub fn sections<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = (&'a rtdb_index::section::SectionKey, &'a crate::index::HeadSection)> + 'a {
+    pub fn sections<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = (&'a rtdb_index::section::SectionKey, &'a rtdb_index::section::HeadSection)> + 'a {
         self.sections.iter().filter(move |(key, _)| key.table == *table)
     }
 
@@ -252,7 +252,7 @@ impl FrozenLive {
         &self,
         erased: &rtdb_fold_core::erasure::LineageErasures,
         tombstones: &BTreeMap<TableRef, BTreeSet<VersionId>>,
-    ) -> imbl::OrdMap<rtdb_index::section::SectionKey, crate::index::HeadSection> {
+    ) -> imbl::OrdMap<rtdb_index::section::SectionKey, rtdb_index::section::HeadSection> {
         let routers = crate::erasure::masked_router_sections(erased);
         self.sections.iter().filter(|(key, _)| !routers.contains(&key.identity))
             .map(|(key, head)| {
@@ -308,7 +308,7 @@ impl LiveIndex {
     }
     /// The head section of `key`'s index in each live segment that holds one, oldest first.
     /// Entries remain available to historical reads after maintenance of their projection stops.
-    pub fn head_sections<'a>(&'a self, key: &'a rtdb_index::section::SectionKey) -> impl Iterator<Item = &'a crate::index::HeadSection> + 'a {
+    pub fn head_sections<'a>(&'a self, key: &'a rtdb_index::section::SectionKey) -> impl Iterator<Item = &'a rtdb_index::section::HeadSection> + 'a {
         self.segments().filter_map(move |segment| segment.sections.get(key).map(|section| &section.entries))
     }
 
@@ -322,7 +322,7 @@ impl LiveIndex {
     /// This index with each given section as the complete one of its segment. `built` has one place for each segment that
     /// [`Self::sections_at`] shows at `cut`, in its order.
     pub(crate) fn with_sections(
-        &self, key: &rtdb_index::section::SectionKey, cut: u64, built: Vec<Option<crate::index::HeadSection>>,
+        &self, key: &rtdb_index::section::SectionKey, cut: u64, built: Vec<Option<rtdb_index::section::HeadSection>>,
     ) -> Self {
         let mut next = self.clone();
         let mut built = built.into_iter();

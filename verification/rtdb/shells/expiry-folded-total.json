@@ -116,7 +116,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+        "rust/crates/fold-persisted/src/catalog_image/pages/root.rs"
       ],
       "require": {
         "checkpoint compaction uses the catalog's surviving read floor": "let head = head\\.compact_below\\(next\\.root\\.fold\\.read_floor\\(\\)\\)\\?;\\s*next\\.store\\.codec = extension;[\\s\\S]*?next\\.root\\.record_head\\(&head, &next\\.schema, extension, inventory\\)\\?;"

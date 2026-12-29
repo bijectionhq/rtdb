@@ -4,7 +4,7 @@ import RTDB.Repr.Flush
 logical frontier. That no table is flushed past it is judged at that frontier.
 
 The product binding is `Catalog::image_complete` in
-`rust/crates/fold-persisted/src/catalog/pages/tables.rs`, used by
+`rust/crates/fold-persisted/src/catalog_image/pages/tables.rs`, used by
 `FlushWriter::park_as` and `FlushWriter::publish_catalog` when checking the candidate root.
 -/
 

@@ -2,7 +2,7 @@
   "summary": "Revision reuse and retirement and resident series reservations.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/timeseries_store/revisions.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs"
+    "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes.rs"
   ],
   "flags": [
     "--edition",
@@ -15,7 +15,7 @@
     "proof::revisions_w43_step::compare_revision": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
     "proof::revisions_w43_step::rewrite": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
     "proof::revisions_w43_step::retire": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
-    "proof::section_sizes_w43_step::series_bytes": "rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs",
+    "proof::section_sizes_w43_step::series_bytes": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes_w43_step.rs",
     "proof::laws::oldest_surviving_span_stops_the_whole_suffix": "verification/verus/w43_a01_steps/laws.rs",
     "proof::laws::trimming_the_last_span_removes_the_revision": "verification/verus/w43_a01_steps/laws.rs",
     "proof::laws::a_retained_rewrite_reuses_only_unchanged_payloads": "verification/verus/w43_a01_steps/laws.rs",
@@ -97,14 +97,14 @@
       "defect": "Overwrites the register count when the resident reservation is zero.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes_w43_step.rs",
           "find": "if bytes == 0 { None } else { Some(bytes) }",
           "replace": "if bytes == 0 { Some(0) } else { Some(bytes) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes_w43_step.rs",
           "function": "series_bytes",
           "category": "postcondition not satisfied"
         }

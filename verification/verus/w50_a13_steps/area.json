@@ -1,8 +1,8 @@
 {
   "summary": "Staging signed runs, consuming retained pieces and reusing prefetched row histories.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/index.rs",
-    "rust/crates/fold-persisted/src/index/derive.rs",
+    "rust/crates/fold-persisted/src/persisted/section_read.rs",
+    "rust/crates/fold-persisted/src/persisted/section_read/derive.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs"
   ],
   "flags": [
@@ -13,8 +13,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::index_w50_step::stage_run": "rust/crates/fold-persisted/src/index_w50_step.rs",
-    "proof::derive_w50_step::claim_input": "rust/crates/fold-persisted/src/index/derive_w50_step.rs",
+    "proof::index_w50_step::stage_run": "rust/crates/fold-persisted/src/persisted/index_w50_step.rs",
+    "proof::derive_w50_step::claim_input": "rust/crates/fold-persisted/src/persisted/section_read/derive_w50_step.rs",
     "proof::prefetch_w50_step::reuse_row": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_w50_step.rs",
     "proof::laws::appended_slot_is_last": "verification/verus/w50_a13_steps/laws.rs",
     "proof::laws::consumed_piece_adds_nothing": "verification/verus/w50_a13_steps/laws.rs"
@@ -34,14 +34,14 @@
       "defect": "Accepts a missing run as part of an intact file.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index_w50_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/index_w50_step.rs",
           "find": "runs.push(value);\n            true\n        }\n        None => false,",
           "replace": "runs.push(value);\n            true\n        }\n        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index_w50_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/index_w50_step.rs",
           "function": "stage_run",
           "category": "postcondition not satisfied"
         }
@@ -51,14 +51,14 @@
       "defect": "Treats a consumed file piece as belonging to another file.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_w50_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_w50_step.rs",
           "find": "        Some(original) => (true, original),\n        None => (false, None),",
           "replace": "        Some(original) => (original.is_some(), original),\n        None => (false, None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/derive_w50_step.rs",
+          "file": "rust/crates/fold-persisted/src/persisted/section_read/derive_w50_step.rs",
           "function": "claim_input",
           "category": "postcondition not satisfied"
         }

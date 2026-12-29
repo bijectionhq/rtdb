@@ -88,7 +88,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/index.rs"
+        "rust/crates/fold-persisted/src/persisted/section_read.rs"
       ],
       "require": {
         "a signed read carries the attachment mask into the returned sections": "let\\s+mask\\s+=\\s+section_mask\\(snapshot,\\s+storage,\\s+&key\\.table,\\s+&files,\\s+&sections,\\s+cut,\\s+repair\\.memory,\\s+&mut\\s+memory\\)\\.await\\?;[\\s\\S]*?Ok\\(IndexSections\\s+\\{\\s+sections:\\s+sections\\.into\\(\\),\\s+mask:\\s+Arc::new\\(mask\\),\\s+cut,",

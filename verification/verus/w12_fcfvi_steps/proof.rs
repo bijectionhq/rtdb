@@ -1,12 +1,12 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/fold-persisted/src/index/section_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/persisted/section_read/section_step.rs"]
 mod section_step;
 #[path = "../../../rust/crates/fold-persisted/src/live/transaction/transaction_step.rs"]
 mod transaction_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/snapshots_step.rs"]
 mod snapshots_step;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/tables_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs"]
 mod tables_step;
 #[path = "../../../rust/crates/index/src/projection_step.rs"]
 mod projection_step;

@@ -52,7 +52,7 @@ pub mod changes {
 mod page_start;
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/page_end.rs"]
 mod page_end;
-#[path = "../../../rust/crates/adapter-feeds/src/feeds/line_point.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/line_point.rs"]
 mod line_point;
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/clear_history.rs"]
 mod clear_history;

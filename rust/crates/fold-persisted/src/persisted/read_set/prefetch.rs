@@ -274,13 +274,13 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         let (head, at) = (self.head, reader.cut);
         // Read from the signed sections alone, files and live segments, at the cut: no row is read.
         let section = SectionKey { table: table.clone(), identity, generation };
-        let entry = std::mem::size_of::<((TableRef, [u8; 32], u64), crate::index::SectionCoverage)>();
+        let entry = std::mem::size_of::<((TableRef, [u8; 32], u64), crate::persisted::section_read::SectionCoverage)>();
         let bytes = prefetch_step::coverage_bytes(entry, table.schema.len(), table.table.len());
         charge.hold(bytes)?;
         if !head.unresident([table]).is_empty() {
             return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
         }
-        let coverage = crate::index::section_coverage(&reader.snapshot, &section, at.basis.position());
+        let coverage = crate::persisted::section_read::section_coverage(&reader.snapshot, &section, at.basis.position());
         set.coverages.insert((table.clone(), identity, generation), coverage);
         Ok(())
     }

@@ -55,7 +55,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/inventory.rs"
+        "rust/crates/fold-persisted/src/catalog_image/inventory.rs"
       ],
       "open_admissions": [
         "crate::census::CensusHostRegister",

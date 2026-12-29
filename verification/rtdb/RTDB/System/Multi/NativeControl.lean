@@ -117,7 +117,7 @@ theorem malformed (owner : Owners V) (f : Core.Framed V) (prev : Slot V)
 Three rows of a customer stream are outside it.
 
 * A row of another table. `effect` drops the table a control names (`scopeLost`), so the fold of one table would receive every table's publication.
-  Production routes a publication by its table id to that table's own catalog (`fold-persisted/src/catalog/pages.rs`, `step`).
+  Production routes a publication by its table id to that table's own catalog (`fold-persisted/src/catalog_image/pages.rs`, `step`).
 * A segment boundary or a writer claim. `Control` has no arm for them, so no owner evidence names them (`unowned`).
 * A decision. Its opening belongs to the application's codec.
 
