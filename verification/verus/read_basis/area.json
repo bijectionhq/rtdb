@@ -1,7 +1,9 @@
 {
-  "summary": "What a read asks of its cut and which of its pages may leave. A reader that did not ask for the speculative head never gets a page of it, a speculative page names its head and carries no evidence, and no page lies below the cut that its read asks for. A speculative read asks for no evidence, signed cut, staged edit, resumed section, complete answer or table version, and only the writer answers it. No certificate moves a speculative read away from the writer, and a read that a peer relayed asks for no follower. A read whose caller presents no witness is no strict scan, records no answer and gets the evidence of its cut only if it asks for it. That such a page carries no witness is read from `Call::read`. That a page of the speculative head says so is read from the one match arm of `Call::read` that reads it, and that every reply passes `may_leave` is read from `verbs::read`. A page of a head read from a peer shows no less than the position that the writer certified; that each relay asks this is read from `check_relayed_page`.",
+  "summary": "What a read asks of its cut and which of its pages may leave. A reader that did not ask for the speculative head never gets a page of it, a speculative page names its head and carries no evidence, and no page lies below the cut that its read asks for. A speculative read asks for no evidence, signed cut, staged edit, resumed section, complete answer or table version, and only the writer answers it. No certificate moves a speculative read away from the writer, and a read that a peer relayed asks for no follower. A read whose caller presents no witness is no strict scan, records no answer and gets the evidence of its cut only if it asks for it. `ReadCall::project_read` omits unasked witnesses. `ReadCall::capture_read` supplies the speculative header. Both `check_read_page` and `check_relayed_page` apply `may_leave` to the cut extracted by `verbs::data::page_cut`. A page of a head read from a peer shows no less than the position that the writer certified; that each relay asks this is read from `check_relayed_page`.",
   "caller_sources": [
     "rust/crates/adapter-services/src/verbs.rs",
+    "rust/crates/adapter-services/src/verbs/data.rs",
+    "rust/crates/adapter-services/src/data/adapter.rs",
     "rust/crates/adapter-services/src/protocol/decode/data.rs",
     "rust/crates/adapter-services/src/data/service.rs"
   ],
@@ -30,6 +32,71 @@
     "proof::read_step::reader_bounds": "rust/crates/adapter-services/src/protocol/read_step.rs"
   },
   "controls": {
+    "accept_unsolicited_speculation": {
+      "defect": "Check an ordinary request as if it asked for the speculative head.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "let out = may_leave(cut, page);", "replace": "let out = may_leave(ReadCut::Speculative, page);"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "no_reader_gets_speculation_unasked", "category": "assertion failed"}]
+    },
+    "omit_speculative_header": {
+      "defect": "Apply the committed head check to a speculative page.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "let out = may_leave(ReadCut::Speculative, page);", "replace": "let out = may_leave(ReadCut::Head, page);"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "a_speculative_page_says_so", "category": "assertion failed"}]
+    },
+    "drop_requested_floor": {
+      "defect": "Validate a minimum read against the unconstrained head.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "let at_least = may_leave(ReadCut::AtLeast(position), page);", "replace": "let at_least = may_leave(ReadCut::Head, page);"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "no_page_lies_below_its_cut", "category": "assertion failed"}]
+    },
+    "promise_speculative_evidence": {
+      "defect": "Judge a speculative request as a committed read.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "judge(ReadCut::Speculative, asks)", "replace": "judge(ReadCut::Head, asks)"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "a_speculative_read_promises_no_evidence", "category": "assertion failed"}]
+    },
+    "invent_witness": {
+      "defect": "Treat an unwitnessed read as witnessed when deciding whether to provide evidence.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "let out = judge(cut, asks);", "replace": "let out = judge(cut, ReadAsks { unwitnessed: false, ..asks });"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "an_unwitnessed_read_gets_only_the_evidence_it_asks_for", "category": "assertion failed"}]
+    },
+    "forget_named_cut": {
+      "defect": "Treat an exact cut as a minimum and lose its implicit evidence.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "judge(ReadCut::Exact(position), asks)", "replace": "judge(ReadCut::AtLeast(position), asks)"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "a_read_at_a_named_position_gets_its_evidence", "category": "assertion failed"}]
+    },
+    "seat_speculation_as_head": {
+      "defect": "Seat a speculative read like a committed head read.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "let out = read_seat(ReadCut::Speculative, at_epoch, writer_view);", "replace": "let out = read_seat(ReadCut::Head, at_epoch, writer_view);"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "only_the_writer_answers_a_speculative_read", "category": "assertion failed"}]
+    },
+    "seat_head_at_zero": {
+      "defect": "Use a zero minimum to place a head read on any replica.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "read_seat(ReadCut::Head, at_epoch, writer_view)", "replace": "read_seat(ReadCut::AtLeast(0), at_epoch, writer_view)"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "a_head_read_is_never_bounded", "category": "assertion failed"}]
+    },
+    "route_speculation_as_certified": {
+      "defect": "Choose a certifiable head seat before routing a speculative request.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "let seat = read_seat(ReadCut::Speculative, at_epoch, writer_view);", "replace": "let seat = read_seat(ReadCut::Head, at_epoch, writer_view);"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "a_certificate_never_moves_a_speculative_read", "category": "assertion failed"}]
+    },
+    "forget_peer_origin": {
+      "defect": "Route an already relayed read as a fresh request.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "read_path(seat, index, true)", "replace": "read_path(seat, index, false)"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "a_relayed_read_asks_for_no_follower", "category": "assertion failed"}]
+    },
+    "invent_zero_certificate": {
+      "defect": "Substitute a certificate at zero when none was supplied.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "read_path(seat, None::<u64>, relayed)", "replace": "read_path(seat, Some(0u64), relayed)"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "no_certificate_is_made_up", "category": "assertion failed"}]
+    },
+    "discard_peer_floor": {
+      "defect": "Drop the certified position before checking a peer page.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "relayed_cut(cut, Some(position))", "replace": "relayed_cut(cut, None)"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "a_peer_never_shows_less_than_the_certificate", "category": "assertion failed"}]
+    },
+    "replace_original_cut": {
+      "defect": "Replace the caller's exact or minimum cut with a head request before applying the certificate.",
+      "mutate": [{"file": "verification/verus/read_basis/laws.rs", "find": "relayed_cut(cut, certified)", "replace": "relayed_cut(ReadCut::Head, certified)"}],
+      "expect": [{"file": "verification/verus/read_basis/laws.rs", "function": "a_certificate_only_narrows", "category": "assertion failed"}]
+    },
     "a_head_read_gets_speculation": {
       "defect": "A read of the head gets a page of the speculative head.",
       "mutate": [

@@ -1,7 +1,10 @@
 {
   "summary": "What the authority of a statement lets its caller learn and write. A query leaves out a table that its caller may not read, a decision over it is refused before any row is read, and a decision without the read right clears only support that its own writes replace.",
   "caller_sources": [
-    "rust/crates/domain/src/scope.rs"
+    "rust/crates/domain/src/scope.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/histories.rs",
+    "rust/crates/query-scan/src/visibility.rs",
+    "rust/crates/tx/src/transact/decide.rs"
   ],
   "flags": [
     "--edition",
@@ -39,6 +42,16 @@
     "proof::laws::a_refused_right_is_not_regained": "verification/verus/read_authority/laws.rs"
   },
   "controls": {
+    "elevate_decision_scope": {
+      "defect": "Give the decision unrestricted access while its query retains the caller's scope.",
+      "mutate": [{"file": "verification/verus/read_authority/laws.rs", "find": "StatementScope::Decision(scope.for_decision())", "replace": "StatementScope::Decision(DecisionScope::unrestricted())"}],
+      "expect": [{"file": "verification/verus/read_authority/laws.rs", "function": "a_decision_sees_what_its_query_sees", "category": "assertion failed"}]
+    },
+    "restore_refused_writes": {
+      "defect": "Restore writes when checking support after both rights were refused.",
+      "mutate": [{"file": "verification/verus/read_authority/laws.rs", "find": "unread.with_row_writes(RowWrites::Refused)", "replace": "unread.with_row_writes(RowWrites::Given)"}],
+      "expect": [{"file": "verification/verus/read_authority/laws.rs", "function": "a_refused_right_is_not_regained", "category": "assertion failed"}]
+    },
     "scope_default_grants_read": {
       "defect": "The default scope grants database reads without admission.",
       "mutate": [{"file": "rust/crates/domain/src/scope/authority.rs", "find": "fn default() -> Self { Self::Denied }", "replace": "fn default() -> Self { Self::Database }"}],
