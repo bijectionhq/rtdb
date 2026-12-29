@@ -35396,7 +35396,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	drawn_extent	shell	Projects 
 rust/crates/lang/src/functions/spatial/execution.rs	eastward_span	shell	computes a directed angular width without unwrapping either stored endpoint
 rust/crates/lang/src/functions/spatial/execution.rs	encode	shell	admits row and probe constructors identically and returns tagged WKB
 rust/crates/lang/src/functions/spatial/execution.rs	envelope	shell	returns a drawn band as it is and reduces any other geometry as a group of one
-rust/crates/lang/src/functions/spatial/execution.rs	envelope_parallel	shell	Splits long lines by edges and uses an enclosing area when samples overflowed or split_fits_step refuses the shared endpoints.
+rust/crates/lang/src/functions/spatial/execution.rs	envelope_parallel	shell	Projects the equator comparison into parallel_cover, materializes a cover or sampled line and checks shared endpoints with split_fits_step before splitting.
 rust/crates/lang/src/functions/spatial/execution.rs	eval_bound	shell	Decodes a unary geometry and wraps the directed bound_ordinate result as a SQL float or NULL.
 rust/crates/lang/src/functions/spatial/execution.rs	eval_constructor	shell	propagates nulls and converts SQL arguments for geometry constructors
 rust/crates/lang/src/functions/spatial/execution.rs	eval_geometry_n	shell	Checks arity and integer type, passes the SQL ordinal to geometry_part and encodes a present member.
@@ -35443,7 +35443,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	num_geometries	shell	Project
 rust/crates/lang/src/functions/spatial/execution.rs	parallel_samples	shell	Orders longitudes cyclically, using merge_seam_step before removing duplicate endpoints.
 rust/crates/lang/src/functions/spatial/execution.rs	push_vertex	shell	skips a vertex at the same place as the last one, refuses one past LARGE.ring_coordinates and charges the growth that member_step gives
 rust/crates/lang/src/functions/spatial/execution.rs	reduce	shell	Starts the selected reduction on the first decoded geometry before release_empty can discard it, and returns NULL for absent groups.
-rust/crates/lang/src/functions/spatial/execution.rs	update_samples	shell	Reserves and appends the current longitudes, amortizing compaction past LARGE.coordinates and dropping on overflow, or releases the sample buffer according to keep_samples.
+rust/crates/lang/src/functions/spatial/execution.rs	update_samples	shell	Appends longitudes selected by keep_samples and applies next_sample_compaction after deduplication to reschedule compaction or release the overflowed buffer.
 rust/crates/lang/src/functions/spatial/execution.rs	reserve_batch	shell	Compacts only when batch_fits fails and applies the reservation and incremental charge selected by compacted_batch and batch_charge.
 rust/crates/lang/src/functions/spatial/execution.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
 rust/crates/lang/src/functions/spatial/execution.rs	tagged	shell	tags a validated geometry as a SQL binary SpatialValue

@@ -133,6 +133,43 @@ pub(super) fn keep_samples(level: bool, equator: bool) -> bool {
     level && !equator
 }
 
+/// After deduplication, keep up to the coordinate limit and amortize the next compaction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> distinct > limit,
+    out matches Some(next) ==> next as int == if limit + 4096 <= usize::MAX {
+        limit + 4096
+    } else {
+        usize::MAX as int
+    },
+))]
+pub(super) fn next_sample_compaction(distinct: usize, limit: usize) -> Option<usize> {
+    if distinct > limit { None } else { Some(limit.saturating_add(4096)) }
+}
+
+/// Equatorial directions use the equator even after overflow.
+/// Other parallels need a box at their own latitude only when samples were lost.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (!equatorial && !overflowed),
+    equatorial ==> out == Some(equator),
+    (!equatorial && overflowed) ==> out == Some(latitude),
+))]
+pub(super) fn parallel_cover<T>(equatorial: bool, overflowed: bool, latitude: T, equator: T) -> Option<T> {
+    if equatorial { Some(equator) } else if overflowed { Some(latitude) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn compacted_samples_survive_the_limit_and_equatorial_cover_precedes_overflow() {
+    assert_eq!(next_sample_compaction(7, 8), Some(4104));
+    assert_eq!(next_sample_compaction(8, 8), Some(4104));
+    assert_eq!(next_sample_compaction(9, 8), None);
+    assert_eq!(next_sample_compaction(usize::MAX, usize::MAX), Some(usize::MAX));
+    assert_eq!(parallel_cover(false, false, 30, 0), None);
+    assert_eq!(parallel_cover(false, true, 30, 0), Some(30));
+    assert_eq!(parallel_cover(true, false, 1, 0), Some(0));
+    assert_eq!(parallel_cover(true, true, 1, 0), Some(0));
+}
+
 /// A simple line or polygon is one part regardless of its vertex or ring count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if components == 0 { 0usize } else { 1usize },

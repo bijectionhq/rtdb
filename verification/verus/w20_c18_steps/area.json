@@ -46,6 +46,8 @@
     "proof::spatial_step::batch_charge": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::bound_ordinate": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::keep_samples": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::next_sample_compaction": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::parallel_cover": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::simple_count": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::part_index": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::part_coords": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -106,6 +108,74 @@
     "proof::laws::cached_objects_have_a_bucket": "verification/verus/w20_c18_steps/laws.rs"
   },
   "controls": {
+    "samples_drop_at_limit": {
+      "defect": "Drops compacted samples exactly at the coordinate limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if distinct > limit { None }",
+          "replace": "if distinct >= limit { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "next_sample_compaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "samples_recompact_immediately": {
+      "defect": "Compacts again at the coordinate limit without allowing another batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Some(limit.saturating_add(4096))",
+          "replace": "Some(limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "next_sample_compaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parallel_ignores_equator_on_overflow": {
+      "defect": "Uses the observed latitude instead of the equator when the samples overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if equatorial { Some(equator) }",
+          "replace": "if equatorial && !overflowed { Some(equator) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "parallel_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parallel_covers_intact_samples": {
+      "defect": "Replaces a sampled parallel with a box even when all samples are available.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "else if overflowed { Some(latitude) }",
+          "replace": "else if !overflowed { Some(latitude) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "parallel_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "extent_reverses_longitude": {
       "defect": "Reverses the directed longitude interval across the seam.",
       "mutate": [

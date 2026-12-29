@@ -463,8 +463,10 @@ fn envelope_parallel(
     samples: &[f64], samples_overflowed: bool, west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
 ) -> Result<(Kind, Coords)> {
     let cover = |latitude| box_cover([west, latitude, east, latitude]);
-    if arcs::direction([west, latitude]) == arcs::direction([west, 0.0]) { return Ok(cover(0.0)); }
-    if samples_overflowed { return Ok(cover(latitude)); }
+    let equatorial = arcs::direction([west, latitude]) == arcs::direction([west, 0.0]);
+    if let Some(y) = spatial_step::parallel_cover(equatorial, samples_overflowed, latitude, 0.0) {
+        return Ok(cover(y));
+    }
     let line = parallel_samples(samples, west, east, latitude, work)?;
     if line.len() <= LARGE.ring_coordinates {
         return Ok((Kind::LineString, Coords::Points(line)));
@@ -599,12 +601,12 @@ impl StreamingExtent {
                 work.charge(self.samples.len()).map_err(geometry_error)?;
                 self.samples.sort_unstable_by(f64::total_cmp);
                 self.samples.dedup();
-                if self.samples.len() > LARGE.coordinates {
+                if let Some(next) = spatial_step::next_sample_compaction(self.samples.len(), LARGE.coordinates) {
+                    self.samples_compact_at = next;
+                } else {
                     work.release(std::mem::take(&mut self.samples_bytes));
                     self.samples = Vec::new();
                     self.samples_overflowed = true;
-                } else {
-                    self.samples_compact_at = LARGE.coordinates.saturating_add(4096);
                 }
             }
         } else {

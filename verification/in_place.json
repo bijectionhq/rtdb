@@ -88569,6 +88569,8 @@
         "rtdb_lang::functions::spatial::spatial_step::batch_charge": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::bound_ordinate": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::keep_samples": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::next_sample_compaction": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::parallel_cover": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::simple_count": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::part_index": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::part_coords": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -89054,6 +89056,34 @@
           "find": "if short || !aligned { observed } else { full }",
           "replace": "if !aligned { observed } else { full }",
           "defect": "A single meridian expands into a full turn."
+        },
+        "samples_drop_at_limit": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::next_sample_compaction",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if distinct > limit { None }",
+          "replace": "if distinct >= limit { None }",
+          "defect": "Drops compacted samples exactly at the coordinate limit."
+        },
+        "samples_recompact_immediately": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::next_sample_compaction",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Some(limit.saturating_add(4096))",
+          "replace": "Some(limit)",
+          "defect": "Compacts again at the coordinate limit without allowing another batch."
+        },
+        "parallel_ignores_equator_on_overflow": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::parallel_cover",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if equatorial { Some(equator) }",
+          "replace": "if equatorial && !overflowed { Some(equator) }",
+          "defect": "Uses the observed latitude instead of the equator when the samples overflow."
+        },
+        "parallel_covers_intact_samples": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::parallel_cover",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "else if overflowed { Some(latitude) }",
+          "replace": "else if !overflowed { Some(latitude) }",
+          "defect": "Replaces a sampled parallel with a box even when all samples are available."
         },
         "extent_reverses_longitude": {
           "function": "rtdb_lang::functions::spatial::spatial_step::extent_bounds_step",
