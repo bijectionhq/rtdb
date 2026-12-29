@@ -16,9 +16,9 @@ rust/crates/effects/src/system.rs	block=1	unsafe-os	Reads the CPU time of a thre
 rust/crates/ffi-core/src/arrow.rs	block=39 fn=13	unsafe-caller	Borrowed Arrow buffers stay readable through the call and retained buffers until release under the C Data Interface.
 rust/crates/ffi-core/src/keystore.rs	block=5 fn=1	unsafe-caller	Takes the keystore struct of the host and calls its callbacks.
 rust/crates/ffi-core/src/lib.rs	block=26 fn=26	unsafe-caller	The entries of the directory, SQL and ephemeral C tables, with the contract at the head of the file and in `include/`.
-rust/crates/ffi/src/lib.rs	export=1	unsafe-caller	Exports the static table of `rtdb_embedded.h` under its C name.
-rust/crates/ffi-sql/src/lib.rs	export=1	unsafe-caller	Exports the static table of `rtdb_sql.h` under its C name.
-rust/crates/ffi-ephemeral/src/lib.rs	export=1	unsafe-caller	Exports the static table of `rtdb.h` under its C name.
+rust/crates/ffi/src/lib.rs	export=1	unsafe-host-abi	The sole definition of rtdb_embedded_v1 returns the static directory table with the C signature in rtdb_embedded.h.
+rust/crates/ffi-sql/src/lib.rs	export=1	unsafe-host-abi	The sole definition of rtdb_sql_v1 returns the static SQL table with the C signature in rtdb_sql.h.
+rust/crates/ffi-ephemeral/src/lib.rs	export=1	unsafe-host-abi	The sole definition of rtdb_abi_v8 returns the static ephemeral table with the C signature in rtdb.h.
 rust/crates/ffi-core/src/sql.rs	block=15 fn=15	unsafe-caller	The SQL entries of the C table.
 rust/crates/pg-codec/src/copy_input.rs	fn=1	unsafe-memory	Opens a file whose lent ranges the caller promises are its immutable bytes.
 rust/crates/format/src/ipc/file.rs	block=2 fn=1	unsafe-memory	Arrow buffers over the bytes of an immutable file.

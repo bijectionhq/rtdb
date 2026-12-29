@@ -1,9 +1,11 @@
 //! A single exported C table. The handle registry and ownership rules live in the shared ABI implementation.
-#![allow(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub use rtdb_ffi_core::{RtdbEmbeddedAbi, RtdbKey, RtdbKeystore, RtdbSlice};
 
 /// The table lives for the lifetime of the library.
+// SAFETY: this crate alone defines the directory entry point declared by rtdb_embedded.h.
+#[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn rtdb_embedded_v1() -> *const RtdbEmbeddedAbi {
     rtdb_ffi_core::embedded_abi()
@@ -14,7 +16,9 @@ pub extern "C" fn rtdb_embedded_v1() -> *const RtdbEmbeddedAbi {
 fn the_directory_header_names_every_slot_in_order() {
     let table = rtdb_embedded_v1();
     assert_eq!(table, rtdb_embedded_v1());
+    assert_eq!(table, rtdb_ffi_core::embedded_abi());
     // SAFETY: this library returns its static table.
+    #[allow(unsafe_code)]
     let abi = unsafe { &*table };
     let start = std::mem::offset_of!(RtdbEmbeddedAbi, retain);
     assert_eq!((abi.major, abi.size), (1, size_of::<RtdbEmbeddedAbi>()));
