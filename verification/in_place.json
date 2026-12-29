@@ -17889,6 +17889,237 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "cell_control_balancer_balance_rest_again": {
+          "function": "rtdb_cell::control::balancer::balance_rest::again",
+          "file": "rust/crates/cell/src/control/balancer/balance_rest.rs",
+          "find": "if !counts(held, now) { 1 }",
+          "replace": "if !counts(held, now) { 2 }",
+          "defect": "Start the next streak at two after the prior count expires."
+        },
+        "cell_control_balancer_balance_rest_counts": {
+          "function": "rtdb_cell::control::balancer::balance_rest::counts",
+          "file": "rust/crates/cell/src/control/balancer/balance_rest.rs",
+          "find": "|| now < held.until + LONGEST_MILLIS",
+          "replace": "|| now <= held.until + LONGEST_MILLIS",
+          "defect": "Retain the streak at the exact expiry of the quiet period."
+        },
+        "cell_control_balancer_balance_rest_may_order": {
+          "function": "rtdb_cell::control::balancer::balance_rest::may_order",
+          "file": "rust/crates/cell/src/control/balancer/balance_rest.rs",
+          "find": "held.until <= now || (now <= i64::MAX",
+          "replace": "held.until < now || (now <= i64::MAX",
+          "defect": "Block a move at the instant its wait ends."
+        },
+        "cell_seal_history_page_step_ends": {
+          "function": "rtdb_cell::seal_history::page_step::ends",
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "first: if at > 0 && at < through",
+          "replace": "first: if at > 0 && at <= through",
+          "defect": "Include the anchor as the first record of an empty page."
+        },
+        "cell_seal_history_page_step_follows": {
+          "function": "rtdb_cell::seal_history::page_step::follows",
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "at < first && first - at == 1",
+          "replace": "at < first && first - at <= 2",
+          "defect": "Accept a packet that skips one record."
+        },
+        "cell_lifecycle_region_recovery_pass_step_bucket_needs": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::bucket_needs",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "} else if keys {",
+          "replace": "} else if !keys {",
+          "defect": "Request bucket registration before both regions hold the keys."
+        },
+        "cell_lifecycle_region_recovery_pass_step_image_outlives": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::image_outlives",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "pass < lives / 2 + lives % 2",
+          "replace": "pass < lives / 2",
+          "defect": "Reject two passes that leave one microsecond before key expiry."
+        },
+        "cell_lifecycle_region_recovery_pass_step_overdue": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::overdue",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "earliest as i128 - expires_at as i128 >= limit as i128",
+          "replace": "earliest as i128 - expires_at as i128 > limit as i128",
+          "defect": "Suppress the alarm at the exact overdue threshold."
+        },
+        "cell_lifecycle_region_recovery_pass_step_park_refreshed": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::park_refreshed",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "Held::Nothing => Park::Uncovered",
+          "replace": "Held::Nothing => Park::Keep",
+          "defect": "Certify a missing image after refresh."
+        },
+        "cell_lifecycle_region_recovery_pass_step_successor_in_time": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::successor_in_time",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "0 < pass && pass < width",
+          "replace": "0 < pass && pass <= width",
+          "defect": "Allow a pass that takes the entire bucket width."
+        },
+        "cell_lifecycle_region_recovery_pass_step_tell": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::tell",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "Image::Missing { again: true } => Tell::Incident",
+          "replace": "Image::Missing { again: true } => Tell::Late",
+          "defect": "Downgrade a rejected image or repeated absence to a delay."
+        },
+        "cell_lifecycle_succession_end_route": {
+          "function": "rtdb_cell::lifecycle::succession::end_route",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "if quarantined {\n                EndRoute::Disputed",
+          "replace": "if quarantined {\n                EndRoute::LastHot",
+          "defect": "Treat a quarantined hot head as the last undisputed writer."
+        },
+        "cell_lifecycle_succession_ends_unplaced": {
+          "function": "rtdb_cell::lifecycle::succession::ends_unplaced",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    quarantined && placed_elsewhere && !routed",
+          "replace": "    quarantined && placed_elsewhere && routed",
+          "defect": "End an unplaced quarantine only when a route still exists."
+        },
+        "cell_lifecycle_succession_loss_call": {
+          "function": "rtdb_cell::lifecycle::succession::loss_call",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "if named == successor && same_order {\n                    LossCall::Answer",
+          "replace": "if named == successor || same_order {\n                    LossCall::Answer",
+          "defect": "Answer a loss retry when only the successor or the order matches."
+        },
+        "cell_lifecycle_succession_loss_can_land": {
+          "function": "rtdb_cell::lifecycle::succession::loss_can_land",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            Some(sealed) => version <= sealed,",
+          "replace": "            Some(sealed) => version < sealed,",
+          "defect": "Rule out a loss seal at the exact version it replaces."
+        },
+        "cell_lifecycle_succession_loss_wait_fits": {
+          "function": "rtdb_cell::lifecycle::succession::loss_wait_fits",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "wait_us <= call_us / 2",
+          "replace": "wait_us < call_us / 2",
+          "defect": "Reject a wait that consumes exactly half the call budget."
+        },
+        "cell_lifecycle_succession_move_refusal": {
+          "function": "rtdb_cell::lifecycle::succession::move_refusal",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    if ended || retired {",
+          "replace": "    if ended && retired {",
+          "defect": "Require both end and retirement to refuse an unselected move."
+        },
+        "cell_lifecycle_drop_park_step_ordered_scope": {
+          "function": "rtdb_cell::lifecycle::drop_park_step::ordered_scope",
+          "file": "rust/crates/cell/src/lifecycle/drop_park_step.rs",
+          "find": "if names_it { OrderedScope::AsRead }",
+          "replace": "if !names_it { OrderedScope::AsRead }",
+          "defect": "Accept an order that fails to name the standing quarantine."
+        },
+        "cell_lifecycle_placed_step_goes_on": {
+          "function": "rtdb_cell::lifecycle::placed_step::goes_on",
+          "file": "rust/crates/cell/src/lifecycle/placed_step.rs",
+          "find": "    recorded || covered",
+          "replace": "    recorded && covered",
+          "defect": "Require fresh coverage to answer a recorded order."
+        },
+        "cell_lifecycle_placed_step_may_bear": {
+          "function": "rtdb_cell::lifecycle::placed_step::may_bear",
+          "file": "rust/crates/cell/src/lifecycle/placed_step.rs",
+          "find": "Room::Full => false",
+          "replace": "Room::Full => true",
+          "defect": "Allow a covered order to place a database in a full pool."
+        },
+        "cell_lifecycle_receipt_step_freed_receipt": {
+          "function": "rtdb_cell::lifecycle::receipt_step::freed_receipt",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "AttachReceipt::Another => FreedReceipt { delete: !matches!(claim, AttachClaim::Another)",
+          "replace": "AttachReceipt::Another => FreedReceipt { delete: matches!(claim, AttachClaim::Another)",
+          "defect": "Delete the other request's receipt while its claim still stands."
+        },
+        "cell_lifecycle_receipt_step_no_fork_step": {
+          "function": "rtdb_cell::lifecycle::receipt_step::no_fork_step",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "Some(at) => now_millis <= at",
+          "replace": "Some(at) => now_millis < at",
+          "defect": "Release an unfinished fork reservation at its last valid instant."
+        },
+        "cell_lifecycle_receipt_step_unseen_order_step": {
+          "function": "rtdb_cell::lifecycle::receipt_step::unseen_order_step",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "    if begun || !only_here {",
+          "replace": "    if begun && !only_here {",
+          "defect": "Report a locally begun order as never admitted when no other pool can hold it."
+        },
+        "cell_lifecycle_seats_instant_step_settling_floor": {
+          "function": "rtdb_cell::lifecycle::seats::instant_step::settling_floor",
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "find": "if asked < now { Some(asked + 1) }",
+          "replace": "if asked < now { Some(asked) }",
+          "defect": "Settle at the requested time without advancing past it."
+        },
+        "cell_lifecycle_wake_step_keeps_writer": {
+          "function": "rtdb_cell::lifecycle::wake_step::keeps_writer",
+          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
+          "find": "{ !(drops_withdrawn && withdrawn) }",
+          "replace": "{ !(drops_withdrawn || withdrawn) }",
+          "defect": "Drop a live writer when withdrawal checks are enabled."
+        },
+        "cell_lifecycle_wake_step_refused_step": {
+          "function": "rtdb_cell::lifecycle::wake_step::refused_step",
+          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
+          "find": "HeadAt::OtherWriter => RefusedStep::Redirect",
+          "replace": "HeadAt::OtherWriter => RefusedStep::Again",
+          "defect": "Retry locally when a lifecycle refusal identifies another writer."
+        },
+        "cell_peer_relay_admission_admitted": {
+          "function": "rtdb_cell::peer::relay_admission::RelayAdmission::admitted",
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "find": "Some(Self::Admitting { in_flight: in_flight + 1 })",
+          "replace": "Some(Self::Admitting { in_flight })",
+          "defect": "Grant a relay permit without counting it."
+        },
+        "cell_peer_relay_admission_closed": {
+          "function": "rtdb_cell::peer::relay_admission::RelayAdmission::closed",
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "find": "Self::Admitting { in_flight } => Self::Draining { in_flight },",
+          "replace": "Self::Admitting { in_flight } => Self::Admitting { in_flight },",
+          "defect": "Keep accepting relay permits after closure."
+        },
+        "cell_peer_relay_admission_is_drained": {
+          "function": "rtdb_cell::peer::relay_admission::RelayAdmission::is_drained",
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "find": "Self::Draining { in_flight } => in_flight == 0",
+          "replace": "Self::Draining { in_flight } => in_flight <= 1",
+          "defect": "Declare the relay drained with one permit outstanding."
+        },
+        "cell_pool_reads_reach_step_may_hear": {
+          "function": "rtdb_cell::pool_reads::reach_step::may_hear",
+          "file": "rust/crates/cell/src/pool_reads/reach_step.rs",
+          "find": "Some(true) | None => admitted && !hidden",
+          "replace": "Some(true) | None => admitted || !hidden",
+          "defect": "Disclose a hidden pool to an admitted caller."
+        },
+        "cell_residency_admission_step_has_room": {
+          "function": "rtdb_cell::residency::admission_step::has_room",
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "find": "memory_available > memory_per_open && open < max_open",
+          "replace": "memory_available >= memory_per_open && open < max_open",
+          "defect": "Allow an open that consumes all remaining memory."
+        },
+        "cell_residency_admission_step_refused_wake": {
+          "function": "rtdb_cell::residency::admission_step::refused_wake",
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "find": "    if !occupied && held >= max_held {",
+          "replace": "    if !occupied && held > max_held {",
+          "defect": "Allow a new database to wake when every slot is held."
+        },
+        "cell_residency_admission_step_turn": {
+          "function": "rtdb_cell::residency::admission_step::turn",
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "find": "if queued >= max_queued { Turn::Refuse }",
+          "replace": "if queued > max_queued { Turn::Refuse }",
+          "defect": "Join the admission queue at its capacity limit."
+        },
         "cell_vacate_result": {
           "function": "rtdb_cell::lifecycle::seats::parking::parking_step::vacate_result",
           "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
