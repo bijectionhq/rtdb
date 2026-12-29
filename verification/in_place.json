@@ -18683,6 +18683,20 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "director_starts_waiting": {
+          "function": "rtdb_cell::maintenance::due_runner::director::Director::new",
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "find": "reads: Passes::Resting, admission: Admission::Idle,",
+          "replace": "reads: Passes::Resting, admission: Admission::Waiting,",
+          "defect": "Start with an admission request outstanding before issuing one."
+        },
+        "director_loses_review_read": {
+          "function": "rtdb_cell::maintenance::due_runner::director::Director::told",
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "find": "started = starts(read, Vec::new());",
+          "replace": "started = Vec::new();",
+          "defect": "Record a running review without starting its read."
+        },
         "carry_adopts_before_fence": {
           "function": "rtdb_cell::lifecycle::desk::move_order::carry",
           "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
@@ -46359,6 +46373,34 @@
         "rtdb_erase_ledger::purge::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs"
       },
       "controls": {
+        "ledger_trusts_gaps": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::Listing::proved",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "if !self.numbered { return None; }",
+          "replace": "if self.numbered { return None; }",
+          "defect": "Allow an unnumbered ledger to certify the masking mark."
+        },
+        "told_loses_cut": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::ToldThrough::through",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "pub fn through(self) -> u64 { self.through }",
+          "replace": "pub fn through(self) -> u64 { 0 }",
+          "defect": "Report the origin instead of the acknowledged erase cut."
+        },
+        "told_through_loses_owner": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::ToldThrough::database",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "pub fn database(self) -> DatabaseId { self.database }\n}\n\n/// What the log tells of a mark that is gone:",
+          "replace": "pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }\n}\n\n/// What the log tells of a mark that is gone:",
+          "defect": "Discard the database that acknowledged the erase cut."
+        },
+        "proved_mark_loses_owner": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::ProvedMark::database",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "pub fn database(self) -> DatabaseId { self.database }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures cuts(positions@",
+          "replace": "pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures cuts(positions@",
+          "defect": "Return a zero database identifier for a proved mark."
+        },
         "erase_accepts_wrong_due": {
           "function": "rtdb_erase_ledger::carried::answer::masks_whole",
           "file": "rust/crates/erase-ledger/src/carried/answer.rs",
@@ -52885,6 +52927,27 @@
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
       "controls": {
+        "address_rejects_matching_digest": {
+          "function": "rtdb_fold_core::temporal::time_map::address::decode",
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "find": "if prefix != digest.as_slice() {",
+          "replace": "if prefix == digest.as_slice() {",
+          "defect": "Reject an address whose prefix matches the requested digest."
+        },
+        "namespace_clears_present_tag": {
+          "function": "rtdb_fold_core::temporal::time_map::address::namespace_frame",
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "find": "Some(bytes) => (1, bytes.as_slice()),",
+          "replace": "Some(bytes) => (0, bytes.as_slice()),",
+          "defect": "Tag a present namespace as absent."
+        },
+        "batch_key_repeats_high_byte": {
+          "function": "rtdb_fold_core::temporal::time_map::batch_key::encode",
+          "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+          "find": "let id = [word[0], word[1],",
+          "replace": "let id = [word[0], word[0],",
+          "defect": "Repeat the high byte in place of the second position byte."
+        },
         "the_empty_masks_record_an_erase": {
           "function": "rtdb_fold_core::erasure::bind_step::ErasedIids::default",
           "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
@@ -56366,6 +56429,41 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "covered_loses_owner": {
+          "function": "rtdb_fold_persisted::live::coverage::Covered::database",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "pub fn database(self) -> DatabaseId { self.database }",
+          "replace": "pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }",
+          "defect": "Discard the database identified by the coverage proof."
+        },
+        "leaving_loses_owner": {
+          "function": "rtdb_fold_persisted::live::coverage::Leaving::database",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "impl Leaving {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "impl Leaving {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }",
+          "defect": "Lose the database whose live segments may leave."
+        },
+        "leaving_uses_time_cut": {
+          "function": "rtdb_fold_persisted::live::coverage::Leaving::stays",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "let stays = beyond(self.through, segments, span);\n        stays\n    }\n}\n\n/// Evidence that the rows of one table",
+          "replace": "let stays = beyond(self.timed, segments, span);\n        stays\n    }\n}\n\n/// Evidence that the rows of one table",
+          "defect": "Use the time coverage frontier instead of the live eviction cut."
+        },
+        "table_leaving_loses_owner": {
+          "function": "rtdb_fold_persisted::live::coverage::TableLeaving::database",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "impl TableLeaving {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "impl TableLeaving {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }",
+          "defect": "Lose the database whose table files cover the cut."
+        },
+        "table_releases_all_segments": {
+          "function": "rtdb_fold_persisted::live::coverage::TableLeaving::stays",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "let stays = beyond(self.through, segments, span);\n        stays\n    }\n}\n\n/// Which segments lie above `cut`",
+          "replace": "let stays = beyond(u64::MAX, segments, span);\n        stays\n    }\n}\n\n/// Which segments lie above `cut`",
+          "defect": "Release table segments above the table flush cut."
+        },
         "persisted-series-digest-source": {
           "function": "rtdb_fold_persisted::series_pages::series_w43_step::digest_source",
           "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
@@ -91576,6 +91674,20 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "entry_hides_frames": {
+          "function": "rtdb_history::entry::placement::Entry::sections",
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "pub fn sections(&self) -> &[Framed] { self.sections.as_slice() }",
+          "replace": "pub fn sections(&self) -> &[Framed] { &[] }",
+          "defect": "Report an empty frame list for populated entries."
+        },
+        "entry_selects_other_family": {
+          "function": "rtdb_history::entry::placement::Entry::section",
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "if f.family() == family {",
+          "replace": "if f.family() != family {",
+          "defect": "Return the first frame from a different family."
+        },
         "continuation_splits_unrestored_epochs": {
           "function": "rtdb_history::continuation::same_opening",
           "file": "rust/crates/history/src/continuation.rs",
@@ -107747,6 +107859,34 @@
         "rtdb_maintenance::walk::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs"
       },
       "controls": {
+        "compact_forgets_readable_cell": {
+          "function": "rtdb_maintenance::compact::fate_step::CellsSeen::with",
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "find": "readable: self.readable || !shut, end",
+          "replace": "readable: !shut, end",
+          "defect": "Let a closed cell erase the evidence of an earlier readable cell."
+        },
+        "compact_counts_ended_parts": {
+          "function": "rtdb_maintenance::compact::same_time_step::PartsSeen::with",
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "find": "let staying = if part_stays(self.system_from, system_to)",
+          "replace": "let staying = if !part_stays(self.system_from, system_to)",
+          "defect": "Count ended parts in place of surviving parts."
+        },
+        "receipt_skips_expired_summary": {
+          "function": "rtdb_maintenance::jobs::receipt::from_summaries",
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "find": "if expired(horizon, floor) {",
+          "replace": "if !expired(horizon, floor) {",
+          "defect": "Schedule rewrites for unexpired summaries and skip expired ones."
+        },
+        "heap_skips_single_row_page": {
+          "function": "rtdb_maintenance::merge::row_heap::from_pages",
+          "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+          "find": "if length != 0 { heads.push((stream, 0)); }",
+          "replace": "if length > 1 { heads.push((stream, 0)); }",
+          "defect": "Leave single-row pages out of the initial merge heap."
+        },
         "an_archive_uses_the_indexed_group_size": {
           "function": "rtdb_maintenance::compact::cold_tier::cold_target::ColdTableProfile::rows",
           "file": "rust/crates/maintenance/src/compact/cold_target.rs",
@@ -116902,6 +117042,13 @@
         "rtdb_query::trace::trace_step::start_span": "rust/crates/query/src/trace_step.rs"
       },
       "controls": {
+        "page_hides_shown_rows": {
+          "function": "rtdb_query::sections::read::row_page::RowPage::rows",
+          "file": "rust/crates/query/src/sections/read/row_page.rs",
+          "find": "pub fn rows(&self) -> &[R] { self.rows.as_slice() }",
+          "replace": "pub fn rows(&self) -> &[R] { &[] }",
+          "defect": "Return no rows from a populated page."
+        },
         "w13_c06_covered_term": {
           "function": "rtdb_query::sections::covered::covered_step::covered_term",
           "file": "rust/crates/query/src/sections/covered/covered_step.rs",
@@ -130454,6 +130601,13 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "ranked_cursor_resets_version": {
+          "function": "rtdb_read::read::batch_cut::CursorCut::cut",
+          "file": "rust/crates/read/src/read/batch_cut.rs",
+          "find": "Self::Section(cut) | Self::Ranked(cut) => cut,",
+          "replace": "Self::Section(cut) => cut, Self::Ranked(cut) => Cut { database: cut.database, version: Version(0) },",
+          "defect": "Reset a ranked continuation to version zero."
+        },
         "read_ascent_has_prior_key": {
           "function": "rtdb_read::count_contributors::ascent::Ascent::new",
           "file": "rust/crates/read/src/count_contributors/ascent.rs",
@@ -152337,6 +152491,34 @@
         "rtdb_storage_encoding::algebra::page_hits::turn_away": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
       },
       "controls": {
+        "keyword_hides_borrowed_text": {
+          "function": "rtdb_storage_encoding::id::entity::Keyword::as_str",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "pub fn as_str(&self) -> &str { self.0.as_str() }",
+          "replace": "pub fn as_str(&self) -> &str { \"\" }",
+          "defect": "Read every keyword as the empty string."
+        },
+        "keyword_discards_owned_text": {
+          "function": "rtdb_storage_encoding::id::entity::Keyword::into_text",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "pub(super) fn into_text(self) -> String { self.0 }",
+          "replace": "pub(super) fn into_text(self) -> String { String::new() }",
+          "defect": "Discard the keyword text when transferring ownership."
+        },
+        "keyword_ignores_name": {
+          "function": "rtdb_storage_encoding::id::entity::Keyword::named",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "pub(super) fn named(name: String) -> Self { Self(name) }",
+          "replace": "pub(super) fn named(name: String) -> Self { Self(String::new()) }",
+          "defect": "Construct an empty keyword regardless of the supplied name."
+        },
+        "typed_range_drops_lower_bound": {
+          "function": "rtdb_storage_encoding::id::entity::TypedRange::start",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "pub fn start(&self) -> &[u8] { self.start.as_slice() }",
+          "replace": "pub fn start(&self) -> &[u8] { &[] }",
+          "defect": "Return an empty lower bound for a nonempty range prefix."
+        },
         "encoding_slice_cut_rejects_passing_middle": {
           "function": "rtdb_storage_encoding::algebra::cut::partition_within",
           "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
@@ -171589,6 +171771,13 @@
         "rtdb_tx::replay::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs"
       },
       "controls": {
+        "replay_loses_database": {
+          "function": "rtdb_tx::replay::visit::Replayed::database",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }",
+          "defect": "Discard the database that owns the replayed log."
+        },
         "tx_replay_lower_bound_regresses": {
           "function": "rtdb_tx::replay::newest_fact::fold",
           "file": "rust/crates/tx/src/replay/newest_fact.rs",
@@ -177801,6 +177990,20 @@
         "rtdb_tx_derive::transact_step::version_subjects": "rust/crates/tx-derive/src/transact_step.rs"
       },
       "controls": {
+        "canonical_request_loses_wire": {
+          "function": "rtdb_tx_derive::family::request::canonical::CanonicalRequest::as_bytes",
+          "file": "rust/crates/tx-derive/src/family/request/canonical.rs",
+          "find": "impl CanonicalRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &self.0 }",
+          "replace": "impl CanonicalRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &[] }",
+          "defect": "Hide the canonical request bytes."
+        },
+        "recorded_request_loses_wire": {
+          "function": "rtdb_tx_derive::family::request::canonical::RecordedRequest::as_bytes",
+          "file": "rust/crates/tx-derive/src/family/request/canonical.rs",
+          "find": "impl RecordedRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &self.0 }",
+          "replace": "impl RecordedRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &[] }",
+          "defect": "Hide the request bytes recovered from the log."
+        },
         "tx_claim_step_unchanged": {
           "function": "rtdb_tx_derive::claim_step::unchanged",
           "file": "rust/crates/tx-derive/src/claim_step.rs",
@@ -187076,6 +187279,34 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "confirmation_loses_database": {
+          "function": "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::database",
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "pub(crate) fn database(&self) -> DatabaseId { self.database }",
+          "replace": "pub(crate) fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }",
+          "defect": "Lose the database whose read prefix was confirmed."
+        },
+        "released_group_loses_database": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::Released::database",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "{ self.group.database() }",
+          "replace": "{ rtdb_storage_encoding::coord::DatabaseId([0; 16]) }",
+          "defect": "Report the zero database identifier for a released group."
+        },
+        "pending_stages_zero_version": {
+          "function": "rtdb_writer::speculation::order::Pending::new",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "Self { cut, key, batch, meta }",
+          "replace": "let mut staged = cut;\n        staged.basis.version = Version(0);\n        Self { cut: staged, key, batch, meta }",
+          "defect": "Stage the decision at version zero instead of the issued position."
+        },
+        "pending_reads_zero_version": {
+          "function": "rtdb_writer::speculation::order::Pending::cut",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "pub(super) fn cut(&self) -> TimedCut { self.cut }",
+          "replace": "pub(super) fn cut(&self) -> TimedCut { let mut cut = self.cut; cut.basis.version = Version(0); cut }",
+          "defect": "Report version zero when reading a staged decision cut."
+        },
         "writer_confirm_previous_position": {
           "function": "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::through",
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
