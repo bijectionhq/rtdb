@@ -137,4 +137,61 @@ theorem exposed_cache_has_one_prior_spawn (p : CachePath) (h : CacheEvent.expose
 theorem birth_retry_skips_ageing :
     CacheEvent.spawnAgeing ∉ cache .existingBirth := by decide
 
+inductive ReorderResult where
+  | waiting | retry | refused
+  deriving DecidableEq
+
+/-- writer.rs::wait_for_reorder polls local_changed before the capped sleep.
+The clock read after selection can cross the deadline even when progress won. -/
+def reorderResult (unseen closed : Bool) (lapse deadline pollNow afterWake : Nat) : ReorderResult :=
+  match wake unseen closed (decide (min lapse deadline ≤ pollNow)) with
+  | .pending => .waiting
+  | .closed => .refused
+  | .changed | .timeout => if afterWake < deadline then .retry else .refused
+
+theorem retry_requires_progress_or_open_timer (u c : Bool) (l d p a : Nat) :
+    reorderResult u c l d p a = .retry ↔
+      (u = true ∨ (c = false ∧ min l d ≤ p)) ∧ a < d := by
+  cases u <;> cases c <;> by_cases due : min l d ≤ p <;>
+    by_cases early : a < d <;> simp [reorderResult, wake, due, early]
+
+theorem closed_beats_ready_sleep (l d p a : Nat) :
+    reorderResult false true l d p a = .refused := by
+  simp [reorderResult, wake]
+
+theorem progress_at_deadline_is_refused (c : Bool) (l d p : Nat) :
+    reorderResult true c l d p d = .refused := by
+  simp [reorderResult, wake]
+
+/-- writer.rs::await_pair starts with the dispatch barrier vacant.
+Project the FIFO onto submission identities.
+On a tie either branch may win, and a failed entry reply skips selection.
+An empty queue contributes no head whether pending or disconnected. -/
+def pairSplit (entered due chooseTimer : Bool) (fifo : List Nat) : List Nat × List Nat :=
+  if entered && !(due && chooseTimer) then (fifo.take 1, fifo.drop 1) else ([], fifo)
+
+theorem barrier_preserves_dispatch_order (e d t : Bool) (fifo : List Nat) :
+    (pairSplit e d t fifo).1 ++ (pairSplit e d t fifo).2 = fifo := by
+  unfold pairSplit
+  split <;> simp
+
+theorem timer_tie_keeps_head (x : Nat) (xs : List Nat) :
+    pairSplit true true true (x :: xs) = ([], x :: xs) ∧
+    pairSplit true true false (x :: xs) = ([x], xs) :=
+  ⟨rfl, rfl⟩
+
+/-- observe_first_write arms the second wait only after delivering the first key.
+The second wait observes queue readiness without consuming another submission. -/
+def pairArmed (entered due chooseTimer delivered : Bool) (batchable : Nat → Bool)
+    (fifo : List Nat) : Bool :=
+  match (pairSplit entered due chooseTimer fifo).1 with
+  | [head] => batchable head && delivered
+  | _ => false
+
+theorem second_wait_requires_delivered_batchable_head (e d t ok : Bool)
+    (batchable : Nat → Bool) (x : Nat) (xs : List Nat) :
+    pairArmed e d t ok batchable (x :: xs) = true ↔
+      e = true ∧ (d && t) = false ∧ batchable x = true ∧ ok = true := by
+  cases e <;> cases d <;> cases t <;> simp [pairArmed, pairSplit]
+
 end RTDB.Writer.Background

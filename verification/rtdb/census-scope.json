@@ -1540,13 +1540,12 @@
       "model": "Turns",
       "test": "rust/crates/writer/src/pipeline/writer/turns/tests.rs::a_writer_that_takes_no_submission_hears_the_end_of_its_cut"
     },
+    "rust/crates/writer/src/pipeline/writer.rs::await_pair": {
+      "model": "WriterBackground"
+    },
     "rust/crates/writer/src/pipeline/writer.rs::checkpoint": {
       "model": "Turns",
       "test": "rust/crates/writer/src/pipeline/writer/turns/tests.rs::only_an_idle_cut_slot_is_offered_a_new_cut"
-    },
-    "rust/crates/writer/src/pipeline/writer.rs::dispatch": {
-      "model": "Turns",
-      "test": "rust/crates/writer/src/pipeline/writer/turns/tests.rs::a_waiting_control_is_heard_before_a_ready_submission"
     },
     "rust/crates/writer/src/pipeline/writer.rs::look_up": {
       "model": "Turns",
@@ -1564,10 +1563,6 @@
       "model": "WriterConcurrency",
       "test": "rust/crates/writer/src/pipeline/writer/decisions.rs::reads_prepared_at_the_cut_of_the_decision_count_once"
     },
-    "rust/crates/writer/src/pipeline/writer.rs::reorder": {
-      "model": "Turns",
-      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::a_submission_deferred_again_and_again_ends_with_its_deferral_at_the_reordering_deadline"
-    },
     "rust/crates/writer/src/pipeline/writer.rs::spawn": {
       "model": "Turns",
       "test": "rust/crates/writer/src/pipeline/writer.rs::cut_lifecycle_starts_idle"
@@ -1575,6 +1570,10 @@
     "rust/crates/writer/src/pipeline/writer.rs::start_cut_for": {
       "model": "Turns",
       "test": "rust/crates/writer/src/pipeline/writer/turns/tests.rs::only_an_idle_cut_slot_is_offered_a_new_cut"
+    },
+    "rust/crates/writer/src/pipeline/writer.rs::wait_for_reorder": {
+      "model": "WriterBackground",
+      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::a_submission_deferred_again_and_again_ends_with_its_deferral_at_the_reordering_deadline"
     },
     "rust/crates/writer/src/pipeline/writer/append.rs::observe": {
       "model": "WriterConcurrency",

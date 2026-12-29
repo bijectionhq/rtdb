@@ -28,7 +28,39 @@ Cache(path) ==
     [] path = "staged" -> <<"stage">> \o fresh \o <<"replay", "project">>
     [] OTHER -> <<>>
 
+\* writer.rs::wait_for_reorder. Sample the clock again after the biased poll.
+Reorder(u,c,lapse,deadline,poll,after) ==
+  LET cap == IF lapse < deadline THEN lapse ELSE deadline
+      signal == Wake(u,c,cap <= poll)
+  IN IF signal = "wait" THEN "waiting"
+     ELSE IF signal = "closed" \/ after >= deadline THEN "refused" ELSE "retry"
+
+ReorderOrder ==
+  \A u,c \in BOOLEAN, lapse,deadline,poll \in 0..2 : \A after \in poll..2 :
+    LET r == Reorder(u,c,lapse,deadline,poll,after)
+    IN /\ (r = "retry") <=> (after < deadline /\ (u \/ (~c /\ lapse <= poll)))
+       /\ (~u /\ c => r = "refused")
+       /\ (u /\ after >= deadline => r = "refused")
+
+\* writer.rs::await_pair. Both select winners are possible at the deadline.
+Pair(entered,due,chooseTimer,fifo) ==
+  IF entered /\ Len(fifo) > 0 /\ ~(due /\ chooseTimer)
+  THEN [slot |-> <<Head(fifo)>>, rest |-> Tail(fifo)]
+  ELSE [slot |-> <<>>, rest |-> fifo]
+
+PairOrder ==
+  \A e,d,t,delivered \in BOOLEAN, q \in {<<>>, <<"other","write">>, <<"write","other">>} :
+    LET result == Pair(e,d,t,q)
+        armed == result.slot = <<"write">> /\ delivered
+    IN /\ result.slot \o result.rest = q
+       /\ Len(result.slot) <= 1
+       /\ (~e \/ (d /\ t) => result.rest = q)
+       /\ (e /\ ~(d /\ t) /\ q # <<>> => Len(result.slot) = 1)
+       /\ (armed <=> (e /\ ~(d /\ t) /\ delivered /\ q = <<"write","other">>))
+
 PollOrder ==
+  /\ ReorderOrder
+  /\ PairOrder
   /\ \A u,c,d \in BOOLEAN :
        /\ (Wake(u,c,d) = "timeout") <=> (d /\ ~u /\ ~c)
        /\ (u => Wake(u,c,d) = "change")
