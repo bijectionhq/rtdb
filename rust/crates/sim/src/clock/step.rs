@@ -1,10 +1,9 @@
 //! Deadline comparisons use nanoseconds. The wall clock counts signed microseconds.
 #![allow(unexpected_cfgs)]
 
-#[cfg(not(verus_keep_ghost))]
-use std::time::Duration;
+use crate::Duration;
 #[cfg(verus_keep_ghost)]
-use {crate::Duration, vstd::prelude::*};
+use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {

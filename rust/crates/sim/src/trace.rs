@@ -3,14 +3,11 @@
 
 use rtdb_embedded::Lifetime;
 
-use crate::faults::FaultProfile;
-
-#[cfg(not(verus_keep_ghost))]
-use std::time::Duration;
+use crate::{Duration, faults::FaultProfile};
 #[cfg(verus_keep_ghost)]
 use crate::link::can_reach;
 #[cfg(verus_keep_ghost)]
-use {crate::Duration, vstd::prelude::*};
+use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {

@@ -1,10 +1,9 @@
 //! What goes wrong, and how often.
 #![allow(unexpected_cfgs)]
 
-#[cfg(not(verus_keep_ghost))]
-use std::time::Duration;
+use crate::Duration;
 #[cfg(verus_keep_ghost)]
-use {crate::Duration, vstd::prelude::*};
+use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -35,14 +34,13 @@ impl DiskFaults {
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(not(verus_keep_ghost), derive(Ord, PartialOrd))]
-pub struct PerMille(
-    #[cfg(not(verus_keep_ghost))] u32,
-    #[cfg(verus_keep_ghost)] pub u32,
-);
+pub struct PerMille(u32);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PerMille {
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures PerMille::NEVER.amount() == 0))]
     pub const NEVER: Self = Self(0);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures PerMille::ALWAYS.amount() == 1000))]
     pub const ALWAYS: Self = Self(1000);
 
     /// `None` above a thousand.
