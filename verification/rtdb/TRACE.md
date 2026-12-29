@@ -2065,7 +2065,7 @@ The table says what is registered. A run record says what passed.
 | [`w29_c11_steps`](../verus/w29_c11_steps/area.json) | 20 | 22 | `rust/crates/frame-evidence/src/commit_proof_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs` |
 | [`w29_c12_steps`](../verus/w29_c12_steps/area.json) | 9 | 5 | `rust/crates/columnar/src/values_funded/values_funded_w29_step.rs` |
 | [`w29_c13_steps`](../verus/w29_c13_steps/area.json) | 13 | 10 | `rust/crates/catalog/src/publish/publish_w29_step.rs`, `rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs`, `rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs` |
-| [`w29_c14_steps`](../verus/w29_c14_steps/area.json) | 4 | 2 | `rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs` |
+| [`w29_c14_steps`](../verus/w29_c14_steps/area.json) | 7 | 7 | `rust/crates/writer/src/pipeline/writer/append/append_step.rs`, `rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs` |
 | [`w29_c15_steps`](../verus/w29_c15_steps/area.json) | 18 | 11 | `rust/crates/fold-persisted/src/persisted/read_set/reader_w29_step.rs`, `rust/crates/geometry/src/encounters/geodesic_w29_step.rs`, `rust/crates/history/src/history_pin_w29_step.rs` |
 | [`w29_c16_steps`](../verus/w29_c16_steps/area.json) | 20 | 18 | `rust/crates/erasure/src/passes/erasure/erasure_w29_step.rs`, `rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs`, `rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs`, `rust/crates/writer/src/pipeline/fresh/confirm_step.rs`, `rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs` |
 | [`w29_c17_steps`](../verus/w29_c17_steps/area.json) | 14 | 12 | `rust/crates/query/src/sections/read/read_w29_step.rs` |

@@ -11,12 +11,84 @@
     "silent"
   ],
   "required_functions": {
+    "proof::append_step::empty_group": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::offload": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::laws::offloaded_sealing_has_a_bounded_divisor": "verification/verus/w29_c14_steps/laws.rs",
     "proof::append_w29_step::seal_tasks": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
     "proof::laws::an_offloaded_task_has_four_frames": "verification/verus/w29_c14_steps/laws.rs",
     "proof::laws::tasks_grow_with_the_group": "verification/verus/w29_c14_steps/laws.rs",
     "proof::append_w29_step::seal_capacity": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs"
   },
   "controls": {
+    "nonempty_group_is_skipped": {
+      "defect": "The writer drops a singleton group before sealing.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+        "find": "    frames == 0\n}",
+        "replace": "    frames <= 1\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+        "function": "empty_group",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "offload_below_four_frames": {
+      "defect": "A three-frame group leaves the writer task.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+        "find": "fn offload(parallel: bool, frames: usize) -> bool {\n    parallel && frames >= 4",
+        "replace": "fn offload(parallel: bool, frames: usize) -> bool {\n    parallel && frames >= 3"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+        "function": "offload",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "missing_capacity_leaves_no_worker": {
+      "defect": "An unavailable worker count leaves the writer with zero sealing capacity.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
+        "find": "match reported {\n        None => 1,",
+        "replace": "match reported {\n        None => 0,"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
+        "function": "seal_capacity",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sealing_exceeds_available_workers": {
+      "defect": "A large group requests more tasks than the runtime can supply.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
+        "find": "else if wanted > available { available }",
+        "replace": "else if wanted > available { wanted }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
+        "function": "seal_tasks",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "serial_runtime_offloads": {
+      "defect": "Both the implementation and its specification allow offload on a serial runtime.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+        "find": "fn can_offload(parallel: bool, frames: usize) -> bool {\n    parallel && frames >= 4",
+        "replace": "fn can_offload(parallel: bool, frames: usize) -> bool {\n    frames >= 4"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+        "find": "fn offload(parallel: bool, frames: usize) -> bool {\n    parallel && frames >= 4",
+        "replace": "fn offload(parallel: bool, frames: usize) -> bool {\n    frames >= 4"
+      }],
+      "expect": [{
+        "file": "verification/verus/w29_c14_steps/laws.rs",
+        "function": "offloaded_sealing_has_a_bounded_divisor",
+        "category": "assertion failed"
+      }]
+    },
     "w29_c14_append_seal_tasks": {
       "defect": "Seals a group of any size in one task.",
       "mutate": [
