@@ -7,9 +7,8 @@ use vstd::{bytes::spec_u32_from_le_bytes, prelude::*};
 
 use super::aligned_step;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub struct AlignedFrameRef<'a> {
     pub(super) bytes: &'a [u8],
     pub(super) count: usize,

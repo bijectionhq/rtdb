@@ -22,9 +22,8 @@ use vstd::{
 use super::state::add_limbs;
 
 /// The exact sum of the coefficients that it took.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoefficientSum {
     pub(super) limbs: [u64; 6],
 }

@@ -245,9 +245,8 @@ impl CoefficientSum {
 /// accumulated in 384-bit two's-complement arithmetic (`[u64; 6]`). Sums compose
 /// identically under any grouping or order, never allocate per sample, and check
 /// the 38-digit decimal bound only when narrowing to a finished `Decimal`.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecimalSum {
     contributors: u64,
     total: CoefficientSum,

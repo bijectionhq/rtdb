@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// The namespace of a stored object's name, including catalog pages and producer allocations.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectSpace(pub(super) [u8; 32]);
 
 #[cfg(verus_keep_ghost)]

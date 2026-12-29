@@ -20,9 +20,8 @@ use vstd::{
 
 /// A UUID as a key of an ordered map that a proof reads. It compares as its 16 bytes, as `uuid::Uuid` does.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the bytes alone.")]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub struct UuidKey(pub [u8; 16]);
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]

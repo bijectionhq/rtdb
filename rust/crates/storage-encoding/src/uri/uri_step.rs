@@ -9,9 +9,8 @@ use vstd::prelude::*;
 /// Validated components of a Java URI spelling, borrowed without normalization or name resolution.
 /// Parsing allocates no component storage.
 /// Decoded accessors allocate at most the raw component's byte length.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub struct UriParts<'a> {
     pub(super) text: &'a str,
     pub(super) scheme: Option<&'a str>,
@@ -22,9 +21,8 @@ pub struct UriParts<'a> {
     pub(super) fragment: Option<&'a str>,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum UriBody<'a> {
     Opaque(&'a str),
     Hierarchical { authority: Option<&'a str>, path: &'a str, query: Option<&'a str> },
@@ -110,9 +108,8 @@ pub(crate) enum AuthorityShape {
 }
 
 /// How the form of a URI folds the bytes of a component.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Fold {
     Case,
     EscapeHex,

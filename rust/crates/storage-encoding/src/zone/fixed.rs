@@ -12,9 +12,8 @@ pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Ano
 pub(crate) fn overflow() -> Anomaly { Anomaly::from_code(rtdb_value::errors::ZONE_TIME_OVERFLOW, "Temporal value exceeds its calendar representation") }
 
 /// An integral UTC offset in the inclusive range −18 through +18 hours.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FixedOffset(pub(super) i32);
 
 #[cfg(verus_keep_ghost)]

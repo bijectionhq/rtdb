@@ -37,9 +37,8 @@ pub struct LocalTime {
 ///
 /// The zone showed every reading that it did not skip, so the instant of such a reading decides it. A skipped reading
 /// equals no instant and no other reading, so it stands for itself.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TimePlace {
     At { seconds: i128, nanos: u32 },
     Skipped { seconds: i128, nanos: u32 },

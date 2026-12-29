@@ -15,9 +15,8 @@ use rtdb_value::lex_native;
 use vstd::prelude::*;
 
 /// A borrowed key range `[lo, hi)`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeySpan<'a> {
     lo: &'a [u8],
     hi: &'a [u8],

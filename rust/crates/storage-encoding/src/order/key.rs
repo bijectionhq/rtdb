@@ -14,9 +14,8 @@ use vstd::{prelude::*, utf8::encode_utf8};
 
 /// Binary64 with a mathematical total order compatible with exact integers and decimals:
 /// `-inf < finite < +inf < NaN`, `-0.0 == +0.0`, and all `NaN`s are equal.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub struct TotalF64(pub(super) f64);
 
 /// Signed two's-complement decimal coefficient, borrowing Arrow/Value storage without allocation when possible.

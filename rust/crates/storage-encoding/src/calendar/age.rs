@@ -27,9 +27,8 @@ pub struct Apart {
     pub end_month: i64,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Age { pub months: i64, pub days: i64, pub nanos: i64 }
 
 #[cfg(verus_keep_ghost)]
