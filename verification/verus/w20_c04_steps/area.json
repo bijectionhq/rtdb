@@ -15,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::expression_step::occurrence_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::catalog_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::scalar_syntax": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::name_binding": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::quantified_test": "rust/crates/sql/src/expression/expression_step.rs",
@@ -81,6 +83,41 @@
     "proof::lowering_step::trunc_field_step": "rust/crates/sql/src/expression/lowering_step.rs"
   },
   "controls": {
+    "decode_failure_discards_named_put": {
+      "defect": "Forget the latest named put when decoding the next write fails.",
+      "mutate": [{"file": "verification/verus/w20_c04_steps/laws.rs", "find": "batch_step::retain_id(updated, Some(Err(error)))", "replace": "batch_step::retain_id::<T, E>(None, Some(Err(error)))"}],
+      "expect": [{"file": "verification/verus/w20_c04_steps/laws.rs", "function": "a_failed_decode_cannot_erase_the_last_named_put", "category": "assertion failed"}]
+    },
+    "accept_pair_without_current_cut": {
+      "defect": "Require a successful pair even when the current cut was refused.",
+      "mutate": [{"file": "verification/verus/w20_c04_steps/laws.rs", "find": "assert(pair == Err(refusal));", "replace": "assert(pair is Ok);"}],
+      "expect": [{"file": "verification/verus/w20_c04_steps/laws.rs", "function": "a_missing_current_cut_keeps_its_refusal", "category": "assertion failed"}]
+    },
+    "batch_clock_uses_requested_end": {
+      "defect": "Read the batch clock for an uncapped request even when the retained interval reaches the head.",
+      "mutate": [{"file": "verification/verus/w20_c04_steps/laws.rs", "find": "batch_step::reads_batch_time(position, head)", "replace": "batch_step::reads_batch_time(requested, head)"}],
+      "expect": [{"file": "verification/verus/w20_c04_steps/laws.rs", "function": "a_batch_lies_after_the_position_before_it", "category": "assertion failed"}]
+    },
+    "larger_document_omits_key": {
+      "defect": "Drop the entity key charge for the larger document.",
+      "mutate": [{"file": "verification/verus/w20_c04_steps/laws.rs", "find": "batch_step::event_charge(large, key)", "replace": "batch_step::event_charge(large, 0)"}],
+      "expect": [{"file": "verification/verus/w20_c04_steps/laws.rs", "function": "a_larger_document_is_charged_no_less", "category": "assertion failed"}]
+    },
+    "joined_lease_ignores_second_deadline": {
+      "defect": "Use the first deadline even when the second lease expires sooner.",
+      "mutate": [{"file": "verification/verus/w20_c04_steps/laws.rs", "find": "lease_step::left(lease_step::sooner(one, other), now) <= lease_step::left(other, now)", "replace": "lease_step::left(one, now) <= lease_step::left(other, now)"}],
+      "expect": [{"file": "verification/verus/w20_c04_steps/laws.rs", "function": "a_joined_deadline_leaves_the_shorter_time", "category": "postcondition not satisfied"}]
+    },
+    "elapsed_time_as_remaining_lease": {
+      "defect": "Count time past the deadline as remaining lease time.",
+      "mutate": [{"file": "verification/verus/w20_c04_steps/laws.rs", "find": "lease_step::left(deadline, later)", "replace": "lease_step::left(later, deadline)"}],
+      "expect": [{"file": "verification/verus/w20_c04_steps/laws.rs", "function": "a_later_clock_leaves_no_more", "category": "postcondition not satisfied"}]
+    },
+    "long_window_loses_origin": {
+      "defect": "Measure the longer window from zero instead of the shared opening time.",
+      "mutate": [{"file": "verification/verus/w20_c04_steps/laws.rs", "find": "lease_step::end(from, long)", "replace": "lease_step::end(0, long)"}],
+      "expect": [{"file": "verification/verus/w20_c04_steps/laws.rs", "function": "a_longer_window_ends_no_earlier", "category": "postcondition not satisfied"}]
+    },
     "sql_scalar_modifier_masks_aggregate": {
       "defect": "An aggregate with a modifier is misreported as an ordinary scalar syntax error.",
       "mutate": [

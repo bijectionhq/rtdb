@@ -90,6 +90,51 @@
     "proof::bound_step::unit_exhausted": "rust/crates/query/src/sections/read/bound_step.rs"
   },
   "controls": {
+    "expiry_treats_unknown_as_excluded": {
+      "defect": "Skip expiry review when reachability evidence is absent.",
+      "mutate": [{"file": "verification/verus/w19_c04_steps/laws.rs", "find": "crate::expiry_step::may_reach(None)", "replace": "crate::expiry_step::may_reach(Some(false))"}],
+      "expect": [{"file": "verification/verus/w19_c04_steps/laws.rs", "function": "unread_expiry_survives_without_a_root", "category": "assertion failed"}]
+    },
+    "subtract_previous_mass": {
+      "defect": "Subtract the previous count instead of the newly added group.",
+      "mutate": [{"file": "verification/verus/w19_c04_steps/laws.rs", "find": "bound_step::mass_left(count, added)", "replace": "bound_step::mass_left(count, total)"}],
+      "expect": [{"file": "verification/verus/w19_c04_steps/laws.rs", "function": "removing_an_added_group_restores_the_count", "category": "assertion failed"}]
+    },
+    "renewal_discards_ttl": {
+      "defect": "Expire a renewed token at its new seal time.",
+      "mutate": [{"file": "verification/verus/w19_c04_steps/laws.rs", "find": "query_step::lapse(later, longer)", "replace": "query_step::lapse(later, 0)"}],
+      "expect": [{"file": "verification/verus/w19_c04_steps/laws.rs", "function": "a_later_token_lapses_no_earlier", "category": "postcondition not satisfied"}]
+    },
+    "token_requires_strictly_future_expiry": {
+      "defect": "Require positive remaining time even for zero lifetime or a saturated clock.",
+      "mutate": [{"file": "verification/verus/w19_c04_steps/laws.rs", "find": "query_step::lapse(now as int, ttl as int) >= now", "replace": "query_step::lapse(now as int, ttl as int) > now"}],
+      "expect": [{"file": "verification/verus/w19_c04_steps/laws.rs", "function": "a_token_outlives_its_seal", "category": "postcondition not satisfied"}]
+    },
+    "schema_loses_existing_bytes": {
+      "defect": "Use the field charge alone as the size of the extended schema.",
+      "mutate": [{"file": "verification/verus/w19_c04_steps/laws.rs", "find": "conform_step::addressed(held + size * 4)->0 >= held", "replace": "conform_step::addressed(size * 4)->0 >= held"}],
+      "expect": [{"file": "verification/verus/w19_c04_steps/laws.rs", "function": "a_schema_with_a_field_had_room_without_it", "category": "postcondition not satisfied"}]
+    },
+    "repeat_unsigned_conversion": {
+      "defect": "Choose a second signed conversion using the original unsigned declaration.",
+      "mutate": [{"file": "verification/verus/w19_c04_steps/laws.rs", "find": "conform_step::holds_bits(stored, next)", "replace": "conform_step::holds_bits(declared, next)"}],
+      "expect": [{"file": "verification/verus/w19_c04_steps/laws.rs", "function": "a_stored_scalar_is_stored_as_it_is", "category": "postcondition not satisfied"}]
+    },
+    "advance_page_start_with_row": {
+      "defect": "Measure the later row from the next page, losing the current prefix.",
+      "mutate": [{"file": "verification/verus/w19_c04_steps/laws.rs", "find": "alp_step::in_page(later, start, rows)", "replace": "alp_step::in_page(later, start + rows, rows)"}],
+      "expect": [{"file": "verification/verus/w19_c04_steps/laws.rs", "function": "a_later_row_is_no_earlier_in_a_page", "category": "postcondition not satisfied"}]
+    },
+    "skip_first_row_of_second_page": {
+      "defect": "Leave a one-row gap between consecutive pages.",
+      "mutate": [{"file": "verification/verus/w19_c04_steps/laws.rs", "find": "alp_step::in_page(at, start + one, other)", "replace": "alp_step::in_page(at, start + one + 1, other)"}],
+      "expect": [{"file": "verification/verus/w19_c04_steps/laws.rs", "function": "pages_in_a_row_hold_each_row_once", "category": "postcondition not satisfied"}]
+    },
+    "double_count_second_part": {
+      "defect": "Add the second contribution twice when reversing the accumulation order.",
+      "mutate": [{"file": "verification/verus/w19_c04_steps/laws.rs", "find": "bound_step::at_most_all(total + other) + one", "replace": "bound_step::at_most_all(total + other) + other"}],
+      "expect": [{"file": "verification/verus/w19_c04_steps/laws.rs", "function": "a_counter_ignores_the_order_of_its_parts", "category": "postcondition not satisfied"}]
+    },
     "w19_c04_steps_current_slice": {
       "defect": "A stale posting or a slice outside the selected interval contributes erasure evidence.",
       "mutate": [

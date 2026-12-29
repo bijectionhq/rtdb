@@ -104,6 +104,26 @@
     "proof::ranges_step::after_acquisition": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs"
   },
   "controls": {
+    "feed_restarts_at_new_head": {
+      "defect": "Replace the original cursor with the new head when checking a bounded interval.",
+      "mutate": [{"file": "verification/verus/w19_c07_steps/laws.rs", "find": "page_bound(after, until, later)", "replace": "page_bound(later, until, later)"}],
+      "expect": [{"file": "verification/verus/w19_c07_steps/laws.rs", "function": "an_interval_grows_with_the_head", "category": "assertion failed"}]
+    },
+    "drop_uses_generation_as_write_position": {
+      "defect": "Pass the drop generation as the image position and allow backfill across the drop.",
+      "mutate": [{"file": "verification/verus/w19_c07_steps/laws.rs", "find": "change_step::image_limit(upper, generation, drop_at, Some(written))", "replace": "change_step::image_limit(upper, generation, drop_at, Some(generation))"}],
+      "expect": [{"file": "verification/verus/w19_c07_steps/laws.rs", "function": "a_drop_is_later_than_all_before", "category": "assertion failed"}]
+    },
+    "later_clock_forgets_wait": {
+      "defect": "Discard the retry delay on the later clock reading.",
+      "mutate": [{"file": "verification/verus/w19_c07_steps/laws.rs", "find": "ranges_step::moved(other, wait)", "replace": "ranges_step::moved(other, 0)"}],
+      "expect": [{"file": "verification/verus/w19_c07_steps/laws.rs", "function": "a_later_clock_waits_no_shorter", "category": "postcondition not satisfied"}]
+    },
+    "reverse_clock_readings": {
+      "defect": "Treat forward clock progress as a rollback requiring a new scan.",
+      "mutate": [{"file": "verification/verus/w19_c07_steps/laws.rs", "find": "ranges_step::looks(false, now, read_at)", "replace": "ranges_step::looks(false, read_at, now)"}],
+      "expect": [{"file": "verification/verus/w19_c07_steps/laws.rs", "function": "a_steady_clock_looks_for_nothing", "category": "postcondition not satisfied"}]
+    },
     "plan_selection_charges_existing_twice": {
       "defect": "The prefix check charges the existing list in place of the incoming prefix.",
       "mutate": [{
