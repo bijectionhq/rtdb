@@ -11,8 +11,8 @@
 use vstd::prelude::*;
 
 /// What came back for one send. `D` is what stands now, and `E` the error of the store.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Answer<D, E> {
     /// The store did what it was asked for, or found that it stands already, as after the deletion of a missing record.
     Done(D),
@@ -25,8 +25,8 @@ pub(super) enum Answer<D, E> {
 }
 
 /// What the caller may be told of the whole mutation.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Told<D, E> {
     Done(D),
     /// No send of it was carried out.
@@ -38,9 +38,8 @@ pub(super) enum Told<D, E> {
 }
 
 /// What the blob store's settlement rule says of a mutation without an answer, once the record was read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Proof {
     /// The record carries the identity of this write.
     Landed,
@@ -53,9 +52,8 @@ pub(super) enum Proof {
 }
 
 /// What a read-back identifies before the blob store applies the family's write discipline.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WriteEvidence {
     Absent,
     Own,
@@ -64,8 +62,8 @@ pub(super) enum WriteEvidence {
 }
 
 /// What a reading that found `S` says of a write without an answer.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Standing<S> {
     Applied(S),
     NotApplied(Option<S>),
@@ -75,9 +73,8 @@ pub(super) enum Standing<S> {
 }
 
 /// How an individual send outcome feeds the doubt latch.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SendKind {
     Committed,
     Refused,
@@ -85,9 +82,8 @@ pub(super) enum SendKind {
 }
 
 /// What the deletion settlement law says of a tagged delete without an answer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeleteProof {
     Resend,
     Absent,
@@ -95,8 +91,8 @@ pub enum DeleteProof {
 }
 
 /// What a reading that found `S` says of a tagged delete without an answer.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum DeleteStanding<S> {
     Pending(S),
     Absent,
@@ -104,8 +100,8 @@ pub(super) enum DeleteStanding<S> {
 }
 
 /// How a settled write maps back into an exchange landing.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum SettledLanding<L> {
     Landed(L),
     NotLanded,
@@ -113,9 +109,8 @@ pub(super) enum SettledLanding<L> {
 }
 
 /// Raw provider reply to a tagged deletion.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DeleteReply {
     Deleted,
     Missing,
@@ -123,9 +118,8 @@ pub(super) enum DeleteReply {
 }
 
 /// Definite post-state of a completed tagged deletion send.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DeleteDone {
     Deleted,
     Absent,

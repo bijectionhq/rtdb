@@ -15,8 +15,8 @@
 use vstd::prelude::*;
 
 /// What a step says of the record that it was shown. It is shown none where the store holds none.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ruling<T, R> {
     /// The record stays as it is. That covers a record which says already what the caller wants.
     Keep,
@@ -27,9 +27,8 @@ pub enum Ruling<T, R> {
 }
 
 /// How often a value may be offered to a record that keeps changing.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Attempts {
     /// At most so often, and at least once.
     UpTo(usize),
@@ -51,8 +50,8 @@ pub(super) enum Judged<T, H, R> {
 }
 
 /// What is known of a write that was sent. `L` names the record where it landed.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Landing<L> {
     Landed(L),
     /// It did not land, and never will.
