@@ -36873,6 +36873,7 @@
         "rtdb_deploy::providers::head_look::head_look_step::target": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::keepers::keepers_step::admits_member": "rust/crates/deploy/src/providers/keepers_step.rs",
         "rtdb_deploy::providers::keepers::keepers_step::names_same": "rust/crates/deploy/src/providers/keepers_step.rs",
+        "rtdb_deploy::providers::keepers::keepers_step::matches_address": "rust/crates/deploy/src/providers/keepers_step.rs",
         "rtdb_deploy::providers::key_home::companion::companion_step::absent_setting": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
         "rtdb_deploy::providers::key_home::companion::companion_step::contents": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
         "rtdb_deploy::providers::key_home::companion::companion_step::created": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
@@ -37379,6 +37380,18 @@
           "file": "rust/crates/deploy/src/providers/keepers_step.rs",
           "find": "    !repeated && configured_zone && keeper != 0 && store != 0\n",
           "replace": "    configured_zone && keeper != 0 && store != 0\n"
+        },
+        "w26_c13_keepers_ignore_cell": {
+          "function": "rtdb_deploy::providers::keepers::keepers_step::matches_address",
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    names_same(held_cell, cell) && names_same(held_pool, pool)\n",
+          "replace": "    names_same(held_pool, pool)\n"
+        },
+        "w26_c13_keepers_ignore_pool": {
+          "function": "rtdb_deploy::providers::keepers::keepers_step::matches_address",
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    names_same(held_cell, cell) && names_same(held_pool, pool)\n",
+          "replace": "    names_same(held_cell, cell)\n"
         },
         "w26_c13_keepers_names_same": {
           "function": "rtdb_deploy::providers::keepers::keepers_step::names_same",

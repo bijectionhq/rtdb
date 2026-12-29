@@ -146,8 +146,9 @@ impl HostedLogs {
     /// Who certifies the keepers and writers of the pool that `scope` is an identity of.
     pub(super) fn identities(&self, scope: &PoolAddress) -> Result<Arc<dyn EvidenceVerifier>> {
         self.pools.iter()
-            .find(|(held, _)| step::names_same(held.cell.as_str(), scope.cell.as_str())
-                && step::names_same(held.pool.name.as_str(), scope.pool.as_str()))
+            .find(|(held, _)| step::matches_address(
+                held.cell.as_str(), held.pool.name.as_str(), scope.cell.as_str(), scope.pool.as_str(),
+            ))
             .map(|(_, connection)| Arc::clone(&connection.identities))
             .ok_or_else(|| StorageRefusal::Unauthorized.anomaly())
     }

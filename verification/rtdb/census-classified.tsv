@@ -9555,6 +9555,7 @@ rust/crates/deploy/src/providers/head_look.rs	root	shell	Reads the standing reco
 rust/crates/deploy/src/providers/head_look.rs	seen	shell	Renders head_place and decodes the order through shown_order only for settled heads.
 rust/crates/deploy/src/providers/head_look.rs	state	shell	Projects decoded standing variants onto the inputs of head_place and birth_evidence.
 rust/crates/deploy/src/providers/keepers.rs	connect	shell	connects the pool that serves the scope and maps the refusal
+rust/crates/deploy/src/providers/keepers.rs	identities	shell	looks up the hosted verifier and refuses a missing address; matches_address of keepers_step checks both cell and pool
 rust/crates/deploy/src/providers/keepers.rs	members	shell	maps each entry of the bootstrap to its member and source; admits_member of the verified keepers_step decides
 rust/crates/deploy/src/providers/keepers.rs	of_cell	shell	opens the bootstrap; names_same of the verified keepers_step decides whether the cell is the one asked for
 rust/crates/deploy/src/providers/keepers.rs	open	shell	reads the bootstrap document and opens its credentials, log keys and registers in order; names_same of the verified keepers_step decides whether the storage domain is its own

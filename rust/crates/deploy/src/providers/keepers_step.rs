@@ -21,3 +21,11 @@ pub(super) fn admits_member(repeated: bool, configured_zone: bool, keeper: u128,
 pub(super) fn names_same(stated: &str, expected: &str) -> bool {
     stated == expected
 }
+
+/// A hosted connection supplies identities only for its own cell and pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (held_cell@ == cell@ && held_pool@ == pool@),
+))]
+pub(super) fn matches_address(held_cell: &str, held_pool: &str, cell: &str, pool: &str) -> bool {
+    names_same(held_cell, cell) && names_same(held_pool, pool)
+}

@@ -52,6 +52,7 @@
     "proof::staged_admission::sample_fits": "rust/crates/read/src/query/staged/admission.rs",
     "proof::keepers_step::admits_member": "rust/crates/deploy/src/providers/keepers_step.rs",
     "proof::keepers_step::names_same": "rust/crates/deploy/src/providers/keepers_step.rs",
+    "proof::keepers_step::matches_address": "rust/crates/deploy/src/providers/keepers_step.rs",
     "proof::laws::the_act_error_precedes_a_park_error": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::a_released_seat_follows_standing": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::each_new_level_reserves_two_ranges_per_cell": "verification/verus/w26_c13_steps/laws.rs",
@@ -448,6 +449,40 @@
         {
           "file": "rust/crates/deploy/src/providers/keepers_step.rs",
           "function": "admits_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_keepers_ignore_cell": {
+      "defect": "Accepts a pool of the same name in another cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    names_same(held_cell, cell) && names_same(held_pool, pool)\n",
+          "replace": "    names_same(held_pool, pool)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "matches_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_keepers_ignore_pool": {
+      "defect": "Accepts another pool in the same cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    names_same(held_cell, cell) && names_same(held_pool, pool)\n",
+          "replace": "    names_same(held_cell, cell)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "matches_address",
           "category": "postcondition not satisfied"
         }
       ]
