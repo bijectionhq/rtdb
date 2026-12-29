@@ -14,6 +14,8 @@ pub proof fn each_node_names_a_whole_tree(nodes: Seq<ValueNode<'_>>, at: int)
     ensures whole(tree_at(nodes, at)),
     decreases at,
 {
+    reveal(whole);
+    reveal(tree_at);
     let node = nodes[at];
     let tree = tree_at(nodes, at);
     assert(fits(shown(node.head)));

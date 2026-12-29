@@ -34,6 +34,7 @@ pub open spec fn counted(head: Shown) -> int {
 }
 
 /// Every head of the tree counts its members.
+#[verifier::opaque]
 pub open spec fn whole(tree: Tree<Shown>) -> bool
     decreases tree,
 {
@@ -53,6 +54,7 @@ pub open spec fn well_formed(nodes: Seq<ValueNode<'_>>) -> bool {
 }
 
 /// The tree rooted at `at` in a bottom-up node slice.
+#[verifier::opaque]
 pub open spec fn tree_at(nodes: Seq<ValueNode<'_>>, at: int) -> Tree<Shown>
     decreases at,
 {
@@ -80,6 +82,7 @@ pub open spec fn heads(tree: Tree<Shown>) -> Seq<Shown>
     seq![tree.head] + heads_from(tree.members, 0)
 }
 
+#[verifier::opaque]
 pub open spec fn heads_from(members: Seq<Tree<Shown>>, at: int) -> Seq<Shown>
     decreases members, members.len() - at,
 {
@@ -92,6 +95,7 @@ proof fn heads_name_a_tree(a: Tree<Shown>, b: Tree<Shown>, x: Seq<Shown>, y: Seq
     ensures a == b, x == y,
     decreases a, 0int,
 {
+    reveal(whole);
     let (p, q) = (heads_from(a.members, 0) + x, heads_from(b.members, 0) + y);
     assert(heads(a) + x =~= seq![a.head] + p);
     assert(heads(b) + y =~= seq![b.head] + q);
@@ -113,6 +117,7 @@ proof fn heads_name_members(a: Seq<Tree<Shown>>, b: Seq<Tree<Shown>>, at: int, x
         x == y,
     decreases a, a.len() - at,
 {
+    reveal(heads_from);
     if at < a.len() {
         let (p, q) = (heads_from(a, at + 1) + x, heads_from(b, at + 1) + y);
         assert(heads_from(a, at) + x =~= heads(a[at]) + p);
@@ -130,6 +135,7 @@ proof fn all_heads_fit(tree: Tree<Shown>)
     ensures forall|i: int| 0 <= i < heads(tree).len() ==> fits(#[trigger] heads(tree)[i]),
     decreases tree, 0int,
 {
+    reveal(whole);
     member_heads_fit(tree.members, 0);
     let rest = heads_from(tree.members, 0);
     assert forall|i: int| 0 <= i < heads(tree).len() implies fits(#[trigger] heads(tree)[i]) by {
@@ -142,6 +148,7 @@ proof fn member_heads_fit(members: Seq<Tree<Shown>>, at: int)
     ensures forall|i: int| 0 <= i < heads_from(members, at).len() ==> fits(#[trigger] heads_from(members, at)[i]),
     decreases members, members.len() - at,
 {
+    reveal(heads_from);
     if at < members.len() {
         all_heads_fit(members[at]);
         member_heads_fit(members, at + 1);
@@ -191,6 +198,8 @@ proof fn codes_join(a: Seq<Shown>, b: Seq<Shown>)
     decreases left_at,
 ))]
 pub fn same(left: &[ValueNode<'_>], left_at: usize, right: &[ValueNode<'_>], right_at: usize) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(tree_at); }
     let a = &left[left_at];
     let b = &right[right_at];
     if !identity::same(a.head, b.head) { return false; }
@@ -221,6 +230,7 @@ pub fn same(left: &[ValueNode<'_>], left_at: usize, right: &[ValueNode<'_>], rig
         let other = b.members[at];
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(tree_at);
             assert((one as int) < (left_at as int));
             assert((other as int) < (right_at as int));
             assert(tree_at(left@, left_at as int).members[at as int] == tree_at(left@, one as int));
@@ -250,6 +260,7 @@ pub fn identify(nodes: &[ValueNode<'_>], at: usize, out: &mut Identity) {
     let mut i = 0;
     #[cfg(verus_keep_ghost)]
     proof! {
+        reveal(tree_at);
         assert(nodes@[at as int] == *node);
         let tree = tree_at(nodes@, at as int);
         let (head, rest) = (tree.head, heads_from(tree.members, 0));
@@ -276,12 +287,14 @@ pub fn identify(nodes: &[ValueNode<'_>], at: usize, out: &mut Identity) {
         proof_decl! { let ghost before = out@; }
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(tree_at);
             assert((one as int) < (at as int));
             assert(tree_at(nodes@, at as int).members[i as int] == tree_at(nodes@, one as int));
         }
         identify(nodes, one, out);
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(heads_from);
             let tree = tree_at(nodes@, at as int);
             let (first, rest) = (heads(tree_at(nodes@, one as int)), heads_from(tree.members, i + 1));
             codes_join(first, rest);
@@ -291,5 +304,8 @@ pub fn identify(nodes: &[ValueNode<'_>], at: usize, out: &mut Identity) {
         i += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ + codes(Seq::<Shown>::empty()) =~= out@); }
+    proof! {
+        reveal(heads_from);
+        assert(out@ + codes(Seq::<Shown>::empty()) =~= out@);
+    }
 }
