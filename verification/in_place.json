@@ -89284,6 +89284,11 @@
       }
     },
     "rust/crates/log": {
+      "in_part": [
+        "rust/crates/log/src/errors.rs",
+        "rust/crates/log/src/packet.rs",
+        "rust/crates/log/src/writer.rs"
+      ],
       "required": {
         "rtdb_log::log_address::log_address_w40_step::name_of": "rust/crates/log/src/log_address/log_address_w40_step.rs",
         "rtdb_log::adapter_step::serves_scope": "rust/crates/log/src/adapter_step.rs",
