@@ -167,6 +167,9 @@ proof fn stored_deltas_read_back(deltas: Seq<Delta>, after: Option<u64>, tail: S
     ensures deltas_in(written_deltas(deltas, tail), deltas.len(), after) == Some((deltas, tail)),
     decreases deltas.len(),
 {
+    reveal(proper_deltas);
+    reveal(written_deltas);
+    reveal(deltas_in);
     if deltas.len() == 0 {
         assert(deltas =~= Seq::empty());
     } else {
@@ -182,6 +185,9 @@ proof fn deltas_have_one_stored_form(input: Seq<u8>, count: nat, after: Option<u
         deltas.len() == count && proper_deltas(deltas, after) && written_deltas(deltas, tail) == input,
     decreases count,
 {
+    reveal(proper_deltas);
+    reveal(written_deltas);
+    reveal(deltas_in);
     if count > 0 && deltas_in(input, count, after) is Some {
         let (deltas, tail) = deltas_in(input, count, after)->0;
         let (first, rest) = delta_in(input)->0;

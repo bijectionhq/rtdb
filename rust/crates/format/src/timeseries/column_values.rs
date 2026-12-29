@@ -54,6 +54,7 @@ proof fn one_more_is_led<T>(front: Seq<T>, next: T, read: Option<(Seq<T>, Seq<u8
 }
 
 /// The values of `rows` rows behind the value `before`, and the bytes after them.
+#[verifier::opaque]
 pub(super) open spec fn integers_in(input: Seq<u8>, rows: nat, before: i64) -> Option<(Seq<i64>, Seq<u8>)>
     decreases rows,
 {
@@ -71,6 +72,7 @@ pub(super) open spec fn integers_in(input: Seq<u8>, rows: nat, before: i64) -> O
 }
 
 /// Where each of `rows` cells ends, if they begin at `start`, and the bytes after their lengths.
+#[verifier::opaque]
 pub(super) open spec fn ends_in(input: Seq<u8>, rows: nat, start: u32) -> Option<(Seq<u32>, Seq<u8>)>
     decreases rows,
 {
@@ -135,6 +137,8 @@ pub(super) fn read_integers(input: &mut &[u8], rows: usize) -> Result<Vec<i64>, 
     ))]
     while values.len() < rows {
         #[cfg(verus_keep_ghost)]
+        proof! { reveal(integers_in); }
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost held = values@; let ghost before_in = (*input)@; let ghost rem = (rows - values@.len()) as nat; }
         let code = match varint::consume_u128(input) {
             Ok(code) => code,
@@ -157,7 +161,10 @@ pub(super) fn read_integers(input: &mut &[u8], rows: usize) -> Result<Vec<i64>, 
         proof! { one_more_is_led(held, before, integers_in((*input)@, (rows - values@.len()) as nat, before)); }
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(values@ + Seq::<i64>::empty() =~= values@); }
+    proof! {
+        reveal(integers_in);
+        assert(values@ + Seq::<i64>::empty() =~= values@);
+    }
     Ok(values)
 }
 
@@ -181,6 +188,8 @@ fn read_lengths(input: &mut &[u8], rows: usize) -> Result<Cuts, Misread> {
         decreases rows - taken,
     ))]
     while taken < rows {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(ends_in); }
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost held = cuts.offsets(); let ghost before_in = (*input)@; let ghost rem = (rows - taken) as nat; }
         let length = match varint::consume(input) {
@@ -208,7 +217,10 @@ fn read_lengths(input: &mut &[u8], rows: usize) -> Result<Cuts, Misread> {
         }
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(cuts.offsets() + Seq::<u32>::empty() =~= cuts.offsets()); }
+    proof! {
+        reveal(ends_in);
+        assert(cuts.offsets() + Seq::<u32>::empty() =~= cuts.offsets());
+    }
     Ok(cuts)
 }
 

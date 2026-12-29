@@ -36,6 +36,7 @@ proof fn a_step_has_one_code(before: i64, value: i64, code: u128)
 }
 
 /// `values` as they are stored behind the value `before`.
+#[verifier::opaque]
 pub(super) open spec fn written_integers(values: Seq<i64>, before: i64) -> Seq<u8>
     decreases values.len(),
 {
@@ -47,6 +48,7 @@ pub(super) open spec fn written_integers(values: Seq<i64>, before: i64) -> Seq<u
 }
 
 /// The lengths of the cells that `offsets` part.
+#[verifier::opaque]
 pub(super) open spec fn written_lengths(offsets: Seq<u32>) -> Seq<u8>
     decreases offsets.len(),
 {
@@ -62,6 +64,8 @@ pub(super) proof fn integers_read_back(values: Seq<i64>, before: i64, after: Seq
     ensures integers_in(written_integers(values, before) + after, values.len(), before) == Some((values, after)),
     decreases values.len(),
 {
+    reveal(integers_in);
+    reveal(written_integers);
     let stored = written_integers(values, before) + after;
     if values.len() == 0 {
         assert(stored =~= after);
@@ -84,6 +88,8 @@ pub(super) proof fn accepted_integers_are_canonical(input: Seq<u8>, rows: nat, b
         values.len() == rows && input == written_integers(values, before) + after,
     decreases rows,
 {
+    reveal(integers_in);
+    reveal(written_integers);
     if rows == 0 {
         assert(written_integers(Seq::empty(), before) + input =~= input);
     } else if let Ok((code, rest)) = varint::parse_u128(input, u128::MAX) {
@@ -111,6 +117,8 @@ proof fn lengths_read_back(offsets: Seq<u32>, after: Seq<u8>)
         ends_in(written_lengths(offsets) + after, (offsets.len() - 1) as nat, offsets[0]) == Some((offsets.skip(1), after)),
     decreases offsets.len(),
 {
+    reveal(ends_in);
+    reveal(written_lengths);
     let stored = written_lengths(offsets) + after;
     if offsets.len() == 1 {
         assert(stored =~= after);
@@ -167,6 +175,7 @@ pub(super) fn write_integers(out: &mut Vec<u8>, values: &[i64]) {
         varint::append_u128(out, code);
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(written_integers);
             let left = values@.skip(at as int);
             assert(left[0] == value);
             assert(left.skip(1) =~= values@.skip(at + 1));
@@ -176,7 +185,9 @@ pub(super) fn write_integers(out: &mut Vec<u8>, values: &[i64]) {
         at += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ + written_integers(values@.skip(at as int), before) =~= out@); }
+    proof! {
+        assert(out@ + written_integers(values@.skip(at as int), before) =~= out@) by { reveal(written_integers); }
+    }
 }
 
 /// Writes the length of each cell that `offsets` part, and then `data`, which holds them all.
@@ -203,6 +214,7 @@ pub(super) fn write_cells(out: &mut Vec<u8>, offsets: &[u32], data: &[u8]) {
         varint::append(out, length as u64);
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(written_lengths);
             let left = offsets@.skip(next - 1);
             assert(left[0] == offsets@[next - 1] && left[1] == offsets@[next as int]);
             assert(left.skip(1) =~= offsets@.skip(next as int));
@@ -211,7 +223,9 @@ pub(super) fn write_cells(out: &mut Vec<u8>, offsets: &[u32], data: &[u8]) {
         next += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ + written_lengths(offsets@.skip(next - 1)) =~= out@); }
+    proof! {
+        assert(out@ + written_lengths(offsets@.skip(next - 1)) =~= out@) by { reveal(written_lengths); }
+    }
     field::put(out, data);
     #[cfg(verus_keep_ghost)]
     proof! { assert(out@ =~= old(out)@ + (written_lengths(offsets@) + data@)); }

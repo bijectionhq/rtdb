@@ -90,6 +90,8 @@ proof fn stored_columns_read_back(columns: Seq<Column>, tail: Seq<u8>)
     ensures columns_in(written_columns(columns, tail), columns.len()) == Some((columns, tail)),
     decreases columns.len(),
 {
+    reveal(columns_in);
+    reveal(written_columns);
     if columns.len() == 0 {
         assert(columns =~= Seq::empty());
     } else {
@@ -112,6 +114,8 @@ proof fn columns_have_one_stored_form(input: Seq<u8>, count: nat)
     },
     decreases count,
 {
+    reveal(columns_in);
+    reveal(written_columns);
     if count > 0 {
         if let Some((columns, tail)) = columns_in(input, count) {
             let (first, rest) = read(input)->0;

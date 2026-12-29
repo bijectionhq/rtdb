@@ -132,6 +132,7 @@ pub closed spec fn header_in(input: Seq<u8>) -> Option<(Header, Seq<u8>)> {
 }
 
 /// The next `count` columns of `input` and the bytes after them.
+#[verifier::opaque]
 pub open spec fn columns_in(input: Seq<u8>, count: nat) -> Option<(Seq<super::column_frame::Column>, Seq<u8>)>
     decreases count,
 {
@@ -149,6 +150,7 @@ pub open spec fn columns_in(input: Seq<u8>, count: nat) -> Option<(Seq<super::co
 }
 
 /// The stored form of `columns` in front of `tail`.
+#[verifier::opaque]
 pub open spec fn written_columns(columns: Seq<super::column_frame::Column>, tail: Seq<u8>) -> Seq<u8>
     decreases columns.len(),
 {
@@ -343,6 +345,8 @@ pub fn read_block<'a>(bytes: &'a [u8]) -> Result<Sections<'a>, Broken> {
     ))]
     while left > 0 {
         #[cfg(verus_keep_ghost)]
+        proof! { reveal(columns_in); }
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = columns_of(columns@); }
         let column = match read_column(&mut rest) {
             Ok(column) => column,
@@ -362,6 +366,7 @@ pub fn read_block<'a>(bytes: &'a [u8]) -> Result<Sections<'a>, Broken> {
     }
     #[cfg(verus_keep_ghost)]
     proof! {
+        reveal(columns_in);
         assert(columns_of(columns@) + Seq::empty() =~= columns_of(columns@));
         assert(columns_of(columns@)[0] == columns@[0].column());
     }

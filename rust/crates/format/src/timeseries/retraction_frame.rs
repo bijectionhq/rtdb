@@ -92,6 +92,7 @@ pub open spec fn delta_in(input: Seq<u8>) -> Option<(Delta, Seq<u8>)> {
 pub open spec fn later(after: Option<u64>, version: u64) -> bool { after is None || after->Some_0 < version }
 
 /// The next `count` deltas of `input`, whose versions ascend from `after`, and the bytes after them.
+#[verifier::opaque]
 pub open spec fn deltas_in(input: Seq<u8>, count: nat, after: Option<u64>) -> Option<(Seq<Delta>, Seq<u8>)>
     decreases count,
 {
@@ -112,6 +113,7 @@ pub open spec fn deltas_in(input: Seq<u8>, count: nat, after: Option<u64>) -> Op
     }
 }
 
+#[verifier::opaque]
 pub open spec fn written_deltas(deltas: Seq<Delta>, tail: Seq<u8>) -> Seq<u8>
     decreases deltas.len(),
 {
@@ -119,6 +121,7 @@ pub open spec fn written_deltas(deltas: Seq<Delta>, tail: Seq<u8>) -> Seq<u8>
 }
 
 /// Deltas that can be stored behind the version `after`.
+#[verifier::opaque]
 pub open spec fn proper_deltas(deltas: Seq<Delta>, after: Option<u64>) -> bool
     decreases deltas.len(),
 {
@@ -271,6 +274,8 @@ pub fn read_retractions<'a>(input: &'a [u8]) -> Result<RetractionFrames<'a>, Mis
     ))]
     while left > 0 {
         #[cfg(verus_keep_ghost)]
+        proof! { reveal(deltas_in); }
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = deltas_of(deltas@); }
         let frame = match read_delta(&mut rest) {
             Ok(frame) => frame,
@@ -291,7 +296,10 @@ pub fn read_retractions<'a>(input: &'a [u8]) -> Result<RetractionFrames<'a>, Mis
         }
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(deltas_of(deltas@) + Seq::empty() =~= deltas_of(deltas@)); }
+    proof! {
+        reveal(deltas_in);
+        assert(deltas_of(deltas@) + Seq::empty() =~= deltas_of(deltas@));
+    }
     if rest.len() != 0 { return Err(Misread::Trailing); }
     Ok(RetractionFrames { base, deltas })
 }

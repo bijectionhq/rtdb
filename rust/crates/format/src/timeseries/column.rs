@@ -175,6 +175,8 @@ proof fn each_row_takes_a_byte(input: Seq<u8>, rows: nat, before: i64, start: u3
         ends_in(input, rows, start) is Some ==> rows <= input.len(),
     decreases rows,
 {
+    reveal(integers_in);
+    reveal(ends_in);
     if rows > 0 {
         let left = (rows - 1) as nat;
         varint::canonical_u128(input, u128::MAX);

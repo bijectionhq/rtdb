@@ -68,6 +68,8 @@ proof fn each_row_is_read(input: Seq<u8>, rows: nat, before: i64, start: u32)
         ends_in(input, rows, start) matches Some((ends, _)) ==> ends.len() == rows,
     decreases rows,
 {
+    reveal(integers_in);
+    reveal(ends_in);
     if rows > 0 {
         if let Ok((code, rest)) = crate::varint::parse_u128(input, u128::MAX) {
             if let Some(value) = followed(before, code) { each_row_is_read(rest, (rows - 1) as nat, value, start); }
