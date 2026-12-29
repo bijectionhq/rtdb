@@ -1,9 +1,10 @@
 {
-  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), authority arms, authority position round trips and fixed-width byte extraction (admission_rule), database selector cardinality (pool_rule), and the count and unit of a gRPC timeout (timeout_step).",
+  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), authority arms, authority position round trips and fixed-width byte extraction (admission_rule), database selector cardinality (pool_rule), reply refusal and frame admission (reply_step), and the count and unit of a gRPC timeout (timeout_step).",
   "caller_sources": [
     "rust/crates/wire/src/fields.rs",
     "rust/crates/wire/src/grpc.rs",
     "rust/crates/wire/src/grpc/database.rs",
+    "rust/crates/wire/src/reply.rs",
     "rust/crates/adapter-api/src/data_rules.rs",
     "rust/crates/adapter-api/src/evidence/limit.rs",
     "rust/crates/wire/src/requirement.rs",
@@ -21,11 +22,17 @@
     "--verify-module",
     "pool_rule",
     "--verify-module",
+    "reply_step",
+    "--verify-module",
     "timeout_step",
     "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::reply_step::field_refusal": "rust/crates/wire/src/reply/step.rs",
+    "proof::reply_step::admit_frame": "rust/crates/wire/src/reply/step.rs",
+    "proof::laws::reply_refusal_survives_admission": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::reply_decode_requires_affordable_walk": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::FieldMemory::default": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::Walked::default": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::field_kind_of": "rust/crates/wire/src/fields_rule.rs",
@@ -87,6 +94,31 @@
     "proof::laws::written_timeout_never_outlasts": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
+    "reply_missing_field_invalid": {
+      "defect": "A missing field no longer marks the answer unread.",
+      "mutate": [{"file": "rust/crates/wire/src/reply/step.rs", "find": "    if missing_field { FieldRefusal::UnreadAnswer(detail) }", "replace": "    if missing_field { FieldRefusal::InvalidArgument(detail) }"}],
+      "expect": [{"file": "rust/crates/wire/src/reply/step.rs", "function": "field_refusal", "category": "postcondition not satisfied"}]
+    },
+    "reply_walk_error_masked": {
+      "defect": "The reader reports a budget failure in place of the field error.",
+      "mutate": [{"file": "rust/crates/wire/src/reply/step.rs", "find": "Err(status) => Admission::Refused(status),", "replace": "Err(_) => Admission::OverBudget,"}],
+      "expect": [{"file": "rust/crates/wire/src/reply/step.rs", "function": "admit_frame", "category": "postcondition not satisfied"}]
+    },
+    "reply_budget_bypassed": {
+      "defect": "A successful walk releases an unaffordable frame.",
+      "mutate": [{"file": "rust/crates/wire/src/reply/step.rs", "find": "Ok(false) => Admission::OverBudget,", "replace": "Ok(false) => Admission::Decode(frame),"}],
+      "expect": [{"file": "rust/crates/wire/src/reply/step.rs", "function": "admit_frame", "category": "postcondition not satisfied"}]
+    },
+    "reply_wrong_field_class": {
+      "defect": "The caller reverses which field failures mean the answer is unread.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "let fault = field_refusal(missing, detail);", "replace": "let fault = field_refusal(!missing, detail);"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "reply_refusal_survives_admission", "category": "assertion failed"}]
+    },
+    "reply_ignores_check": {
+      "defect": "The caller sends every frame forward as affordable.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "let result = admit_frame(frame, checked);", "replace": "let result = admit_frame(frame, Ok::<bool, E>(true));"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "reply_decode_requires_affordable_walk", "category": "assertion failed"}]
+    },
     "default_field_charges_each": {
       "defect": "The default field charges one byte per occurrence.",
       "mutate": [{"file": "rust/crates/wire/src/fields_rule.rs", "find": "Self { each: 0, per_byte: 0 }", "replace": "Self { each: 1, per_byte: 0 }"}],

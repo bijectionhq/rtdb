@@ -6,6 +6,7 @@
 use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: wire_reply
 pub(super) enum FieldRefusal<D> {
     UnreadAnswer(D),
     InvalidArgument(D),
@@ -14,11 +15,13 @@ pub(super) enum FieldRefusal<D> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if missing_field { FieldRefusal::UnreadAnswer(detail) } else { FieldRefusal::InvalidArgument(detail) },
 ))]
+// lean-link: wire_reply = RTDB.Read.WireReply.fieldRefusal
 pub(super) fn field_refusal<D>(missing_field: bool, detail: D) -> FieldRefusal<D> {
     if missing_field { FieldRefusal::UnreadAnswer(detail) } else { FieldRefusal::InvalidArgument(detail) }
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: wire_reply
 pub(super) enum Admission<T, E> {
     Decode(T),
     Refused(E),
@@ -27,11 +30,12 @@ pub(super) enum Admission<T, E> {
 
 /// Only an affordable, successfully walked frame reaches the decoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Decode) <==> checked == Ok(true),
-    checked == Ok(true) ==> out == Admission::Decode(frame),
-    (out is OverBudget) <==> checked == Ok(false),
-    checked is Err ==> out == Admission::Refused(checked->Err_0),
+    out == match checked {
+        Err(reason) => Admission::Refused(reason),
+        Ok(affordable) => if affordable { Admission::Decode(frame) } else { Admission::OverBudget },
+    },
 ))]
+// lean-link: wire_reply = RTDB.Read.WireReply.admitFrame
 pub(super) fn admit_frame<T, E>(frame: T, checked: Result<bool, E>) -> Admission<T, E> {
     match checked {
         Err(status) => Admission::Refused(status),

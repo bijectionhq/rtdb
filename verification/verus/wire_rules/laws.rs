@@ -10,10 +10,28 @@ use crate::admission_rule::{AuthorityForm, authority_form, read_authority};
 use crate::fields_rule::{charge_bytes, charge_each, count_step, descend_depth, field_kind_of, memory_of, WireFieldKind};
 use crate::fields_rule::{admission_input, nested_frame, FrameFault};
 use crate::pool_rule::{check_sole_header, SoleHeaderFault};
+use crate::reply_step::{Admission, FieldRefusal, admit_frame, field_refusal};
 use crate::timeout_step::{asked, lasting, timeout_parts, unit_letter, unit_read};
 use vstd::prelude::*;
 
 verus! {
+
+/// A failed field walk keeps both the classification and the original diagnostic.
+fn reply_refusal_survives_admission<T, D>(frame: T, missing: bool, detail: D) {
+    let fault = field_refusal(missing, detail);
+    let result = admit_frame(frame, Err(fault));
+    assert(result == Admission::Refused(fault));
+    assert((result == Admission::Refused(FieldRefusal::UnreadAnswer(detail))) <==> missing);
+    assert((result == Admission::Refused(FieldRefusal::InvalidArgument(detail))) <==> !missing);
+}
+
+fn reply_decode_requires_affordable_walk<T, E>(frame: T, checked: Result<bool, E>) {
+    let result = admit_frame(frame, checked);
+    assert((result is Decode) <==> checked == Ok(true));
+    assert(checked == Ok(true) ==> result == Admission::Decode(frame));
+    assert((result is OverBudget) <==> checked == Ok(false));
+    assert(checked is Err ==> result == Admission::Refused(checked->Err_0));
+}
 
 /// What the peer reads from the count and the letter ends no later than the caller asked.
 fn written_timeout_never_outlasts(secs: u64, nanos: u32) {

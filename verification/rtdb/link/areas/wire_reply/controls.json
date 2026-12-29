@@ -1,0 +1,23 @@
+[
+  {
+    "name": "missing_field_becomes_invalid",
+    "file": "rust/crates/wire/src/reply/step.rs",
+    "find": "out == if missing_field { FieldRefusal::UnreadAnswer(detail) }",
+    "replace": "out == if missing_field { FieldRefusal::InvalidArgument(detail) }",
+    "theorem": "link_field_refusal"
+  },
+  {
+    "name": "failed_walk_becomes_budget_refusal",
+    "file": "rust/crates/wire/src/reply/step.rs",
+    "find": "Err(reason) => Admission::Refused(reason),",
+    "replace": "Err(reason) => Admission::OverBudget,",
+    "theorem": "link_admit_frame"
+  },
+  {
+    "name": "over_budget_frame_released",
+    "file": "rust/crates/wire/src/reply/step.rs",
+    "find": "if affordable { Admission::Decode(frame) } else { Admission::OverBudget }",
+    "replace": "if affordable { Admission::Decode(frame) } else { Admission::Decode(frame) }",
+    "theorem": "link_admit_frame"
+  }
+]
