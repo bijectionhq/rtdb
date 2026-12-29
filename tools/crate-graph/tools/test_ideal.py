@@ -41,26 +41,50 @@ class Architecture(unittest.TestCase):
         adapter = dict(dependencies=[dep])
         packages = {'rtdb-local-log': adapter, 'rtdb-log': package()}
         self.assertEqual(ideal.inversions(packages), set())
-        self.assertEqual(ideal.stream_problems(packages), [])
+        self.assertEqual(ideal.port_feature_problems(packages), [])
         adapter['features'] = {'extra': ['journal?/memory']}
-        self.assertTrue(ideal.stream_problems(packages))
+        self.assertTrue(ideal.port_feature_problems(packages))
         adapter['features'] = {}
         dep['features'].append('stream')
-        self.assertTrue(ideal.stream_problems(packages))
+        self.assertTrue(ideal.port_feature_problems(packages))
         dep['kind'] = 'build'
         self.assertEqual(ideal.inversions(packages), {('build', 'rtdb-local-log', 'rtdb-log')})
 
     def test_log_stream_is_root_or_test_only(self):
         dep = dict(name='rtdb-log', kind=None, features=['stream'])
         for root in ('rtdb-host', 'rtdb-deploy'):
-            self.assertEqual(ideal.stream_problems({root: dict(dependencies=[dep])}), [])
+            self.assertEqual(ideal.port_feature_problems({root: dict(dependencies=[dep])}), [])
         library = dict(dependencies=[dep])
-        self.assertTrue(ideal.stream_problems({'rtdb-cell-custody': library}))
+        self.assertTrue(ideal.port_feature_problems({'rtdb-cell-custody': library}))
         dep.update(kind='dev')
-        self.assertFalse(ideal.stream_problems({'rtdb-cell-custody': library}))
+        self.assertFalse(ideal.port_feature_problems({'rtdb-cell-custody': library}))
         dep.update(kind=None, features=[], rename='journal')
         library['features'] = {'transport': ['journal?/stream']}
-        self.assertTrue(ideal.stream_problems({'rtdb-cell-custody': library}))
+        self.assertTrue(ideal.port_feature_problems({'rtdb-cell-custody': library}))
+
+    def test_replay_and_root_fixtures_use_the_simulated_local_log_only_in_tests(self):
+        dep = dict(name='rtdb-local-log', kind='dev', features=['sim'])
+        for src in ('rtdb-fold-persisted', 'rtdb-reclaim-ledger', 'rtdb-tx'):
+            packages = {src: dict(dependencies=[dep]), 'rtdb-local-log': package()}
+            self.assertEqual(ideal.inversions(packages), set())
+            self.assertEqual(ideal.port_feature_problems(packages), [])
+            self.assertFalse(ideal.permits(src, 'rtdb-local-log', 'normal'))
+            self.assertFalse(ideal.permits(src, 'rtdb-local-log', 'build'))
+        self.assertFalse(ideal.permits('rtdb-query', 'rtdb-local-log', 'dev'))
+        dep['features'] = []
+        self.assertTrue(ideal.port_feature_problems({'rtdb-tx': dict(dependencies=[dep])}))
+
+    def test_collection_reads_standings_without_enabling_retention_storage(self):
+        dep = dict(name='rtdb-writer-retention', kind=None, rename='retention', features=['standing'])
+        features = {'verus': ['retention/verus']}
+        packages = {'rtdb-erasure': dict(dependencies=[dep], features=features), 'rtdb-writer-retention': package()}
+        self.assertEqual(ideal.inversions(packages), set())
+        self.assertEqual(ideal.port_feature_problems(packages), [])
+        features['host'] = ['retention?/storage']
+        self.assertTrue(ideal.port_feature_problems(packages))
+        features.clear()
+        dep['features'].append('storage')
+        self.assertTrue(ideal.port_feature_problems(packages))
 
     def test_adapter_services_production_edges_reach_the_protocol_rule(self):
         packages = {name: package() for name in ideal.MAP}

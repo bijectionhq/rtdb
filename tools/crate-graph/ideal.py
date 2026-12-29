@@ -375,6 +375,7 @@ LOGKEEPER_PORTS = {
 # Band 1 edges outside the designated ports, frozen by dependency kind. Remove each as its owner cuts over.
 LOGKEEPER_BAND_ONE = {
     ('dev', 'rtdb-dr-recovery'): {'logkeeper-testkit'},
+    ('dev', 'rtdb-erasure'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto', 'logkeeper-testkit'},
     ('dev', 'rtdb-identity'): {'logkeeper-net'},
     ('dev', 'rtdb-writer'): {'logkeeper', 'logkeeper-testkit'},
     ('normal', 'rtdb-deploy'): {'logkeeper'},
@@ -453,7 +454,7 @@ def permits(src_crate, dst_crate, kind):
     if dst in {'ffi', 'ffi-ephemeral', 'ffi-sql'}:
         return False  # A C library is a leaf, for tests as well.
     if dst == 'local-log':
-        return False  # Only embedded opens local storage.
+        return kind == 'dev' and src in {'fold-persisted', 'reclaim-ledger', 'tx'}
     if dst == 'embedded':
         return (src in {'ffi-core', 'sim'} and kind == 'normal'
                 or src in {'host', 'sim'} and kind == 'dev')
@@ -474,6 +475,8 @@ def permits(src_crate, dst_crate, kind):
         return src in EXCLUSIVE[dst]
     if src == 'cell' and dst == 'keys-fs':
         return kind == 'dev'  # Regional recovery exercises real single-host custody.
+    if src == 'erasure' and dst == 'writer-retention':
+        return kind == 'normal'  # Collection reads the standing port alone.
     if points_upward(src_crate, dst_crate):
         return False
     if dst in BACKENDS:
@@ -520,19 +523,28 @@ def from_logkeeper(dep):
             or re.search(r'/bijectionhq/logkeeper(?:\.git)?(?:[?#]|$)', dep.get('source') or '', re.I) is not None)
 
 
-def stream_problems(packages):
+def port_feature_problems(packages):
     problems = []
     for src, package in packages.items():
         if MAP.get(src) in ROOTS:
             continue
         for dep in package['dependencies']:
-            if dep['name'] != 'rtdb-log' or dep['kind'] == 'dev':
+            dst = dep['name']
+            if dst == 'rtdb-local-log' and dep['kind'] == 'dev':
+                if set(dep.get('features', ())) != {'sim'}:
+                    problems.append(f'{src} must use rtdb-local-log/sim for its test log')
+                continue
+            standing = (src, dst) == ('rtdb-erasure', 'rtdb-writer-retention')
+            if dep['kind'] == 'dev' or (dst != 'rtdb-log' and not standing):
                 continue
             alias = dep.get('rename') or dep['name']
             requested = set(dep.get('features', ()))
             requested.update(item.split('/', 1)[1] for items in package.get('features', {}).values()
                              for item in items if item.startswith((f'{alias}/', f'{alias}?/')))
-            if src == 'rtdb-local-log' and requested:
+            if standing:
+                if 'standing' not in dep.get('features', ()) or requested - {'standing', 'verus'}:
+                    problems.append('rtdb-erasure may use only the standing port of rtdb-writer-retention')
+            elif src == 'rtdb-local-log' and requested:
                 problems.append('rtdb-local-log must use the default rtdb-log port')
             elif 'stream' in requested:
                 problems.append(f'{src} enables rtdb-log/stream outside a process root')
@@ -953,7 +965,7 @@ def check_main(meta):
                 + check_conformance_manifest(tomllib.loads((REPO / 'rust/crates/conformance/Cargo.toml').read_text()))
                 + check_value_surface((REPO / 'rust/crates/value/src/lib.rs').read_text())
                 + check_lock_edges(packages, locked) + stale_logkeeper_edges(packages)
-                + third_party.check(packages) + stream_problems(packages))
+                + third_party.check(packages) + port_feature_problems(packages))
     for problem in problems:
         print('crate-graph:', problem)
     return int(bool(problems))

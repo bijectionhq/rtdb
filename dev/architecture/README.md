@@ -354,7 +354,7 @@ The filesystem uses an atomic no-clobber publication, compares bytes after a con
 `rtdb-reclaim` owns reachability and disposal decisions and mints a `CondemnedSeries` only on a `Gone` verdict.
 It also owns what becomes of a stored row that no reader decodes (`row_fate`) and of a file whose rows no longer list their erasure units (`unit_evidence`).
 `rtdb-local-log` owns where one database of a process keeps itself: its directory and lock, its decision log over `logkeeper-local`, its sealed images and its opaque journals.
-It takes the shared byte primitives from `logkeeper-primitives` and the log protocol from `logkeeper-proto`, which embedded tests also exercise.
+It binds `logkeeper-local` to the default `rtdb-log` port.
 It knows no table and no authority.
 `rtdb-embedded` composes it with the transaction fold.
 No server links it.
@@ -388,7 +388,8 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 
   It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes.
-- `rtdb-local-log -> rtdb-log` uses only the `local` feature for verified append and commit reads over the directory writer.
+- Only `rtdb-embedded` opens `rtdb-local-log` in production.
+  The replay and root tests in `rtdb-tx`, `rtdb-fold-persisted` and `rtdb-reclaim-ledger` use `rtdb-local-log/sim` over an in-memory disk.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
 - `rtdb-keys-fs`, `rtdb-read-tiers`, `rtdb-store-fs` and `rtdb-ffi-core` use `rtdb-blob::durable` for file publication barriers.
   On Apple targets `rtdb-blob` uses `rustix` for the explicit `fsync` policy.
@@ -543,6 +544,8 @@ The writer takes a transaction that is already resolved.
   `rtdb-adapter-services` installs it directly only in tests.
 - `rtdb-erasure -> rtdb-gc` to carry out what collection decides.
   `rtdb-gc` may use Foundation, Storage and log, and receives the newest readable root position from `rtdb-erasure` without linking `rtdb-fold-persisted`.
+- `rtdb-erasure -> rtdb-writer-retention` uses the `standing` port to read the floor and phase of a database during collection.
+  It cannot enable the `storage` implementation.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence.
   It names no maintenance: both rewrite files through `rtdb-file-rewrite`, and it answers the ports `ErasureCoverage`, `SuccessorSource` and `DomainReclaim` of the Index band.
 
@@ -1020,6 +1023,7 @@ Only `rtdb-keys` depends directly on `keyhome`, through a normal dependency.
 The restriction covers every workspace member, including tests and build scripts.
 The crates below have no normal or build edge to `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
 Band 1 keeps the specific dev edges that build evidence for tests.
+The collection tests in `rtdb-erasure` use `logkeeper` and `logkeeper-testkit` to run a cluster and `logkeeper-contract` and `logkeeper-proto` to sign store destruction statements for loss evidence.
 Across the workspace, `LOGKEEPER_BAND_ONE` in `tools/crate-graph/ideal.py` lists each remaining edge outside the designated ports by dependency kind, source and destination.
 Remove its entry when an edge disappears.
 No build script may depend on the engine, and a dev edge grants no production access.
