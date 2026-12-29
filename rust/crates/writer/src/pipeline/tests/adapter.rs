@@ -2763,7 +2763,7 @@ async fn fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_un
 async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let (mut writer, mut epoch) = writer_with_history(&cell).await;
     let mut requests = Vec::new();
     let mut receipts = Vec::new();
     for retry in 2..=4 {
@@ -2793,6 +2793,7 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
             assert!(writer.head().meta.fork_caps().is_empty());
             drop(writer);
             writer = cell.writer(DATABASE, 1).await;
+            epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         }
         let before = writer.head().cut();
         for (request, recorded) in requests.iter().zip(&receipts).skip(1) {

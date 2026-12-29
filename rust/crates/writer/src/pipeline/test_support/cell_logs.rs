@@ -58,7 +58,7 @@ pub(super) const OBSERVER: u8 = 0;
 const ENDING_NODE: u8 = 250;
 
 /// How long a writer is silent before the keepers let another one take its log.
-const QUIET: Duration = Duration::from_millis(100);
+const QUIET: Duration = Duration::from_nanos(1);
 
 /// The bounds on now that every round of the keepers proves.
 #[derive(Default)]

@@ -527,7 +527,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
         assert_eq!(published.publication().tail.unwrap().1, frontier);
     }
     let root = entries[7].decode_section::<RootPublish>().unwrap().unwrap().0;
-    assert_eq!((root.through, root.frontier, root.t_through), (Lsn(3), frontier, receipts[1].system_time));
+    assert_eq!((root.through, root.frontier, root.t_through), (Lsn(4), Version(offset + 4), receipts[1].system_time));
     // The flush answers the position of its root, and the record that the root is covered follows it.
     assert_eq!(state.head, Lsn(12));
     assert_eq!(state.version_at(state.head).unwrap(), Version(offset + 12));

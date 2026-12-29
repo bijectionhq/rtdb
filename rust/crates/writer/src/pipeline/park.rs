@@ -167,6 +167,8 @@ impl SeatLifecycle<'_> {
         let log = self.database.log();
         let installed = log.durable_root(self.database.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?
             .ok_or_else(|| Anomaly::gone("The database has no log"))?;
-        self.database.flush_read().register_parked_root(writer_epoch, &installed, admission, stored).await
+        self.database.flush_read().register_parked_root(writer_epoch, &installed, admission, stored).await?;
+        let _ = self.database.write_view().drop_parked_history(log.as_ref(), &installed).await;
+        Ok(())
     }
 }

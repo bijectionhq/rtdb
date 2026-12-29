@@ -484,14 +484,23 @@ impl WriterCore {
         Ok((installed, image))
     }
 
-    /// Like [`Self::installed_root`], but when the installed root object is damaged, falls back to the newest intact root
-    /// below it so a writer can replay the whole log above that older root.
+    /// Like [`Self::installed_root`], but when the installed root object is damaged, opens from an undamaged newer
+    /// registered root if one already replaced it, or else falls back to the newest intact root below it so a writer
+    /// can replay the whole log above that older root.
     async fn installed_root_for_writer(&self) -> Result<(rtdb_log::DurableRoot, ColdImage, Option<Anomaly>)> {
         match self.installed_root().await {
             Ok((installed, image)) => Ok((installed, image, None)),
             Err(damaged) if damaged.code == crate::errors::ROOT_DAMAGED => {
                 let installed = self.log().durable_root(self.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?
                     .ok_or_else(|| Anomaly::gone("The database has no log"))?;
+                let end = self.db_log.tip().await?;
+                if let Ok(Some(newer)) = rtdb_fold_persisted::durable_roots::newest_replay_base(
+                    self.store.as_ref(), self.options.database, Some(end),
+                ).await?.undamaged()
+                    && newer.through > installed.cursor().through()
+                {
+                    return Ok((installed, newer, None));
+                }
                 let (older, _) = rtdb_fold_persisted::durable_roots::newest_replay_base(
                     self.store.as_ref(), self.options.database, Some(installed.cursor().through()),
                 ).await?.or_older();
@@ -546,7 +555,19 @@ impl SeatLifecycle<'_> {
     pub(crate) async fn open_reader(&mut self, read_head: ReadHead) -> Result<()> {
         let database = &mut *self.database;
         let end = database.db_log.fresh_end().await?;
-        let (_, image) = database.installed_root().await?;
+        let image = match database.installed_root().await {
+            Ok((_, image)) => image,
+            Err(damaged) if damaged.code == crate::errors::ROOT_DAMAGED => {
+                if let Ok(Some(newer)) = rtdb_fold_persisted::durable_roots::newest_replay_base(
+                    database.store.as_ref(), database.options.database, Some(end),
+                ).await?.undamaged() {
+                    newer
+                } else {
+                    return Err(damaged);
+                }
+            }
+            Err(error) => return Err(error),
+        };
         let through = match read_head { ReadHead::Latest => end, ReadHead::Recorded => image.through };
         let (opening, state) = database.hydrate_reader(image).await?;
         database.stand_on_root(opening, state, through).await?;

@@ -1868,7 +1868,7 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
 
     let behind = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await
         .expect_err("a rerun finds the puncture already made and the recovery region still out of reach");
-    assert_eq!(behind.code.name, "rtdb.multi/erase-recovery-behind", "{behind:?}");
+    assert_eq!(behind.code.name, rtdb_blob::error::KEY_HOME_UNSETTLED.name, "{behind:?}");
     let covered = evidence().await;
     assert!(covered.covered.contains_key(&DATABASE), "the serving region's purge is done");
     assert!(!covered.recovery_settled(), "and the erase is still pending, never purged early");
@@ -2089,6 +2089,7 @@ async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_d
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
     cell.erase(&writer, erase(3, 1)).await.unwrap();
+    let (pin, _) = writer.pin_read(rtdb_storage_encoding::coord::Version(1)).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let collector = || Collector::over(&cell.erasure(), cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
@@ -2111,6 +2112,7 @@ async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_d
     collector().review_frames(cell.observer_log().as_ref(), DATABASE, DATABASE, position).await.unwrap();
     assert_eq!(found().await, Some(first), "an unchanged finding keeps its first time");
 
+    drop(pin);
     writer.park_cold().await.unwrap();
     cell.advance_by(100_000_000_000);
     assert_eq!(collector().review_frames(cell.observer_log().as_ref(), DATABASE, DATABASE, position).await.unwrap(), FrameStanding::Settled);
@@ -2286,6 +2288,7 @@ async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owe
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
     cell.erase(&writer, erase(3, 1)).await.unwrap();
+    let (_pin, _) = writer.pin_read(rtdb_storage_encoding::coord::Version(1)).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let collector = Collector::over(&cell.erasure(), cell.observer_log());
     let (position, _) = collector.run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
@@ -3094,6 +3097,7 @@ async fn a_closed_head_settles_no_frames_until_the_witness_passes_the_erase() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
     cell.erase(&writer, erase(3, 1)).await.unwrap();
+    let (_pin, _) = writer.pin_read(rtdb_storage_encoding::coord::Version(1)).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let (position, _) = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await.unwrap()
         .into_iter().next().unwrap();
