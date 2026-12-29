@@ -5368,9 +5368,9 @@ rust/crates/storage-encoding/src/key_id/key_id_step.rs	rust/crates/storage-encod
 rust/crates/storage-encoding/src/key_range.rs	rust/crates/storage-encoding	kernel+test	18	3	9	1	0	0	0	0	5	0	12	0	capability_narrowing;error_codes;w43_a17_steps
 rust/crates/storage-encoding/src/key_range_refusal.rs	rust/crates/storage-encoding	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/storage-encoding/src/key_span.rs	rust/crates/storage-encoding	kernel	5	2	3	0	0	0	0	0	0	0	5	0	change_reach;primary_walk;walk_ranges;window_rows
-rust/crates/storage-encoding/src/keyed.rs	rust/crates/storage-encoding	kernel+test	47	9	4	0	0	12	0	0	22	0	11	12	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
+rust/crates/storage-encoding/src/keyed.rs	rust/crates/storage-encoding	kernel+test	49	9	4	0	0	12	0	0	24	0	11	12	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
 rust/crates/storage-encoding/src/keyed/conversion.rs	rust/crates/storage-encoding	kernel	6	6	0	0	0	0	0	0	0	0	0	0	keyed_index
-rust/crates/storage-encoding/src/keyed/oracle.rs	rust/crates/storage-encoding	kernel	1012	994	17	0	0	0	0	0	0	1	1011	0	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
+rust/crates/storage-encoding/src/keyed/oracle.rs	rust/crates/storage-encoding	kernel	1024	1006	17	0	0	0	0	0	0	1	1023	0	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
 rust/crates/storage-encoding/src/keyed_index.rs	rust/crates/storage-encoding	kernel+test	8	2	2	0	0	0	0	0	4	0	4	0	keyed_index
 rust/crates/storage-encoding/src/keyed_step.rs	rust/crates/storage-encoding	kernel	9	5	3	0	0	0	0	0	0	1	8	0	keyed_index;w16_c04_steps;w19_c03_steps
 rust/crates/storage-encoding/src/lawful_keys.rs	rust/crates/storage-encoding	kernel	3	3	0	0	0	0	0	0	0	0	3	0	lawful_keys;w21_c07_steps
