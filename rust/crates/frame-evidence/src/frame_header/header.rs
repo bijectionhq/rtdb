@@ -278,6 +278,23 @@ impl FrameHeader {
         }
     }
 
+    /// The appended payload must name this opening at the requested database and position.
+    /// Only the extension interpreter can check an opaque header's version.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (database == expected && position == at.0 && same_opening
+            && (!self.readable() || (self.stands() matches Some(line)
+                && line.versioned(at) && version == at.0 + line.offset))),
+    ))]
+    pub(super) fn payload_step(
+        &self, database: u128, expected: u128, position: u64, at: Lsn, same_opening: bool, version: u64,
+    ) -> bool {
+        if database != expected || position != at.0 || !same_opening { return false; }
+        if self.requires_extension() { return true; }
+        let Ok(line) = self.coordinates() else { return false; };
+        let Ok(mapped) = line.version(at) else { return false; };
+        mapped.0 == version
+    }
+
     /// Whether the frame shows that the version it stands at was committed. In a hosted log every frame has a version of its
     /// own. In the log of an embedded database a stationary decision stands at a version that another frame made.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

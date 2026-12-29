@@ -2616,10 +2616,10 @@ class HistoryShellTests(ShellCase):
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
         for original, replacement in (
-            ("parsed.database != genesis.log_ref.log.0.to_be_bytes()", "false"),
-            ("|| parsed.at != at.0", ""),
-            ("|| parsed.stored.opening != *self", ""),
-            ("if version.0 != parsed.version {", "if false {"),
+            ("u128::from_be_bytes(parsed.database), genesis.log_ref.log.0,", "genesis.log_ref.log.0, genesis.log_ref.log.0,"),
+            ("parsed.at, rtdb_storage_encoding::coord::Lsn(at.0)", "at.0, rtdb_storage_encoding::coord::Lsn(at.0)"),
+            ("parsed.stored.opening == *self", "true"),
+            ("parsed.stored.opening == *self, parsed.version,", "parsed.stored.opening == *self, parsed.at,"),
             ("if FrameHeader::decode(&encoded)? != self.header {", "if false {"),
             ("let tag = crate::stored_frame::opaque_tag(payload);", "let tag = self.commitment()?;"),
         ):

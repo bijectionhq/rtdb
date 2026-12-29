@@ -315,18 +315,11 @@ impl FrameOpening {
         replication: logkeeper_contract::Replication,
     ) -> Result<bool> {
         let Ok(parsed) = crate::stored_frame::AppendedPayload::decode(payload) else { return Ok(false); };
-        if parsed.database != genesis.log_ref.log.0.to_be_bytes()
-            || parsed.at != at.0
-            || parsed.stored.opening != *self
-        {
+        if !self.header.payload_step(
+            u128::from_be_bytes(parsed.database), genesis.log_ref.log.0,
+            parsed.at, rtdb_storage_encoding::coord::Lsn(at.0), parsed.stored.opening == *self, parsed.version,
+        ) {
             return Ok(false);
-        }
-        if !self.header.requires_extension() {
-            let Ok(coords) = self.header.coordinates() else { return Ok(false); };
-            let Ok(version) = coords.version(rtdb_storage_encoding::coord::Lsn(at.0)) else { return Ok(false); };
-            if version.0 != parsed.version {
-                return Ok(false);
-            }
         }
         let encoded = self.header.encode()?;
         if FrameHeader::decode(&encoded)? != self.header {
@@ -407,6 +400,19 @@ mod tests {
 
     fn genesis(birth: Birth, coordinates: FrameCoordinates) -> FrameHeader {
         FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth, coordinates, digest: [3; 32] }
+    }
+
+    #[test]
+    fn only_extensions_leave_the_payload_version_to_the_interpreter() {
+        let header = continuing(ContinuingTime::Untimed, FrameCoordinates::aligned(10));
+        assert!(header.payload_step(1, 1, 3, Lsn(3), true, 13));
+        assert!(!header.payload_step(1, 1, 3, Lsn(3), true, 3));
+        assert!(!header.payload_step(1, 1, u64::MAX, Lsn(u64::MAX), true, 9));
+        let opaque = FrameHeader::extension(255, SegmentId(1), [0; 32], Vec::new());
+        assert!(opaque.payload_step(1, 1, 3, Lsn(3), true, 99));
+        assert!(!opaque.payload_step(2, 1, 3, Lsn(3), true, 99));
+        assert!(!opaque.payload_step(1, 1, 2, Lsn(3), true, 99));
+        assert!(!opaque.payload_step(1, 1, 3, Lsn(3), false, 99));
     }
 
     #[test]

@@ -30,6 +30,7 @@
     "proof::coordinates::FrameAddress::birth": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::decision_kind::DecisionKind::stands_at": "rust/crates/frame-evidence/src/frame_header/decision_kind.rs",
     "proof::header::FrameHeader::witnesses_version": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::payload_step": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::local::LocalHeader::coordinates": "rust/crates/frame-evidence/src/frame_header/local.rs",
     "proof::local::LocalHeader::digest": "rust/crates/frame-evidence/src/frame_header/local.rs",
     "proof::local::LocalHeader::encode": "rust/crates/frame-evidence/src/frame_header/local.rs",
@@ -91,6 +92,23 @@
     "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
+    "frame_payload_uses_position": {
+      "defect": "A readable frame accepts the physical position irrespective of its signed version offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "        mapped.0 == version",
+          "replace": "        at.0 == version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "function": "payload_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "local_header_discards_the_ordinal": {
       "defect": "A local opening loses its stationary decision count.",
       "mutate": [

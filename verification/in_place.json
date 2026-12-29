@@ -69388,6 +69388,7 @@
         "rtdb_frame_evidence::frame_header::header::FrameHeader::address": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::birth": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::coordinates": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::payload_step": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::decision_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::extension": "rust/crates/frame-evidence/src/frame_header/header.rs",
@@ -71031,6 +71032,13 @@
           "find": "            Self::Genesis { birth, .. } => Some(*birth),",
           "replace": "            Self::Genesis { birth: Birth::Created { .. }, .. } => None,\n            Self::Genesis { birth, .. } => Some(*birth),",
           "defect": "Answers only the birth of a fork."
+        },
+        "frame_payload_uses_position": {
+          "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::payload_step",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "        mapped.0 == version",
+          "replace": "        at.0 == version",
+          "defect": "A readable frame accepts the physical position irrespective of its signed version offset."
         },
         "a_local_frame_has_no_coordinates": {
           "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::coordinates",
