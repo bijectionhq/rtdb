@@ -3937,6 +3937,7 @@ class WriterShellTests(ShellCase):
     def test_writer_start_uses_the_census_fence_read_after_takeover(self):
         for original, mutant in (
             ("let lease = self.lease_writer(writer).await?;", "let lease = self.previous_lease()?;"),
+            ("self.database.installed_root_for_writer(), self.database.db_log.tip()", "self.database.installed_root_for_writer(), other.tip()"),
             ("options.restore_time_fence_reader.clone(),", "None,"),
             ("reader.read(&cell, db).await?", "reader.read(&cell, db).await.unwrap_or(None)"),
             ("lease.seat.require_current().await.map_err(StorageRefusal::anomaly)?;", ""),
@@ -3951,14 +3952,26 @@ class WriterShellTests(ShellCase):
         for original, mutant in (
             ("if writer.database() != self.database.db_log.database_id() {", "if false {"),
             ("let writer_epoch = seat.authority();", "let writer_epoch = previous;"),
-            ("let ((installed, root), through) = (root?, tip?);",
-             "let ((installed, root), through) = (root?, Lsn(0));"),
+            ("let ((installed, root, passed_damaged), through) = (root?, tip?);",
+             "let ((installed, root, passed_damaged), through) = (root?, Lsn(0));"),
             ("if opened.is_err() { lease.seat.close(); }", ""),
             ("lease.seat.require_current().await.map_err(StorageRefusal::anomaly)?;", ""),
         ):
             self.check_rejected_replacements(
                 "multi-replay", "opening checks the writer database and rechecks the leased seat before serving",
                 original, (mutant,))
+
+    def test_writer_recovery_bounds_replacement_roots_and_preserves_damage_on_failed_replay(self):
+        for original, mutant in (
+            ("self.store.as_ref(), self.options.database, Some(end),", "self.store.as_ref(), self.options.database, None,"),
+            ("newer.through > installed.cursor().through()", "newer.through >= installed.cursor().through()"),
+            ("Some(installed.cursor().through()),", "Some(end),"),
+            ("seat_step::recovered_root(installed, older, damaged)", "seat_step::recovered_root(installed, None, damaged)"),
+            ("return Err(damaged.clone());", "return Err(error);"),
+            ("replace_passed_root(lease.root.through, lease.passed_damaged.is_some())", "replace_passed_root(lease.root.through, false)"),
+        ):
+            self.check_rejected_replacements(
+                "multi-replay", "writer activation follows replay and an epoch check", original, (mutant,))
 
     def test_writer_activation_requires_catch_up_ledger_refresh_and_epoch_validation(self):
         self.check_rejected_replacements(
@@ -3971,12 +3984,12 @@ class WriterShellTests(ShellCase):
             ("Tip::read(self.database.db_log.database_id(), writer_epoch.epoch, opened.0).opens(opened.0)",
              "Tip::read(self.database.db_log.database_id(), writer_epoch.epoch, lease.through.0).opens(0)"),
         )
-        catch_up = "self.database.catch_up(lease.through).await?;"
+        catch_up = "if work.replay\n            && let Err(error) = self.database.catch_up(lease.through).await"
         refresh = "self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;"
         leave = "self.database.leave_settled_rows(lease.base.root()).await?;\n            "
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
-            ("", "self.database.catch_up(lease.root.through).await?;",
+            ("if false", catch_up.replace("lease.through", "lease.root.through"),
              "self.database.start_writer(writer_epoch, serving, restore_time_fence, first).await?;\n        " + catch_up),
         )
         self.check_rejected_replacements(

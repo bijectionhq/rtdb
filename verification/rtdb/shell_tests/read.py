@@ -1290,6 +1290,8 @@ class ReadShellTests(ShellCase):
             ("the installed writer takes its new log seat",
              "self.database.db_log = self.database.db_log.seated(seat);", ""),
             ("the installed writer takes its new log seat",
+             "writer_epoch, through, passed_damaged })", "writer_epoch, through, passed_damaged: None })"),
+            ("the installed writer takes its new log seat",
              "writer.database() != self.database.db_log.database_id()", "false"),
             ("serving and analytical openers use their seat and their own memory",
              "let mut ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node,",
