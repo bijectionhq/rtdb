@@ -62009,6 +62009,204 @@
           "replace": "    contains_trie\n",
           "defect": "Accepts a pack whose recorded members differ from their canonical spelling or order."
         },
+        "format_key_bound_drops_short_key": {
+          "function": "rtdb_format::key_bound::byte_bound_prefix",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "if value.len() <= BYTE_BOUND_PREFIX { return value; }",
+          "replace": "if value.len() <= BYTE_BOUND_PREFIX { return &value[0..0]; }"
+        },
+        "format_key_bound_empty_initial_max": {
+          "function": "rtdb_format::key_bound::ByteBounds::with",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "min: copied(prefix), max: copied(prefix)",
+          "replace": "min: copied(prefix), max: Vec::new()"
+        },
+        "format_key_bound_reports_max_twice": {
+          "function": "rtdb_format::key_bound::ByteBounds::parts",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "(self.min.as_slice(), self.max.as_slice())",
+          "replace": "(self.max.as_slice(), self.max.as_slice())"
+        },
+        "format_key_bound_reverses_owned_bounds": {
+          "function": "rtdb_format::key_bound::ByteBounds::into_parts",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "(self.min, self.max)",
+          "replace": "(self.max, self.min)"
+        },
+        "format_key_bound_reverses_joined_bounds": {
+          "function": "rtdb_format::key_bound::joined",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "    Some((min, max))",
+          "replace": "    Some((max, min))"
+        },
+        "format_key_bound_rejects_open_upper": {
+          "function": "rtdb_format::key_bound::byte_bounds_meet",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "hi.is_empty() || matches!(lex_native::compare(bounds.0, hi), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(bounds.0, hi), Ordering::Less)"
+        },
+        "format_key_bound_excludes_max": {
+          "function": "rtdb_format::key_bound::byte_bounds_contain",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "!matches!(lex_native::compare(bounds.1, prefix), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(prefix, bounds.1), Ordering::Less)"
+        },
+        "format_key_bound_treats_full_prefix_as_complete": {
+          "function": "rtdb_format::key_bound::byte_bounds_admit",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "if named.len() < BYTE_BOUND_PREFIX { return matches!",
+          "replace": "if named.len() <= BYTE_BOUND_PREFIX { return matches!"
+        },
+        "format_key_bound_reverses_payload_bounds": {
+          "function": "rtdb_format::key_bound::payload",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "Some((lo, hi))",
+          "replace": "Some((hi, lo))"
+        },
+        "format_key_bound_excludes_low": {
+          "function": "rtdb_format::key_bound::in_payload",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "!matches!(lex_native::compare(body, lo), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(lo, body), Ordering::Less)"
+        },
+        "format_key_bound_ignores_key_bytes": {
+          "function": "rtdb_format::key_bound::is_point",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "matches!(lex_native::compare(head, lo), Ordering::Equal)",
+          "replace": "head.len() == lo.len()"
+        },
+        "format_key_bound_inverts_walk_direction": {
+          "function": "rtdb_format::key_bound::precedes",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "if reverse { lex_native::compare(other, key) }",
+          "replace": "if !reverse { lex_native::compare(other, key) }"
+        },
+        "format_key_bound_settles_before_unread_page": {
+          "function": "rtdb_format::key_bound::settles",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "if !pages { return false; }",
+          "replace": "if !pages { return true; }"
+        },
+        "format_key_bound_drains_settled_keys": {
+          "function": "rtdb_format::key_bound::walk_step",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "if settled == 0 { WalkStep::Drained } else { WalkStep::Resolve }",
+          "replace": "WalkStep::Drained"
+        },
+        "format_iid_bounds_overwrites_fourth_byte": {
+          "function": "rtdb_format::iid_bounds::padded",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "out[3] = prefix[3];",
+          "replace": "out[3] = fill;"
+        },
+        "format_iid_bounds_skips_fourth_byte": {
+          "function": "rtdb_format::iid_bounds::prefix_of",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "out[3] = id[3];",
+          "replace": "out[3] = id[4];"
+        },
+        "format_iid_bounds_collapses_range": {
+          "function": "rtdb_format::iid_bounds::IidPrefixRange::from_prefixes",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "Some(Self { first, last })",
+          "replace": "Some(Self { first, last: first })"
+        },
+        "format_iid_bounds_duplicates_last_prefix": {
+          "function": "rtdb_format::iid_bounds::IidPrefixRange::prefixes",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "(self.first, self.last)",
+          "replace": "(self.last, self.last)"
+        },
+        "format_iid_bounds_empty_page_erases_range": {
+          "function": "rtdb_format::iid_bounds::IidPrefixRange::joined",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "(Some(held), None) => Some(held),",
+          "replace": "(Some(_), None) => None,"
+        },
+        "format_iid_bounds_excludes_last_id": {
+          "function": "rtdb_format::iid_bounds::IidPrefixRange::may_hold",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "!iid_native::before(&upper.0, &iid.0)",
+          "replace": "iid_native::before(&iid.0, &upper.0)"
+        },
+        "format_iid_bounds_duplicates_lower_id": {
+          "function": "rtdb_format::iid_bounds::IidPrefixRange::bounds",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "(Iid(lower), Iid(upper))",
+          "replace": "(Iid(lower), Iid(lower))"
+        },
+        "format_list_ends_missing_zero_offset": {
+          "function": "rtdb_format::list_ends::ListEnds::none",
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "ListEnds { ends }",
+          "replace": "ListEnds { ends: Vec::new() }"
+        },
+        "format_list_ends_reads_initial_offset": {
+          "function": "rtdb_format::list_ends::ListEnds::last",
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "self.ends[self.ends.len() - 1]",
+          "replace": "self.ends[0]"
+        },
+        "format_list_ends_stores_length_as_end": {
+          "function": "rtdb_format::list_ends::ListEnds::push",
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "self.ends.push(end + length as i32);",
+          "replace": "self.ends.push(length as i32);"
+        },
+        "format_list_ends_counts_offsets_as_values": {
+          "function": "rtdb_format::list_ends::ListEnds::total",
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "self.last() as usize",
+          "replace": "self.ends.len()"
+        },
+        "format_list_ends_empty_list_range": {
+          "function": "rtdb_format::list_ends::ListEnds::place",
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "self.ends[at + 1] as usize",
+          "replace": "self.ends[at] as usize"
+        },
+        "format_list_ends_discards_offsets": {
+          "function": "rtdb_format::list_ends::ListEnds::into_offsets",
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "into_offsets(self) -> Vec<i32> { self.ends }",
+          "replace": "into_offsets(self) -> Vec<i32> { Vec::new() }"
+        },
+        "format_packed_cells_uses_initial_cut": {
+          "function": "rtdb_format::packed_cells::Cuts::total",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "self.offsets[self.offsets.len() - 1]",
+          "replace": "self.offsets[0]"
+        },
+        "format_packed_cells_accepts_trailing_bytes": {
+          "function": "rtdb_format::packed_cells::Cuts::over",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "if data.len() != self.total() as usize",
+          "replace": "if data.len() < self.total() as usize"
+        },
+        "format_packed_cells_counts_sentinel": {
+          "function": "rtdb_format::packed_cells::PackedCells::len",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "self.offsets.len() - 1 }",
+          "replace": "self.offsets.len() }"
+        },
+        "format_packed_cells_ignores_empty_cells": {
+          "function": "rtdb_format::packed_cells::PackedCells::is_empty",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "self.offsets.len() == 1 }",
+          "replace": "self.data.len() == 0 }"
+        },
+        "format_packed_cells_reads_remaining_bytes": {
+          "function": "rtdb_format::packed_cells::PackedCells::get",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "self.offsets[at + 1] as usize",
+          "replace": "data.len()"
+        },
+        "format_packed_cells_drops_packed_bytes": {
+          "function": "rtdb_format::packed_cells::PackedCells::into_parts",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "(self.offsets, self.data)",
+          "replace": "(self.offsets, Vec::new())"
+        },
         "format_statistics_w46_step_names_children": {
           "function": "rtdb_format::statistics::statistics_w46_step::names_children",
           "file": "rust/crates/format/src/statistics_w46_step.rs",
