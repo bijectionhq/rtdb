@@ -185,3 +185,25 @@ pub struct AutonomousTxOptions {
     pub system_time: Option<Timestamp>,
     pub user_metadata: Option<UserMetadata>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{OptionUpdate, TransactionSettings, TxnState};
+
+    #[test]
+    fn the_replacement_transaction_is_idle() {
+        let txn = TxnState::default();
+        assert!(matches!(txn, TxnState::Idle));
+        assert!(!txn.is_open());
+    }
+
+    #[test]
+    fn an_omitted_update_preserves_the_previous_setting() {
+        struct WithoutDefault;
+        assert!(matches!(OptionUpdate::<WithoutDefault>::default(), OptionUpdate::Unchanged));
+        let timezone = TransactionSettings::default().timezone;
+        let previous = Some(String::from("Europe/Paris"));
+        assert_eq!(timezone.apply(&previous), previous);
+        assert_eq!(timezone.apply(&None), None);
+    }
+}

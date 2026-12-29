@@ -5,13 +5,19 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OptionUpdate<T> {
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Unchanged,
     Clear,
     Set(T),
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default update.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T> Default for OptionUpdate<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Unchanged))]
+    fn default() -> Self { Self::Unchanged }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

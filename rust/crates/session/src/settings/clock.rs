@@ -9,12 +9,18 @@ use rtdb_storage_encoding::instant_text::Instant;
 
 /// The connection's query clock: live, or fixed at an instant that restricts the session to read-only work (Pass A §2).
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum SessionClock {
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Live,
     Fixed(Instant),
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default clock.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for SessionClock {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Live))]
+    fn default() -> Self { Self::Live }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

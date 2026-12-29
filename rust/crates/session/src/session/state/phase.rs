@@ -41,13 +41,18 @@ pub struct FailedTxn {
 
 /// A session's transaction, swapped whole (Pass N §3.1): exactly one phase, `Failed` a phase of its own, and no closed
 /// state (a closed session's token is cancelled).
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
 pub enum TxnState {
-    #[cfg_attr(not(verus_keep_ghost), default)]
     Idle,
     Reading(ReadTxn),
     Writing(WriteTxn),
     Failed(FailedTxn),
+}
+
+#[allow(clippy::derivable_impls, reason = "The commit path takes the transaction and relies on this postcondition.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for TxnState {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Idle))]
+    fn default() -> Self { Self::Idle }
 }
 
 #[cfg(verus_keep_ghost)]

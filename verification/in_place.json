@@ -131786,6 +131786,7 @@
         "rtdb_session::session::commit_result::CommitResult::check_outcome": "rust/crates/session/src/session/commit_result.rs",
         "rtdb_session::session::commit_result::CommitResult::committed": "rust/crates/session/src/session/commit_result.rs",
         "rtdb_session::session::option_update::OptionUpdate::apply": "rust/crates/session/src/session/option_update.rs",
+        "rtdb_session::session::option_update::OptionUpdate::default": "rust/crates/session/src/session/option_update.rs",
         "rtdb_session::session::option_update::OptionUpdate::is_unchanged": "rust/crates/session/src/session/option_update.rs",
         "rtdb_session::session::session_w35_step::selects_snapshot": "rust/crates/session/src/session/session_w35_step.rs",
         "rtdb_session::query_basis::applied::head_covers": "rust/crates/session/src/query_basis/applied.rs",
@@ -131815,6 +131816,7 @@
         "rtdb_session::settings::carried_step::access_reply": "rust/crates/session/src/settings/carried_step.rs",
         "rtdb_session::settings::carried_step::carried": "rust/crates/session/src/settings/carried_step.rs",
         "rtdb_session::settings::carried_step::notification": "rust/crates/session/src/settings/carried_step.rs",
+        "rtdb_session::settings::clock::SessionClock::default": "rust/crates/session/src/settings/clock.rs",
         "rtdb_session::settings::clock::SessionClock::fixed": "rust/crates/session/src/settings/clock.rs",
         "rtdb_session::settings::clock::SessionClock::from_option": "rust/crates/session/src/settings/clock.rs",
         "rtdb_session::settings::clock::SessionClock::is_fixed": "rust/crates/session/src/settings/clock.rs",
@@ -133857,6 +133859,13 @@
           "find": "        Shown::Other => false,\n",
           "replace": "        Shown::Other => true,\n",
           "defect": "Says that a setting without progress tells some."
+        },
+        "an_omitted_update_clears_the_option": {
+          "function": "rtdb_session::session::option_update::OptionUpdate::default",
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "find": "fn default() -> Self { Self::Unchanged }",
+          "replace": "fn default() -> Self { Self::Clear }",
+          "defect": "An omitted setting clears the previous value."
         },
         "an_unchanged_option_is_cleared": {
           "function": "rtdb_session::session::option_update::OptionUpdate::apply",

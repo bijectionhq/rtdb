@@ -33,11 +33,14 @@
     "proof::characteristics::TxnCharacteristics::read_write": "rust/crates/session/src/txn/characteristics.rs",
     "proof::characteristics::TxnCharacteristics::key": "rust/crates/session/src/txn/characteristics.rs",
     "proof::characteristics::TxnCharacteristics::is_read_only": "rust/crates/session/src/txn/characteristics.rs",
+    "proof::clock::SessionClock::default": "rust/crates/session/src/settings/clock.rs",
     "proof::clock::SessionClock::from_option": "rust/crates/session/src/settings/clock.rs",
     "proof::clock::SessionClock::fixed": "rust/crates/session/src/settings/clock.rs",
     "proof::clock::SessionClock::is_fixed": "rust/crates/session/src/settings/clock.rs",
+    "proof::option_update::OptionUpdate::default": "rust/crates/session/src/session/option_update.rs",
     "proof::option_update::OptionUpdate::apply": "rust/crates/session/src/session/option_update.rs",
     "proof::option_update::OptionUpdate::is_unchanged": "rust/crates/session/src/session/option_update.rs",
+    "proof::phase::TxnState::default": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::is_open": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::scope": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::stands": "rust/crates/session/src/session/state/phase.rs",
@@ -75,6 +78,40 @@
     "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs"
   },
   "controls": {
+    "a_new_clock_is_frozen_at_the_epoch": {
+      "defect": "A session starts with a fixed query instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "fn default() -> Self { Self::Live }",
+          "replace": "fn default() -> Self { Self::Fixed(Instant::whole(0)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_omitted_update_clears_the_option": {
+      "defect": "An omitted setting clears the previous value.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "find": "fn default() -> Self { Self::Unchanged }",
+          "replace": "fn default() -> Self { Self::Clear }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_open_write_always_reports_confirmation": {
       "defect": "An open write reports an unconfirmed basis as confirmed.",
       "mutate": [
