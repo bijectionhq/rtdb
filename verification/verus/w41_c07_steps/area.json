@@ -173,8 +173,8 @@
       "mutate": [
         {
           "file": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
-          "find": "    true\n",
-          "replace": "    at < bytes.len()\n"
+          "find": "            proof! { assert(prefix@[at as int] != bytes@[at as int]); }\n            return false;\n        }\n        at += 1;\n    }\n    true\n}",
+          "replace": "            proof! { assert(prefix@[at as int] != bytes@[at as int]); }\n            return false;\n        }\n        at += 1;\n    }\n    at < bytes.len()\n}"
         }
       ],
       "expect": [

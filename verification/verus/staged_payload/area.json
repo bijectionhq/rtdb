@@ -714,8 +714,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
-          "find": "true",
-          "replace": "false"
+          "find": "        self.remaining -= length;\n        self.index += 1;\n        true\n    }",
+          "replace": "        self.remaining -= length;\n        self.index += 1;\n        false\n    }"
         }
       ],
       "expect": [

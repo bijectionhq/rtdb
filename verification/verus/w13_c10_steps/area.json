@@ -1723,8 +1723,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
-          "find": "true",
-          "replace": "false"
+          "find": "    proof! { assert(requested =~= actual); }\n    true\n}",
+          "replace": "    proof! { assert(requested =~= actual); }\n    false\n}"
         }
       ],
       "expect": [

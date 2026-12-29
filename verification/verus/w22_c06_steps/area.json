@@ -748,8 +748,8 @@
       "mutate": [
         {
           "file": "rust/crates/deploy-config/src/process_step.rs",
-          "find": "    true\n",
-          "replace": "    false\n"
+          "find": "pub(super) fn local_compaction() -> bool {\n    true\n}",
+          "replace": "pub(super) fn local_compaction() -> bool {\n    false\n}"
         }
       ],
       "expect": [

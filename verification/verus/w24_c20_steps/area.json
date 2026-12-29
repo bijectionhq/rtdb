@@ -471,8 +471,8 @@
       "mutate": [
         {
           "file": "rust/crates/eval/src/run/column/drawn_step.rs",
-          "find": "    true\n",
-          "replace": "    false\n"
+          "find": "            proof! { assert(places@[at as int].0 != piece); }\n            return false;\n        }\n        at += 1;\n    }\n    true\n}",
+          "replace": "            proof! { assert(places@[at as int].0 != piece); }\n            return false;\n        }\n        at += 1;\n    }\n    false\n}"
         }
       ],
       "expect": [

@@ -796,8 +796,8 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/pool_relay_step.rs",
-          "find": "    true\n",
-          "replace": "    false\n"
+          "find": "    proof! { assert(left@ =~= right@); }\n    true\n}",
+          "replace": "    proof! { assert(left@ =~= right@); }\n    false\n}"
         }
       ],
       "expect": [

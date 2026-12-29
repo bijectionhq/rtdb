@@ -386,8 +386,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
-          "find": "true",
-          "replace": "false"
+          "find": "    proof! { assert(out@ =~= old(out)@ + written_bitmap(bitmap@, Seq::empty())); }\n    true\n}",
+          "replace": "    proof! { assert(out@ =~= old(out)@ + written_bitmap(bitmap@, Seq::empty())); }\n    false\n}"
         }
       ],
       "expect": [
