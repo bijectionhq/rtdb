@@ -66932,6 +66932,195 @@
           "replace": "ensures a[at] == b[0], at >= 1 ==> gap(a, at) == gap(b, at),",
           "defect": "Uses the first decoded row for every position."
         },
+        "format_timeseries_block_frame_bounds_hold": {
+          "function": "rtdb_format::timeseries::block_frame::bounds_hold",
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "fn bounds_hold(rows: u32, first: i64, last: i64) -> bool {\n    first <= last",
+          "replace": "fn bounds_hold(rows: u32, first: i64, last: i64) -> bool {\n    first < last",
+          "defect": "Rejects a single timestamp whose bounds coincide."
+        },
+        "format_timeseries_block_frame_read_block": {
+          "function": "rtdb_format::timeseries::block_frame::read_block",
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "if columns[0].tag != header.tag { return Err(Broken::FirstColumn); }",
+          "replace": "if columns[0].tag == header.tag { return Err(Broken::FirstColumn); }",
+          "defect": "Rejects a first column whose tag agrees with the header."
+        },
+        "format_timeseries_block_frame_read_header": {
+          "function": "rtdb_format::timeseries::block_frame::read_header",
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "Ok(Header { rows, columns, tag: kind[0], first, last, ts_len })",
+          "replace": "Ok(Header { rows, columns, tag: kind[0], first, last: first, ts_len })",
+          "defect": "Reports the first timestamp as the upper bound."
+        },
+        "format_timeseries_block_frame_write_header": {
+          "function": "rtdb_format::timeseries::block_frame::write_header",
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "field::put_u64(out, header.first as u64);",
+          "replace": "field::put_u64(out, header.last as u64);",
+          "defect": "Writes the last timestamp into the lower bound."
+        },
+        "format_timeseries_column_frame_read_column": {
+          "function": "rtdb_format::timeseries::column_frame::read_column",
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "find": "Ok(ColumnFrame { name, name_len, tag: kind[0], packed, raw_len, payload })",
+          "replace": "Ok(ColumnFrame { name, name_len, tag: kind[1], packed, raw_len, payload })",
+          "defect": "Reads the packing flag as the value type."
+        },
+        "format_timeseries_column_frame_write_column": {
+          "function": "rtdb_format::timeseries::column_frame::write_column",
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "find": "let kind = [frame.tag, if frame.packed { 1u8 } else { 0u8 }];",
+          "replace": "let kind = [if frame.packed { 1u8 } else { 0u8 }, frame.tag];",
+          "defect": "Writes the packing flag before the value tag."
+        },
+        "format_timeseries_column_values_read_bits": {
+          "function": "rtdb_format::timeseries::column_values::read_bits",
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "find": "Some(word) => words.push(word)",
+          "replace": "Some(word) => words.push(word / 2)",
+          "defect": "Shifts each decoded word right by one bit."
+        },
+        "format_timeseries_column_values_read_cells": {
+          "function": "rtdb_format::timeseries::column_values::read_cells",
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "find": "let cuts = match read_lengths(&mut rest, rows)",
+          "replace": "let cuts = match read_lengths(&mut rest, 0)",
+          "defect": "Treats every cell column as having zero length prefixes."
+        },
+        "format_timeseries_column_values_read_integers": {
+          "function": "rtdb_format::timeseries::column_values::read_integers",
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "find": "values.push(before);",
+          "replace": "values.push(0i64);",
+          "defect": "Emits zero even when the decoded integer is nonzero."
+        },
+        "format_timeseries_column_values_read_lengths": {
+          "function": "rtdb_format::timeseries::column_values::read_lengths",
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "find": "if !cuts.push(length as u32) {",
+          "replace": "if !cuts.push(0u32) {",
+          "defect": "Records every cell as empty regardless of its encoded length."
+        },
+        "format_timeseries_decode_charge_decodecharge_bytes": {
+          "function": "rtdb_format::timeseries::decode_charge::DecodeCharge::bytes",
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "find": "pub fn bytes(self) -> u64 { self.bytes }",
+          "replace": "pub fn bytes(self) -> u64 { self.bytes / 8 }",
+          "defect": "Reports whole words instead of reserved bytes."
+        },
+        "format_timeseries_decode_charge_decodecharge_column": {
+          "function": "rtdb_format::timeseries::decode_charge::DecodeCharge::column",
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "find": "self.plus(name as u64 + (rows as u64 + 1) * 8 + raw as u64 + scratch)",
+          "replace": "self.plus(name as u64 + rows as u64 * 8 + raw as u64 + scratch)",
+          "defect": "Omits the terminal offset from the column charge."
+        },
+        "format_timeseries_decode_charge_decodecharge_of": {
+          "function": "rtdb_format::timeseries::decode_charge::DecodeCharge::of",
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "find": "DecodeCharge { bytes: rows as u64 * 8 }",
+          "replace": "DecodeCharge { bytes: (rows as u64 + 1) * 8 }",
+          "defect": "Charges for an extra timestamp even in an empty block."
+        },
+        "format_timeseries_decode_charge_decodecharge_plus": {
+          "function": "rtdb_format::timeseries::decode_charge::DecodeCharge::plus",
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "find": "self.bytes.saturating_add(more)",
+          "replace": "self.bytes.saturating_add(more / 2)",
+          "defect": "Adds only half the requested bytes."
+        },
+        "format_timeseries_int_step_follow": {
+          "function": "rtdb_format::timeseries::int_step::follow",
+          "file": "rust/crates/format/src/timeseries/int_step.rs",
+          "find": "if distance < i64::MIN as i128 - before ||",
+          "replace": "if distance <= i64::MIN as i128 - before ||",
+          "defect": "Rejects a step landing exactly on the smallest signed value."
+        },
+        "format_timeseries_int_step_step": {
+          "function": "rtdb_format::timeseries::int_step::step",
+          "file": "rust/crates/format/src/timeseries/int_step.rs",
+          "find": "varint::zigzag_u128(value as i128 - before as i128)",
+          "replace": "varint::zigzag_u128(value as i128)",
+          "defect": "Encodes the absolute sample without subtracting its predecessor."
+        },
+        "format_timeseries_retraction_cut_deltas_is_empty": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::is_empty",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "pub fn is_empty(&self) -> bool { self.held.len() == 0 }",
+          "replace": "pub fn is_empty(&self) -> bool { self.held.len() <= 1 }",
+          "defect": "Reports a single recorded delta as empty."
+        },
+        "format_timeseries_retraction_cut_deltas_push": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::push",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "self.held.push((committed_at, delta));\n        true",
+          "replace": "self.held.push((committed_at, delta));\n        false",
+          "defect": "Reports refusal after appending a newer delta."
+        },
+        "format_timeseries_retraction_cut_deltas_rewind": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::rewind",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "self.held.truncate(seen);",
+          "replace": "self.held.truncate(0);",
+          "defect": "Drops even the deltas visible at the rewind cut."
+        },
+        "format_timeseries_retraction_cut_deltas_seen": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::seen",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "let (seen, _) = self.held.as_slice().split_at(seen);",
+          "replace": "let (_, seen) = self.held.as_slice().split_at(seen);",
+          "defect": "Returns the future suffix in place of the visible prefix."
+        },
+        "format_timeseries_retraction_cut_deltas_take_through": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::take_through",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "let mut rest = self.held.split_off(seen);",
+          "replace": "let mut rest = self.held.split_off(0);",
+          "defect": "Leaves all deltas in place even when the floor covers them."
+        },
+        "format_timeseries_retraction_cut_follows": {
+          "function": "rtdb_format::timeseries::retraction_cut::follows",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "Some(previous) => previous.0 < version.0,",
+          "replace": "Some(previous) => previous.0 != version.0,",
+          "defect": "Allows an older version to follow a newer one."
+        },
+        "format_timeseries_retraction_cut_masked_at": {
+          "function": "rtdb_format::timeseries::retraction_cut::masked_at",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "if base { return true; }",
+          "replace": "if base { return false; }",
+          "defect": "Exposes a row already hidden by the base mask."
+        },
+        "format_timeseries_retraction_cut_seen_at": {
+          "function": "rtdb_format::timeseries::retraction_cut::seen_at",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "    seen\n}",
+          "replace": "    0usize\n}",
+          "defect": "Reports no visible deltas even when the cut includes a commit."
+        },
+        "format_timeseries_retraction_cut_slot_at": {
+          "function": "rtdb_format::timeseries::retraction_cut::slot_at",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "return DeltaSlot { seen, merge: Some(seen - 1) };",
+          "replace": "return DeltaSlot { seen, merge: Some(seen) };",
+          "defect": "Merges one slot past the matching version."
+        },
+        "format_timeseries_value_tag_read_tag": {
+          "function": "rtdb_format::timeseries::value_tag::read_tag",
+          "file": "rust/crates/format/src/timeseries/value_tag.rs",
+          "find": "2 => Some(TimeSeriesValueType::Bytes),",
+          "replace": "2 => Some(TimeSeriesValueType::Utf8),",
+          "defect": "Decodes arbitrary bytes as UTF-8 text."
+        },
+        "format_timeseries_value_tag_tag_of": {
+          "function": "rtdb_format::timeseries::value_tag::tag_of",
+          "file": "rust/crates/format/src/timeseries/value_tag.rs",
+          "find": "\n        TimeSeriesValueType::Bool => 4,",
+          "replace": "\n        TimeSeriesValueType::Bool => 3,",
+          "defect": "Writes the UTF-8 tag for a Boolean column."
+        },
         "format_timeseries_block_frame_lose_tail": {
           "function": "rtdb_format::timeseries::block_frame::a_stored_header_reads_back",
           "file": "rust/crates/format/src/timeseries/block_frame.rs",
