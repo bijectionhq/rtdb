@@ -14,22 +14,70 @@ use arrow_schema::ffi::FFI_ArrowSchema;
 use rtdb_budget::memory::MemoryBudget;
 use crate::{RtdbSlice, arrow, bytes, call, calls::Running, fault::Answer, handles::{Handle, Handles}, input, invalid, output, statement, text};
 
+pub(super) enum HandleRequest {
+    OpenSession { name: RtdbSlice, application: RtdbSlice },
+    NewStatement { source: RtdbSlice, bulk: u32 },
+    Commit { operation: u64, asynchronous: u32 },
+}
+
+impl From<(RtdbSlice, RtdbSlice)> for HandleRequest {
+    fn from((name, application): (RtdbSlice, RtdbSlice)) -> Self { Self::OpenSession { name, application } }
+}
+
+impl From<(RtdbSlice, u32)> for HandleRequest {
+    fn from((source, bulk): (RtdbSlice, u32)) -> Self { Self::NewStatement { source, bulk } }
+}
+
+impl From<(u64, u32)> for HandleRequest {
+    fn from((operation, asynchronous): (u64, u32)) -> Self { Self::Commit { operation, asynchronous } }
+}
+
 #[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn session_open(
-    database: u64, name: RtdbSlice, application_name: RtdbSlice, out: *mut u64, error: *mut u64,
-) -> i32 {
+pub(super) unsafe extern "C" fn handle_request<A: Copy, B: Copy>(
+    parent: u64, first: A, second: B, out: *mut u64, error: *mut u64,
+) -> i32
+where HandleRequest: From<(A, B)> {
+    // SAFETY: the table selects the input pair and lends distinct writable slots.
+    // Each reader borrows only the supplied spans, once, within this call.
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?.write(0);
-            let database = handles.database(database)?;
-            *out = database.0.reads(|| {
-                let db_name = bytes(name).and_then(text)?;
-                let app_name = bytes(application_name).and_then(text)?;
-                session::open(handles, &database.0, db_name, app_name)
-            })?;
-            Ok(())
+            match HandleRequest::from((first, second)) {
+                HandleRequest::OpenSession { name, application } => open_session(handles, parent, out, || {
+                    Ok((text(bytes(name)?)?, text(bytes(application)?)?))
+                }),
+                HandleRequest::NewStatement { source, bulk } => new_statement(handles, parent, bulk, out, || text(bytes(source)?)),
+                HandleRequest::Commit { operation, asynchronous } => session::commit(handles, parent, operation, asynchronous, out),
+            }
         })
     }
+}
+
+#[forbid(unsafe_code)]
+fn open_session<'a>(
+    handles: &'static Handles, database: u64, out: &mut u64, names: impl FnOnce() -> crate::Result<(&'a str, &'a str)>,
+) -> Answer<()> {
+    let database = handles.database(database)?;
+    *out = database.0.reads(|| {
+        let (db_name, app_name) = names()?;
+        session::open(handles, &database.0, db_name, app_name)
+    })?;
+    Ok(())
+}
+
+#[forbid(unsafe_code)]
+fn new_statement<'a>(
+    handles: &'static Handles, session: u64, bulk: u32, out: &mut u64, source: impl FnOnce() -> crate::Result<&'a str>,
+) -> Answer<()> {
+    if bulk > 1 {
+        return Err(invalid("Only CREATE_APPEND bulk ingest is supported").into());
+    }
+    let session = handles.session(session)?;
+    session.region.reads(|| {
+        let statement = statement::StatementHandle::new(Arc::clone(&session), source()?, bulk == 1)?;
+        *out = handles.insert(Handle::Statement(statement))?;
+        Ok(())
+    })
 }
 
 /// Applies typed `rtdb.session.v1.Settings` and/or `rtdb.session.v1.TxnCharacteristics` protobuf bytes.
@@ -69,38 +117,6 @@ impl crate::slots::HandleCall<u64> for NewOperation {
 pub(crate) unsafe extern "C" fn session_action(session: u64, operation: u64, action: u32, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| session::action(handles, session, operation, action))
-    }
-}
-
-#[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn session_commit_result(
-    session: u64, operation: u64, asynchronous: u32, out: *mut u64, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?.write(0);
-            session::commit(handles, session, operation, asynchronous, out)
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn statement_new(
-    session: u64, source: RtdbSlice, bulk: u32, out: *mut u64, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?.write(0);
-            if bulk > 1 {
-                return Err(invalid("Only CREATE_APPEND bulk ingest is supported").into());
-            }
-            let session = handles.session(session)?;
-            session.region.reads(|| {
-                let statement = statement::StatementHandle::new(Arc::clone(&session), bytes(source).and_then(text)?, bulk == 1)?;
-                *out = handles.insert(Handle::Statement(statement))?;
-                Ok(())
-            })
-        })
     }
 }
 

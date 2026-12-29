@@ -398,6 +398,29 @@ fn span_actions_resolve_the_handle_before_checking_the_input() {
 }
 
 #[test]
+fn sql_handle_requests_clear_the_output_before_validation_and_lookup() {
+    let missing = RtdbSlice { data: std::ptr::null(), length: 1 };
+    let mut error = 0;
+    let mut out = u64::MAX;
+    let status = unsafe { (abi().session_open)(0, missing, missing, &mut out, &mut error) };
+    assert_eq!(out, 0);
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+
+    for mode in [0, 1, 2] {
+        let expected = if mode == 2 { errors::INVALID_ARGUMENT } else { errors::INVALID_HANDLE };
+        out = u64::MAX;
+        let status = unsafe { (abi().statement_new)(0, missing, mode, &mut out, &mut error) };
+        assert_eq!(out, 0);
+        assert_eq!(diagnostic(status, error).code, expected);
+
+        out = u64::MAX;
+        let status = unsafe { (abi().session_commit_result)(0, 0, mode, &mut out, &mut error) };
+        assert_eq!(out, 0);
+        assert_eq!(diagnostic(status, error).code, expected);
+    }
+}
+
+#[test]
 fn statement_execution_initializes_each_result_before_lookup_and_rejects_missing_slots() {
     let mut error = 0;
     let mut cursor = u64::MAX;
