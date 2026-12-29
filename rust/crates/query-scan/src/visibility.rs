@@ -159,7 +159,7 @@ mod tests {
         };
         let resolve = |scope: ScopeFilter| {
             let visibility = RowVisibility { visibility: scope.into(), live_at: None, shown: ShownRows::ALL };
-            let mut resolver = crate::partition::point_resolver(bounds, false, None)?.unwrap();
+            let mut resolver = crate::point_resolver(bounds, false, None)?.unwrap();
             resolver.resolve(EventHeader { op: visibility.project_operation(header.op), ..header })
         };
         assert_eq!(resolve(ScopeFilter::Database).unwrap_err().code, rtdb_fold_core::errors::ERASED_ASSERTION);

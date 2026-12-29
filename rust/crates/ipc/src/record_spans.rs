@@ -11,7 +11,7 @@ use {rtdb_storage_encoding::column_type::ColumnKind, rtdb_value::error::Result};
 use rtdb_columnar::ipc::{message_frame::placed_buffer, schema_translation_bound};
 
 use super::{STREAM_ALIGNMENT, addressable, allocation_add, allocation_mul, buffer_of, canonical, child_of,
-    column_shape::{ColumnShape, SpanWalk, concatenable, span_walk}, funded::sole_grant, invalid,
+    column_shape::{ColumnShape, SpanWalk, concatenable, span_walk}, retained::sole_grant, invalid,
     record_spans_step as step,
     slice_rules::{moved_offset, span_bitmap_matches}, zeros};
 

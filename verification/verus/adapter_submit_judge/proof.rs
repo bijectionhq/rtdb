@@ -97,7 +97,7 @@ mod model {
 #[path = "../../../rust/crates/bounds/src/bound/scope.rs"]
 mod scope;
 
-#[path = "../../../rust/crates/index/src/kept_total/coverage.rs"]
+#[path = "../../../rust/crates/index/src/sum_coverage.rs"]
 mod coverage;
 
 mod laws;

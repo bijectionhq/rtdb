@@ -5,27 +5,36 @@ use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::sync::Arc;
 
+use arrow_buffer::Buffer;
+use bytes::Bytes;
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
-use rtdb_arrow_ipc::compression::Lz4Blocks;
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
-use rtdb_columnar::{FundedBatch, FundedColumn, ipc::message_place::{body_place, metadata_place}};
+use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_value::error::Result;
+
+pub use crate::buffers::{addressable, allocation_add, allocation_mul};
+pub use crate::framing::{
+    BufferLayoutError, Lz4FrameError, NOT_A_COUNT, StreamFrame, check_lz4_frame, checked_buffer_layout,
+    compressed_buffer_length, decoded_buffer_span, stream_message, validate_lz4_batch, validate_lz4_frame,
+    validate_lz4_lengths, visit_stream_frames,
+};
 
 use crate::arrow_tail::footer_in;
 use crate::file_block::FileBlock;
 
 use super::{
+    read_step,
     admission_step,
     allocation::{
         BlockCopies, FrameCost, StreamCost, arrow_descriptors, decoded_buffer_bound, full_bound, message_base, metadata_bound,
         opening_bound, row_descriptors,
     },
-    buffer_layout::{LayoutFault, content, decoded_after, placed, prefixed}, decoded_schema,
-    file::{block_header, file_block, read_footer_place},
-    funded::sole_grant, invalid, nulls, read_error, within,
+    decoded_schema,
+    file_layout::{block_header, file_block, read_footer_place},
+    retained::sole_grant, invalid, nulls, read_error, within,
     read::{
         OwnedStream, StreamSource, decode_schema_message, revalidate_normalized_message,
-        message_fault, stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
+        stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
     },
 };
 
@@ -472,94 +481,9 @@ pub fn codec_workspace_bytes(codec: rtdb_arrow_ipc::CompressionType) -> Option<u
     admission_step::codec_workspace_for_kind(tag)
 }
 
-pub fn compressed_buffer_length(body: &[u8], start: usize) -> Result<i64> {
-    let prefix: [u8; 8] = body.get(start..allocation_add(start, 8)?).ok_or_else(|| invalid("Compressed Arrow buffer has no length"))?.try_into().map_err(invalid)?;
-    Ok(i64::from_le_bytes(prefix))
-}
-
 fn decoded_buffer_length(buffer: &rtdb_arrow_ipc::Buffer, body_length: usize, compressed: bool, compressed_length: impl FnOnce(usize) -> Result<i64>) -> Result<(usize, bool)> {
     let (_, decoded, decompresses) = decoded_buffer_span(buffer, body_length, compressed, compressed_length)?;
     Ok((decoded, decompresses))
-}
-
-pub fn decoded_buffer_span(
-    buffer: &rtdb_arrow_ipc::Buffer, body_length: usize, compressed: bool,
-    compressed_length: impl FnOnce(usize) -> Result<i64>,
-) -> Result<(Range<usize>, usize, bool)> {
-    checked_buffer_layout(buffer, body_length, compressed, compressed_length).map_err(|error| match error {
-        BufferLayoutError::Unfit(LayoutFault::NotACount) => invalid(NOT_A_COUNT),
-        BufferLayoutError::Unfit(LayoutFault::Overflow) => invalid("Arrow allocation exceeds addressable memory"),
-        BufferLayoutError::Unfit(LayoutFault::Outside) => invalid("Arrow buffer exceeds its message body"),
-        BufferLayoutError::Unfit(LayoutFault::MissingPrefix) => invalid("Compressed Arrow buffer has no length"),
-        BufferLayoutError::Read(error) => error,
-    })
-}
-
-pub const NOT_A_COUNT: &str = "An Arrow buffer states a negative offset or length, or one too large to address";
-
-pub enum BufferLayoutError<E> {
-    Unfit(LayoutFault),
-    Read(E),
-}
-
-/// Where `buffer` lies in its body, how many bytes it decodes to, and whether a codec makes them. `compressed_length` reads
-/// the length that stands at the start of a compressed buffer.
-pub fn checked_buffer_layout<E>(
-    buffer: &rtdb_arrow_ipc::Buffer,
-    body_length: usize,
-    compressed: bool,
-    compressed_length: impl FnOnce(usize) -> std::result::Result<i64, E>,
-) -> std::result::Result<(Range<usize>, usize, bool), BufferLayoutError<E>> {
-    let span = placed(buffer.offset(), buffer.length(), body_length).map_err(BufferLayoutError::Unfit)?;
-    let length = span.len();
-    if !prefixed(length, compressed).map_err(BufferLayoutError::Unfit)? { return Ok((span, length, false)); }
-    let stated = compressed_length(span.start).map_err(BufferLayoutError::Read)?;
-    let (decoded, decompresses) = content(length, stated).map_err(BufferLayoutError::Unfit)?;
-    Ok((span, decoded, decompresses))
-}
-
-pub fn validate_lz4_lengths(message: &rtdb_arrow_ipc::Message<'_>, body: &[u8]) -> Result<()> {
-    let Some(batch) = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|batch| batch.data())) else { return Ok(()); };
-    validate_lz4_batch(batch, body)
-}
-
-pub fn validate_lz4_batch(batch: rtdb_arrow_ipc::RecordBatch<'_>, body: &[u8]) -> Result<()> {
-    if !batch.compression().is_some_and(|compression| compression.codec() == rtdb_arrow_ipc::CompressionType::LZ4_FRAME) { return Ok(()); }
-    if let Some(buffers) = batch.buffers() {
-        for buffer in buffers {
-            let (span, expected, decompresses) = decoded_buffer_span(buffer, body.len(), true, |start| {
-                compressed_buffer_length(body, start)
-            })?;
-            if decompresses { validate_lz4_frame(within(body, span.start + 8..span.end)?, expected)?; }
-        }
-    }
-    Ok(())
-}
-
-pub fn validate_lz4_frame(bytes: &[u8], expected: usize) -> Result<()> {
-    check_lz4_frame(bytes, expected).map_err(|error| match error {
-        Lz4FrameError::Read(error) => invalid(error),
-        Lz4FrameError::Oversize => invalid("LZ4 data exceeds its declared Arrow buffer length"),
-        Lz4FrameError::Short => invalid("LZ4 data differs from its declared Arrow buffer length"),
-    })
-}
-
-pub enum Lz4FrameError {
-    Read(std::io::Error),
-    Oversize,
-    Short,
-}
-
-pub fn check_lz4_frame(bytes: &[u8], expected: usize) -> std::result::Result<(), Lz4FrameError> {
-    let mut blocks = Lz4Blocks::new(bytes);
-    let mut decoded = 0usize;
-    loop {
-        let block = blocks.next_length().map_err(Lz4FrameError::Read)?;
-        if block == 0 { break; }
-        decoded = decoded_after(decoded, block, expected).ok_or(Lz4FrameError::Oversize)?;
-    }
-    if decoded != expected { return Err(Lz4FrameError::Short); }
-    Ok(())
 }
 
 /// Bounds all messages retained by a decoded IPC stream, including dictionaries.
@@ -580,41 +504,6 @@ fn stream_bound(bytes: &[u8], terminated: bool, field_bound: fn(usize) -> Option
     Ok(bound)
 }
 
-pub fn visit_stream_frames<'a>(bytes: &'a [u8], terminated: bool, mut visit: impl FnMut(StreamFrame<'a>) -> Result<()>) -> Result<()> {
-    let mut position = 0;
-    while position < bytes.len() {
-        let Some(frame) = stream_message(bytes, &mut position)? else {
-            if !admission_step::stream_end_marker_valid(terminated, position, bytes.len()) {
-                return Err(invalid("Bytes follow IPC stream end marker"));
-            }
-            return Ok(());
-        };
-        visit(frame)?;
-    }
-    if admission_step::stream_eof_valid(terminated) { Ok(()) } else { Err(invalid("IPC stream has no end marker")) }
-}
-
-pub struct StreamFrame<'a> {
-    pub header: &'a [u8],
-    pub message: rtdb_arrow_ipc::Message<'a>,
-    pub body: Range<usize>,
-}
-
-pub fn stream_message<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<StreamFrame<'a>>> {
-    let place = metadata_place(bytes, *position).map_err(|fault| message_fault(fault, "Arrow stream metadata is truncated"))?;
-    if place.is_empty() {
-        *position = place.end;
-        return Ok(None);
-    }
-    let metadata_end = place.end;
-    let header = within(bytes, place)?;
-    let message = rtdb_arrow_ipc::root_as_message(header).map_err(invalid)?;
-    let body = body_place(metadata_end, message.bodyLength(), bytes.len())
-        .map_err(|fault| message_fault(fault, "Arrow stream body is truncated"))?;
-    *position = body.end;
-    Ok(Some(StreamFrame { header, message, body }))
-}
-
 /// Bounds the footer, dictionaries and all record batches decoded from an immutable IPC file.
 /// The encoded input has a separate lifetime and must retain its own allocation charge.
 pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
@@ -633,9 +522,75 @@ pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
     Ok(bound)
 }
 
-/// A bound that some `usize` holds.
-pub fn addressable<T>(bound: Option<T>) -> Result<T> { bound.ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
-pub fn allocation_add(left: usize, right: usize) -> Result<usize> { addressable(admission_step::checked_allocation_add(left, right)) }
-pub fn allocation_mul(left: usize, right: usize) -> Result<usize> { addressable(admission_step::checked_allocation_mul(left, right)) }
-
 pub fn dictionary_count(schema: &Schema) -> Result<usize> { Ok(rtdb_columnar::ipc::schema_metrics(schema, 64)?.1) }
+
+impl OwnedStream {
+    /// The input must end with an IPC end marker. Its allocation belongs to the caller.
+    pub fn read(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous(StreamSource::Borrowed(bytes), memory)
+    }
+
+    /// Requires a complete IPC stream whose input bytes own their allocation charge.
+    pub fn read_bytes(bytes: Bytes, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous(StreamSource::Bytes(&bytes), memory)
+    }
+
+    /// The input must end with an IPC end marker.
+    /// Decoded arrays can retain the input allocation, so carry its existing charge in the buffer owner.
+    pub fn read_buffer(bytes: Buffer, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous(StreamSource::Buffer(&bytes), memory)
+    }
+
+    fn read_contiguous(source: StreamSource<'_>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut admission = StreamAdmission::new(memory);
+        visit_stream_frames(source.bytes(), true, |frame| admission.push(source, frame))?;
+        admission.decode(memory)
+    }
+
+    /// Reads a schema-less IPC stream (`[DictionaryBatch*][RecordBatch*][EOS]`) against a pre-resolved `schema`.
+    /// The input must end with an IPC end marker. Its allocation belongs to the caller.
+    pub fn read_with_schema(bytes: &[u8], schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous_with_schema(StreamSource::Borrowed(bytes), schema, memory)
+    }
+
+    /// Reads a schema-less IPC stream (`[DictionaryBatch*][RecordBatch*][EOS]`) against a pre-resolved `schema`.
+    /// Decoded arrays can retain the input allocation, so carry its existing charge in the buffer owner.
+    pub fn read_buffer_with_schema(bytes: Buffer, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous_with_schema(StreamSource::Buffer(&bytes), schema, memory)
+    }
+
+    fn read_contiguous_with_schema(source: StreamSource<'_>, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let schema = decoded_schema::adapt(&schema)?;
+        let mut admission = StreamAdmission::new_with_schema(memory, &schema);
+        visit_stream_frames(source.bytes(), true, |frame| {
+            let kind = frame.message.header_type();
+            if !read_step::schemaless_frame_allowed(
+                kind == rtdb_arrow_ipc::MessageHeader::RecordBatch,
+                kind == rtdb_arrow_ipc::MessageHeader::DictionaryBatch,
+            ) {
+                return Err(invalid("Schema-less Arrow stream requires RecordBatch or DictionaryBatch messages"));
+            }
+            admission.push(source, frame)
+        })?;
+        admission.decode_with_schema(schema, memory)
+    }
+
+    /// Reads a complete IPC stream with each message held in a separate funded buffer.
+    pub fn read_frames(frames: &[Buffer], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let (end, frames) = frames.split_last().ok_or_else(|| invalid("Arrow stream has no end marker"))?;
+        let end_bytes = end.as_slice();
+        let at = |i: usize| end_bytes.get(i).copied().unwrap_or(0);
+        if !read_step::is_stream_end_marker(end_bytes.len(), at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7)) {
+            return Err(invalid("Arrow stream has no end marker"));
+        }
+        let mut admission = StreamAdmission::new(memory);
+        for frame in frames {
+            let mut position = 0;
+            let parsed = stream_message(frame, &mut position)?
+                .ok_or_else(|| invalid("Arrow stream ended before its last frame"))?;
+            if position != frame.len() { return Err(invalid("Arrow stream frame contains trailing bytes")); }
+            admission.push(StreamSource::Buffer(frame), parsed)?;
+        }
+        admission.decode(memory)
+    }
+}

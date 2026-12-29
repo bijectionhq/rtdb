@@ -241,6 +241,14 @@ pub struct CarriedErases<'a> {
     domain: &'a str,
 }
 
+impl MaskingMarks {
+    /// The open erases that recovery images brought here.
+    pub fn carried(&self) -> CarriedErases<'_> {
+        let (registers, domain) = self.register_scope();
+        CarriedErases::new(registers, domain)
+    }
+}
+
 impl<'a> CarriedErases<'a> {
     pub(crate) fn new(registers: &'a RegisterStore, domain: &'a str) -> Self { Self { registers, domain } }
 

@@ -36,7 +36,8 @@
     },
     {
       "paths": [
-        "rust/crates/erase-ledger/src/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs",
+        "rust/crates/erase-ledger/src/ledger_storage.rs"
       ],
       "require": {
         "the exact winner skips only proposal discovery": "(?s)fn scope_to_seal[(].*?if written_entry[(]&self[.]store, &self[.]domain, self[.]database, position[)][.]await[?][.]is_some[(][)]\\s*[|][|] self[.]store[.]restore_from_recovery[(]&entry_key[(]&self[.]domain, self[.]database, position[)][?][)][.]await[?]\\s*[{]\\s*return Ok[(]None[)];\\s*[}]\\s*let descendants = rtdb_unit_store::lineage::descendants[(]&self[.]store, self[.]database[)][.]await[?];.*?std::iter::once[(]self[.]database[)][.]chain[(]descendants[)][.]collect",

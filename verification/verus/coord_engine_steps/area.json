@@ -2,6 +2,7 @@
   "summary": "Production decisions in coord engine steps for the listed callers.",
   "caller_sources": [
     "rust/crates/catalog/src/publish_record.rs",
+    "rust/crates/catalog/src/descriptor.rs",
     "rust/crates/catalog/src/registry.rs",
     "rust/crates/cell-membership/src/membership.rs",
     "rust/crates/writer/src/pipeline/erasure.rs",

@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/fold-persisted/src/section_status.rs"]
 mod production;
 
-#[path = "../../../rust/crates/catalog/src/cold_manifest/recorded_sections.rs"]
+#[path = "../../../rust/crates/catalog/src/manifest/recorded_sections.rs"]
 mod recorded_sections;
 
 mod laws;

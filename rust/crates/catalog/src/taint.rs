@@ -8,13 +8,41 @@ use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_storage_encoding::{id::Iid, coord::Version};
 use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 
-use super::CatalogEvent;
+use crate::PublishRecord;
+use rtdb_storage_encoding::object::ObjectName;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed;
 pub use owed::{Erase, OwedErase};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod taint_step;
+
+/// What the catalog folds. `Publish` carries the record as logged, with the descriptor of each output, because a
+/// kernel output names only the object and its digest.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CatalogEvent {
+    Publish(PublishRecord),
+    /// Forgets the lifetimes of these files, which publications of this table took.
+    Removed { table_oid: u32, names: Vec<ObjectName> },
+    /// Steps a table's `last_erase`; only [`Taint`]'s constructors build one.
+    Erase(Taint),
+    /// Advances the ordered cursor without changing any table.
+    Advance,
+    /// Drops the column sketches of the tables a `SketchesDropped` names by oid.
+    DropSketches(Vec<rtdb_format::catalog::entry::DroppedSketches>),
+}
+
+impl CatalogEvent {
+    /// The tables this event names, which the schema must hold an oid for; a `Publish` names its table by oid, which
+    /// `BoundedCatalog::published_table` resolves.
+    pub fn named_tables(&self) -> Vec<&TableRef> {
+        match self {
+            Self::Publish(_) => Vec::new(),
+            Self::Erase(taint) => vec![taint.table()],
+            Self::Removed { .. } | Self::Advance | Self::DropSketches(_) => Vec::new(),
+        }
+    }
+}
 
 /// One table's step of `last_erase` to `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]

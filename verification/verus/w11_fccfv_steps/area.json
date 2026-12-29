@@ -3,6 +3,9 @@
   "caller_sources": [
     "rust/crates/columnar/src/iid.rs",
     "rust/crates/catalog/src/trie_catalog.rs",
+    "rust/crates/catalog/src/manifest.rs",
+    "rust/crates/catalog/src/published_object.rs",
+    "rust/crates/catalog/src/trie_entry.rs",
     "rust/crates/columnar/src/values.rs",
     "rust/crates/fold-persisted/src/history/text_epochs.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",

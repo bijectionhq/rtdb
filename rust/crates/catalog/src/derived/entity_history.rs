@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::FundedBatch;
 use rtdb_format::{batch::EventBatch, entity_history::{HistoryRoot, HistoryWriter}};
 use rtdb_format_keys::derived::{FormatGeneration, ReadPattern};
-use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
+use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents};
@@ -15,7 +15,7 @@ use super::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescri
 mod entity_history_step;
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
-    id: KindId::literal("entity-history"),
+    id: crate::artefact_kind::ENTITY_HISTORY,
     format: FormatGeneration::new(entity_history_step::format_generation()).unwrap(),
 };
 

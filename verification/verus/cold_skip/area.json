@@ -6,7 +6,8 @@
     "rust/crates/fold-persisted/src/history/restore.rs",
     "rust/crates/fold-persisted/src/history/fork_child.rs",
     "rust/crates/fold-persisted/src/history/cold_archive.rs",
-    "rust/crates/catalog/src/cold_manifest.rs",
+    "rust/crates/catalog/src/manifest.rs",
+    "rust/crates/catalog/src/trie_entry.rs",
     "rust/crates/erasure/src/passes/collection/history_floor.rs",
     "rust/crates/maintenance/src/jobs/domain.rs",
     "rust/crates/maintenance/src/merge.rs",
@@ -17,16 +18,16 @@
   ],
   "required_functions": {
     "proof::fork_cap::ForkCap::tightest": "rust/crates/catalog/src/fork_cap.rs",
-    "proof::standing::may_stand": "rust/crates/catalog/src/cold_manifest/standing.rs",
+    "proof::standing::may_stand": "rust/crates/catalog/src/manifest/standing.rs",
     "proof::laws::each_admits": "verification/verus/cold_skip/laws.rs",
     "proof::laws::no_later": "verification/verus/cold_skip/laws.rs",
     "proof::laws::a_skipped_manifest_shows_nothing": "verification/verus/cold_skip/laws.rs",
     "proof::laws::a_cap_over_the_newest_run_holds_every_run": "verification/verus/cold_skip/laws.rs",
-    "proof::span::Span::joined": "rust/crates/catalog/src/cold_manifest/span.rs",
-    "proof::span::Span::of_all": "rust/crates/catalog/src/cold_manifest/span.rs",
+    "proof::span::Span::joined": "rust/crates/catalog/src/manifest/span.rs",
+    "proof::span::Span::of_all": "rust/crates/catalog/src/manifest/span.rs",
     "proof::laws::a_skipped_summary_hides_no_run": "verification/verus/cold_skip/laws.rs",
     "proof::laws::a_summary_speaks_for_each_run": "verification/verus/cold_skip/laws.rs",
-    "proof::standing::holds_none_below": "rust/crates/catalog/src/cold_manifest/standing.rs",
+    "proof::standing::holds_none_below": "rust/crates/catalog/src/manifest/standing.rs",
     "proof::laws::a_summary_above_a_floor_owes_it_nothing": "verification/verus/cold_skip/laws.rs",
     "proof::cold_input::judged_at": "rust/crates/fold-persisted/src/head/cold_input.rs",
     "proof::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs"
@@ -104,14 +105,14 @@
       "defect": "A manifest under a cap is skipped by the floor of the read, although the cap hides what closed its versions.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "file": "rust/crates/catalog/src/manifest/standing.rs",
           "find": "Some(cap) => if cap < from { cap } else { from },\n        None => from,\n    };\n    from <= to",
           "replace": "Some(_) => from,\n        None => from,\n    };\n    from <= to"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "file": "rust/crates/catalog/src/manifest/standing.rs",
           "function": "may_stand",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +144,14 @@
       "defect": "A read skips a manifest whose later run holds a version that still stands.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "file": "rust/crates/catalog/src/manifest/span.rs",
           "find": "            recency: if self.recency < other.recency { other.recency } else { self.recency },",
           "replace": "            recency: self.recency,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "file": "rust/crates/catalog/src/manifest/span.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +161,14 @@
       "defect": "A manifest is taken for settled although one of its runs still holds erased rows.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "file": "rust/crates/catalog/src/manifest/span.rs",
           "find": "            settled: if other.settled < self.settled { other.settled } else { self.settled },",
           "replace": "            settled: if other.settled < self.settled { self.settled } else { other.settled },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "file": "rust/crates/catalog/src/manifest/span.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +178,14 @@
       "defect": "The collection of old history is certified while an archived run keeps versions that ended before the floor.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "file": "rust/crates/catalog/src/manifest/standing.rs",
           "find": "-> bool {\n    floor <= least_from\n}",
           "replace": "-> bool {\n    least_from <= floor\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "file": "rust/crates/catalog/src/manifest/standing.rs",
           "function": "holds_none_below",
           "category": "postcondition not satisfied"
         }
@@ -228,14 +229,14 @@
       "defect": "`Span::of_all` finds no bounds for the runs that it read.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "file": "rust/crates/catalog/src/manifest/span.rs",
           "find": "            next += 1;\n        }\n        Some(all)",
           "replace": "            next += 1;\n        }\n        None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "file": "rust/crates/catalog/src/manifest/span.rs",
           "function": "of_all",
           "category": "postcondition not satisfied"
         }

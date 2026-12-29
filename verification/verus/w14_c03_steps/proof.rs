@@ -4,7 +4,7 @@
 mod store_step;
 #[path = "../../../rust/crates/columnar/src/rows_only/rows_only_step.rs"]
 mod rows_only_step;
-#[path = "../../../rust/crates/ipc/src/funded/funded_step.rs"]
+#[path = "../../../rust/crates/ipc/src/funded_step.rs"]
 mod funded_step;
 #[path = "../../../rust/crates/format/src/ipc/projection/layout_step.rs"]
 mod layout_step;

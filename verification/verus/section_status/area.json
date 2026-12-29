@@ -20,12 +20,12 @@
     "proof::laws::the_first_indexed_write_of_a_generation_is_complete": "verification/verus/section_status/laws.rs",
     "proof::laws::a_merged_segment_has_no_gap": "verification/verus/section_status/laws.rs",
     "proof::laws::a_recorded_gap_has_a_row_of_the_generation": "verification/verus/section_status/laws.rs",
-    "proof::recorded_sections::run_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
-    "proof::recorded_sections::reaches": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
-    "proof::recorded_sections::manifest_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+    "proof::recorded_sections::run_answers": "rust/crates/catalog/src/manifest/recorded_sections.rs",
+    "proof::recorded_sections::reaches": "rust/crates/catalog/src/manifest/recorded_sections.rs",
+    "proof::recorded_sections::manifest_answers": "rust/crates/catalog/src/manifest/recorded_sections.rs",
     "proof::laws::a_manifest_that_answers_has_no_missing_run": "verification/verus/section_status/laws.rs",
     "proof::production::leaves_gap": "rust/crates/fold-persisted/src/section_status.rs",
-    "proof::recorded_sections::every_run_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs"
+    "proof::recorded_sections::every_run_answers": "rust/crates/catalog/src/manifest/recorded_sections.rs"
   },
   "controls": {
     "each_manifest_answers": {
@@ -100,14 +100,14 @@
       "defect": "A cold run of unknown end is taken for older than the index, so a read leaves its rows out.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "find": "    advertised || match last_written { Some(last) => last < generation, None => false }\n}",
           "replace": "    advertised || match last_written { Some(last) => last < generation, None => true }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "function": "run_answers",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "A manifest whose newest run holds the first row of a generation is counted as having none.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "find": "generation: u64) -> bool { generation <= through }",
           "replace": "generation: u64) -> bool { generation < through }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "`manifest_answers` takes `!reaches(through, generation)` without its negation.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "find": "!reaches(through, generation) || recorded",
           "replace": "reaches(through, generation) || recorded"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "function": "manifest_answers",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "A run that lacks the section does not stop the summary from recording it.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "find": "        if !holds { return false; }\n        next += 1;",
           "replace": "        if !holds && next > 7 { return false; }\n        next += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "function": "every_run_answers",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -185,14 +185,14 @@
       "defect": "The summary records no section at all.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "find": "        next += 1;\n    }\n    true\n}",
           "replace": "        next += 1;\n    }\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "function": "every_run_answers",
           "category": "postcondition not satisfied"
         }
@@ -202,6 +202,6 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/section_read.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",
-    "rust/crates/catalog/src/cold_manifest.rs"
+    "rust/crates/catalog/src/manifest.rs"
   ]
 }

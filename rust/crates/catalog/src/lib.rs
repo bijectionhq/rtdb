@@ -11,9 +11,15 @@
 pub mod account;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod rebuild_account;
+mod artefact_kind;
+mod cold_run;
+mod manifest;
+mod published_object;
+mod trie_entry;
 pub mod cold_manifest;
 mod named;
 mod publication_fields;
+mod descriptor;
 pub mod derived;
 pub mod errors;
 pub mod io;
@@ -52,9 +58,9 @@ pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, Era
 pub use pressure::{Admission, LEVEL_ZERO_FILES, Limits, StagingRoom, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest};
 pub use named::{DroppedBelow, RetryFloor, RunsThrough};
+pub use descriptor::file_meta;
 pub use publish_record::{
-    ColdEraseSettlement, ColdPlan, ColdReplacement, ColdSuccession, ColdSuccessor, Derivation, PlannedRoot, PublishRecord, Retirement, Rewrite, derived_publication, derived_retirement, file_meta, index_backfill, recorded_rows,
-    sealed_under,
+    ColdEraseSettlement, ColdPlan, ColdReplacement, ColdSuccession, ColdSuccessor, Derivation, PlannedRoot, PublishRecord, Retirement, Rewrite, derived_publication, derived_retirement, index_backfill, recorded_rows,
 };
 pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat};
 pub use registry::{
@@ -70,11 +76,9 @@ pub(crate) use unit_filter::encoded_unit_digests;
 pub use unit_segments::{FailSafe, SegmentEvidence, SegmentSet, UnitSegmentIndex};
 pub use unit_set::{PublishedUnitSet, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set};
 pub use taint::{Erase, ErasedRows, OwedErase, OwedNotice, Taint};
-pub use trie_catalog::{
-    CatalogTrie, PublishedObject, RestoringIndexes, TrieCatalog, TrieSections,
-};
+pub use published_object::{PublishedObject, sealed_under};
+pub use trie_entry::{CatalogTrie, TrieSections};
+pub use trie_catalog::{RestoringIndexes, TrieCatalog};
 
 /// `rtdb.fold.catalog`: a table's publication record and each trie's catalog entry.
-pub mod proto {
-    include!(concat!(env!("OUT_DIR"), "/rtdb.fold.catalog.rs"));
-}
+pub mod proto;

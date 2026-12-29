@@ -9,18 +9,29 @@
 
 use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, ops::ControlFlow};
 
-use rtdb_fold_core::temporal::basis::Basis;
+use rtdb_fold_core::temporal::{basis::Basis, repr::PointCell as AsOfResolver};
 use rtdb_fold_persisted::{persisted::{file_reaches, page_reaches}, snapshot::Snapshot};
 use rtdb_format::trie::TemporalSummary;
 use rtdb_storage_encoding::{coord::Version, id::Iid, time::EventHeader};
 use rtdb_value::{error::Result, time::TemporalBounds, timestamp::Timestamp};
 
-use crate::{page_round::{Turn, turn}, point_resolver, row_stop::{self, Stand}};
+use crate::{page_round::{Turn, turn}, row_stop::{self, Stand}};
 
 #[path = "point_settling_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod point_settling_step;
 use point_settling_step as step;
+
+pub fn point_resolver(
+    bounds: TemporalBounds,
+    clamp_valid_time: bool,
+    basis: Option<Basis>,
+) -> Result<Option<AsOfResolver>> {
+    match basis {
+        Some(basis) => AsOfResolver::new_with_basis(bounds, clamp_valid_time, basis),
+        None => Ok(AsOfResolver::new(bounds, clamp_valid_time)),
+    }
+}
 
 /// The order in which a point read resolves the versions of one row: newest first.
 pub fn resolution_order(header: EventHeader) -> impl Ord { (Reverse(header.precedence()), header.valid_time.lower()) }

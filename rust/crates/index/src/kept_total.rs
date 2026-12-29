@@ -9,12 +9,9 @@ use rtdb_storage_encoding::index_key::{ordered_component, retained_field};
 use {rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result}, rtdb_storage_encoding::id::TableRef};
 use serde::{Deserialize, Serialize};
 
-use super::{encoding::hash_field, projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, SumColumn, VersionId}, section::Summary};
+use super::{field_hash::hash_field, projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, SumColumn, VersionId}, section::Summary};
 
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod coverage;
-pub use coverage::ErasedColumns;
+pub use crate::sum_coverage::ErasedColumns;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ending;
 pub use ending::Ending;

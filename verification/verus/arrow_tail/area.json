@@ -2,7 +2,7 @@
   "summary": "An Arrow footer has a place only where the file ends in its magic and the footer it names ends right before those bytes inside the file.",
   "caller_sources": [
     "rust/crates/ipc/src/admission.rs",
-    "rust/crates/ipc/src/read.rs",
+    "rust/crates/ipc/src/file_layout.rs",
     "rust/crates/format/src/ipc/pages.rs",
     "rust/crates/pg-codec/src/copy_input.rs",
     "rust/crates/cow-tree/src/cow_page.rs",

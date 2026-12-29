@@ -8,6 +8,7 @@
     "rust/crates/columnar/src/layout.rs",
     "rust/crates/columnar/src/rows_only.rs",
     "rust/crates/ipc/src/funded.rs",
+    "rust/crates/ipc/src/retained.rs",
     "rust/crates/format/src/ipc/projection.rs",
     "rust/crates/writer/src/pipeline/fork.rs",
     "rust/crates/writer/src/pipeline/writer/recovery.rs"
@@ -46,21 +47,21 @@
     "proof::rows_only_step::texts_are_whole": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::sparse_row": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::all_named": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
-    "proof::funded_step::owned_bytes": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::frame_table": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::retained_frame": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::covers": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::extended": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::outgrows": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::preferred_capacity": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::asks_exactly": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::frame_end": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::taken": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::prefix_is_valid": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::after_prefix": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::after_message": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::is_whole": "rust/crates/ipc/src/funded/funded_step.rs",
-    "proof::funded_step::null_is_undeclared": "rust/crates/ipc/src/funded/funded_step.rs",
+    "proof::funded_step::owned_bytes": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::frame_table": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::retained_frame": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::covers": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::extended": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::outgrows": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::preferred_capacity": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::asks_exactly": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::frame_end": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::taken": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::prefix_is_valid": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::after_prefix": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::after_message": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::is_whole": "rust/crates/ipc/src/funded_step.rs",
+    "proof::funded_step::null_is_undeclared": "rust/crates/ipc/src/funded_step.rs",
     "proof::layout_step::null_count_is_invalid": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::null_count_is_unknown": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::has_descriptor": "rust/crates/format/src/ipc/projection/layout_step.rs",
@@ -451,14 +452,14 @@
       "defect": "Leaves the shared reservation out of the frame table charge.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "bytes.checked_add(shared)",
           "replace": "Some(bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "frame_table",
           "category": "postcondition not satisfied"
         }
@@ -468,14 +469,14 @@
       "defect": "Charges only one of the two retained buffer owners.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "retained.checked_add(owner.checked_mul(2)?)",
           "replace": "retained.checked_add(owner)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "retained_frame",
           "category": "postcondition not satisfied"
         }
@@ -485,14 +486,14 @@
       "defect": "Leaves the owner of the buffer unpaid.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn owned_bytes(payload: usize) -> Option<usize> { payload.checked_add(128) }",
           "replace": "pub(crate) fn owned_bytes(payload: usize) -> Option<usize> { payload.checked_add(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "owned_bytes",
           "category": "postcondition not satisfied"
         }
@@ -502,14 +503,14 @@
       "defect": "Accepts a reservation that is too small.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn covers(reserved: usize, needed: usize) -> bool { needed <= reserved }",
           "replace": "pub(crate) fn covers(reserved: usize, needed: usize) -> bool { needed >= reserved }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }
@@ -519,14 +520,14 @@
       "defect": "Ignores what is written.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn extended(length: usize, more: usize) -> Option<usize> { length.checked_add(more) }",
           "replace": "pub(crate) fn extended(length: usize, more: usize) -> Option<usize> { length.checked_add(length) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "extended",
           "category": "postcondition not satisfied"
         }
@@ -536,14 +537,14 @@
       "defect": "Grows an output that is just large enough.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn outgrows(required: usize, capacity: usize) -> bool { required > capacity }",
           "replace": "pub(crate) fn outgrows(required: usize, capacity: usize) -> bool { required >= capacity }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "outgrows",
           "category": "postcondition not satisfied"
         }
@@ -553,14 +554,14 @@
       "defect": "Drops the least headroom.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "    let room = if half < 256 { 256 } else { half };",
           "replace": "    let room = if half < 256 { 0 } else { half };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "preferred_capacity",
           "category": "postcondition not satisfied"
         }
@@ -570,14 +571,14 @@
       "defect": "Asks again for what was just refused.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn asks_exactly(preferred: usize, required: usize) -> bool { preferred > required }",
           "replace": "pub(crate) fn asks_exactly(preferred: usize, required: usize) -> bool { preferred == required }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "asks_exactly",
           "category": "postcondition not satisfied"
         }
@@ -587,14 +588,14 @@
       "defect": "Ends the metadata where it begins.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "        },\n        Framing::Metadata { end, .. } => FrameEnd::At(end),",
           "replace": "        },\n        Framing::Metadata { start, .. } => FrameEnd::At(start),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "frame_end",
           "category": "postcondition not satisfied"
         }
@@ -604,14 +605,14 @@
       "defect": "Takes bytes beyond the frame.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "    if missing < available { missing } else { available }",
           "replace": "    if missing < available { available } else { missing }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "taken",
           "category": "postcondition not satisfied"
         }
@@ -621,14 +622,14 @@
       "defect": "Accepts a legacy prefix.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn prefix_is_valid(continuation: bool, length: i32) -> bool { continuation && length > 0 }",
           "replace": "pub(crate) fn prefix_is_valid(continuation: bool, length: i32) -> bool { continuation || length > 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "prefix_is_valid",
           "category": "postcondition not satisfied"
         }
@@ -638,14 +639,14 @@
       "defect": "Ends the metadata at once.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "        Some(metadata_end) => Some(Framing::Metadata { start: end, end: metadata_end }),",
           "replace": "        Some(metadata_end) => Some(Framing::Metadata { start: end, end }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "after_prefix",
           "category": "postcondition not satisfied"
         }
@@ -655,14 +656,14 @@
       "defect": "Takes the record batch for a message before it.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "    if !records { return Some(Framing::Prefix { offset: next }); }",
           "replace": "    if records { return Some(Framing::Prefix { offset: next }); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "after_message",
           "category": "postcondition not satisfied"
         }
@@ -672,14 +673,14 @@
       "defect": "Accepts bytes behind the stream.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "        Framing::Body { stream_len } => stream_len == length,",
           "replace": "        Framing::Body { stream_len } => stream_len <= length,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "is_whole",
           "category": "postcondition not satisfied"
         }
@@ -689,14 +690,14 @@
       "defect": "Refuses the nulls that are declared.",
       "mutate": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn null_is_undeclared(nullable: bool, null_count: usize) -> bool { !nullable && null_count != 0 }",
           "replace": "pub(crate) fn null_is_undeclared(nullable: bool, null_count: usize) -> bool { nullable && null_count != 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "function": "null_is_undeclared",
           "category": "postcondition not satisfied"
         }

@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/ipc/src/admission.rs"
+        "rust/crates/ipc/src/framing.rs"
       ],
       "require": {
         "a buffer is cut from its body only at the judged place, and decodes to the judged length": "let span = placed\\(buffer\\.offset\\(\\), buffer\\.length\\(\\), body_length\\)\\.map_err\\(BufferLayoutError::Unfit\\)\\?;\\s*let length = span\\.len\\(\\);\\s*if !prefixed\\(length, compressed\\)\\.map_err\\(BufferLayoutError::Unfit\\)\\? \\{ return Ok\\(\\(span, length, false\\)\\); \\}\\s*let stated = compressed_length\\(span\\.start\\)\\.map_err\\(BufferLayoutError::Read\\)\\?;\\s*let \\(decoded, decompresses\\) = content\\(length, stated\\)\\.map_err\\(BufferLayoutError::Unfit\\)\\?;\\s*Ok\\(\\(span, decoded, decompresses\\)\\)",

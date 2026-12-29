@@ -11,7 +11,7 @@ use arrow_buffer::{Buffer, MutableBuffer};
 use arrow_schema::{Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_arrow_ipc::reader::FileDecoder;
-use rtdb_columnar::ipc::message_place::{block_cut, lead, metadata_place};
+use rtdb_columnar::ipc::message_place::{block_cut, lead};
 use rtdb_value::error::Result;
 
 use super::{
@@ -19,13 +19,11 @@ use super::{
         allocation_add, allocation_mul, block_message_bound, compressed_buffer_length, validate_lz4_lengths,
     },
     allocation::BLOCK_ALIGNMENT,
-    arrow_tail::{TAIL_BYTES, TailFault, footer_place},
     block_root,
     column_projection::ColumnProjection,
     decoded_schema,
-    file_block::FileBlock,
     invalid, nulls,
-    read::{align_ipc_block, align_ipc_body, message_fault},
+    read::{align_ipc_block, align_ipc_body},
     read_error,
     read_step::{self, NormalizedHeaderRoute},
     within,
@@ -298,39 +296,7 @@ impl Iterator for FileReader {
     }
 }
 
-/// The place of a file's footer, read from the file's end.
-pub fn read_footer_place(reader: &mut (impl Read + Seek + ?Sized)) -> Result<Range<u64>> {
-    let length = reader.seek(SeekFrom::End(0)).map_err(read_error)?;
-    let at = length.checked_sub(TAIL_BYTES as u64).ok_or_else(|| invalid(TailFault::Short))?;
-    reader.seek(SeekFrom::Start(at)).map_err(read_error)?;
-    let mut tail = [0; TAIL_BYTES];
-    reader.read_exact(&mut tail).map_err(read_error)?;
-    footer_place(length, tail).map_err(invalid)
-}
-
-/// Why a footer's block is refused. The reader says it in its own error.
-#[derive(Debug)]
-pub enum BlockFault {
-    Number(std::num::TryFromIntError),
-    Outside,
-}
-
-impl std::fmt::Display for BlockFault {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Number(error) => error.fmt(f),
-            Self::Outside => f.write_str("Arrow block exceeds its file's data region"),
-        }
-    }
-}
-
-/// Where a footer's block lies, once all of it is inside `region` of the file.
-pub fn file_block(block: &rtdb_arrow_ipc::Block, region: Range<u64>) -> std::result::Result<FileBlock, BlockFault> {
-    let start = u64::try_from(block.offset()).map_err(BlockFault::Number)?;
-    let metadata = u64::try_from(block.metaDataLength()).map_err(BlockFault::Number)?;
-    let body = u64::try_from(block.bodyLength()).map_err(BlockFault::Number)?;
-    FileBlock::new(start, metadata, body, region).ok_or(BlockFault::Outside)
-}
+pub use crate::file_layout::{BlockFault, block_header, file_block, read_footer_place};
 
 pub fn block_range(block: &rtdb_arrow_ipc::Block) -> Result<Range<u64>> {
     Ok(file_block(block, 0..u64::MAX).map_err(invalid)?.range())
@@ -374,11 +340,6 @@ pub fn block_message(block: &rtdb_arrow_ipc::Block, bytes: &[u8]) -> Result<(std
     let metadata_end = block_cut(block.metaDataLength(), block.bodyLength(), bytes.len())
         .ok_or_else(|| invalid("Arrow block differs from its footer length"))?;
     Ok((block_header(within(bytes, 0..metadata_end)?)?, metadata_end))
-}
-
-/// The place of the message in a block's metadata, after its length prefix.
-pub fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
-    metadata_place(metadata, 0).map_err(|fault| message_fault(fault, "Arrow block header exceeds its metadata"))
 }
 
 pub fn block_bound(block: &rtdb_arrow_ipc::Block, bytes: &[u8], dictionary: bool) -> Result<usize> {

@@ -15,10 +15,11 @@
     "rust/crates/writer/src/pipeline/fork/import.rs",
     "rust/crates/dr-export/src/image_export.rs",
     "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs",
-    "rust/crates/catalog/src/cold_manifest.rs",
+    "rust/crates/catalog/src/manifest.rs",
     "rust/crates/catalog/src/unit_set.rs",
     "rust/crates/catalog/src/unit_segments.rs",
     "rust/crates/catalog/src/publish_record.rs",
+    "rust/crates/catalog/src/descriptor.rs",
     "rust/crates/cell/src/lifecycle/acts/verbs.rs",
     "rust/crates/cell/src/lifecycle/desk/operations.rs"
   ],

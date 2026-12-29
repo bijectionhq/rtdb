@@ -16398,26 +16398,26 @@
         "rtdb_catalog::account::closes": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::more": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::more_sources_keep_no_fewer": "rust/crates/catalog/src/account.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::advance_settled_version": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::entry_count_valid": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::extra_referenced_object": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::manifest_version_valid": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::needs_erasure_settlement": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::option_tag_kind": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::read_through_action": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::replace_summary_verdict": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::saturating_byte_total": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::source_matches_entry": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::str_len_fits": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::cold_manifest_step::time_bounds_valid": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
-        "rtdb_catalog::cold_manifest::recorded_sections::every_run_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
-        "rtdb_catalog::cold_manifest::recorded_sections::manifest_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
-        "rtdb_catalog::cold_manifest::recorded_sections::reaches": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
-        "rtdb_catalog::cold_manifest::recorded_sections::run_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
-        "rtdb_catalog::cold_manifest::span::Span::joined": "rust/crates/catalog/src/cold_manifest/span.rs",
-        "rtdb_catalog::cold_manifest::span::Span::of_all": "rust/crates/catalog/src/cold_manifest/span.rs",
-        "rtdb_catalog::cold_manifest::standing::holds_none_below": "rust/crates/catalog/src/cold_manifest/standing.rs",
-        "rtdb_catalog::cold_manifest::standing::may_stand": "rust/crates/catalog/src/cold_manifest/standing.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::advance_settled_version": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::entry_count_valid": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::extra_referenced_object": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::manifest_version_valid": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::needs_erasure_settlement": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::option_tag_kind": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::read_through_action": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::replace_summary_verdict": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::saturating_byte_total": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::source_matches_entry": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::str_len_fits": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::cold_manifest_step::time_bounds_valid": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
+        "rtdb_catalog::manifest::recorded_sections::every_run_answers": "rust/crates/catalog/src/manifest/recorded_sections.rs",
+        "rtdb_catalog::manifest::recorded_sections::manifest_answers": "rust/crates/catalog/src/manifest/recorded_sections.rs",
+        "rtdb_catalog::manifest::recorded_sections::reaches": "rust/crates/catalog/src/manifest/recorded_sections.rs",
+        "rtdb_catalog::manifest::recorded_sections::run_answers": "rust/crates/catalog/src/manifest/recorded_sections.rs",
+        "rtdb_catalog::manifest::span::Span::joined": "rust/crates/catalog/src/manifest/span.rs",
+        "rtdb_catalog::manifest::span::Span::of_all": "rust/crates/catalog/src/manifest/span.rs",
+        "rtdb_catalog::manifest::standing::holds_none_below": "rust/crates/catalog/src/manifest/standing.rs",
+        "rtdb_catalog::manifest::standing::may_stand": "rust/crates/catalog/src/manifest/standing.rs",
         "rtdb_catalog::derived::entity_history::entity_history_step::ended_early": "rust/crates/catalog/src/derived/entity_history_step.rs",
         "rtdb_catalog::derived::entity_history::entity_history_step::format_generation": "rust/crates/catalog/src/derived/entity_history_step.rs",
         "rtdb_catalog::erasure_behind::erasure_behind_step::entered": "rust/crates/catalog/src/erasure_behind_step.rs",
@@ -16633,8 +16633,8 @@
           "defect": "Report a pending erase before folding any erases."
         },
         "a_cap_does_not_lower_the_floor": {
-          "function": "rtdb_catalog::cold_manifest::standing::may_stand",
-          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "function": "rtdb_catalog::manifest::standing::may_stand",
+          "file": "rust/crates/catalog/src/manifest/standing.rs",
           "find": "Some(cap) => if cap < from { cap } else { from },\n        None => from,\n    };\n    from <= to",
           "replace": "Some(_) => from,\n        None => from,\n    };\n    from <= to"
         },
@@ -16657,8 +16657,8 @@
           "replace": "        (Some(_), _) => Adoption::Take,"
         },
         "a_later_run_does_not_widen_the_recency": {
-          "function": "rtdb_catalog::cold_manifest::span::Span::joined",
-          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "function": "rtdb_catalog::manifest::span::Span::joined",
+          "file": "rust/crates/catalog/src/manifest/span.rs",
           "find": "            recency: if self.recency < other.recency { other.recency } else { self.recency },",
           "replace": "            recency: self.recency,"
         },
@@ -16669,8 +16669,8 @@
           "replace": "kept: 1 }"
         },
         "a_run_with_an_unknown_end_answers": {
-          "function": "rtdb_catalog::cold_manifest::recorded_sections::run_answers",
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "function": "rtdb_catalog::manifest::recorded_sections::run_answers",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "find": "    advertised || match last_written { Some(last) => last < generation, None => false }\n}",
           "replace": "    advertised || match last_written { Some(last) => last < generation, None => true }\n}"
         },
@@ -16742,8 +16742,8 @@
           "defect": "Leave a zero rebuild counter unchanged on its first increment."
         },
         "catalog_manifest_excludes_last_generation": {
-          "function": "rtdb_catalog::cold_manifest::recorded_sections::reaches",
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "function": "rtdb_catalog::manifest::recorded_sections::reaches",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "find": "{ generation <= through }",
           "replace": "{ generation < through }",
           "defect": "Exclude the generation at the end of the newest manifest run."
@@ -16762,85 +16762,85 @@
           "replace": "(self.sources, Vec::new())"
         },
         "w10_cm_advance_settled_lt": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::advance_settled_version",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::advance_settled_version",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    if next > current {\n        next\n    } else {\n        current\n    }",
           "replace": "    if next < current {\n        next\n    } else {\n        current\n    }",
           "defect": "Regresses settled version watermark to smaller value."
         },
         "w10_cm_entry_count_zero": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::entry_count_valid",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::entry_count_valid",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    count >= 1 && count <= max_runs\n}",
           "replace": "    count <= max_runs\n}",
           "defect": "Accepts empty cold manifest with zero runs."
         },
         "w10_cm_extra_obj_or": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::extra_referenced_object",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::extra_referenced_object",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    !is_data_key && !is_meta_key\n}",
           "replace": "    !is_data_key || !is_meta_key\n}",
           "defect": "Duplicates data or metadata key as an extra referenced object."
         },
         "w10_cm_needs_settle_le": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::needs_erasure_settlement",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::needs_erasure_settlement",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    settled_through < last_erase\n}",
           "replace": "    settled_through <= last_erase\n}",
           "defect": "Marks already-settled manifest as still needing settlement."
         },
         "w10_cm_opt_tag_swapped": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::option_tag_kind",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::option_tag_kind",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    if tag == 0 {\n        OptionTagKind::None\n    } else if tag == 1 {\n        OptionTagKind::Some",
           "replace": "    if tag == 0 {\n        OptionTagKind::Some\n    } else if tag == 1 {\n        OptionTagKind::None",
           "defect": "Swaps absent and present wire option tags."
         },
         "w10_cm_read_through_same": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::read_through_action",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::read_through_action",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    if has_view && !same_metadata && view_matches {\n        ReadThroughAction::MergeBackfills",
           "replace": "    if has_view && view_matches {\n        ReadThroughAction::MergeBackfills",
           "defect": "Merges backfills even when metadata was not followed."
         },
         "w10_cm_replace_verdict_swap": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::replace_summary_verdict",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::replace_summary_verdict",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    if !found_old {\n        ReplaceSummaryVerdict::MissingOld\n    } else if collides {\n        ReplaceSummaryVerdict::DuplicateNew",
           "replace": "    if collides {\n        ReplaceSummaryVerdict::DuplicateNew\n    } else if !found_old {\n        ReplaceSummaryVerdict::MissingOld",
           "defect": "Reports collision before missing target manifest."
         },
         "w10_cm_sat_bytes_no_add": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::saturating_byte_total",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::saturating_byte_total",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    if added <= u64::MAX - acc {\n        acc + added",
           "replace": "    if added <= u64::MAX - acc {\n        acc",
           "defect": "Drops added bytes from manifest byte total."
         },
         "w10_cm_source_matches_or": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::source_matches_entry",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::source_matches_entry",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    has_first && trie_key_eq && meta_key_eq && data_key_eq && compartment_eq\n}",
           "replace": "    has_first && trie_key_eq && meta_key_eq && data_key_eq || compartment_eq\n}",
           "defect": "Accepts mismatched cold source when compartment matches."
         },
         "w10_cm_str_len_lt": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::str_len_fits",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::str_len_fits",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    len <= remaining\n}",
           "replace": "    len < remaining\n}",
           "defect": "Rejects string filling exact remaining wire bytes."
         },
         "w10_cm_time_bounds_or": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::time_bounds_valid",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::time_bounds_valid",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    min_system_from <= max_system_from && min_recency <= max_recency\n}",
           "replace": "    min_system_from <= max_system_from || min_recency <= max_recency\n}",
           "defect": "Accepts inverted recency bounds when system_from is ordered."
         },
         "w10_cm_version_ne": {
-          "function": "rtdb_catalog::cold_manifest::cold_manifest_step::manifest_version_valid",
-          "file": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+          "function": "rtdb_catalog::manifest::cold_manifest_step::manifest_version_valid",
+          "file": "rust/crates/catalog/src/manifest/cold_manifest_step.rs",
           "find": "    version == expected\n}",
           "replace": "    version != expected\n}",
           "defect": "Inverts cold manifest version check."
@@ -17794,29 +17794,29 @@
           "defect": "Accepts a record of more rows than the sources kept."
         },
         "one_run_without_an_answer_is_passed_over": {
-          "function": "rtdb_catalog::cold_manifest::recorded_sections::every_run_answers",
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "function": "rtdb_catalog::manifest::recorded_sections::every_run_answers",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "find": "if !holds { return false; }",
           "replace": "if !holds { return true; }",
           "defect": "Reports that every run answers as soon as one does not."
         },
         "a_recorded_section_must_also_end_early": {
-          "function": "rtdb_catalog::cold_manifest::recorded_sections::manifest_answers",
-          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "function": "rtdb_catalog::manifest::recorded_sections::manifest_answers",
+          "file": "rust/crates/catalog/src/manifest/recorded_sections.rs",
           "find": "!reaches(through, generation) || recorded",
           "replace": "!reaches(through, generation) && recorded",
           "defect": "Refuses a manifest that has the section but reaches the generation."
         },
         "the_first_run_bounds_them_all": {
-          "function": "rtdb_catalog::cold_manifest::span::Span::of_all",
-          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "function": "rtdb_catalog::manifest::span::Span::of_all",
+          "file": "rust/crates/catalog/src/manifest/span.rs",
           "find": "        Some(all)\n    }",
           "replace": "        Some(runs[0])\n    }",
           "defect": "Takes the bounds of the first run for the bounds of all runs."
         },
         "a_floor_at_the_first_version_is_refused": {
-          "function": "rtdb_catalog::cold_manifest::standing::holds_none_below",
-          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "function": "rtdb_catalog::manifest::standing::holds_none_below",
+          "file": "rust/crates/catalog/src/manifest/standing.rs",
           "find": "    floor <= least_from\n",
           "replace": "    floor < least_from\n",
           "defect": "Reads a file whose first version starts exactly at the floor."
@@ -99589,24 +99589,24 @@
         "rtdb_index::derive::timeline::Timeline::settled": "rust/crates/index/src/derive/timeline.rs",
         "rtdb_index::derive::timeline::Timeline::take": "rust/crates/index/src/derive/timeline.rs",
         "rtdb_index::direction::direction": "rust/crates/index/src/direction.rs",
-        "rtdb_index::encoding::encoding_step::agrees": "rust/crates/index/src/encoding_step.rs",
-        "rtdb_index::encoding::encoding_step::expiry": "rust/crates/index/src/encoding_step.rs",
-        "rtdb_index::encoding::encoding_step::is_spent": "rust/crates/index/src/encoding_step.rs",
-        "rtdb_index::encoding::encoding_step::key_arity": "rust/crates/index/src/encoding_step.rs",
-        "rtdb_index::encoding::encoding_step::length_word": "rust/crates/index/src/encoding_step.rs",
-        "rtdb_index::encoding::encoding_step::reads_more": "rust/crates/index/src/encoding_step.rs",
-        "rtdb_index::encoding::encoding_step::tail_start": "rust/crates/index/src/encoding_step.rs",
-        "rtdb_index::encoding::encoding_step::tail_width": "rust/crates/index/src/encoding_step.rs",
+        "rtdb_index::encoding_step::agrees": "rust/crates/index/src/encoding_step.rs",
+        "rtdb_index::encoding_step::expiry": "rust/crates/index/src/encoding_step.rs",
+        "rtdb_index::encoding_step::is_spent": "rust/crates/index/src/encoding_step.rs",
+        "rtdb_index::encoding_step::key_arity": "rust/crates/index/src/encoding_step.rs",
+        "rtdb_index::encoding_step::length_word": "rust/crates/index/src/encoding_step.rs",
+        "rtdb_index::encoding_step::reads_more": "rust/crates/index/src/encoding_step.rs",
+        "rtdb_index::encoding_step::tail_start": "rust/crates/index/src/encoding_step.rs",
+        "rtdb_index::encoding_step::tail_width": "rust/crates/index/src/encoding_step.rs",
         "rtdb_index::generation::generation_step::committed_row": "rust/crates/index/src/generation_step.rs",
         "rtdb_index::generation::generation_step::holds_routers": "rust/crates/index/src/generation_step.rs",
         "rtdb_index::generation::generation_step::surfaces": "rust/crates/index/src/generation_step.rs",
         "rtdb_index::guard_token::guard_token_step::opens": "rust/crates/index/src/guard_token_step.rs",
         "rtdb_index::guard_token::guard_token_step::token_len": "rust/crates/index/src/guard_token_step.rs",
-        "rtdb_index::kept_total::coverage::ErasedColumns::covers": "rust/crates/index/src/kept_total/coverage.rs",
-        "rtdb_index::kept_total::coverage::ErasedColumns::covers_any": "rust/crates/index/src/kept_total/coverage.rs",
-        "rtdb_index::kept_total::coverage::ErasedColumns::covers_declaration": "rust/crates/index/src/kept_total/coverage.rs",
-        "rtdb_index::kept_total::coverage::ErasedColumns::covers_projection": "rust/crates/index/src/kept_total/coverage.rs",
-        "rtdb_index::kept_total::coverage::SumColumn::name": "rust/crates/index/src/kept_total/coverage.rs",
+        "rtdb_index::sum_coverage::ErasedColumns::covers": "rust/crates/index/src/sum_coverage.rs",
+        "rtdb_index::sum_coverage::ErasedColumns::covers_any": "rust/crates/index/src/sum_coverage.rs",
+        "rtdb_index::sum_coverage::ErasedColumns::covers_declaration": "rust/crates/index/src/sum_coverage.rs",
+        "rtdb_index::sum_coverage::ErasedColumns::covers_projection": "rust/crates/index/src/sum_coverage.rs",
+        "rtdb_index::sum_coverage::SumColumn::name": "rust/crates/index/src/sum_coverage.rs",
         "rtdb_index::kept_total::ending::ends": "rust/crates/index/src/kept_total/ending.rs",
         "rtdb_index::kept_total::kept_total_step::carry": "rust/crates/index/src/kept_total_step.rs",
         "rtdb_index::kept_total::kept_total_step::deadline_tag": "rust/crates/index/src/kept_total_step.rs",
@@ -99714,8 +99714,8 @@
           "defect": "Mark every instant taken before examining the first version."
         },
         "sum_column_changes_name": {
-          "function": "rtdb_index::kept_total::coverage::SumColumn::name",
-          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "rtdb_index::sum_coverage::SumColumn::name",
+          "file": "rust/crates/index/src/sum_coverage.rs",
           "find": "ensures out@ == measure(*self)",
           "replace": "ensures out@ != measure(*self)",
           "defect": "Return a column name different from the selected measure."
@@ -99929,8 +99929,8 @@
           "replace": "activation_step::covered(self.owners, 0)"
         },
         "kept_whole_hole": {
-          "function": "rtdb_index::kept_total::coverage::ErasedColumns::covers",
-          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "rtdb_index::sum_coverage::ErasedColumns::covers",
+          "file": "rust/crates/index/src/sum_coverage.rs",
           "find": "Self::WholeRow => true,",
           "replace": "Self::WholeRow => false,"
         },
@@ -100353,49 +100353,49 @@
           "replace": "        Some(_) => Ok(total),\n"
         },
         "w23_c10_encoding_agrees": {
-          "function": "rtdb_index::encoding::encoding_step::agrees",
+          "function": "rtdb_index::encoding_step::agrees",
           "file": "rust/crates/index/src/encoding_step.rs",
           "find": "Some(same) => same, None => true",
           "replace": "Some(_) => true, None => true"
         },
         "w23_c10_encoding_expiry": {
-          "function": "rtdb_index::encoding::encoding_step::expiry",
+          "function": "rtdb_index::encoding_step::expiry",
           "file": "rust/crates/index/src/encoding_step.rs",
           "find": "if stored < i64::MAX { Some(stored) } else { None }",
           "replace": "if stored <= i64::MAX { Some(stored) } else { None }"
         },
         "w23_c10_encoding_is_spent": {
-          "function": "rtdb_index::encoding::encoding_step::is_spent",
+          "function": "rtdb_index::encoding_step::is_spent",
           "file": "rust/crates/index/src/encoding_step.rs",
           "find": "    rest == 0\n",
           "replace": "    rest <= 1\n"
         },
         "w23_c10_encoding_key_arity": {
-          "function": "rtdb_index::encoding::encoding_step::key_arity",
+          "function": "rtdb_index::encoding_step::key_arity",
           "file": "rust/crates/index/src/encoding_step.rs",
           "find": "KeyColumns::Sql => None,",
           "replace": "KeyColumns::Sql => Some(0),"
         },
         "w23_c10_encoding_length_word": {
-          "function": "rtdb_index::encoding::encoding_step::length_word",
+          "function": "rtdb_index::encoding_step::length_word",
           "file": "rust/crates/index/src/encoding_step.rs",
           "find": "    length as u64\n",
           "replace": "    0\n"
         },
         "w23_c10_encoding_reads_more": {
-          "function": "rtdb_index::encoding::encoding_step::reads_more",
+          "function": "rtdb_index::encoding_step::reads_more",
           "file": "rust/crates/index/src/encoding_step.rs",
           "find": "    read < arity\n",
           "replace": "    read <= arity\n"
         },
         "w23_c10_encoding_tail_start": {
-          "function": "rtdb_index::encoding::encoding_step::tail_start",
+          "function": "rtdb_index::encoding_step::tail_start",
           "file": "rust/crates/index/src/encoding_step.rs",
           "find": "if length < width { None } else",
           "replace": "if length < width { Some(0) } else"
         },
         "w23_c10_encoding_tail_width": {
-          "function": "rtdb_index::encoding::encoding_step::tail_width",
+          "function": "rtdb_index::encoding_step::tail_width",
           "file": "rust/crates/index/src/encoding_step.rs",
           "find": "pub(super) fn tail_width(expires: bool) -> usize {\n    if expires { 8 } else { 0 }",
           "replace": "pub(super) fn tail_width(expires: bool) -> usize {\n    if expires { 8 } else { 8 }"
@@ -100614,22 +100614,22 @@
           "defect": "Reports an erased row as open."
         },
         "a_single_field_is_never_covered": {
-          "function": "rtdb_index::kept_total::coverage::ErasedColumns::covers_any",
-          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "rtdb_index::sum_coverage::ErasedColumns::covers_any",
+          "file": "rust/crates/index/src/sum_coverage.rs",
           "find": "fn covers_any(self, fields: &[String]) -> bool {\n",
           "replace": "fn covers_any(self, fields: &[String]) -> bool {\n        if fields.len() == 1 { return false; }\n",
           "defect": "Reports no erased field where the list holds one."
         },
         "a_declaration_needs_both_policies": {
-          "function": "rtdb_index::kept_total::coverage::ErasedColumns::covers_declaration",
-          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "rtdb_index::sum_coverage::ErasedColumns::covers_declaration",
+          "file": "rust/crates/index/src/sum_coverage.rs",
           "find": "(keep || fold) && (self",
           "replace": "(keep && fold) && (self",
           "defect": "Misses an erased column of a declaration that either keeps or folds."
         },
         "a_single_sum_is_never_covered": {
-          "function": "rtdb_index::kept_total::coverage::ErasedColumns::covers_projection",
-          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "rtdb_index::sum_coverage::ErasedColumns::covers_projection",
+          "file": "rust/crates/index/src/sum_coverage.rs",
           "find": "filters: &[String], sums: &[SumColumn],\n    ) -> bool {\n",
           "replace": "filters: &[String], sums: &[SumColumn],\n    ) -> bool {\n        if sums.len() == 1 { return false; }\n",
           "defect": "Misses an erased column that is the only sum of the projection."
@@ -102286,21 +102286,21 @@
         "rtdb_ipc::file_block::FileBlock::range": "rust/crates/ipc/src/file_block.rs",
         "rtdb_ipc::file_block::FileBlock::within": "rust/crates/ipc/src/file_block.rs",
         "rtdb_ipc::file_block::page_after": "rust/crates/ipc/src/file_block.rs",
-        "rtdb_ipc::funded::funded_step::after_message": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::after_prefix": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::asks_exactly": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::covers": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::extended": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::frame_end": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::frame_table": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::is_whole": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::null_is_undeclared": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::outgrows": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::owned_bytes": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::preferred_capacity": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::prefix_is_valid": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::retained_frame": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::taken": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded_step::after_message": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::after_prefix": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::asks_exactly": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::covers": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::extended": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::frame_end": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::frame_table": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::is_whole": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::null_is_undeclared": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::outgrows": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::owned_bytes": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::preferred_capacity": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::prefix_is_valid": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::retained_frame": "rust/crates/ipc/src/funded_step.rs",
+        "rtdb_ipc::funded_step::taken": "rust/crates/ipc/src/funded_step.rs",
         "rtdb_ipc::lib_w42_step::padding": "rust/crates/ipc/src/lib_w42_step.rs",
         "rtdb_ipc::patch_room::stores_bitmap": "rust/crates/ipc/src/patch_room.rs",
         "rtdb_ipc::read_step::block_message_matches": "rust/crates/ipc/src/read_step.rs",
@@ -103068,92 +103068,92 @@
           "defect": "Swaps 32-bit and 64-bit Arrow Time widths."
         },
         "w14_c03_funded_after_message": {
-          "function": "rtdb_ipc::funded::funded_step::after_message",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::after_message",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "    if !records { return Some(Framing::Prefix { offset: next }); }",
           "replace": "    if records { return Some(Framing::Prefix { offset: next }); }"
         },
         "w14_c03_funded_after_prefix": {
-          "function": "rtdb_ipc::funded::funded_step::after_prefix",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::after_prefix",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "        Some(metadata_end) => Some(Framing::Metadata { start: end, end: metadata_end }),",
           "replace": "        Some(metadata_end) => Some(Framing::Metadata { start: end, end }),"
         },
         "w14_c03_funded_asks_exactly": {
-          "function": "rtdb_ipc::funded::funded_step::asks_exactly",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::asks_exactly",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn asks_exactly(preferred: usize, required: usize) -> bool { preferred > required }",
           "replace": "pub(crate) fn asks_exactly(preferred: usize, required: usize) -> bool { preferred == required }"
         },
         "w14_c03_funded_covers": {
-          "function": "rtdb_ipc::funded::funded_step::covers",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::covers",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn covers(reserved: usize, needed: usize) -> bool { needed <= reserved }",
           "replace": "pub(crate) fn covers(reserved: usize, needed: usize) -> bool { needed >= reserved }"
         },
         "w14_c03_funded_extended": {
-          "function": "rtdb_ipc::funded::funded_step::extended",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::extended",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn extended(length: usize, more: usize) -> Option<usize> { length.checked_add(more) }",
           "replace": "pub(crate) fn extended(length: usize, more: usize) -> Option<usize> { length.checked_add(length) }"
         },
         "w14_c03_funded_frame_end": {
-          "function": "rtdb_ipc::funded::funded_step::frame_end",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::frame_end",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "        },\n        Framing::Metadata { end, .. } => FrameEnd::At(end),",
           "replace": "        },\n        Framing::Metadata { start, .. } => FrameEnd::At(start),"
         },
         "w14_c03_funded_frame_table": {
-          "function": "rtdb_ipc::funded::funded_step::frame_table",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::frame_table",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "bytes.checked_add(shared)",
           "replace": "Some(bytes)"
         },
         "w14_c03_funded_is_whole": {
-          "function": "rtdb_ipc::funded::funded_step::is_whole",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::is_whole",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "        Framing::Body { stream_len } => stream_len == length,",
           "replace": "        Framing::Body { stream_len } => stream_len <= length,"
         },
         "w14_c03_funded_null_is_undeclared": {
-          "function": "rtdb_ipc::funded::funded_step::null_is_undeclared",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::null_is_undeclared",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn null_is_undeclared(nullable: bool, null_count: usize) -> bool { !nullable && null_count != 0 }",
           "replace": "pub(crate) fn null_is_undeclared(nullable: bool, null_count: usize) -> bool { nullable && null_count != 0 }"
         },
         "w14_c03_funded_outgrows": {
-          "function": "rtdb_ipc::funded::funded_step::outgrows",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::outgrows",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn outgrows(required: usize, capacity: usize) -> bool { required > capacity }",
           "replace": "pub(crate) fn outgrows(required: usize, capacity: usize) -> bool { required >= capacity }"
         },
         "w14_c03_funded_owned_bytes": {
-          "function": "rtdb_ipc::funded::funded_step::owned_bytes",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::owned_bytes",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn owned_bytes(payload: usize) -> Option<usize> { payload.checked_add(128) }",
           "replace": "pub(crate) fn owned_bytes(payload: usize) -> Option<usize> { payload.checked_add(0) }"
         },
         "w14_c03_funded_preferred_capacity": {
-          "function": "rtdb_ipc::funded::funded_step::preferred_capacity",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::preferred_capacity",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "    let room = if half < 256 { 256 } else { half };",
           "replace": "    let room = if half < 256 { 0 } else { half };"
         },
         "w14_c03_funded_prefix_is_valid": {
-          "function": "rtdb_ipc::funded::funded_step::prefix_is_valid",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::prefix_is_valid",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "pub(crate) fn prefix_is_valid(continuation: bool, length: i32) -> bool { continuation && length > 0 }",
           "replace": "pub(crate) fn prefix_is_valid(continuation: bool, length: i32) -> bool { continuation || length > 0 }"
         },
         "w14_c03_funded_retained_frame": {
-          "function": "rtdb_ipc::funded::funded_step::retained_frame",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::retained_frame",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "retained.checked_add(owner.checked_mul(2)?)",
           "replace": "retained.checked_add(owner)"
         },
         "w14_c03_funded_taken": {
-          "function": "rtdb_ipc::funded::funded_step::taken",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "function": "rtdb_ipc::funded_step::taken",
+          "file": "rust/crates/ipc/src/funded_step.rs",
           "find": "    if missing < available { missing } else { available }",
           "replace": "    if missing < available { available } else { missing }"
         },

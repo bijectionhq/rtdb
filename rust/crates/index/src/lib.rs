@@ -24,6 +24,9 @@ pub mod derive;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod direction;
 pub mod encoding;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod encoding_step;
+mod field_hash;
 pub mod errors;
 pub mod generation;
 pub mod guard_token;
@@ -43,6 +46,10 @@ mod router_step;
 mod router_rules;
 pub mod spatial;
 pub mod ranked_sections;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sum_coverage;
 pub mod total;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod total_rule;
+mod vector_check;

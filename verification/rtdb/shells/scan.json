@@ -61,7 +61,8 @@
     },
     {
       "paths": [
-        "rust/crates/query-scan/src/partition.rs"
+        "rust/crates/query-scan/src/partition.rs",
+        "rust/crates/query-scan/src/point_settling.rs"
       ],
       "require": {
         "point and range resolvers use the same policy basis": "(?s)let admitted = self\\.read\\.policy\\.basis;.*?match admitted \\{\\s*Some\\(basis\\) => HistoryResolver::new_with_basis\\(bounds, self\\.read\\.scan\\.clamp_valid_time, memory, basis\\),.*?let mut as_of = point_resolver\\(bounds, self\\.read\\.scan\\.clamp_valid_time, admitted\\)\\?;",

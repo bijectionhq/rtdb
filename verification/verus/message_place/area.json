@@ -4,6 +4,8 @@
     "rust/crates/columnar/src/ipc.rs",
     "rust/crates/columnar/src/ipc/framing.rs",
     "rust/crates/ipc/src/admission.rs",
+    "rust/crates/ipc/src/file_layout.rs",
+    "rust/crates/ipc/src/framing.rs",
     "rust/crates/ipc/src/canonical.rs",
     "rust/crates/ipc/src/read.rs",
     "rust/crates/ipc/src/write.rs"

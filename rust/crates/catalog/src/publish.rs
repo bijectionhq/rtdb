@@ -20,8 +20,7 @@ use rtdb_format::trie::{FileClass, FileMeta};
 use {
     rtdb_storage_encoding::coord::{Lsn, Version},
     rtdb_value::{error::Result, timestamp::Timestamp},
-    rtdb_storage_encoding::id::TableRef,
-    rtdb_storage_encoding::object::{ObjectName, ObjectRef},
+    rtdb_storage_encoding::object::ObjectName,
     rtdb_storage_encoding::coord::SpaceId,
     rtdb_storage_encoding::hash::Digest,
 };
@@ -60,29 +59,8 @@ impl RootPublish {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Publication {
-    /// The oid the database's table registry gave the table: a publication is a log record, which names no table.
-    pub table_oid: u32,
-    /// The catalog position the job was planned at: the log position of the record the planning catalog had folded
-    /// through, which the catalog compares with its own fold positions (SHARD-v1 §11 F1, engine audit A8).
-    pub base: Lsn,
-    pub inputs: Vec<ObjectName>,
-    /// The versions `(lo, hi]` of the live rows a flush publishes.
-    pub tail: Option<(Version, Version)>,
-    pub outputs: Vec<ObjectRef>,
-    /// The version of the erase transaction the outputs absorb.
-    pub absorbs_erase: Option<Version>,
-    /// The compaction horizon the job was planned under: versions superseded at or before it are dropped.
-    pub horizon: Option<Timestamp>,
-}
-
-impl Publication {
-    /// The planning cut on the catalog's version line, where every publication decision compares it.
-    /// The Home log folds in aligned mode with offset 0 (SHARD-v1 §8), so a record's version is its log position; this
-    /// is the one place a publication crosses from the log coordinate to the version coordinate.
-    pub fn base_version(&self) -> Version { Version(self.base.0) }
-}
+pub use crate::descriptor::LiveFile;
+pub use crate::publish_record::Publication;
 
 /// When a file was admitted, the lowest position of the rows it may hold, the database id whose catalog admitted it,
 /// and, once an applied publication consumed it, when it stopped being live.
@@ -112,26 +90,6 @@ impl Life {
     pub fn capped_at(&self, own: SpaceId, file: &LiveFile) -> Version {
         Version(publish_step::input_cap(self.producer == own, self.admitted.0, file.through().0))
     }
-}
-
-/// A live file: the descriptor it was published with, and the catalog's view of it, projected from that descriptor.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LiveFile {
-    meta: FileMeta,
-    position: rtdb_format_keys::table_keys::TrieKey,
-    descriptor: Arc<publication::File>,
-}
-
-impl LiveFile {
-    pub fn new(descriptor: publication::File) -> Result<Self> {
-        let (meta, position) = super::publish_record::file_identity(&descriptor)?;
-        Ok(Self { meta, position, descriptor: Arc::new(descriptor) })
-    }
-    pub fn meta(&self) -> &FileMeta { &self.meta }
-    pub fn through(&self) -> Version { self.position.through() }
-    /// Where the file stands in its table ([`rtdb_format_keys::table_keys::TrieKey::position`]).
-    pub fn position(&self) -> &rtdb_format_keys::table_keys::TrieKey { &self.position }
-    pub fn descriptor(&self) -> &Arc<publication::File> { &self.descriptor }
 }
 
 /// The `live` and `life` entries of one IID partition prefix of a table: the unit a catalog leaf page holds.
@@ -223,32 +181,7 @@ pub struct TableCat {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogRefusal(pub Decision);
 
-/// What the catalog folds. `Publish` carries the record as logged, with the descriptor of each output, because a
-/// kernel output names only the object and its digest.
-#[derive(Clone, Debug, PartialEq)]
-pub enum CatalogEvent {
-    Publish(PublishRecord),
-    /// Forgets the lifetimes of these files, which publications of this table took.
-    Removed { table_oid: u32, names: Vec<ObjectName> },
-    /// Steps a table's `last_erase`; only [`super::Taint`]'s constructors build one.
-    Erase(super::Taint),
-    /// Advances the ordered cursor without changing any table.
-    Advance,
-    /// Drops the column sketches of the tables a `SketchesDropped` names by oid.
-    DropSketches(Vec<rtdb_format::catalog::entry::DroppedSketches>),
-}
-
-impl CatalogEvent {
-    /// The tables this event names, which the schema must hold an oid for; a `Publish` names its table by oid, which
-    /// `BoundedCatalog::published_table` resolves.
-    pub fn named_tables(&self) -> Vec<&TableRef> {
-        match self {
-            Self::Publish(_) => Vec::new(),
-            Self::Erase(taint) => vec![taint.table()],
-            Self::Removed { .. } | Self::Advance | Self::DropSketches(_) => Vec::new(),
-        }
-    }
-}
+pub use crate::taint::CatalogEvent;
 
 impl TableCat {
     pub fn live(&self) -> impl Iterator<Item = &FileMeta> { self.live_files().map(LiveFile::meta) }
@@ -335,12 +268,12 @@ impl TableCat {
                 continue;
             };
             let before = names.len();
-            names.extend(added_by(&live.descriptor, record, derivation));
+            names.extend(added_by(live.descriptor(), record, derivation));
             // PublishRecord rejects repeated object names across all derivations.
             tries.push(rule::Extended { name: trie, live: true, admitted: life.admitted_in(own), adds: publish_w29_step::adds(before, names.len()) });
         }
         let retiring = !record.retirements().is_empty() && self.live_files().any(|live| record.retirements().iter()
-            .any(|retirement| retires(&live.descriptor, retirement)));
+            .any(|retirement| retires(live.descriptor(), retirement)));
         let reused = self.reused(&names);
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
         let plan = rule::Plan { at, base: p.base_version(), witness: p.absorbs_erase };
@@ -349,7 +282,7 @@ impl TableCat {
 
     /// The first of `names` that this catalog holds or held already.
     fn reused(&self, names: &std::collections::BTreeSet<ObjectName>) -> Option<ObjectName> {
-        self.live_files().flat_map(|live| live.descriptor.object_names())
+        self.live_files().flat_map(|live| live.descriptor().object_names())
             .filter(|name| names.contains(name))
             .chain(names.iter().copied().filter(|name| self.life_of(name).is_some()))
             .min()
@@ -484,7 +417,7 @@ impl TableCat {
         for derivation in record.derivations() {
             next.leaves.edit(&derivation.trie(), |leaf| {
                 let Some(live) = leaf.live.get_mut(&derivation.trie()) else { return; };
-                let descriptor = Arc::make_mut(&mut live.descriptor);
+                let descriptor = live.descriptor_mut();
                 if let Some((_, backfill)) = derivation.backfill() {
                     descriptor.record_backfill(backfill);
                 }
@@ -499,12 +432,12 @@ impl TableCat {
     fn retire_from(&mut self, original: &Self, record: &PublishRecord) {
         let retiring = |file: &publication::File| record.retirements().iter().any(|retirement| retires(file, retirement));
         for (prefix, leaf) in &original.leaves.by_prefix {
-            if !leaf.live.values().any(|live| retiring(&live.descriptor)) { continue; }
+            if !leaf.live.values().any(|live| retiring(live.descriptor())) { continue; }
             let mut updated = Leaf::clone(leaf);
             for (name, entry) in &leaf.live {
-                if retiring(&entry.descriptor) {
+                if retiring(entry.descriptor()) {
                     let mut live = entry.clone();
-                    retire_files(Arc::make_mut(&mut live.descriptor), record);
+                    retire_files(live.descriptor_mut(), record);
                     updated.live.insert(*name, live);
                 }
             }
@@ -548,7 +481,7 @@ fn added_by(descriptor: &publication::File, record: &PublishRecord, derivation: 
 fn holds_artefact(descriptor: &publication::File, record: &PublishRecord, name: ObjectName, file: &publication::DerivedFile) -> bool {
     let slot = derived_slot(file);
     descriptor.artefacts.iter().any(|artefact| publish_w29_step::artefact_held(
-        artefact.object.as_ref().and_then(super::publish_record::object_name) == Some(name),
+        artefact.object.as_ref().and_then(super::descriptor::object_name) == Some(name),
         record.retirements().iter().any(|retirement| retirement.matches(artefact)),
         slot.is_some(), derived_slot(artefact) == slot,
     ))
@@ -621,6 +554,8 @@ mod tests {
 
     const PRODUCER: SpaceId = SpaceId([7; 32]);
     fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([7; 32]), seq } }
+    use rtdb_storage_encoding::object::ObjectRef;
+
     fn object(seq: u64) -> ObjectRef { ObjectRef { name: name(seq), digest: [seq as u8; 32] } }
     /// The record publishing `p`, each of whose outputs is a level-0 file.
     fn record(p: Publication) -> PublishRecord {

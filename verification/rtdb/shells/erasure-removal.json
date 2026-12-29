@@ -58,10 +58,10 @@
     },
     {
       "paths": [
-        "rust/crates/catalog/src/publish_record.rs"
+        "rust/crates/catalog/src/descriptor.rs"
       ],
       "require": {
-        "a unit set is written with its file, never added to a live file by a derived publication (K11)": "if\\s+record\\.kind\\(\\)\\s*!=\\s*crate::derived::entity_history::DESCRIPTOR\\.id\\.as_str\\(\\)"
+        "a unit set is written with its file, never added to a live file by a derived publication (K11)": "if\\s+record\\.kind\\(\\)\\s*!=\\s*crate::artefact_kind::ENTITY_HISTORY\\.as_str\\(\\)"
       }
     },
     {

@@ -9,19 +9,17 @@ use arrow_array::{ArrayRef, RecordBatch};
 use arrow_buffer::{Buffer, MutableBuffer};
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::{
     FundedAllocation, FundedBatch,
-    ipc::message_place::{MessageFault, lead, may_decode_to, metadata_place, next_room},
+    ipc::message_place::{lead, may_decode_to, metadata_place, next_room},
 };
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 
 use super::{
-    admission::{
-        StreamAdmission, StreamFrame, allocation_add, compressed_buffer_length, decoded_buffer_span, stream_message,
-        validate_lz4_batch, visit_stream_frames,
-    },
-    allocation::BLOCK_ALIGNMENT, column_projection::ColumnProjection, decoded_schema, funded::sole_grant, invalid, nulls,
+    buffers::allocation_add,
+    framing::{StreamFrame, compressed_buffer_length, decoded_buffer_span, stream_message, validate_lz4_batch},
+    allocation::BLOCK_ALIGNMENT, column_projection::ColumnProjection, decoded_schema, retained::sole_grant, invalid, nulls,
     read_error,
     read_step::{self, StreamBodyAction, StreamSourceKind},
     within,
@@ -145,15 +143,7 @@ fn slice_retained_stream_body(bytes: &Bytes, body: Range<usize>, alignment: usiz
 
 pub use rtdb_columnar::ipc::framing::{MessagePrefix, read_message_prefix};
 
-/// What is wrong with the place of a message, where `outside` says which part passes the end of its bytes.
-pub fn message_fault(fault: MessageFault, outside: &'static str) -> Anomaly {
-    invalid(match fault {
-        MessageFault::Prefix => "Arrow IPC prefix is truncated",
-        MessageFault::Negative => "Arrow message states a negative length",
-        MessageFault::Overflow => "Arrow allocation exceeds addressable memory",
-        MessageFault::Outside => outside,
-    })
-}
+pub use crate::framing::message_fault;
 
 fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<u8>, usize)>> {
     let Some(prefix) = read_message_prefix(reader).map_err(invalid)? else { return Ok(None); };
@@ -221,75 +211,6 @@ pub struct OwnedStream {
 }
 
 impl OwnedStream {
-    /// The input must end with an IPC end marker. Its allocation belongs to the caller.
-    pub fn read(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::read_contiguous(StreamSource::Borrowed(bytes), memory)
-    }
-
-    /// Requires a complete IPC stream whose input bytes own their allocation charge.
-    pub fn read_bytes(bytes: Bytes, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::read_contiguous(StreamSource::Bytes(&bytes), memory)
-    }
-
-    /// The input must end with an IPC end marker.
-    /// Decoded arrays can retain the input allocation, so carry its existing charge in the buffer owner.
-    pub fn read_buffer(bytes: Buffer, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::read_contiguous(StreamSource::Buffer(&bytes), memory)
-    }
-
-    fn read_contiguous(source: StreamSource<'_>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mut admission = StreamAdmission::new(memory);
-        visit_stream_frames(source.bytes(), true, |frame| admission.push(source, frame))?;
-        admission.decode(memory)
-    }
-
-    /// Reads a schema-less IPC stream (`[DictionaryBatch*][RecordBatch*][EOS]`) against a pre-resolved `schema`.
-    /// The input must end with an IPC end marker. Its allocation belongs to the caller.
-    pub fn read_with_schema(bytes: &[u8], schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::read_contiguous_with_schema(StreamSource::Borrowed(bytes), schema, memory)
-    }
-
-    /// Reads a schema-less IPC stream (`[DictionaryBatch*][RecordBatch*][EOS]`) against a pre-resolved `schema`.
-    /// Decoded arrays can retain the input allocation, so carry its existing charge in the buffer owner.
-    pub fn read_buffer_with_schema(bytes: Buffer, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::read_contiguous_with_schema(StreamSource::Buffer(&bytes), schema, memory)
-    }
-
-    fn read_contiguous_with_schema(source: StreamSource<'_>, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let schema = decoded_schema::adapt(&schema)?;
-        let mut admission = StreamAdmission::new_with_schema(memory, &schema);
-        visit_stream_frames(source.bytes(), true, |frame| {
-            let kind = frame.message.header_type();
-            if !read_step::schemaless_frame_allowed(
-                kind == rtdb_arrow_ipc::MessageHeader::RecordBatch,
-                kind == rtdb_arrow_ipc::MessageHeader::DictionaryBatch,
-            ) {
-                return Err(invalid("Schema-less Arrow stream requires RecordBatch or DictionaryBatch messages"));
-            }
-            admission.push(source, frame)
-        })?;
-        admission.decode_with_schema(schema, memory)
-    }
-
-    /// Reads a complete IPC stream with each message held in a separate funded buffer.
-    pub fn read_frames(frames: &[Buffer], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let (end, frames) = frames.split_last().ok_or_else(|| invalid("Arrow stream has no end marker"))?;
-        let end_bytes = end.as_slice();
-        let at = |i: usize| end_bytes.get(i).copied().unwrap_or(0);
-        if !read_step::is_stream_end_marker(end_bytes.len(), at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7)) {
-            return Err(invalid("Arrow stream has no end marker"));
-        }
-        let mut admission = StreamAdmission::new(memory);
-        for frame in frames {
-            let mut position = 0;
-            let parsed = stream_message(frame, &mut position)?
-                .ok_or_else(|| invalid("Arrow stream ended before its last frame"))?;
-            if position != frame.len() { return Err(invalid("Arrow stream frame contains trailing bytes")); }
-            admission.push(StreamSource::Buffer(frame), parsed)?;
-        }
-        admission.decode(memory)
-    }
-
     /// Borrow the schema under this stream's charge. Owned pages also carry the shared schema charge.
     pub fn schema(&self) -> &SchemaRef { &self.schema }
     pub fn pages(&self) -> &[FundedBatch] { &self.pages }

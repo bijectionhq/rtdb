@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-use crate::{erase_ledger::{corrupt, put_unit}, retirement::window::following};
+use crate::{ledger_storage::{corrupt, fresh, put_unit}, retirement::window::following};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
@@ -189,7 +189,7 @@ pub async fn raise(
     };
     let mut bytes = MARKER.to_vec();
     ciborium::into_writer(&marker, &mut bytes).map_err(corrupt)?;
-    let marker = crate::closed_units::fresh(marking.keys().entropy().as_ref())?;
+    let marker = fresh(marking.keys().entropy().as_ref())?;
     put_unit(marking, directory(domain, issuer)?.object(name(next, marker))?, Bytes::from(bytes)).await?;
     Ok(Some(next))
 }

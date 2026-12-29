@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/erase-ledger/src/masking_mark.rs",
     "rust/crates/erase-ledger/src/retirement.rs",
-    "rust/crates/erase-ledger/src/erase_ledger.rs"
+    "rust/crates/erase-ledger/src/erase_ledger.rs",
+    "rust/crates/erase-ledger/src/entry_read.rs"
   ],
   "flags": [
     "--no-external-by-default",

@@ -14082,3 +14082,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Replay in-place and mounted Verus proofs and mutation controls for all twelve crates, check their Lean links including series_axis, then refresh the proof census.
   - [ ] Recheck the telemetry contract after reconciling its remaining writer, restore and transaction metric references.
     Both Cell timer paths now point into `cell/src/dues`.
+
+- [ ] Pure DAG phase 4B for `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-index`, `rtdb-ipc` and `rtdb-query-scan` (unverified).
+  - [ ] Compile the five crates with default, test and applicable feature configurations and check downstream public imports.
+  - [ ] Run targeted Rust tests for catalog publication and cold offload, erase ledger encoding and retirement, index projection and routing, IPC framing and admission, and point scans.
+  - [ ] Replay the affected in-place and mounted Verus proofs and mutation controls for all five crates.
+  - [ ] Check the Lean links and replay the proof census and verification shell controls for the moved modules.

@@ -7,6 +7,8 @@
 pub mod carried;
 pub mod closed_units;
 pub mod coverage;
+mod entry_read;
+mod ledger_storage;
 pub mod erase_ledger;
 pub mod errors;
 pub mod failed_read;
@@ -28,7 +30,6 @@ pub mod settled;
 pub mod unproven;
 
 #[cfg(test)]
-fn run<F: std::future::Future>(test: F) -> F::Output {
-    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-    DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap().block_on(test)
-}
+mod test_support;
+#[cfg(test)]
+use test_support::run;

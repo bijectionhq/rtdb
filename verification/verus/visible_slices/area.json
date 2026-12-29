@@ -29,7 +29,7 @@
     "proof::scan::Scan::persisted": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
     "proof::scan::Scan::with_settlement": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
     "proof::laws::persisted_traversal": "verification/verus/visible_slices/laws.rs",
-    "proof::standing::may_stand": "rust/crates/catalog/src/cold_manifest/standing.rs",
+    "proof::standing::may_stand": "rust/crates/catalog/src/manifest/standing.rs",
     "proof::window_step::WindowEdge::reach": "rust/crates/changes/src/changes/window_step.rs",
     "proof::window_step::WindowEdge::may_improve": "rust/crates/changes/src/changes/window_step.rs",
     "proof::window_step::within": "rust/crates/changes/src/changes/window_step.rs",
@@ -518,14 +518,14 @@
       "defect": "A run a fork's cap makes current again stays closed.",
       "mutate": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "file": "rust/crates/catalog/src/manifest/standing.rs",
           "find": "        Some(cap) => if cap < from { cap } else { from },\n",
           "replace": "        Some(_) => from,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "file": "rust/crates/catalog/src/manifest/standing.rs",
           "function": "may_stand",
           "category": "postcondition not satisfied"
         }

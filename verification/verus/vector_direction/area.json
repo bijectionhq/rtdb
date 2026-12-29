@@ -1,7 +1,7 @@
 {
   "summary": "Whether a vector points somewhere, read from the bits of its components: it is refused as not finite exactly where a component is an infinity or no number, and it is zero exactly where each component is a zero of either sign. Writes, the builds of indexes and searches ask it before they take a cosine distance.",
   "caller_sources": [
-    "rust/crates/index/src/router.rs",
+    "rust/crates/index/src/vector_check.rs",
     "rust/crates/schema/src/model.rs"
   ],
   "flags": [

@@ -6,6 +6,7 @@
     "rust/crates/cell-membership/src/rank.rs",
     "rust/crates/fold-persisted/src/persisted/batch_times.rs",
     "rust/crates/index/src/encoding.rs",
+    "rust/crates/index/src/field_hash.rs",
     "rust/crates/query/src/point_read/entity_history.rs"
   ],
   "flags": [

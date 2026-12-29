@@ -1,7 +1,6 @@
 //! Lossless ordered-index entry decoding and encoding fidelity helpers.
 
 use rtdb_storage_encoding::index_key::{OrderedField, split_ordered_field, split_ordered_component, split_retained_field};
-use sha2::{Digest, Sha256};
 
 use crate::{
     derive::carries_valid_slices,
@@ -9,16 +8,7 @@ use crate::{
     section::{SignedEntry, ValidSlice},
 };
 
-#[path = "encoding_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod encoding_step;
-use encoding_step::{self as step, KeyColumns};
-
-pub(crate) fn hash_field(digest: &mut Sha256, bytes: impl AsRef<[u8]>) {
-    let bytes = bytes.as_ref();
-    digest.update(step::length_word(bytes.len()).to_be_bytes());
-    digest.update(bytes);
-}
+use crate::encoding_step::{self as step, KeyColumns};
 
 /// Whether an indexed column's encoded key bytes recover the exact stored column value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -10,6 +10,8 @@ use rtdb_arrow_ipc::writer::IpcWriteOptions;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{FundedAllocation, FundedBatch, ipc::schema_translation_bound};
 
+use rtdb_value::error::Result;
+
 use super::{
     *,
     admission::{StreamFrame, stream_message, visit_stream_frames},

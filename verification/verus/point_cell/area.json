@@ -9,7 +9,8 @@
   ],
   "caller_sources": [
     "rust/crates/fold-core/src/temporal/repr/point_cell.rs",
-    "rust/crates/query-scan/src/partition.rs"
+    "rust/crates/query-scan/src/partition.rs",
+    "rust/crates/query-scan/src/point_settling.rs"
   ],
   "required_functions": {
     "proof::cell_step::Cell::around": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",

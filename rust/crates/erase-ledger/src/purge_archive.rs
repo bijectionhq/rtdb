@@ -1,7 +1,7 @@
 //! Create-only archive of the settled R53 receipt, indexed on the issuer's erase ledger.
 
 use rtdb_value::error::public;
-use crate::erase_ledger::Entry;
+use crate::ledger_storage::Entry;
 
 use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 

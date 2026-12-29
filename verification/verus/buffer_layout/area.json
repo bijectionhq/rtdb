@@ -2,7 +2,7 @@
   "summary": "A buffer that an Arrow message states is used only where it lies whole in the message body. A compressed one has the length of its content in front, and blocks that decode past that length are refused.",
   "caller_sources": [
     "rust/crates/format/src/ipc.rs",
-    "rust/crates/ipc/src/admission.rs",
+    "rust/crates/ipc/src/framing.rs",
     "rust/crates/grpc-flight/src/flight.rs",
     "rust/crates/pg-codec/src/copy_input.rs"
   ],

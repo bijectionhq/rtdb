@@ -37,7 +37,8 @@ use rtdb_unit_store::unit_store::PageReads;
 use uuid::Uuid;
 
 use crate::{
-    erase_ledger::{corrupt, entry, entry_key, put_once, put_unit, stored_positions}, retirement::{self, window::following}, settled::Settled,
+    entry_read::entry, ledger_storage::{corrupt, entry_key, fresh, put_once, put_unit, stored_positions},
+    retirement::{self, window::following}, settled::Settled,
 };
 use kept::{LEAST_KEPT, LONGEST_LINE, SLOT_BYTES, Slot, Step, Waiting, call, may_leave, most_kept, price, room, stand, step};
 use pages::{Answer, Said, answer, asks_for, dealt, filter_of, gather, is_in, page_with, pages_for};
@@ -69,10 +70,6 @@ pub(crate) fn markers(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
 /// The directory of the pages and filters of `issuer`'s runs in `domain`, apart from the markers, so that their listing is short.
 pub(crate) fn stored(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
     Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/closed-pages"), issuer)?)
-}
-
-pub(crate) fn fresh(entropy: &dyn bijection_effects::Entropy) -> Result<Uuid> {
-    rtdb_effects::entropy::uuid_from(entropy).map(Uuid::from_bytes).map_err(|_| rtdb_value::errors::entropy_failed())
 }
 
 /// A run as its marker names it.

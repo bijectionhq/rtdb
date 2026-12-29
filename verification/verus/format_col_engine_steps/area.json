@@ -7,6 +7,7 @@
     "rust/crates/columnar/src/lib.rs",
     "rust/crates/grpc-flight/src/flight.rs",
     "rust/crates/ipc/src/read.rs",
+    "rust/crates/ipc/src/admission.rs",
     "rust/crates/format/src/ipc/file.rs",
     "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/batch.rs",

@@ -19,7 +19,7 @@ use super::{
     admission::{
         allocation_add, allocation_mul, dictionary_count,
     },
-    canonical, decoded_schema::normalize_stream_slices, funded::sole_grant, invalid,
+    canonical, decoded_schema::normalize_stream_slices, retained::sole_grant, invalid,
     read::message_fault,
     write_step,
     zeros,
@@ -355,7 +355,7 @@ pub fn encapsulate(metadata: &[u8], body: &[u8], memory: &Arc<MemoryBudget>) -> 
     let reservation = memory.reserve(length)?;
     let mut output = Vec::with_capacity(length);
     put_message(&mut output, frame, metadata, body);
-    Ok(super::funded::RetainedBytes::with_reservation(output, reservation)?.into_bytes())
+    Ok(super::retained::RetainedBytes::with_reservation(output, reservation)?.into_bytes())
 }
 
 /// Encodes a standard Arrow stream, retaining the caller's alignment and end-marker convention.
@@ -591,4 +591,3 @@ impl<W: Write> Write for FirstSchemaWriter<W> {
 fn write_options() -> Result<IpcWriteOptions> {
     IpcWriteOptions::try_new(STREAM_ALIGNMENT, false, rtdb_arrow_ipc::MetadataVersion::V5).map_err(invalid)
 }
-

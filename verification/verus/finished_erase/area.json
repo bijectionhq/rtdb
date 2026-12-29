@@ -2,6 +2,7 @@
   "summary": "By which answers of the ledger an erase counts as finished. A position is remembered as settled only if every erase of the log at or below it has its receipt, and a ledger whose mark is below the position that is asked for says nothing. The deadline that is answered is the earliest one owed. A scope is discharged only if evidence shows of each database that neither its files nor what it staged holds an erased row. If any pass punctured, the log carries a record of it or its writer will add one, also where the pass stopped or the marker was lost.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/erase_ledger.rs",
+    "rust/crates/erase-ledger/src/ledger_storage.rs",
     "rust/crates/erase-ledger/src/purge_archive.rs",
     "rust/crates/writer/src/pipeline/erasure.rs",
     "rust/crates/erasure/src/settlement.rs"

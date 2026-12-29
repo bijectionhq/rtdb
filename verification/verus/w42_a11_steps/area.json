@@ -1,7 +1,7 @@
 {
   "summary": "IPC alignment padding and its prefix when the gap shrinks.",
   "caller_sources": [
-    "rust/crates/ipc/src/lib.rs"
+    "rust/crates/ipc/src/buffers.rs"
   ],
   "flags": [
     "--edition",

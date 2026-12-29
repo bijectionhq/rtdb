@@ -2,7 +2,7 @@
   "summary": "A block that an Arrow footer states is used only once its metadata and then its body lie inside the region the file keeps for blocks, and it is cut from a file at hand without a gap between the two. The pages of a run hold a byte each and lie one behind the other (page_after).",
   "caller_sources": [
     "rust/crates/format/src/lib.rs",
-    "rust/crates/ipc/src/read.rs",
+    "rust/crates/ipc/src/file_layout.rs",
     "rust/crates/ipc/src/admission.rs",
     "rust/crates/format/src/ipc/pages.rs",
     "rust/crates/pg-codec/src/copy_input.rs",

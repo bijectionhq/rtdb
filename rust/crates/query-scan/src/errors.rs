@@ -112,3 +112,7 @@ pub const SCAN_SUMMARY_SIZE: Code = Code::new(
     "rtdb.query/scan-summary-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+
+pub(crate) fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wording) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message)
+}

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs"]
+#[path = "../../../rust/crates/catalog/src/manifest/cold_manifest_step.rs"]
 mod cold_manifest_step;
 #[path = "../../../rust/crates/format-keys/src/table_keys_step.rs"]
 mod table_keys_step;

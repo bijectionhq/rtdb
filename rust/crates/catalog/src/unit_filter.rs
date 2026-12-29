@@ -230,6 +230,13 @@ fn decoded_filter(stored: &[u8]) -> Option<BloomFilter> {
     BloomFilter::from_bytes(stored).ok()
 }
 
+impl CatalogTrie {
+    pub fn may_contain_units(&self, _table: &TableRef, units: impl IntoIterator<Item = rtdb_storage_encoding::key_id::KeyId>) -> Result<bool> {
+        let filter = self.unit_filter();
+        may_contain_units(filter, units)
+    }
+}
+
 impl publication::File {
     /// False only when this segment's authenticated descriptor supplies negative evidence for every requested unit.
     pub fn may_contain_units(&self, units: impl IntoIterator<Item = KeyId>) -> Result<bool> {

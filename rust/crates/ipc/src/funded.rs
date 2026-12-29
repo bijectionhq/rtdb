@@ -6,16 +6,14 @@ use arrow_buffer::Buffer;
 use rtdb_arrow_ipc::writer::{CompressionContext, IpcWriteOptions};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, UnionFields};
 use bytes::Bytes;
-use rtdb_budget::{allocation::allocation_overflow, memory::{MemoryBudget, MemoryReservation}};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedBatch;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use super::{OwnedStream, admission::{addressable, allocation_add, allocation_mul}, invalid, within};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod funded_step;
-use funded_step::{self as step, FrameEnd, Framing};
+use crate::funded_step::{self as step, FrameEnd, Framing};
 
 /// Whether `array` has a null where `declared`, or a field of a struct, list, map or union in it, declares none. A batch without such a null
 /// costs the count of each array, which Arrow keeps. The cells are read only once a count is not zero, since a null row or a
@@ -81,41 +79,7 @@ pub fn check_declared_nulls(batch: &rtdb_columnar::DeclaredBatch) -> Result<()> 
     }
 }
 
-/// The grant of work that has not shared it yet. Bytes that are charged twice, or not at all, would break the budget, so a
-/// shared grant refuses the work.
-pub fn sole_grant(grant: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation> {
-    Arc::get_mut(grant).ok_or_else(|| Anomaly::from_code(crate::errors::BYTE_RESERVATION, "The grant of unfinished work is shared"))
-}
-
-#[derive(Clone, Debug)]
-pub struct RetainedBytes { data: Bytes, _reservation: Arc<MemoryReservation> }
-
-impl RetainedBytes {
-    /// Adopts an existing allocation; producers of large payloads must reserve before allocating.
-    pub fn new(data: Vec<u8>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = memory.reserve(step::owned_bytes(data.capacity()).ok_or_else(allocation_overflow)?)?;
-        Self::with_reservation(data, reservation)
-    }
-    pub fn as_slice(&self) -> &[u8] { &self.data }
-    pub fn reservation_bytes(&self) -> usize { self._reservation.bytes() }
-    pub fn into_parts(self) -> (Bytes, Arc<MemoryReservation>) {
-        (self.data, self._reservation)
-    }
-    pub fn into_bytes(self) -> Bytes { Bytes::from_owner(self) }
-    pub fn with_reservation(data: Vec<u8>, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        Self::with_reserved_suffix(data, 0, reservation)
-    }
-    pub fn with_reserved_suffix(data: Vec<u8>, start: usize, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        if !step::covers(reservation.bytes(), data.capacity()) { return Err(Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Encoded payload exceeds its reservation")); }
-        Ok(Self { data: Bytes::from(data).slice(start..), _reservation: reservation })
-    }
-    pub fn from_retained(data: Bytes, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        if !step::covers(reservation.bytes(), data.len()) { return Err(Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Encoded payload exceeds its reservation")); }
-        Ok(Self { data, _reservation: reservation })
-    }
-}
-
-impl AsRef<[u8]> for RetainedBytes { fn as_ref(&self) -> &[u8] { self.as_slice() } }
+pub use crate::retained::{RetainedBytes, sole_grant};
 
 pub struct Output {
     data: Vec<u8>,

@@ -46,7 +46,8 @@
     },
     {
       "paths": [
-        "rust/crates/erase-ledger/src/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs",
+        "rust/crates/erase-ledger/src/ledger_storage.rs"
       ],
       "require": {
         "an erase entry is decoded only behind its tag": "rtdb_storage_encoding::cbor_record::decode\\(tagged\\(ENTRY, bytes\\)\\?\\)",

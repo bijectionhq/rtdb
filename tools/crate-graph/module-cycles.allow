@@ -1,5 +1,0 @@
-rtdb-catalog: cold_manifest, derived, publication, publish, publish_record, taint, trie_catalog, unit_filter, unit_set
-rtdb-erase-ledger: carried, closed_units, erase_ledger, looked_up, masking_mark, purge_archive, retirement, settled
-rtdb-index: derive, encoding, generation, kept_total, projection, router
-rtdb-ipc: admission, file, funded, read, write
-rtdb-query-scan: partition, point_settling, source

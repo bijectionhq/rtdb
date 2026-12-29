@@ -3468,54 +3468,54 @@ rust/crates/buggify/src/lib.rs	merge	shell	hands the counts of one run to the sh
 rust/crates/buggify/src/lib.rs	set_enabled	shell	forwards the inverse enable flag to the current fault guard when present
 rust/crates/buggify/src/lib.rs	stats	shell	copies the shared report under its lock and lets it name the sites that no run reached
 rust/crates/buggify/src/lib.rs	summary	shell	formats the sweep counts against the linked fault site catalogue
-rust/crates/catalog/src/cold_manifest.rs	corrupt	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	covers	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	decode	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	decode_entry	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	decode_entry_iids	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	decode_entry_source	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	decode_sections_view	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	digest	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	encode	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	encode_entry	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	file	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	fits_offload	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	from_catalog_trie	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	load_cold_manifest	shell	takes the bytes from the pool; ColdManifest::decode decides what they hold; open callees: get_or (unit-store/src/cache.rs), decode (this file)
-rust/crates/catalog/src/cold_manifest.rs	matches_iid	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	max_recency	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	merge_backfills	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	new	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	object	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	objects	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	oldest_admission	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	open	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	push_summary	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	put_cold_manifest	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	read_cold_manifest	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	read_fixed	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	read_i64	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	read_opt_bytes32	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	read_opt_u64	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	read_str	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	read_through	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	read_u64	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	read_u8	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	referenced_objects	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	replace_summary	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	section_keys	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	sort	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	summary	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	synthetic_object_name	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	to_catalog_trie	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	total_bytes	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	unsettled_manifests	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	validate	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	with_index_backfill	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	with_index_backfills	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	write_opt_bytes32	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	write_opt_u64	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
-rust/crates/catalog/src/cold_manifest.rs	write_str	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	corrupt	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	covers	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	decode	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	decode_entry	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	decode_entry_iids	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	decode_entry_source	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	decode_sections_view	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	digest	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	encode	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	encode_entry	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	file	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	fits_offload	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	from_catalog_trie	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	load_cold_manifest	shell	takes the bytes from the pool; ColdManifest::decode decides what they hold; open callees: get_or (unit-store/src/cache.rs), decode (this file)
+rust/crates/catalog/src/manifest.rs	matches_iid	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	max_recency	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	merge_backfills	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	new	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	object	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	objects	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	oldest_admission	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	open	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	push_summary	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	put_cold_manifest	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	read_cold_manifest	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	read_fixed	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	read_i64	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	read_opt_bytes32	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	read_opt_u64	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	read_str	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	read_through	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	read_u64	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	read_u8	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	referenced_objects	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	replace_summary	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	section_keys	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	sort	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	summary	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	synthetic_object_name	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	to_catalog_trie	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	total_bytes	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	unsettled_manifests	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	validate	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	with_index_backfill	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	with_index_backfills	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	write_opt_bytes32	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	write_opt_u64	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
+rust/crates/catalog/src/manifest.rs	write_str	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
 rust/crates/catalog/src/derived/entity_history.rs	append_page	shell	appends the events of one page to the writer
 rust/crates/catalog/src/derived/entity_history.rs	build	shell	appends the pages in their order and finishes the history; ended_early decides whether a cancelled build goes on
 rust/crates/catalog/src/derived/entity_history.rs	descriptor	shell	returns the constant descriptor of the kind
@@ -3595,8 +3595,9 @@ rust/crates/catalog/src/publish.rs	live_file	shell	projects metadata from a live
 rust/crates/catalog/src/publish.rs	live_files	shell	flattens partition file maps
 rust/crates/catalog/src/publish.rs	matches_cold_input	shell	looks up a live descriptor and applies the cold and source predicates
 rust/crates/catalog/src/publish.rs	named	shell	supplies lifetime and repeat observations to the publication rule
-rust/crates/catalog/src/publish.rs	named_tables	shell	projects the erase table for catalog events
-rust/crates/catalog/src/publish.rs	new	shell	decodes file identity and shares its descriptor
+rust/crates/catalog/src/taint.rs	named_tables	shell	projects the erase table for catalog events
+rust/crates/catalog/src/descriptor.rs	descriptor_mut	shell	Obtains the unique mutable descriptor through Arc::make_mut.
+rust/crates/catalog/src/descriptor.rs	new	shell	decodes file identity and shares its descriptor
 rust/crates/catalog/src/publish.rs	of	shell	follows the name index to a leaf
 rust/crates/catalog/src/publish.rs	publish	shell	refuses by the proved verdict and follows the course of publish_w34_step
 rust/crates/catalog/src/publish.rs	publish_files	shell	takes the inputs out and admits the files of an applied record
@@ -3614,29 +3615,29 @@ rust/crates/catalog/src/publish_record.rs	absorbing	shell	thin publication recor
 rust/crates/catalog/src/publish_record.rs	absorbs_erase_rewrite	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	accounts	shell	publish_record_step::expected_source_count decides; thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	added_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	auxiliary_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	auxiliary_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	certify_pruning	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	check	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	check	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_asked	shell	publish_record_step::cold_asked_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	check_backfills_and_summary	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	check_backfills_and_summary	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_cold_planned_mark	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_derived_publication	shell	publish_record_step::derived_publication_gate decides; thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_derived_uniqueness	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_entry	shell	publish_record_step::cold_entry_eligible decides; thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_ledgers	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_no_other_changes	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	check_objects_and_sections	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	check_outcome	shell	publish_record_step::backfill_outcome_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	check_objects_and_sections	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	check_outcome	shell	publish_record_step::backfill_outcome_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_planned	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_retirement_conflicts	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_retirement_shape	shell	publish_record_step::cold_replacement_shape_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_rewrite_bounds	shell	publish_record_step::rewrite_bounds_gate decides; thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	check_seal	shell	publish_record_step::seal_shape_verdict decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	check_seal	shell	publish_record_step::seal_shape_verdict decides; thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_section_fresh	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	check_successor_post	shell	publish_record_step::cold_successor_fresh decides; thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	check_unit_set	shell	publish_record_step::unit_set_cardinality_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	checked_name	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	cold_compartment	shell	publish_record_step::cold_compartment_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	check_unit_set	shell	publish_record_step::unit_set_cardinality_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	checked_name	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	cold_compartment	shell	publish_record_step::cold_compartment_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	cold_entry_ceiling	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	cold_entry_system_bounds	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	cold_erase_settlement_of	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
@@ -3648,67 +3649,70 @@ rust/crates/catalog/src/publish_record.rs	cold_successor_of	shell	thin publicati
 rust/crates/catalog/src/publish_record.rs	decode	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	decode_change	shell	publish_record_step::cold_erase_advance_valid, publish_record_step::cold_successor_mode decides; thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	decode_cold_change	shell	publish_record_step::cold_budget_valid, publish_record_step::cold_change_mode decides; thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	decode_descriptor_body	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	decode_descriptor_body	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	decode_section_run	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	decode_sections	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	derivation_missing_planned	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	derived_publication	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	derived_retirement	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	descriptor_body	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	descriptor_digest	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	digest	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	descriptor_body	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	descriptor_digest	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	digest	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	encode	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	erase_settlement	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	file_identity	shell	publish_record_step::file_class_of decides; thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	file_meta	shell	takes the meta of file_identity, which decides; open callees: file_identity (this file)
+rust/crates/catalog/src/descriptor.rs	file_identity	shell	publish_record_step::file_class_of decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	file_meta	shell	takes the meta of file_identity, which decides; open callees: file_identity (this file)
 rust/crates/catalog/src/publish_record.rs	fixture	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	flush	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	from	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	from	shell	Copies the object name into its wire representation.
 rust/crates/catalog/src/publish_record.rs	has_data_fields	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	has_data_fields_ignoring_erase	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	held_rows	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	iid_prefixes	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	iid_prefixes	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	index_backfill	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	index_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	index_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	installed_manifest	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	invalid_descriptor	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	invalid_descriptor	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	is_derived	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	ledger_mark	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	matches	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	matches_object	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	matches_section	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	object_name	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	object_name	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	object_names	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	object_names	shell	Projects the names from the checked physical objects of a file.
+rust/crates/catalog/src/descriptor.rs	objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	offload	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	outcome_kind	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	page_count	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	physical_key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	physical_keys	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	outcome_kind	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	page_count	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	physical_key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	physical_keys	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	planned_at	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	planned_before	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	planned_under	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	publication_object_key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	record_backfill	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	record_backfill	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	recorded	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	recorded_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	recorded_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	recorded_rows	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	records_erase	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	rewrite	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	rewritten	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	row	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	same_section	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	seal	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	sealed_under	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	same_section	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	seal	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/published_object.rs	sealed_under	shell	Maps the optional seal and page count to the physical object descriptor.
 rust/crates/catalog/src/publish_record.rs	section_key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	settle	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	successor_object	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	try_from	shell	publish_record_step::pruning_horizon_valid, publish_record_step::tail_bounds_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	try_from	shell	Checks required object name and digest fields when converting wire records.
 rust/crates/catalog/src/publish_record.rs	try_from_wire	shell	publish_record_step::derivation_shape_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	with_iid_prefixes	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	with_iid_prefixes	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	witnessing_erase	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
-rust/crates/catalog/src/publish_record.rs	yields_to	shell	publish_record_step::backfill_yields decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/descriptor.rs	yields_to	shell	publish_record_step::backfill_yields decides; thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/registry.rs	adopt_allocations_and_indexes_if_changed	shell	registry_step::allocations_changed decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
 rust/crates/catalog/src/registry.rs	apply_definition_event	shell	registry_step::definition_end_applies decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
 rust/crates/catalog/src/registry.rs	built_in_schema	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
@@ -3777,57 +3781,57 @@ rust/crates/catalog/src/taint.rs	erased	shell	Taints each table of the subjects 
 rust/crates/catalog/src/taint.rs	with_resolution	shell	Adds each resolved erase and its units to the entry of entry_over, unless adds_nothing.
 rust/crates/catalog/src/taint.rs	with_units	shell	Puts the closed units in the entry of entry_over, unless adds_nothing.
 rust/crates/catalog/src/taint.rs	with_versions	shell	Taints the tables that taints_anew leaves and puts the versions in the entry of entry_over, unless adds_nothing.
-rust/crates/catalog/src/trie_catalog.rs	append_backfill	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	bounding_recency	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	append_backfill	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	bounding_recency	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	clear_absent_cold_archives	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	clear_table_cold_archive	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	clip_event	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	clip_header	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	clip_page_event	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	clip_event	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	clip_header	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	clip_page_event	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	cold_archive	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	cold_archives	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	cold_entry_data_object	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	cold_entry_meta_object	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	cold_entry_source	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	covers_derived	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/manifest.rs	cold_entry_data_object	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/manifest.rs	cold_entry_meta_object	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/manifest.rs	cold_entry_source	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	covers_derived	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	current_tries	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	failure	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	from_cold_entry	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	from_wire	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	failure	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/manifest.rs	from_cold_entry	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/published_object.rs	from_wire	shell	Resolves the object name, page view and expected bytes from the checked descriptor.
 rust/crates/catalog/src/trie_catalog.rs	has_current_tries	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	hides	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	hides	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	holds	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	intrinsic_artefact	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	invalid	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	intrinsic_artefact	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/published_object.rs	invalid	shell	Constructs the typed invalid trie catalog anomaly.
 rust/crates/catalog/src/trie_catalog.rs	iter_tries	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	left_of	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	may_contain_units	shell	forwards the stored filter bytes and requested units to unit_filter::may_contain_units
-rust/crates/catalog/src/trie_catalog.rs	of	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	left_of	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	of	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/published_object.rs	of	shell	Requires a physical object before decoding its wire representation.
 rust/crates/catalog/src/trie_catalog.rs	offload_to_cold_manifest	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	owner_view_of	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	parse_section	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	published	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	published_data_format	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	published_derived	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	published_run_index	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	reads	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	owner_view_of	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	parse_section	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	published	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	published_data_format	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	published_derived	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	published_run_index	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	reads	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	remaining	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	remove_offloaded_hot_trie	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	replace_cold_manifest	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	restoring_indexes	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	retaining	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	runs	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	source	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	runs	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/published_object.rs	source	shell	Borrows the page view when present or the object key otherwise.
 rust/crates/catalog/src/trie_catalog.rs	table	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	tables	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	trie	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	upsert_cold_archives	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	valid_cap_interval	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	valid_cap_interval	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	with_cold_archive	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	with_cold_archives	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	with_followed_metadata	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	with_followed_metadata	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	with_live_tries	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	written_through	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
+rust/crates/catalog/src/trie_entry.rs	written_through	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/unit_filter.rs	attachment_digests	shell	maps the result of attached to digests or the invalid-row refusal
 rust/crates/catalog/src/unit_filter.rs	cover	shell	reuses a sufficient reservation or requests coverage
 rust/crates/catalog/src/unit_filter.rs	decoded_filter	shell	asks BloomFilter::from_bytes to decode the stored bytes and maps a decode error to missing evidence
@@ -10672,7 +10676,7 @@ rust/crates/erase-ledger/src/closed_units.rs	entries	shell	projects reached sett
 rust/crates/erase-ledger/src/closed_units.rs	fetch	shell	starts the shared page read in the runs' task group and leaves its result with Fetch for delivery on drop
 rust/crates/erase-ledger/src/closed_units.rs	filter	shell	formats filter object key or looks up cached filter by run id
 rust/crates/erase-ledger/src/closed_units.rs	found	shell	records completed fetch outcome in mutex slot map
-rust/crates/erase-ledger/src/closed_units.rs	fresh	shell	generates random UUID from entropy effect
+rust/crates/erase-ledger/src/ledger_storage.rs	fresh	shell	generates random UUID from entropy effect
 rust/crates/erase-ledger/src/closed_units.rs	give_back	shell	evicts expired slots via verified kept::may_leave and settles memory reservation to kept::price
 rust/crates/erase-ledger/src/closed_units.rs	holds	shell	reads admitted pages and combines outcomes via verified pages::{asks_for,page_with,pages_for,is_in,answer}
 rust/crates/erase-ledger/src/closed_units.rs	is_closed	shell	checks relied bound via verified relied::Relied::is_held then calls holds
@@ -10722,36 +10726,37 @@ rust/crates/erase-ledger/src/erase_ledger.rs	committed_entry	shell	checks retire
 rust/crates/erase-ledger/src/erase_ledger.rs	committed_prefix	shell	truncates listing using verified masking_mark::decision::counted
 rust/crates/erase-ledger/src/erase_ledger.rs	confirmed_masks	shell	checks cached snapshot via limits::cache_matches_chain, live marks, and retirement frontiers
 rust/crates/erase-ledger/src/erase_ledger.rs	contains	shell	BTreeSet membership lookup
-rust/crates/erase-ledger/src/erase_ledger.rs	corrupt	shell	words an error
+rust/crates/erase-ledger/src/ledger_storage.rs	corrupt	shell	words an error
 rust/crates/erase-ledger/src/erase_ledger.rs	counting	shell	reads fresh mark and refuses if count falls below known settled entries
-rust/crates/erase-ledger/src/erase_ledger.rs	decode_entry	shell	CBOR decode after format_tag check
-rust/crates/erase-ledger/src/erase_ledger.rs	deserialize	shell	serde custom deserializer wrapper for packed scope bytes
-rust/crates/erase-ledger/src/erase_ledger.rs	discharged_by	shell	names the evidence of each member of the scope for is_discharged, which decides
+rust/crates/erase-ledger/src/ledger_storage.rs	decode_entry	shell	CBOR decode after format_tag check
+rust/crates/erase-ledger/src/ledger_storage.rs	deserialize	shell	serde custom deserializer wrapper for packed scope bytes
+rust/crates/erase-ledger/src/ledger_storage.rs	discharged_by	shell	names the evidence of each member of the scope for is_discharged, which decides
 rust/crates/erase-ledger/src/erase_ledger.rs	each_once	shell	deduplicates and sorts slice via BTreeSet
 rust/crates/erase-ledger/src/erase_ledger.rs	earliest_unsettled	shell	reads active entries and delegates settlement summary to verified finished::through
 rust/crates/erase-ledger/src/erase_ledger.rs	empty_captured_ledger	shell	initializes CapturedLedger with retired frontier and generation floors
-rust/crates/erase-ledger/src/erase_ledger.rs	entries	shell	constructs scoped path or iterates Resolution entries
-rust/crates/erase-ledger/src/erase_ledger.rs	entry	shell	reads entry object or maps None to MissingObject error
-rust/crates/erase-ledger/src/erase_ledger.rs	entry_key	shell	formats hex entry object key under entries directory
+rust/crates/erase-ledger/src/erase_ledger.rs	entries	shell	Iterates the positions recorded in the resolution.
+rust/crates/erase-ledger/src/ledger_storage.rs	entries	shell	Constructs the scoped ledger entry path for the issuer.
+rust/crates/erase-ledger/src/entry_read.rs	entry	shell	reads entry object or maps None to MissingObject error
+rust/crates/erase-ledger/src/ledger_storage.rs	entry_key	shell	formats hex entry object key under entries directory
 rust/crates/erase-ledger/src/erase_ledger.rs	entry_names_table	shell	checks whether Entry tables list contains table
-rust/crates/erase-ledger/src/erase_ledger.rs	evidence_of	shell	maps MemberDischarge enum variants to verified finished::Evidence
-rust/crates/erase-ledger/src/erase_ledger.rs	expecting	shell	serde visitor error message formatter
+rust/crates/erase-ledger/src/ledger_storage.rs	evidence_of	shell	maps MemberDischarge enum variants to verified finished::Evidence
+rust/crates/erase-ledger/src/ledger_storage.rs	expecting	shell	serde visitor error message formatter
 rust/crates/erase-ledger/src/erase_ledger.rs	extend_chain_entry	shell	reads one entry into LineageErasures and merges as own or inherited
 rust/crates/erase-ledger/src/erase_ledger.rs	family_erase	shell	projects issuer unit erase into FamilyErase with verified removal_due
-rust/crates/erase-ledger/src/erase_ledger.rs	family_mask_digest	shell	SHA-256 digest over issuer, units, and hashed subject/version maps
+rust/crates/erase-ledger/src/ledger_storage.rs	family_mask_digest	shell	SHA-256 digest over issuer, units, and hashed subject/version maps
 rust/crates/erase-ledger/src/erase_ledger.rs	form_pages	shell	chunks table subjects, versions, and places into CBOR-encoded pages
 rust/crates/erase-ledger/src/erase_ledger.rs	fresh	shell	reads mark from register and updates lease cache with L_KEY
 rust/crates/erase-ledger/src/erase_ledger.rs	gap	shell	words an error
 rust/crates/erase-ledger/src/erase_ledger.rs	had_a_mark	shell	checks single entry number, settled frontier, and closed-units markers for prior mark evidence
-rust/crates/erase-ledger/src/erase_ledger.rs	hash_table_name	shell	hashes length-prefixed schema and table names into SHA-256
-rust/crates/erase-ledger/src/erase_ledger.rs	hash_table_subjects	shell	hashes sorted table subject map into SHA-256
-rust/crates/erase-ledger/src/erase_ledger.rs	hash_table_versions	shell	hashes sorted table version map into SHA-256
+rust/crates/erase-ledger/src/ledger_storage.rs	hash_table_name	shell	hashes length-prefixed schema and table names into SHA-256
+rust/crates/erase-ledger/src/ledger_storage.rs	hash_table_subjects	shell	hashes sorted table subject map into SHA-256
+rust/crates/erase-ledger/src/ledger_storage.rs	hash_table_versions	shell	hashes sorted table version map into SHA-256
 rust/crates/erase-ledger/src/erase_ledger.rs	held_subjects	shell	asks the held cache; open callees: subjects (this file)
-rust/crates/erase-ledger/src/erase_ledger.rs	inflight	shell	constructs EraseInflight from recorded microsecond duration
+rust/crates/erase-ledger/src/ledger_storage.rs	inflight	shell	constructs EraseInflight from recorded microsecond duration
 rust/crates/erase-ledger/src/erase_ledger.rs	inherited_positions	shell	slices captured ancestor positions between after and through via binary search
 rust/crates/erase-ledger/src/erase_ledger.rs	inherited_subjects	shell	reads subjects for each position from inherited_positions
 rust/crates/erase-ledger/src/erase_ledger.rs	is_charged	shell	checks whether reservation bytes match cached bytes under mutex
-rust/crates/erase-ledger/src/erase_ledger.rs	is_first_set	shell	checks whether page_set equals 0 for serde skip_serializing_if
+rust/crates/erase-ledger/src/ledger_storage.rs	is_first_set	shell	checks whether page_set equals 0 for serde skip_serializing_if
 rust/crates/erase-ledger/src/erase_ledger.rs	is_later	shell	delegates comparison to verified masking_mark::decision::is_later and answers_more
 rust/crates/erase-ledger/src/erase_ledger.rs	is_left_open	shell	checks closed status and delegates openness check to verified masking_mark::decision::is_whole
 rust/crates/erase-ledger/src/erase_ledger.rs	keep_above	shell	filters listed positions strictly above retired frontier
@@ -10783,11 +10788,11 @@ rust/crates/erase-ledger/src/erase_ledger.rs	overtaken	shell	checks retirement f
 rust/crates/erase-ledger/src/erase_ledger.rs	overtaken_refusal	shell	formats Anomaly with PUBLISH_LEDGER_OVERTAKEN code
 rust/crates/erase-ledger/src/erase_ledger.rs	owe_from_birth	shell	recomputes birth_masks and invalidates cached reading if changed
 rust/crates/erase-ledger/src/erase_ledger.rs	page	shell	one read; open_page decides what the bytes hold; open callees: read_object (unit-store/src/unit_store.rs), page_key (this file)
-rust/crates/erase-ledger/src/erase_ledger.rs	page_key	shell	formats hex page object key for first or alternate page_set
-rust/crates/erase-ledger/src/erase_ledger.rs	page_prefix	shell	formats hex page prefix key under pages directory
-rust/crates/erase-ledger/src/erase_ledger.rs	pages	shell	constructs scoped object path for erase-ledger pages
+rust/crates/erase-ledger/src/ledger_storage.rs	page_key	shell	formats hex page object key for first or alternate page_set
+rust/crates/erase-ledger/src/ledger_storage.rs	page_prefix	shell	formats hex page prefix key under pages directory
+rust/crates/erase-ledger/src/ledger_storage.rs	pages	shell	constructs scoped object path for erase-ledger pages
 rust/crates/erase-ledger/src/erase_ledger.rs	parse	shell	parses hex position and optional database UUID from puncture key
-rust/crates/erase-ledger/src/erase_ledger.rs	parse_hex_position	shell	parses 16-hex-digit position or formats corrupt error
+rust/crates/erase-ledger/src/ledger_storage.rs	parse_hex_position	shell	parses 16-hex-digit position or formats corrupt error
 rust/crates/erase-ledger/src/erase_ledger.rs	past_for_root	shell	projects settled markers into RootPastErases via verified settled::roots::RootPastErases::of
 rust/crates/erase-ledger/src/erase_ledger.rs	pick_ledger	shell	clones incoming ledger if present, else held ledger
 rust/crates/erase-ledger/src/erase_ledger.rs	places	shell	reads every page of the entry between two checks of the entry; open callees: require_entry (erase-ledger/src/retirement.rs)
@@ -10803,8 +10808,8 @@ rust/crates/erase-ledger/src/erase_ledger.rs	purge_archive	shell	constructs Purg
 rust/crates/erase-ledger/src/erase_ledger.rs	purge_positions	shell	gives back the positions and the prepared flag of accounted_positions, without the mark; open callees: accounted_positions (this file)
 rust/crates/erase-ledger/src/erase_ledger.rs	put_lost_pages_back	shell	restores missing pages from recovery copy before calling reseal_formed_pages
 rust/crates/erase-ledger/src/erase_ledger.rs	put_mark_back	shell	restores the lost mark, if there is one
-rust/crates/erase-ledger/src/erase_ledger.rs	put_once	shell	create-only empty unit write treating ConflictingObject as idempotent Ok
-rust/crates/erase-ledger/src/erase_ledger.rs	put_unit	shell	seals bytes under fixed UnitName and discards metadata
+rust/crates/erase-ledger/src/ledger_storage.rs	put_once	shell	create-only empty unit write treating ConflictingObject as idempotent Ok
+rust/crates/erase-ledger/src/ledger_storage.rs	put_unit	shell	seals bytes under fixed UnitName and discards metadata
 rust/crates/erase-ledger/src/erase_ledger.rs	raise	shell	passes the call to advance_masking_mark, which decides; open callees: advance_masking_mark (erase-ledger/src/masking_mark.rs)
 rust/crates/erase-ledger/src/erase_ledger.rs	read	shell	reads masking mark register, defaulting absent to MaskingMark::default
 rust/crates/erase-ledger/src/erase_ledger.rs	read_beside_rows	shell	applies entry metadata, units, generations, and family relations to LineageErasures
@@ -10836,9 +10841,9 @@ rust/crates/erase-ledger/src/erase_ledger.rs	restore	shell	passes the mark to th
 rust/crates/erase-ledger/src/erase_ledger.rs	retained_positions	shell	reads retirement frontier and positions above it with frontier fence
 rust/crates/erase-ledger/src/erase_ledger.rs	rows_by_table	shell	groups erased subjects, exact versions, and places by table keeping latest ordinal
 rust/crates/erase-ledger/src/erase_ledger.rs	same_ledgers	shell	compares cached ledger maps by database key and Arc pointer identity
-rust/crates/erase-ledger/src/erase_ledger.rs	scope	shell	copies the held ids
+rust/crates/erase-ledger/src/ledger_storage.rs	scope	shell	copies the held ids
 rust/crates/erase-ledger/src/erase_ledger.rs	scope_to_seal	shell	skips walk if entry exists or restores from recovery, else collects lineage descendants
-rust/crates/erase-ledger/src/erase_ledger.rs	serialize	shell	validates custody scope length and serializes flattened bytes
+rust/crates/erase-ledger/src/ledger_storage.rs	serialize	shell	validates custody scope length and serializes flattened bytes
 rust/crates/erase-ledger/src/erase_ledger.rs	serves	shell	delegates root-service check to verified settled::opening::still_serves
 rust/crates/erase-ledger/src/erase_ledger.rs	settle	shell	merges judged ledgers and updates shared reading without regressing turn or ledgers
 rust/crates/erase-ledger/src/erase_ledger.rs	settled_entries	shell	reads cached settled entry count under cache lock
@@ -10847,11 +10852,11 @@ rust/crates/erase-ledger/src/erase_ledger.rs	short_of	shell	words an error
 rust/crates/erase-ledger/src/erase_ledger.rs	snapshot_confirmed	shell	snapshots cached Reading if verified limits::cache_matches_chain holds
 rust/crates/erase-ledger/src/erase_ledger.rs	standing	shell	reads register standing and delegates wholeness check to verified decision::is_whole
 rust/crates/erase-ledger/src/erase_ledger.rs	store_pages	shell	writes pages into first non-conflicting page_set
-rust/crates/erase-ledger/src/erase_ledger.rs	stored_listing	shell	lists entry directory, validates key names, and sorts positions
-rust/crates/erase-ledger/src/erase_ledger.rs	stored_positions	shell	takes the value of stored_listing; open callees: stored_listing (this file)
+rust/crates/erase-ledger/src/ledger_storage.rs	stored_listing	shell	lists entry directory, validates key names, and sorts positions
+rust/crates/erase-ledger/src/ledger_storage.rs	stored_positions	shell	takes the value of stored_listing; open callees: stored_listing (this file)
 rust/crates/erase-ledger/src/erase_ledger.rs	subjects	shell	reads entry and all subject pages between retirement checks or sums cached subject counts
 rust/crates/erase-ledger/src/erase_ledger.rs	table_digests	shell	hashes grouped table rows into per-table SHA-256 digests
-rust/crates/erase-ledger/src/erase_ledger.rs	tagged	shell	checks format_tag prefix via verified rtdb_value::format_tag::body
+rust/crates/erase-ledger/src/ledger_storage.rs	tagged	shell	checks format_tag prefix via verified rtdb_value::format_tag::body
 rust/crates/erase-ledger/src/erase_ledger.rs	unit_not_known	shell	formats Anomaly with ERASES_NOT_KNOWN code
 rust/crates/erase-ledger/src/erase_ledger.rs	unlogged_punctures	shell	lists puncture keys, verifies empty markers, and computes set difference
 rust/crates/erase-ledger/src/erase_ledger.rs	unmarked	shell	admits empty unretired ledger without marks, else refuses unconfigured
@@ -10861,14 +10866,14 @@ rust/crates/erase-ledger/src/erase_ledger.rs	unnumbered	shell	attaches operator 
 rust/crates/erase-ledger/src/erase_ledger.rs	unopened_page	shell	maps permanent blob errors to corrupt ledger error, keeping transient errors
 rust/crates/erase-ledger/src/erase_ledger.rs	unread_entry	shell	checks readability of listed entries under unmarked register
 rust/crates/erase-ledger/src/erase_ledger.rs	unread_settled_ledgers	shell	collects chain databases absent from both ledgers and settled caches
-rust/crates/erase-ledger/src/erase_ledger.rs	visit_bytes	shell	chunks deserialized scope bytes and checks length bounds
+rust/crates/erase-ledger/src/ledger_storage.rs	visit_bytes	shell	chunks deserialized scope bytes and checks length bounds
 rust/crates/erase-ledger/src/erase_ledger.rs	whole	shell	confirms non-empty mark via reread when register stands at no position
 rust/crates/erase-ledger/src/erase_ledger.rs	whole_over_a_told_erase	shell	calls reread if mark stands at no position over a told erase
 rust/crates/erase-ledger/src/erase_ledger.rs	with_runs	shell	opens OpenRuns for retired ledger if lacking runs and attaches to masks
 rust/crates/erase-ledger/src/erase_ledger.rs	write	shell	forwards to write_with_kept_totals with empty optional fields
 rust/crates/erase-ledger/src/erase_ledger.rs	write_entry	shell	forms pages, stores pages, CBOR-encodes Entry, and writes create-only unit
 rust/crates/erase-ledger/src/erase_ledger.rs	write_with_kept_totals	shell	checks retirement and admits entry number via marks or lost mark before write_entry
-rust/crates/erase-ledger/src/erase_ledger.rs	written_entry	shell	reads and decodes entry object between retirement checks
+rust/crates/erase-ledger/src/entry_read.rs	written_entry	shell	reads and decodes entry object between retirement checks
 rust/crates/erase-ledger/src/failed_read.rs	of	shell	binds the two repairable codes and exact object kinds to FailedRead::classify under error-as-answer
 rust/crates/erase-ledger/src/looked_up.rs	ask	shell	looks up cached answer via verified closed_units::own::find or records lacking unit
 rust/crates/erase-ledger/src/looked_up.rs	keeps	shell	merges answer into BTreeMap via verified closed_units::own::keep
@@ -20276,7 +20281,7 @@ rust/crates/index/src/derive.rs	write_slices	shell	derive_w35_step::holds_instan
 rust/crates/index/src/encoding.rs	decode_filter_payload	shell	Splits the payload at step::tail_start and reads its filter fields and expiry.
 rust/crates/index/src/encoding.rs	decode_ordered_entry	shell	Joins the decoded key and payload of an entry whose version step::agrees admits.
 rust/crates/index/src/encoding.rs	decode_ordered_key	shell	Splits the temporal suffix, place, partitions, key values and id in order; step::is_spent refuses a rest.
-rust/crates/index/src/encoding.rs	hash_field	shell	Feeds the length word and the bytes of a field to the digest.
+rust/crates/index/src/field_hash.rs	hash_field	shell	Feeds the length word and the bytes of a field to the digest.
 rust/crates/index/src/encoding.rs	is_lossless	shell	Tells whether the fidelity is Lossless.
 rust/crates/index/src/encoding.rs	key_columns	shell	Names the key columns of each ordered projection with their count.
 rust/crates/index/src/encoding.rs	ordered_entry_layout	shell	Collects the layout of an ordered projection with the arity that step::key_arity gives.
@@ -20375,7 +20380,7 @@ rust/crates/index/src/router.rs	cosine_distance	shell	thin learned vector router
 rust/crates/index/src/router.rs	cosine_from_products	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	decode	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	decode_trials	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
-rust/crates/index/src/router.rs	direction_of	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
+rust/crates/index/src/vector_check.rs	direction_of	shell	Converts each component to its bits for direction::direction.
 rust/crates/index/src/router.rs	distance	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	dot	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	encode	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
@@ -20386,6 +20391,7 @@ rust/crates/index/src/router.rs	leaves	shell	thin learned vector router wrapper 
 rust/crates/index/src/router.rs	measure	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	new	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	no_distance	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
+rust/crates/index/src/vector_check.rs	no_distance	shell	Returns the stored vector refusal or the zero-norm refusal for the probe.
 rust/crates/index/src/router.rs	normalized	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	observe	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	order_by_projection	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
@@ -20397,7 +20403,7 @@ rust/crates/index/src/router.rs	split_direction	shell	thin learned vector router
 rust/crates/index/src/router.rs	split_distance	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	takes_over	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	train	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
-rust/crates/index/src/router.rs	undirected	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
+rust/crates/index/src/vector_check.rs	undirected	shell	Checks the stored dimension and maps the direction verdict to the corresponding typed anomaly.
 rust/crates/index-section/src/section.rs	active_sections	shell	Enumerates sections in read order and retains the ones section_matches admits at their original positions.
 rust/crates/index-section/src/section.rs	add	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	add_at	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
@@ -20571,22 +20577,22 @@ rust/crates/index/src/total.rs	partial	shell	projects the wide partial without i
 rust/crates/index/src/total.rs	partial_with_contributors	shell	folds each range summary together with its contributor evidence
 rust/crates/index-section/src/zone_map.rs	from_keys	shell	decodes consecutive place prefixes and feeds place bits and intervals to the zone map
 rust/crates/ipc/src/admission.rs	add_block	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	addressable	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	allocation_add	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	allocation_mul	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/buffers.rs	addressable	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/buffers.rs	allocation_add	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/buffers.rs	allocation_mul	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	append	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	block_message_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	check_lz4_frame	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	checked_buffer_layout	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	check_lz4_frame	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	checked_buffer_layout	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	codec_workspace	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	codec_workspace_bytes	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	compressed_buffer_length	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	compressed_buffer_length	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	contains_dense_union	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	data_block	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	decode	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	decode_with_schema	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	decoded_buffer_length	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	decoded_buffer_span	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	decoded_buffer_span	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	dictionary_count	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	empty	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	file_allocation_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
@@ -20607,15 +20613,15 @@ rust/crates/ipc/src/admission.rs	record_field_bound	shell	thin Arrow IPC admissi
 rust/crates/ipc/src/admission.rs	retained_stream_schema_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	stream_allocation_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	stream_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	stream_message	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	stream_message	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	stream_metadata_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	stream_schema_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	stream_schema_fields_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	validate_lz4_batch	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	validate_lz4_frame	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	validate_lz4_lengths	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	validate_lz4_batch	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	validate_lz4_frame	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	validate_lz4_lengths	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	visit_decoded_buffer_lengths	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	visit_stream_frames	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	visit_stream_frames	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/canonical.rs	bitmap	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	bytes	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	children	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
@@ -20726,7 +20732,7 @@ rust/crates/ipc/src/errors.rs	unread	shell	Projects the I/O error and dispatches
 rust/crates/ipc/src/file.rs	account_for_repeated_columns	shell	read_step decides
 rust/crates/ipc/src/file.rs	block	shell	read_step decides
 rust/crates/ipc/src/file.rs	block_bound	shell	read_step decides
-rust/crates/ipc/src/file.rs	block_header	shell	read_step decides
+rust/crates/ipc/src/file_layout.rs	block_header	shell	read_step decides
 rust/crates/ipc/src/file.rs	block_message	shell	read_step decides
 rust/crates/ipc/src/file.rs	block_range	shell	read_step decides
 rust/crates/ipc/src/file.rs	block_slice	shell	read_step decides
@@ -20739,8 +20745,8 @@ rust/crates/ipc/src/file.rs	decode_unexpanded_page	shell	read_step decides
 rust/crates/ipc/src/file.rs	dictionary	shell	read_step decides
 rust/crates/ipc/src/file.rs	dictionary_bound	shell	read_step decides
 rust/crates/ipc/src/file.rs	dictionary_range	shell	read_step decides
-rust/crates/ipc/src/file.rs	file_block	shell	read_step decides
-rust/crates/ipc/src/file.rs	fmt	shell	read_step decides
+rust/crates/ipc/src/file_layout.rs	file_block	shell	read_step decides
+rust/crates/ipc/src/file_layout.rs	fmt	shell	Formats the tail or block fault from the checked layout.
 rust/crates/ipc/src/file.rs	from_footer	shell	read_step decides
 rust/crates/ipc/src/file.rs	from_parsed_footer	shell	read_step decides
 rust/crates/ipc/src/file.rs	full_page_decode_bound	shell	read_step decides
@@ -20760,7 +20766,7 @@ rust/crates/ipc/src/file.rs	read	shell	read_step decides
 rust/crates/ipc/src/file.rs	read_block	shell	read_step decides
 rust/crates/ipc/src/file.rs	read_block_copy	shell	read_step decides
 rust/crates/ipc/src/file.rs	read_dictionaries	shell	reads each dictionary block of the footer and loads it
-rust/crates/ipc/src/file.rs	read_footer_place	shell	read_step decides
+rust/crates/ipc/src/file_layout.rs	read_footer_place	shell	read_step decides
 rust/crates/ipc/src/file.rs	record_block	shell	read_step decides
 rust/crates/ipc/src/file.rs	seek	shell	read_step decides
 rust/crates/ipc/src/file.rs	with_header	shell	read_step decides
@@ -20783,7 +20789,7 @@ rust/crates/ipc/src/funded.rs	encode_reserved	shell	Encodes dictionaries and the
 rust/crates/ipc/src/funded.rs	exceeds	shell	builds one fixed refusal
 rust/crates/ipc/src/funded.rs	fixed_list_breaks	shell	asks shows_break of the items
 rust/crates/ipc/src/funded.rs	flush	shell	answers without an act
-rust/crates/ipc/src/funded.rs	from_retained	shell	funded_step::covers decides; stores the bytes
+rust/crates/ipc/src/retained.rs	from_retained	shell	funded_step::covers decides; stores the bytes
 rust/crates/ipc/src/funded.rs	hash_batch	shell	funded_step::is_whole decides; writes one stream into the digest
 rust/crates/ipc/src/funded.rs	hold	shell	funded_step::taken decides; moves the bytes into the prefix
 rust/crates/ipc/src/funded.rs	holds_leg	shell	reads whether the type of the array lists the leg
@@ -20791,6 +20797,7 @@ rust/crates/ipc/src/funded.rs	leg_breaks	shell	asks breaks_declaration of the wh
 rust/crates/ipc/src/funded.rs	list_breaks	shell	asks shows_break of the items
 rust/crates/ipc/src/funded.rs	map_breaks	shell	asks shows_break of the entries
 rust/crates/ipc/src/funded.rs	new	shell	funded_step::owned_bytes decides the charge; the encoder counts its dictionary fields and copies the schema
+rust/crates/ipc/src/retained.rs	new	shell	Reserves the byte charge computed by funded_step::owned_bytes before adopting the allocation.
 rust/crates/ipc/src/funded.rs	next_framing	shell	funded_step::extended, prefix_is_valid and after_prefix decide; reads the prefix of a message
 rust/crates/ipc/src/funded.rs	overflow	shell	builds one fixed refusal
 rust/crates/ipc/src/funded.rs	reserve	shell	funded_step::extended and outgrows decide; grows the buffer under its new reservation
@@ -20798,21 +20805,20 @@ rust/crates/ipc/src/funded.rs	reserve_batch	shell	reserves the checked sum of th
 rust/crates/ipc/src/funded.rs	reserve_growth	shell	funded_step::preferred_capacity and asks_exactly decide; a refused preferred size is asked again exactly
 rust/crates/ipc/src/funded.rs	reserved_singleton	shell	funded_step::covers decides; refuses a batch of another schema, then encodes it; open callees: encode_reserved (this file)
 rust/crates/ipc/src/funded.rs	shows_break	shell	asks breaks_declaration of the whole column, then of each valid row
-rust/crates/ipc/src/funded.rs	sole_grant	shell	refuses a grant that Arc::get_mut shows as shared
+rust/crates/ipc/src/retained.rs	sole_grant	shell	refuses a grant that Arc::get_mut shows as shared
 rust/crates/ipc/src/funded.rs	struct_breaks	shell	asks shows_break of each field
 rust/crates/ipc/src/funded.rs	union_breaks	shell	asks leg_breaks of each declared leg that the array has
-rust/crates/ipc/src/funded.rs	with_reservation	shell	passes the call on with no prefix
-rust/crates/ipc/src/funded.rs	with_reserved_suffix	shell	funded_step::covers decides; slices the bytes
+rust/crates/ipc/src/retained.rs	with_reservation	shell	passes the call on with no prefix
+rust/crates/ipc/src/retained.rs	with_reserved_suffix	shell	funded_step::covers decides; slices the bytes
 rust/crates/ipc/src/funded.rs	write	shell	funded_step::frame_end decides the frame of a digest; hashes or holds the bytes, and the buffered output appends them
 rust/crates/ipc/src/funded.rs	write_stream	shell	reserves the schema, then passes the call on to the stream writer
-rust/crates/ipc/src/lib.rs	block_root	shell	Passes the range selected by block_header to Arrow's message parser.
-rust/crates/ipc/src/lib.rs	buffer_of	shell	Borrows one supplied Arrow buffer index and reports a missing buffer.
-rust/crates/ipc/src/lib.rs	child_of	shell	Borrows one supplied Arrow child index and reports a missing child.
-rust/crates/ipc/src/lib.rs	fmt	shell	read_step decides
-rust/crates/ipc/src/lib.rs	invalid	shell	Attaches the Arrow error code to supplied diagnostic text.
-rust/crates/ipc/src/lib.rs	read_error	shell	Passes the I/O error and the Arrow diagnostic constructor to errors::unread.
-rust/crates/ipc/src/lib.rs	within	shell	Borrows the requested slice with get and maps an absent range to the Arrow error.
-rust/crates/ipc/src/lib.rs	zeros	shell	Supplies the static zero buffer and requested alignment gap to padding.
+rust/crates/ipc/src/file_layout.rs	block_root	shell	Passes the range selected by block_header to Arrow's message parser.
+rust/crates/ipc/src/buffers.rs	buffer_of	shell	Borrows one supplied Arrow buffer index and reports a missing buffer.
+rust/crates/ipc/src/buffers.rs	child_of	shell	Borrows one supplied Arrow child index and reports a missing child.
+rust/crates/ipc/src/buffers.rs	invalid	shell	Attaches the Arrow error code to supplied diagnostic text.
+rust/crates/ipc/src/buffers.rs	read_error	shell	Passes the I/O error and the Arrow diagnostic constructor to errors::unread.
+rust/crates/ipc/src/buffers.rs	within	shell	Borrows the requested slice with get and maps an absent range to the Arrow error.
+rust/crates/ipc/src/buffers.rs	zeros	shell	Supplies the static zero buffer and requested alignment gap to padding.
 rust/crates/ipc/src/nulls.rs	advance_buffers	shell	reads the variadic count for views under in_inventory and advances by ColumnShape::buffers through checked_allocation_add
 rust/crates/ipc/src/nulls.rs	children	shell	visits the physical Arrow children in wire order at the depth supplied by next_depth
 rust/crates/ipc/src/nulls.rs	collect_patches	shell	walks the dictionary value or record fields and releases the collected patches only after exhausted validates all three inventories
@@ -20831,27 +20837,27 @@ rust/crates/ipc/src/read.rs	from_bytes	shell	read_step decides
 rust/crates/ipc/src/read.rs	from_input	shell	read_step decides
 rust/crates/ipc/src/read.rs	from_reader	shell	read_step decides
 rust/crates/ipc/src/read.rs	ipc_body_aligned	shell	read_step decides
-rust/crates/ipc/src/read.rs	message_fault	shell	read_step decides
+rust/crates/ipc/src/framing.rs	message_fault	shell	read_step decides
 rust/crates/ipc/src/read.rs	needs_copy	shell	read_step decides
 rust/crates/ipc/src/read.rs	next	shell	read_step decides
 rust/crates/ipc/src/read.rs	next_batch	shell	read_step decides
 rust/crates/ipc/src/read.rs	next_message	shell	read_step decides
 rust/crates/ipc/src/read.rs	normalize_message_null_counts	shell	read_step decides
 rust/crates/ipc/src/read.rs	open	shell	read_step decides
-rust/crates/ipc/src/read.rs	read	shell	read_step decides
-rust/crates/ipc/src/read.rs	read_buffer	shell	read_step decides
-rust/crates/ipc/src/read.rs	read_buffer_with_schema	shell	read_step decides
-rust/crates/ipc/src/read.rs	read_bytes	shell	read_step decides
-rust/crates/ipc/src/read.rs	read_contiguous	shell	read_step decides
-rust/crates/ipc/src/read.rs	read_contiguous_with_schema	shell	read_step decides
-rust/crates/ipc/src/read.rs	read_frames	shell	read_step decides
+rust/crates/ipc/src/admission.rs	read	shell	read_step decides
+rust/crates/ipc/src/admission.rs	read_buffer	shell	read_step decides
+rust/crates/ipc/src/admission.rs	read_buffer_with_schema	shell	read_step decides
+rust/crates/ipc/src/admission.rs	read_bytes	shell	read_step decides
+rust/crates/ipc/src/admission.rs	read_contiguous	shell	read_step decides
+rust/crates/ipc/src/admission.rs	read_contiguous_with_schema	shell	read_step decides
+rust/crates/ipc/src/admission.rs	read_frames	shell	read_step decides
 rust/crates/ipc/src/read.rs	read_message_body	shell	read_step decides
 rust/crates/ipc/src/read.rs	read_message_header	shell	read_step decides
 rust/crates/ipc/src/read.rs	read_schema_header	shell	read_step decides
 rust/crates/ipc/src/read.rs	read_schema_message	shell	read_step decides
 rust/crates/ipc/src/read.rs	read_stated	shell	read_step decides
 rust/crates/ipc/src/read.rs	read_stream	shell	read_step decides
-rust/crates/ipc/src/read.rs	read_with_schema	shell	read_step decides
+rust/crates/ipc/src/admission.rs	read_with_schema	shell	read_step decides
 rust/crates/ipc/src/read.rs	revalidate_normalized_message	shell	read_step decides
 rust/crates/ipc/src/read.rs	schema_message_metadata	shell	read_step decides
 rust/crates/ipc/src/read.rs	slice_retained_stream_body	shell	read_step decides
@@ -25379,7 +25385,7 @@ rust/crates/query-scan/src/partition.rs	open_selected_tries	shell	thin partition
 rust/crates/query-scan/src/partition.rs	page	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	parallel_reservation	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	path_matches	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
-rust/crates/query-scan/src/partition.rs	point_resolver	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/point_settling.rs	point_resolver	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	pop_deferred_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	pop_prefetched_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	projected	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step

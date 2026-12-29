@@ -41,7 +41,8 @@
     },
     {
       "paths": [
-        "rust/crates/erase-ledger/src/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs",
+        "rust/crates/erase-ledger/src/ledger_storage.rs"
       ],
       "require": {
         "the entry subjects preserve both whole subjects and exact versions": "let\\s+subjects\\s+=\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+entry\\.t_e,\\s+version:\\s+position,\\s+tables,\\s+versions\\s+\\};",

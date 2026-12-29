@@ -29,7 +29,7 @@ use rtdb_format_keys::table_keys::TrieKey;
 
 use crate::partition_step::{self, LeafMatchVerdict};
 use rtdb_plan::{CandidateIids, IidScope};
-use crate::{invalid, row_heads::{self, Head}, JoinFilterHeaders, JoinFilterObservation,
+use crate::{invalid, point_resolver, row_heads::{self, Head}, JoinFilterHeaders, JoinFilterObservation,
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, RowVisibility,
     SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
     file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
@@ -153,17 +153,6 @@ pub struct ScanPolicy {
     pub basis: Option<Basis>,
     pub range_event_positions: bool,
     pub bypass_temporal_pruning: bool,
-}
-
-pub fn point_resolver(
-    bounds: TemporalBounds,
-    clamp_valid_time: bool,
-    basis: Option<Basis>,
-) -> Result<Option<AsOfResolver>> {
-    match basis {
-        Some(basis) => AsOfResolver::new_with_basis(bounds, clamp_valid_time, basis),
-        None => Ok(AsOfResolver::new(bounds, clamp_valid_time)),
-    }
 }
 
 const SCAN_WORKERS: usize = 4;

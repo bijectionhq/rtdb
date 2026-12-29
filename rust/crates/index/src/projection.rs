@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest as _, Sha256};
 
 use super::answer_rules::{self, Operand, Posting};
-use super::encoding::hash_field;
+use super::field_hash::hash_field;
 use super::projection_step::{self, OrderedVariant};
 use super::section::{Sign, SignedEntry, Summary};
 use super::spatial::SpatialImage;
@@ -210,7 +210,7 @@ const VECTOR_RECIPE: &[u8] = b"place-ivf-v1/one-bit-sign-v1";
 /// The widest vector a projection and its router can encode.
 pub const MAX_DIMENSIONS: u16 = 4096;
 
-pub use super::kept_total::coverage::SumColumn;
+pub use super::sum_coverage::SumColumn;
 
 impl SumColumn {
     pub(super) fn unscaled(&self, row: &dyn RowImage) -> i128 {
@@ -580,7 +580,7 @@ impl Projection {
     pub fn unindexed(&self, row: &dyn RowImage) -> Option<Anomaly> {
         let Kind::Vector { column, dimensions, encoding: VectorEncoding::Typed { .. }, .. } = &self.kind else { return None };
         let FieldValue::Vector(vector) = row.field(column) else { return None };
-        crate::router::undirected(vector.iter().copied(), usize::from(*dimensions))
+        crate::vector_check::undirected(vector.iter().copied(), usize::from(*dimensions))
     }
 
     /// The signed entries a commit at position `at` and system time `time` writes for one row: the retraction of every
@@ -700,7 +700,7 @@ fn invalid_projection(message: &'static str) -> Anomaly {
 
 /// Whether a router can place a vector: its components are finite and not all zero.
 fn routable(vector: &[f32]) -> bool {
-    matches!(crate::router::direction_of(vector.iter().copied()), crate::direction::Direction::Given)
+    matches!(crate::vector_check::direction_of(vector.iter().copied()), crate::direction::Direction::Given)
 }
 
 /// The document length and term frequencies shared by stored and staged text versions.

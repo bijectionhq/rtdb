@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{
-    erase_ledger::{self, Entry},
+    ledger_storage::{self, Entry},
     purge_archive::ArchivedPurge,
 };
 
@@ -270,7 +270,7 @@ pub fn retire_through(
 fn settled_mask(
     issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: &ArchivedPurge,
 ) -> Option<[u8; 32]> {
-    let mask = erase_ledger::family_mask_digest(issuer, &entry.units, subjects);
+    let mask = ledger_storage::family_mask_digest(issuer, &entry.units, subjects);
     let ok = head_step::settled_mask_admitted(
         archive.erased.basis.database_id() == *issuer.as_bytes(),
         archive.erased.basis.position() == position,
@@ -445,7 +445,7 @@ pub(crate) mod tests {
         let (entry, mut archive) = archived(issuer, 8);
         let subjects = ErasedSubjects { t_e: entry.t_e, version: 8, tables: Default::default(), versions: Default::default() };
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
-        let digest = erase_ledger::family_mask_digest(issuer, &entry.units, &subjects);
+        let digest = ledger_storage::family_mask_digest(issuer, &entry.units, &subjects);
         archive.evidence.family_mask_digest = Some(digest);
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), Some(digest));
         assert_eq!(settled_mask(issuer, 9, &entry, &subjects, &archive), None);
@@ -469,7 +469,7 @@ pub(crate) mod tests {
             t_e: entry.t_e, version: 8, versions: Default::default(),
             tables: [(models, [(rtdb_storage_encoding::id::Iid([2; 16]), 0)].into())].into(),
         };
-        let digest = erase_ledger::family_mask_digest(issuer, &entry.units, &subjects);
+        let digest = ledger_storage::family_mask_digest(issuer, &entry.units, &subjects);
         archive.evidence.family_mask_digest = Some(digest);
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
         archive.evidence.surfaces.push(SurfaceLine {
@@ -549,8 +549,8 @@ pub(crate) mod tests {
             let eligible = EligibleRetirement { issuer, previous: None, record, windows: WINDOWS, keeper_lower: Timestamp(100) };
             assert_eq!(publish(&store, "domain", eligible).await.unwrap(), record);
             assert_eq!(frontier(&store, "domain", issuer).await.unwrap(), Some(record));
-            assert_eq!(erase_ledger::written_entry(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
-            assert!(erase_ledger::written_entry(&store, "domain", issuer, 7).await.unwrap().is_none());
+            assert_eq!(crate::entry_read::written_entry(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
+            assert!(crate::entry_read::written_entry(&store, "domain", issuer, 7).await.unwrap().is_none());
             assert_eq!(require_basis(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
             assert!(require_basis(&store, "domain", issuer, 9).await.is_ok());
         })
@@ -605,11 +605,11 @@ pub(crate) mod tests {
             let store = memory.writer();
             let issuer = Uuid::from_u128(1);
             let (entry, _) = archived(issuer, 8);
-            let key = erase_ledger::entry_key("domain", issuer, 8).unwrap();
-            let mut bytes = erase_ledger::ENTRY.to_vec();
+            let key = ledger_storage::entry_key("domain", issuer, 8).unwrap();
+            let mut bytes = ledger_storage::ENTRY.to_vec();
             ciborium::into_writer(&entry, &mut bytes).unwrap();
-            erase_ledger::put_unit(store, key.clone(), Bytes::from(bytes)).await.unwrap();
-            assert!(erase_ledger::written_entry(store, "domain", issuer, 8).await.unwrap().is_some());
+            ledger_storage::put_unit(store, key.clone(), Bytes::from(bytes)).await.unwrap();
+            assert!(crate::entry_read::written_entry(store, "domain", issuer, 8).await.unwrap().is_some());
 
             let record = Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 };
             let retirement = EligibleRetirement {
@@ -621,10 +621,10 @@ pub(crate) mod tests {
                 inner, store: Arc::clone(store), target, retirement: Mutex::new(Some(retirement)),
             }));
             assert_eq!(frontier(&reader, "domain", issuer).await.unwrap(), None);
-            assert_eq!(erase_ledger::written_entry(&reader, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
+            assert_eq!(crate::entry_read::written_entry(&reader, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
             assert_eq!(frontier(&reader, "domain", issuer).await.unwrap(), Some(record));
             assert!(store.read_object(&key, ObjectRead::Whole).await.is_ok());
-            assert_eq!(erase_ledger::written_entry(&reader, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
+            assert_eq!(crate::entry_read::written_entry(&reader, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
         })
     }
 
@@ -659,9 +659,9 @@ pub async fn remove(
     store: &UnitStore, objects: &ObjectRetirement, domain: &str, issuer: Uuid, position: u64,
 ) -> Result<()> {
     let Some(record) = at(store, domain, issuer, position).await? else { return Err(invalid()) };
-    let entry = erase_ledger::entry_key(domain, issuer, record.through)?;
+    let entry = ledger_storage::entry_key(domain, issuer, record.through)?;
     close_retired_unit(store, domain, issuer, record.through, &entry).await?;
-    for object in store.list(Some(&erase_ledger::page_prefix(domain, issuer, record.through)?)).await? {
+    for object in store.list(Some(&ledger_storage::page_prefix(domain, issuer, record.through)?)).await? {
         close_retired_unit(store, domain, issuer, record.through, &object.key).await?;
         objects.retire(store, &object.key).await?;
     }

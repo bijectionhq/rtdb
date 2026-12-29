@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/catalog/src/trie_catalog.rs"
+        "rust/crates/catalog/src/trie_entry.rs"
       ],
       "require": {
         "each file run matches the requested projection identity and table generation": "pub fn runs<'a>\\([\\s\\S]*?\\{\\s*let key = \\(key\\.identity, key\\.generation\\);\\s*self\\.sections\\.iter\\(\\)\\.filter\\(move \\|\\(held, _\\)\\| \\*held == key\\)\\.map\\(\\|\\(_, object\\)\\| object\\)"
