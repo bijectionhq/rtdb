@@ -16,6 +16,7 @@ pub open spec fn capped(sum: int, most: int) -> int {
 }
 
 /// The first `count` parts together.
+#[verifier::opaque]
 pub open spec fn sum(parts: Seq<usize>, count: int) -> int
     decreases count,
 {
@@ -34,6 +35,8 @@ pub open spec fn pages(full: u64, rest: bool) -> int {
 pub(super) fn total(held: usize, parts: &[usize]) -> usize {
     let mut total = held;
     let mut at = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(sum(parts@, 0) == 0) by { reveal(sum); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= parts@.len(),
@@ -42,6 +45,8 @@ pub(super) fn total(held: usize, parts: &[usize]) -> usize {
     ))]
     while at < parts.len() {
         let part = parts[at];
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(sum(parts@, at + 1) == sum(parts@, at as int) + part) by { reveal(sum); } }
         total = if part <= usize::MAX - total { total + part } else { usize::MAX };
         at += 1;
     }

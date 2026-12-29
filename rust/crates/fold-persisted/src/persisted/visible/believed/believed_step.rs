@@ -15,6 +15,7 @@ pub open spec fn above(a: (i64, (u128, u64)), b: (i64, (u128, u64))) -> bool {
 }
 
 /// How many of the first `first` versions are new.
+#[verifier::opaque]
 pub open spec fn new_in(new: Seq<bool>, first: nat) -> nat
     decreases first,
 {
@@ -131,6 +132,8 @@ pub(super) fn above_erased(version: (i64, (u128, u64)), erased: Option<(i64, (u1
 pub(super) fn count_new(new: &[bool], first: usize) -> usize {
     let mut next: usize = 0;
     let mut count: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(new_in(new@, 0) == 0) by { reveal(new_in); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= first,
@@ -140,6 +143,11 @@ pub(super) fn count_new(new: &[bool], first: usize) -> usize {
         decreases first - next,
     ))]
     while next < first {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(new_in(new@, (next + 1) as nat) == count + if new@[next as int] { 1nat } else { 0nat })
+                by { reveal(new_in); }
+        }
         if new[next] {
             count += 1;
         }

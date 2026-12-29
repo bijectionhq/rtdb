@@ -64,6 +64,8 @@ proof fn a_longer_prefix_holds_no_fewer_new_versions(new: Seq<bool>, short: nat,
     decreases long - short,
 {
     if short < long {
+        assert(believed_step::new_in(new, long) == believed_step::new_in(new, (long - 1) as nat)
+            + if new[long - 1] { 1nat } else { 0nat }) by { reveal(believed_step::new_in); }
         a_longer_prefix_holds_no_fewer_new_versions(new, short, (long - 1) as nat);
     }
 }

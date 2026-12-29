@@ -326,12 +326,14 @@ pub struct Part {
 
 #[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
+    #[verifier::opaque]
     pub open spec fn rows_in_parts(parts: Seq<Part>) -> int
         decreases parts.len(),
     {
         if parts.len() == 0 { 0 } else { rows_in_parts(parts.drop_last()) + parts.last().rows }
     }
 
+    #[verifier::opaque]
     pub open spec fn bytes_in_parts(parts: Seq<Part>) -> int
         decreases parts.len(),
     {
@@ -353,6 +355,8 @@ verus! {
             0 <= bytes_in_parts(parts.take(count)) <= bytes_in_parts(parts),
         decreases parts.len(),
     {
+        reveal(rows_in_parts);
+        reveal(bytes_in_parts);
         if count == parts.len() {
             assert(parts.take(count) =~= parts);
             if count > 0 { a_prefix_holds_no_more(parts.drop_last(), count - 1); }
@@ -375,6 +379,11 @@ pub fn joined_level(parts: &[Part]) -> Option<u8> {
     let mut rows = 0usize;
     let mut bytes = 0usize;
     let mut at = 0usize;
+    #[cfg(all(verus_keep_ghost, fold_area))]
+    proof! {
+        assert(rows_in_parts(parts@.take(0)) == 0) by { reveal(rows_in_parts); }
+        assert(bytes_in_parts(parts@.take(0)) == 0) by { reveal(bytes_in_parts); }
+    }
     #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             at <= parts@.len(), 2 <= parts@.len(), level == parts@[0].level,
@@ -390,6 +399,8 @@ pub fn joined_level(parts: &[Part]) -> Option<u8> {
             let next = parts@.take(at as int + 1);
             assert(next.drop_last() =~= parts@.take(at as int));
             assert(next.last() == parts@[at as int]);
+            assert(rows_in_parts(next) == rows + part.rows) by { reveal(rows_in_parts); }
+            assert(bytes_in_parts(next) == bytes + part.bytes) by { reveal(bytes_in_parts); }
             a_prefix_holds_no_more(parts@, at as int + 1);
         }
         if !part.plain || !part.alike || part.level != level { return None; }

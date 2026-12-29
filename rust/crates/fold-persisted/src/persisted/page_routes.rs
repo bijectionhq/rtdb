@@ -30,6 +30,7 @@ impl Routes<Vec<usize>> {
 }
 
 /// The rows of the first `upto` leaves together.
+#[verifier::opaque]
 pub(super) open spec fn rows_of(leaves: Seq<Option<u64>>, upto: int) -> int
     decreases upto,
 {
@@ -46,6 +47,7 @@ proof fn rows_grow(leaves: Seq<Option<u64>>, from: int, to: int)
     ensures 0 <= rows_of(leaves, from) <= rows_of(leaves, to),
     decreases to,
 {
+    reveal(rows_of);
     if from < to { rows_grow(leaves, from, to - 1); } else if 0 < from { rows_grow(leaves, from - 1, from - 1); }
 }
 
@@ -61,6 +63,8 @@ pub(super) fn leads_to_every_row(leaves: &[Option<u64>], recorded: Option<u64>) 
     let Some(recorded) = recorded else { return true };
     let mut sum = Some(0u64);
     let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(rows_of(leaves@, 0) == 0) by { reveal(rows_of); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= leaves@.len(),
@@ -72,6 +76,8 @@ pub(super) fn leads_to_every_row(leaves: &[Option<u64>], recorded: Option<u64>) 
         #[cfg(verus_keep_ghost)]
         proof! { rows_grow(leaves@, at as int, at as int + 1); }
         let Some(rows) = leaves[at] else { return true };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(rows_of(leaves@, at + 1) == rows_of(leaves@, at as int) + rows) by { reveal(rows_of); } }
         sum = match sum { Some(sum) => sum.checked_add(rows), None => None };
         at += 1;
     }
