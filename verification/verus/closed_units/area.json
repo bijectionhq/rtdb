@@ -88,6 +88,116 @@
     "proof::laws::coverage_is_exactly_the_retirement_boundary": "verification/verus/closed_units/laws.rs"
   },
   "controls": {
+    "invert_page_hit": {
+      "defect": "Report a unit found on its page as absent.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "said.push(Said::Read(found));", "replace": "said.push(Said::Read(!found));"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "a_unit_of_a_run_is_answered_closed", "category": "assertion failed"}]
+    },
+    "allow_unread_if_not_closed": {
+      "defect": "Treat the lack of a positive hit as sufficient to open an unread page.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "assert(!(answer is Open));", "replace": "assert(!(answer is Closed) ==> answer is Open);"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "an_unread_page_never_admits", "category": "assertion failed"}]
+    },
+    "close_absent_unit": {
+      "defect": "Assume every unit is present in a single-page run.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "assert(!found);", "replace": "assert(pages == 1 ==> found);"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "no_unit_is_refused_that_no_erase_closed", "category": "assertion failed"}]
+    },
+    "skip_first_covering_run": {
+      "defect": "Exclude the first candidate from the covering run witness.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "ensures first <= run < runs.len()", "replace": "ensures first < run < runs.len()"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "no_entry_lies_between", "category": "postcondition not satisfied"}]
+    },
+    "omit_first_run_from_cover": {
+      "defect": "Require a covering witness beyond the first chosen run.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "exists|run: int| 0 <= run < cover.runs@.len()", "replace": "exists|run: int| 0 < run < cover.runs@.len()"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "every_entry_that_the_runs_reach_is_in_one", "category": "assertion failed"}]
+    },
+    "force_marker_progress": {
+      "defect": "Require strictly more coverage even for repeated markers.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "assert(new.entries >= old.entries);", "replace": "assert(new.entries > old.entries);"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "more_markers_never_answer_for_less", "category": "assertion failed"}]
+    },
+    "leave_join_boundary_out": {
+      "defect": "Discard the first run in the joined suffix.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "exists|run: int| first <= run < chosen@.len()", "replace": "exists|run: int| first < run < chosen@.len()"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "a_joined_run_leaves_out_no_entry", "category": "assertion failed"}]
+    },
+    "search_only_original_units": {
+      "defect": "Search only the old prefix after gathering units.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "assert(among(joined@, unit));", "replace": "assert(among(joined@.take(before.len() as int), unit));"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "a_join_drops_no_unit", "category": "assertion failed"}]
+    },
+    "stop_one_entry_early": {
+      "defect": "Exclude the entry immediately preceding the gap.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "ensures entries < gone,", "replace": "ensures entries + 1 < gone,"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "a_gap_ends_the_runs", "category": "postcondition not satisfied"}]
+    },
+    "check_only_covered_prefix": {
+      "defect": "Check the run prefix against itself instead of the required entry.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "runs::reaches(cover.entries, relied)", "replace": "runs::reaches(cover.entries, cover.entries)"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "a_lost_marker_is_never_a_no", "category": "assertion failed"}]
+    },
+    "reverse_settled_and_held": {
+      "defect": "Swap the settled and held counts when scheduling a run.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "runs::is_due(held, settled, awaited)", "replace": "runs::is_due(settled, held, awaited)"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "the_runs_stop_at_the_settled_entries", "category": "assertion failed"}]
+    },
+    "substitute_ledger_count": {
+      "defect": "Use the ledger count as run coverage after losing a marker.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "Some(through), entries, retired) {\n        let answers = relied.is_held(issuer, cover.entries);", "replace": "Some(through), entries, retired) {\n        let answers = relied.is_held(issuer, entries);"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "a_lost_head_and_a_lost_marker_give_no_answer", "category": "assertion failed"}]
+    },
+    "credit_unseen_retirement": {
+      "defect": "Credit a stale reader with the entire required prefix.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "let cover = runs::cover(opened);\n    let answers = relied.is_held(issuer, cover.entries);", "replace": "let cover = runs::cover(opened);\n    let answers = relied.is_held(issuer, u64::MAX);"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "runs_kept_open_over_a_retirement_give_no_answer", "category": "assertion failed"}]
+    },
+    "ignore_retired_unit_hit": {
+      "defect": "Discard a positive filter result for a retired unit.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "if open { Some((through, admits)) }", "replace": "if open { Some((through, false)) }"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "a_unit_of_a_retired_entry_is_never_called_open", "category": "assertion failed"}]
+    },
+    "forget_running_fetch": {
+      "defect": "Forget a running fetch before deciding whether to wait.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "kept::step(slot, now)", "replace": "kept::step(None, now)"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "no_question_guesses", "category": "assertion failed"}]
+    },
+    "cache_opposite_answer": {
+      "defect": "Cache the opposite verdict for the repeated question.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "let slot = Slot::Known { closed, read };", "replace": "let slot = Slot::Known { closed: !closed, read };"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "a_repeat_finds_the_answer", "category": "assertion failed"}]
+    },
+    "always_shorten_line": {
+      "defect": "Require filtering to remove someone even from an empty line.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "line.filter(asks(now)).len() <= line.len()", "replace": "line.filter(asks(now)).len() < line.len()"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "no_line_grows", "category": "postcondition not satisfied"}]
+    },
+    "count_expired_predecessors": {
+      "defect": "Keep expired predecessors in the waiting rank.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "ahead.len() <= at && ahead.len() < asking.len()", "replace": "ahead.len() == at && ahead.len() < asking.len()"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "keeps_its_turn", "category": "postcondition not satisfied"}]
+    },
+    "require_extra_queue_progress": {
+      "defect": "Require a waiting unit to advance farther than the available places.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "&&& turn - room < at", "replace": "&&& turn - room + 1 < at"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "nobody_is_overtaken", "category": "assertion failed"}]
+    },
+    "expire_from_current_time": {
+      "defect": "Restart the age of an already fetched page at the eviction check.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "kept::may_leave(Slot::Known { closed, read }, now)", "replace": "kept::may_leave(Slot::Known { closed, read: now }, now)"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "a_place_is_free_again", "category": "assertion failed"}]
+    },
+    "reserve_unused_place": {
+      "defect": "Forbid using the last place allowed by the memory limit.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "assert(held + room <= most);", "replace": "assert(held + room < most);"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "the_places_are_paid_for", "category": "assertion failed"}]
+    },
+    "retry_without_learning": {
+      "defect": "Allow another round even when no answer was learned.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "let again = own::goes_on(learnt);", "replace": "let again = own::goes_on(lacked);"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "each_round_answers_a_unit_that_was_lacked", "category": "assertion failed"}]
+    },
     "include_answer": {
       "defect": "A later miss cancels an outstanding lookup.",
       "mutate": [

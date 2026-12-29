@@ -56,6 +56,96 @@
     "proof::laws::a_commit_that_draws_opens_confirmed": "verification/verus/transaction_basis/laws.rs"
   },
   "controls": {
+    "advance_shown_basis": {
+      "defect": "Advance the observed basis by one after a successful statement.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "next.shown && next.at == txn.at", "replace": "next.shown && next.at == txn.at + 1"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "a_statement_keeps_the_basis_that_was_shown", "category": "postcondition not satisfied"}]
+    },
+    "clear_failure_on_statement": {
+      "defect": "Reset a failed transaction to idle on its next statement.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "after(txn, auto_commit, statement) == txn", "replace": "after(txn, auto_commit, statement).stands is Idle"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "a_failed_transaction_stays_failed", "category": "postcondition not satisfied"}]
+    },
+    "answer_from_fresh_basis": {
+      "defect": "Answer a later read at the newly offered basis.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "matches Some(at) ==> at == txn.at", "replace": "matches Some(at) ==> at == fresh"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "every_read_answers_at_the_basis_that_was_shown", "category": "postcondition not satisfied"}]
+    },
+    "retain_pre_read_basis": {
+      "defect": "Keep the old basis even when the first read pins a fresh one.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "holds(next) && next.at == at", "replace": "holds(next) && next.at == txn.at"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "an_answered_read_in_a_transaction_shows_its_basis", "category": "postcondition not satisfied"}]
+    },
+    "change_after_observation": {
+      "defect": "Require a prior observation for an accepted characteristic change.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "ensures !txn.shown,", "replace": "ensures txn.shown,"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "new_characteristics_replace_no_shown_basis", "category": "postcondition not satisfied"}]
+    },
+    "replace_key_on_zone_change": {
+      "defect": "Install the supplied key even for a zone change.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "key_after(key, to, named) is Some", "replace": "key_after(key, to, named) == Some(named)"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "a_declared_key_is_not_lost", "category": "postcondition not satisfied"}]
+    },
+    "forget_read_at_judgment": {
+      "defect": "Judge the commit without recording the earlier read.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "settled(basis_confirmed, true)", "replace": "settled(basis_confirmed, false)"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "a_shown_basis_judges_the_commit", "category": "assertion failed"}]
+    },
+    "confirm_failed_attempt": {
+      "defect": "Mark a failed optimistic attempt as confirmed.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "settled(false, false), Found::Failed", "replace": "settled(true, false), Found::Failed"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "an_unconfirmed_answer_is_not_given", "category": "assertion failed"}]
+    },
+    "reopen_after_draw": {
+      "defect": "Reopen a successful drawing write on an unconfirmed basis.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "next.stands == (Stands::Staged { confirmed: true })", "replace": "next.stands == (Stands::Staged { confirmed: false })"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "a_write_that_draws_is_not_tried_twice", "category": "postcondition not satisfied"}]
+    },
+    "ignore_commit_draw": {
+      "defect": "Omit the draw when deciding whether to open confirmed.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "opens_confirmed(returning, true)", "replace": "opens_confirmed(returning, false)"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "a_commit_that_draws_opens_confirmed", "category": "assertion failed"}]
+    },
+    "cap_read_at_initial_floor": {
+      "defect": "Require the initial floor to cover even later reads.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "mark_covers(at, held),", "replace": "mark_covers(held, at),"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "a_read_past_the_floor_sees_every_told_commit", "category": "postcondition not satisfied"}]
+    },
+    "discard_settled_position": {
+      "defect": "Treat a settled submission as an unknown outcome.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "raised(unknown, Some(position))", "replace": "raised(unknown, None)"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "a_submission_never_lowers_the_floor", "category": "assertion failed"}]
+    },
+    "accept_failed_commit": {
+      "defect": "Accept a commit while the transaction is failed.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "!(heard(Some(by), Asks::Commit) is Accepted)", "replace": "(heard(Some(by), Asks::Commit) is Accepted)"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "a_failed_transaction_accepts_no_work", "category": "postcondition not satisfied"}]
+    },
+    "freeze_zone_before_staging": {
+      "defect": "Freeze the zone while the write transaction is still unopened.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "(zone_moved(stands) is Fixed) == (stands is Staged)", "replace": "(zone_moved(stands) is Fixed) == (stands is Unopened)"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "staged_writes_keep_their_zone", "category": "postcondition not satisfied"}]
+    },
+    "ignore_explicit_time": {
+      "defect": "Select the newest rows despite a supplied time.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "!token && !time && !clock", "replace": "!token && !clock"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "the_newest_rows_need_a_fresh_clock", "category": "postcondition not satisfied"}]
+    },
+    "take_key_on_unknown_fate": {
+      "defect": "Treat an unknown outcome as a definite key refusal.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "fate is Refused && cause is KeyTaken", "replace": "fate is Unknown && cause is KeyTaken"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "an_unknown_send_attests_no_taken_key", "category": "postcondition not satisfied"}]
+    },
+    "exclude_first_claim_position": {
+      "defect": "Deny release when history reaches the first claim exactly.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "first_claim <= position", "replace": "first_claim < position"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "a_key_is_released_only_by_a_miss_in_its_whole_history", "category": "assertion failed"}]
+    },
+    "skip_initial_loss_notice": {
+      "defect": "Discount a loss notice delivered on the first request.",
+      "mutate": [{"file": "verification/verus/transaction_basis/laws.rs", "find": "ensures exists |i: int| 0 <= i < at", "replace": "ensures exists |i: int| 0 < i < at"}],
+      "expect": [{"file": "verification/verus/transaction_basis/laws.rs", "function": "lost_work_is_told_before_anything_succeeds", "category": "postcondition not satisfied"}]
+    },
     "a_failed_returning_forgets_the_basis": {
       "defect": "A later RETURNING failure clears a previous read and allows a fresh resolution.",
       "mutate": [
