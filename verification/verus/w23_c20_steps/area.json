@@ -71,6 +71,26 @@
     "proof::schema_step::pad_column": "rust/crates/maintenance/src/merge/schema_step.rs"
   },
   "controls": {
+    "restore_failed_stage": {
+      "defect": "Return ownership of the stage even when the writer failed.",
+      "mutate": [{"file": "verification/verus/w23_c20_steps/laws.rs", "find": "writer::after(stage, ok)", "replace": "writer::after(stage, true)"}],
+      "expect": [{"file": "verification/verus/w23_c20_steps/laws.rs", "function": "only_success_restores_ownership", "category": "postcondition not satisfied"}]
+    },
+    "redaction_forgets_earlier_attempt": {
+      "defect": "Clear a key on a definite refusal despite an earlier attempt that could have applied.",
+      "mutate": [{"file": "verification/verus/w23_c20_steps/laws.rs", "find": "refusal::disclosed(hidden, refusal::excluded(attempt, earlier))", "replace": "refusal::disclosed(hidden, refusal::excluded(attempt, false))"}],
+      "expect": [{"file": "verification/verus/w23_c20_steps/laws.rs", "function": "hiding_the_database_preserves_key_evidence", "category": "postcondition not satisfied"}]
+    },
+    "copy_budget_checked_on_smaller_row": {
+      "defect": "Use a smaller row's copy budget to admit a larger row.",
+      "mutate": [{"file": "verification/verus/w23_c20_steps/laws.rs", "find": "requires one <= other, cohort::fits(other)", "replace": "requires one >= other, cohort::fits(other)"}],
+      "expect": [{"file": "verification/verus/w23_c20_steps/laws.rs", "function": "a_smaller_row_also_fits", "category": "postcondition not satisfied"}]
+    },
+    "recency_width_depends_on_put": {
+      "defect": "Omit the recency partition width when no put is present.",
+      "mutate": [{"file": "verification/verus/w23_c20_steps/laws.rs", "find": "schema::encoded(true, width)", "replace": "schema::encoded(put, width)"}],
+      "expect": [{"file": "verification/verus/w23_c20_steps/laws.rs", "function": "a_recency_partition_keeps_its_width_even_without_a_put", "category": "postcondition not satisfied"}]
+    },
     "w23_c20_writer_batch_writer_assigns": {
       "defect": "Permits only client-assigned times.",
       "mutate": [
