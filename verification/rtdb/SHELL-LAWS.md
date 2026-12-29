@@ -812,6 +812,20 @@ A fork requires its inherited birth version.
 `registered-retained-roots` checks that the cell binds a parked catalog to the durable root's image when judging the frontier and resolving time.
 The writer binds a published image before installing it and refuses an ordinary catalog through the birth path.
 
+## Scoped restore append and recovery
+
+`hold-private-rewind` follows the seated writer's restore beacon through the shared append path.
+The writer checks the hold gate after sealing and cancels an unsent ticket if a claim or the seat refuses the send.
+Only a log roll sends the batch through sealing and admission again.
+An uncertain landing or a failure to publish a landed batch goes to recovery with an unknown outcome.
+Recovery settles the newest local marker using the order in the replayed prefix.
+
+The private head and its wake timer are gone.
+Before appending, the writer arms row expiry and index activation for the masked cut.
+`registered-retained-roots` follows the registered publication into the restore sections and requires settlement and root registration before success.
+Parking admits the writer's cut separately, then registers the installed root before cleanup.
+`hold-private-rewind` checks that cleanup uses the ledger's trim basis for that database and the archive account through the same cursor.
+
 ## Writer takeover and replay
 
 `group-commit` follows the census fence from the configured cell and database through the leased opening into writer startup.
