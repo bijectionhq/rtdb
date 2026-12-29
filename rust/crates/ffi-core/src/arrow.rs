@@ -913,21 +913,28 @@ fn select_foreign_rows(data: ArrayData, start: usize, len: usize) -> Result<Arra
     ArrayData::builder(ty).len(len).nulls(nulls).buffers(buffers).offset(offset).child_data(children).build().map_err(arrow_error)
 }
 
+#[forbid(unsafe_code)]
 fn import_foreign_schema(schema: ForeignSchema<'_>) -> Result<Schema> {
     let mut dictionary_order = Vec::new();
     let needs_carrier = foreign_schema_needs_carrier(schema, &mut dictionary_order)?;
     let mut decimals = Vec::new();
+    let mut fields = Vec::new();
     let imported = if needs_carrier {
-        let carrier = foreign_carrier(schema, &mut decimals)?;
-        Schema::try_from(&carrier).map_err(arrow_error)?
+        let carrier = foreign_carrier(schema, &mut decimals, &mut fields)?;
+        Schema::try_from(&carrier).map_err(arrow_error)?.with_metadata(schema.as_ffi().metadata().map_err(arrow_error)?)
     } else {
         Schema::try_from(schema.as_ffi()).map_err(arrow_error)?
     };
     if !needs_carrier && dictionary_order.iter().all(|&ordered| !ordered) { return Ok(imported); }
 
     let mut decimals = decimals.into_iter();
+    let mut fields = fields.into_iter();
     let mut dictionary_order = dictionary_order.into_iter();
     let imported = rtdb_columnar::map_schema_fields(&imported, |mut field| {
+        if needs_carrier {
+            let source = fields.next().ok_or_else(|| super::invalid("Arrow C field traversal disagrees with native schema"))?;
+            field.set_metadata(source.as_ffi().metadata().map_err(arrow_error)?);
+        }
         if needs_carrier && rtdb_storage_encoding::decimal_arrow::decimal_parameters(field.data_type()).is_some() {
             let parameters = decimals.next().ok_or_else(|| super::invalid("Decimal C schema traversal disagrees with native schema"))?;
             field = rtdb_storage_encoding::decimal_arrow::with_decimal_parameters(field, parameters)?;
@@ -938,7 +945,7 @@ fn import_foreign_schema(schema: ForeignSchema<'_>) -> Result<Schema> {
         }
         Ok(field)
     })?;
-    if decimals.next().is_some() || dictionary_order.next().is_some() {
+    if fields.next().is_some() || decimals.next().is_some() || dictionary_order.next().is_some() {
         return Err(super::invalid("Unused Arrow C import annotations"));
     }
     Ok(imported)
@@ -1022,11 +1029,20 @@ fn decimal_needs_extended_format(parameters: DecimalParameters) -> bool {
     u8::try_from(parameters.precision).is_err() || i8::try_from(parameters.scale).is_err()
 }
 
-#[allow(unsafe_code)]
-fn foreign_carrier(schema: ForeignSchema<'_>, decimals: &mut Vec<DecimalParameters>) -> Result<FFI_ArrowSchema> {
-    let metadata = schema.as_ffi().metadata().map_err(arrow_error)?;
-    let children = schema.children()?.map(|child| foreign_carrier(child?, decimals)).collect::<Result<Vec<_>>>()?;
-    let dictionary = schema.dictionary()?.map(|dictionary| foreign_carrier(dictionary, decimals)).transpose()?;
+/// The carrier supplies only the physical schema. Keep the producer fields in
+/// map_schema_fields order so metadata goes directly onto the native fields.
+/// A dictionary value is a data type, but its children are fields.
+#[forbid(unsafe_code)]
+fn foreign_carrier<'a>(
+    schema: ForeignSchema<'a>, decimals: &mut Vec<DecimalParameters>, fields: &mut Vec<ForeignSchema<'a>>,
+) -> Result<FFI_ArrowSchema> {
+    let children = schema.children()?.map(|child| {
+        let child = child?;
+        let carrier = foreign_carrier(child, decimals, fields)?;
+        fields.push(child);
+        Ok(carrier)
+    }).collect::<Result<Vec<_>>>()?;
+    let dictionary = schema.dictionary()?.map(|dictionary| foreign_carrier(dictionary, decimals, fields)).transpose()?;
     let schema = schema.as_ffi();
     let format = match decimal_format(schema.format())? {
         Some(parameters) => {
@@ -1038,9 +1054,7 @@ fn foreign_carrier(schema: ForeignSchema<'_>, decimals: &mut Vec<DecimalParamete
         }
         None => schema.format().to_owned(),
     };
-    let carrier = FFI_ArrowSchema::try_new(&format, children, dictionary).map_err(arrow_error)?;
-    // SAFETY: the carrier was just constructed by arrow-rs and still has its original private data.
-    let mut carrier = unsafe { carrier.with_metadata(metadata) }.map_err(arrow_error)?;
+    let mut carrier = FFI_ArrowSchema::try_new(&format, children, dictionary).map_err(arrow_error)?;
     if let Some(name) = schema.name() { carrier = carrier.with_name(name).map_err(arrow_error)?; }
     if let Some(flags) = schema.flags() { carrier = carrier.with_flags(flags).map_err(arrow_error)?; }
     Ok(carrier)
@@ -1076,7 +1090,7 @@ fn c_schema_rejects_impossible_extents_and_invalid_pointers_before_borrowing_des
             ForeignSchema::borrow(&schema)
         };
         assert!(foreign_schema_bound(root, 0).is_err());
-        assert!(foreign_carrier(root, &mut Vec::new()).is_err());
+        assert!(foreign_carrier(root, &mut Vec::new(), &mut Vec::new()).is_err());
     }
 }
 
@@ -1204,7 +1218,8 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
             .with_metadata([("units", "EUR")]),
         DecimalParameters { precision: 256, scale: -129, bit_width: 256 },
     ).unwrap();
-    let nested = Field::new_struct("nested", vec![Arc::clone(&standard), Arc::new(dictionary)], false);
+    let nested = Field::new_struct("nested", vec![Arc::clone(&standard), Arc::new(dictionary)], false)
+        .with_metadata([("group", "prices")]);
     let schema = Schema::new_with_metadata(vec![nested], [("source", "test")]);
     annotations.clear();
     let projected = prepare_export_schema(&schema, &mut annotations).unwrap();
@@ -1213,6 +1228,14 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
 
     let memory = MemoryBudget::new(1 << 20);
     let exported = export_schema(&schema, &memory).unwrap();
+    // SAFETY: the export owns every node until after import finishes.
+    let root = unsafe { ForeignSchema::borrow(&exported) };
+    let mut fields = Vec::new();
+    let carrier = foreign_carrier(root, &mut Vec::new(), &mut fields).unwrap();
+    assert!(carrier.metadata().unwrap().is_empty());
+    assert!(carrier.child(0).metadata().unwrap().is_empty());
+    assert!(carrier.child(0).child(1).metadata().unwrap().is_empty());
+    assert_eq!(import_foreign_schema(root).unwrap(), schema);
     assert_eq!(exported.metadata().unwrap(), std::collections::HashMap::from(schema.metadata()));
     let nested = exported.child(0);
     assert_eq!(nested.child(0).format(), "d:5,-2,64");
@@ -1221,6 +1244,7 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
     assert_eq!(dictionary.name(), Some("dictionary"));
     assert!(dictionary.dictionary_ordered() && dictionary.nullable());
     assert_eq!(dictionary.metadata().unwrap(), std::collections::HashMap::from([("units".to_owned(), "EUR".to_owned())]));
+    // SAFETY: the live export owns this dictionary slot exclusively until the move.
     let values = unsafe { FFI_ArrowSchema::from_raw(schema_header(dictionary).dictionary) };
     drop(exported);
     assert!(memory.used_bytes() > 0);
