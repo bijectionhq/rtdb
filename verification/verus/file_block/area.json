@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/format/src/lib.rs",
     "rust/crates/ipc/src/file_layout.rs",
+    "rust/crates/ipc/src/file.rs",
     "rust/crates/ipc/src/admission.rs",
     "rust/crates/format/src/ipc/pages.rs",
     "rust/crates/pg-codec/src/copy_input.rs",
@@ -25,6 +26,16 @@
     "proof::laws::pages_do_not_overlap": "verification/verus/file_block/laws.rs"
   },
   "controls": {
+    "reader_counts_body_as_metadata": {
+      "defect": "The reader includes the block body in its metadata slice.",
+      "mutate": [{"file": "verification/verus/file_block/laws.rs", "find": "&file[header.start..header.end]", "replace": "&file[header.start..rest.end]"}],
+      "expect": [{"file": "verification/verus/file_block/laws.rs", "function": "a_block_is_cut_from_its_file", "category": "assertion failed"}]
+    },
+    "reader_reuses_previous_page_start": {
+      "defect": "The second page is checked against the initial cursor instead of the end of the first page.",
+      "mutate": [{"file": "verification/verus/file_block/laws.rs", "find": "page_after(end, &second)", "replace": "page_after(start, &second)"}],
+      "expect": [{"file": "verification/verus/file_block/laws.rs", "function": "pages_do_not_overlap", "category": "assertion failed"}]
+    },
     "a_block_starts_before_its_region": {
       "defect": "A block may start in front of the region.",
       "mutate": [

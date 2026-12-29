@@ -5,6 +5,7 @@
     "rust/crates/columnar/src/ipc/framing.rs",
     "rust/crates/ipc/src/admission.rs",
     "rust/crates/ipc/src/file_layout.rs",
+    "rust/crates/ipc/src/file.rs",
     "rust/crates/ipc/src/framing.rs",
     "rust/crates/ipc/src/canonical.rs",
     "rust/crates/ipc/src/read.rs",
@@ -40,6 +41,26 @@
     "proof::message_place::may_decode_to": "rust/crates/columnar/src/ipc/message_place.rs"
   },
   "controls": {
+    "prefix_identity_ignores_continuation": {
+      "defect": "The reader treats short and continuation prefixes with the same length and remainder as identical.",
+      "mutate": [{"file": "verification/verus/message_place/laws.rs", "find": "        prefix_in(one).unwrap().0 == prefix_in(other).unwrap().0,\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/message_place/laws.rs", "function": "two_prefixes_that_state_the_same_are_the_same", "category": "postcondition not satisfied"}]
+    },
+    "body_starts_at_metadata": {
+      "defect": "The reader starts the message body at the first metadata byte.",
+      "mutate": [{"file": "verification/verus/message_place/laws.rs", "find": "body_place(place.end, body.len() as i64, bytes.len())", "replace": "body_place(place.start, body.len() as i64, bytes.len())"}],
+      "expect": [{"file": "verification/verus/message_place/laws.rs", "function": "a_message_is_read_as_it_was_written", "category": "assertion failed"}]
+    },
+    "continuation_uses_short_prefix": {
+      "defect": "A continuation prefix is decoded from only its first four bytes.",
+      "mutate": [{"file": "verification/verus/message_place/laws.rs", "find": "let mut input = held.as_slice();", "replace": "let mut input = first.as_slice();"}],
+      "expect": [{"file": "verification/verus/message_place/laws.rs", "function": "a_fetched_prefix_is_whole", "category": "assertion failed"}]
+    },
+    "reader_starts_every_buffer_at_zero": {
+      "defect": "A buffer following other data is read from the beginning of the body.",
+      "mutate": [{"file": "verification/verus/message_place/laws.rs", "find": "placed(at, stated, body)", "replace": "placed(0, stated, body)"}],
+      "expect": [{"file": "verification/verus/message_place/laws.rs", "function": "a_placed_buffer_is_found", "category": "assertion failed"}]
+    },
     "padding_is_not_written": {
       "defect": "The writer skips the zeros included in the stated metadata length.",
       "mutate": [

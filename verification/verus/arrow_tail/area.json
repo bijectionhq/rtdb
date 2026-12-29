@@ -20,6 +20,11 @@
     "proof::laws::a_footer_is_cut_from_its_file": "verification/verus/arrow_tail/laws.rs"
   },
   "controls": {
+    "footer_includes_tail": {
+      "defect": "The reader includes the length and closing magic in the footer.",
+      "mutate": [{"file": "verification/verus/arrow_tail/laws.rs", "find": "&file[place.start..place.end]", "replace": "&file[place.start..file.len()]"}],
+      "expect": [{"file": "verification/verus/arrow_tail/laws.rs", "function": "a_footer_is_cut_from_its_file", "category": "assertion failed"}]
+    },
     "a_magic_byte_is_ignored": {
       "defect": "The last byte of the closing magic is not read.",
       "mutate": [
