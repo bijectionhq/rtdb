@@ -9,6 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::table::is_order": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_repeatable": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::laws::writer_refusals_follow_the_call": "verification/verus/writer_access/laws.rs",
     "proof::writer_step::verb_of": "rust/crates/adapter-services/src/data/writer_step.rs",
     "proof::writer_step::needs": "rust/crates/adapter-services/src/data/writer_step.rs",
     "proof::writer_step::read_needs": "rust/crates/adapter-services/src/data/writer_step.rs",
@@ -28,6 +31,21 @@
     "proof::laws::a_capability_of_another_pool_is_refused": "verification/verus/writer_access/laws.rs"
   },
   "controls": {
+    "submit_loses_its_retry_key": {
+      "defect": "A submit uses the unkeyed retention floor refusal policy.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "find": "WriterVerb::Submit { .. } => Verb::Transact,", "replace": "WriterVerb::Submit { .. } => Verb::AdvanceRetentionFloor,"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "writer_refusals_follow_the_call", "category": "assertion failed"}]
+    },
+    "floor_uses_a_retry_key": {
+      "defect": "A retention floor advance inherits the retry policy of a submit.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "find": "WriterVerb::AdvanceRetentionFloor => Verb::AdvanceRetentionFloor,", "replace": "WriterVerb::AdvanceRetentionFloor => Verb::Transact,"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "writer_refusals_follow_the_call", "category": "assertion failed"}]
+    },
+    "ignore_keyed_retries": {
+      "defect": "Only lifecycle orders count as repeatable.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "is_keyed_write(verb) || is_order(verb)", "replace": "is_order(verb)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "function": "is_repeatable", "category": "postcondition not satisfied"}]
+    },
     "a_reader_advances_the_floor": {
       "defect": "A reader advances the retention floor.",
       "mutate": [
@@ -55,8 +73,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/writer_step.rs",
-          "find": "        // writer that serves.\n        WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, opens: if at_epoch { WriterPurpose::Serving } else { WriterPurpose::Erasure } },",
-          "replace": "        // writer that serves.\n        WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, opens: WriterPurpose::Erasure },"
+          "find": "opens: if at_epoch { WriterPurpose::Serving } else { WriterPurpose::Erasure }",
+          "replace": "opens: WriterPurpose::Erasure"
         }
       ],
       "expect": [
@@ -106,8 +124,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/writer_step.rs",
-          "find": "checked for all the rights that it asks.\n        WriterVerb::Submit { writes } =>\n            Needs { grant: if writes { Grant::Write } else { Grant::Erase },",
-          "replace": "checked for all the rights that it asks.\n        WriterVerb::Submit { writes: _ } =>\n            Needs { grant: Grant::Erase,"
+          "find": "grant: if writes { Grant::Write } else { Grant::Erase }",
+          "replace": "grant: Grant::Erase"
         }
       ],
       "expect": [
@@ -197,7 +215,7 @@
         {
           "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "returns verb_of(call)",
-          "replace": "returns Verb::Read"
+          "replace": "returns Verb::Query"
         }
       ],
       "expect": [
@@ -209,12 +227,12 @@
       ]
     },
     "all_calls_need_floor_grant": {
-      "defect": "Promises the floor grant and scope even for row placement and feed pins.",
+      "defect": "Promises the retention floor write grant even for erasure status and erase-only submissions.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "returns needs(call)",
-          "replace": "returns needs(WriterVerb::RaiseFloor)"
+          "replace": "returns needs(WriterVerb::AdvanceRetentionFloor)"
         }
       ],
       "expect": [

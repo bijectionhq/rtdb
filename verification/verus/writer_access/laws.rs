@@ -1,9 +1,24 @@
 use vstd::prelude::*;
 
-use crate::table::is_mutating;
+use crate::table::{is_keyed_write, is_mutating, is_order, is_repeatable, Verb};
 use crate::writer_step::{enter, needs, read_needs, reopens, verb_of, WriterVerb};
 
 verus! {
+
+/// Even an erase-only submit carries a retry key. Neither status nor a floor advance carries one.
+pub(crate) fn writer_refusals_follow_the_call(call: WriterVerb) {
+    let verb = verb_of(call);
+    let keyed = is_keyed_write(verb);
+    let repeatable = is_repeatable(verb);
+    let order = is_order(verb);
+    let changes = is_mutating(verb);
+    assert(!order && repeatable == keyed);
+    match call {
+        WriterVerb::Submit { .. } => assert(verb == Verb::Transact && keyed && changes),
+        WriterVerb::AdvanceRetentionFloor => assert(verb == Verb::AdvanceRetentionFloor && !keyed && changes),
+        WriterVerb::EraseStatus { .. } => assert(verb == Verb::Query && !keyed && !changes),
+    }
+}
 
 /// A call that changes state asks for more than the right to read or to erase. A session that only erases asks for Erase.
 pub(crate) fn a_change_asks_for_a_writing_grant(call: WriterVerb) {
