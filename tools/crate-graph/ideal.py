@@ -459,7 +459,7 @@ def permits(src_crate, dst_crate, kind):
         return kind == 'normal' and dst_crate in LOCAL_LOG_USES
     if src_crate == 'rtdb-embedded':
         return (kind == 'normal' and dst_crate in EMBEDDED_USES
-                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'rtdb-guidance', 'rtdb-tx-contract'})
+                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'rtdb-guidance', 'rtdb-history', 'rtdb-tx-contract'})
     if dst_crate in SHARED_FOUNDATION:
         return True
     source, target = MAP[src_crate], MAP[dst_crate]
@@ -562,6 +562,7 @@ def from_logkeeper(dep):
 
 # Only the owning feature may activate a port. Weak forwarding to an active port is fine.
 OPTIONAL_PORTS = {
+    ('rtdb-auth', 'bytes'): 'oidc',
     ('rtdb-history', 'rtdb-schema'): 'replication',
     ('rtdb-history', 'bincode'): 'replication',
     ('rtdb-log', 'logkeeper-testkit'): 'test-support',

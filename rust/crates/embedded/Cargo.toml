@@ -10,7 +10,7 @@ publish.workspace = true
 # The same database over Logkeeper's simulated disk.
 sim = ["rtdb-local-log/sim"]
 # Differential and recovery test peers.
-test-support = ["dep:rtdb-tx-contract"]
+test-support = ["rtdb-history/replication", "dep:rtdb-tx-contract"]
 
 [dependencies]
 rtdb-changes.workspace = true
@@ -25,7 +25,7 @@ parking_lot.workspace = true
 rtdb-client-api = { workspace = true, features = ["arrow"] }
 rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
-rtdb-history = { workspace = true, features = ["replication"] }
+rtdb-history.workspace = true
 rtdb-local-log.workspace = true
 rtdb-log.workspace = true
 rtdb-query.workspace = true
@@ -58,6 +58,7 @@ tokio = { workspace = true, features = ["rt", "sync"] }
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-history = { workspace = true, features = ["replication"] }
 rtdb-tx-contract.workspace = true
 rtdb-guidance.workspace = true
 rtdb-conformance = { path = "../conformance" }

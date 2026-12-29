@@ -14004,3 +14004,13 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] Fix Verus Law cfg gates on 18 areas_only Plan files in rtdb-fold-persisted and rtdb-cell (unverified)
   `cargo verus focus --package rtdb-fold-persisted --features verus` and `cargo verus focus --package rtdb-cell --features verus`, plus standalone `fold_area` and `cell_model` area proofs.
+
+- [ ] Wave 34A, scan admission, host resources and optional dependencies (unverified)
+  - [ ] Confirm locked Cargo resolution for the manually edited host, host-config and served dependency lists.
+    Check query with and without persisted, adapter-services, host-config with defaults and servers, and deploy independently.
+    Run the budget, query and data service scan admission tests.
+  - [ ] Check host with defaults, servers, memory, test-fixtures, sim with dst-fast-crypto and weak verus forwarding, including tests and examples.
+    Run configured_disk_cache_is_opened_and_registered_without_remote_storage, key-home telemetry and reclamation incident registration tests.
+  - [ ] Check served, auth with and without oidc, embedded with and without test-support, adapter-server and grpc.
+    Exercise the embedded reference model, OIDC form bodies and rejected login metadata.
+  - [ ] Replay w20_c16_steps and w22_c19_steps, the affected host and query in-place proofs and mutation controls, then refresh the proof census.

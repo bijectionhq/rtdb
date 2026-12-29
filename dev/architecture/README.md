@@ -252,7 +252,8 @@ The Arrow scan API needs only the batch type and does not enable execution.
 The consumer of Read and Changes owns external-copy custody and publication.
 The `replication` feature of `rtdb-history` supplies replication frontiers and the observation of a retained predecessor.
 Only that feature links history directly to `rtdb-schema` for typed rows and `bincode` for the observation codec.
-`rtdb-database`, `rtdb-adapter-feeds`, `rtdb-embedded` and the host equivalence tests request it.
+`rtdb-database`, `rtdb-adapter-feeds` and the host equivalence tests request it.
+The embedded reference model requests it directly only for tests and `test-support`.
 By default, history, frame evidence, the log ports and the operator client link neither the schema nor the index crates.
 GC and the reclaim ledger still read index sections through `rtdb-unit-store`.
 The catalog, erase ledger and file rewrite use indexes independently of replication and keep schema out of their default builds.

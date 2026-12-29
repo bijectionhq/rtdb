@@ -172,7 +172,7 @@ fn rejected_login(error: Anomaly) -> Status {
     let detail = error.rejected_grant_root().map(|_| rtdb_wire::error_codec::encode_error_bytes(&error));
     let mut status = unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into()));
     if let Some(detail) = detail {
-        status.metadata_mut().insert_bin("rtdb-error-bin", tonic::metadata::MetadataValue::from_bytes(&detail));
+        status.metadata_mut().insert_bin(rtdb_wire::error_codec::ERROR_HEADER, tonic::metadata::MetadataValue::from_bytes(&detail));
     }
     status
 }
@@ -218,7 +218,7 @@ mod tests {
         let status = auth_error(Anomaly::from_code(crate::errors::STATUS_FAULT, "private cause"));
         assert_eq!(status.code(), tonic::Code::Internal);
         assert_eq!(status.message(), "authentication failed");
-        assert!(status.metadata().get_bin("rtdb-error-bin").is_none());
+        assert!(status.metadata().get_bin(rtdb_wire::error_codec::ERROR_HEADER).is_none());
     }
 
     #[test]

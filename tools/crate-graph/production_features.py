@@ -72,7 +72,7 @@ DEFAULT_EXCLUSIONS = {
     "rtdb-columnar": CODECS,
     "rtdb-scratch": {"tokio", "libc"},
     "rtdb-pgwire": {"rtdb-outbound", "logkeeper-net", "hyper", "hyper-util", "rustls", "tokio-rustls"},
-    "rtdb-auth": {"rtdb-outbound"},
+    "rtdb-auth": {"bytes", "rtdb-outbound"},
     "rtdb-operator-client": {"rtdb-adapter-api"},
     "rtdb-cell-custody": {"rtdb-log", "rtdb-cell-registers"},
     "rtdb-effects": {"rtdb-buggify"},

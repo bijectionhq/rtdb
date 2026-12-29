@@ -25,7 +25,6 @@ bijection-effects.workspace = true
 futures.workspace = true
 rtdb-log.workspace = true
 rtdb-storage-encoding.workspace = true
-bytes.workspace = true
 parking_lot.workspace = true
 rtdb-domain.workspace = true
 rtdb-value.workspace = true

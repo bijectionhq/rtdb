@@ -391,6 +391,7 @@ class Architecture(unittest.TestCase):
         for name in ('tx', 'query', 'adapter-feeds', 'fold-core', 'fold-persisted'):
             self.assertTrue(ideal.permits('rtdb-embedded', f'rtdb-{name}', 'normal'))
         self.assertTrue(ideal.permits('rtdb-embedded', 'rtdb-conformance', 'dev'))
+        self.assertTrue(ideal.permits('rtdb-embedded', 'rtdb-history', 'dev'))
         for consumer in ('host', 'sim'):
             self.assertTrue(ideal.permits(f'rtdb-{consumer}', 'rtdb-embedded', 'dev'))
 

@@ -104,6 +104,16 @@ class ProductionFeatures(unittest.TestCase):
         support = production_features.closure(packages, "rtdb-embedded", root_features=("test-support",))
         self.assertIn(("rtdb-embedded", "rtdb-tx-contract"), support.active)
 
+    def test_embedded_reference_and_adapter_dispatch_request_only_their_own_features(self):
+        packages = production_features.workspace_packages(metadata(production_features.REPO))
+        embedded = packages["rtdb-embedded"]
+        history = {dep["kind"]: dep["features"] for dep in embedded["dependencies"] if dep["name"] == "rtdb-history"}
+        self.assertNotIn("replication", history[None])
+        self.assertIn("replication", history["dev"])
+        self.assertIn("rtdb-history/replication", embedded["features"]["test-support"])
+        wire = next(dep for dep in packages["rtdb-adapter-server"]["dependencies"] if dep["name"] == "rtdb-wire")
+        self.assertNotIn("grpc", wire["features"])
+
     def test_catalog_successor_readers_opt_into_the_publication_key_home(self):
         packages = production_features.workspace_packages(metadata(production_features.REPO))
         fold = "rtdb-fold-persisted"
@@ -156,7 +166,7 @@ class ProductionFeatures(unittest.TestCase):
 
         packages["index"][0].append(dep("arrow-buffer"))
         packages["rtdb-client-api"][1]["default"] = ["arrow"]
-        self.assertEqual(production_features.problems(meta(**packages)), [
+        self.assertCountEqual(production_features.problems(meta(**packages)), [
             "rtdb-read links arrow-buffer by default",
             "rtdb-client-api links arrow-buffer by default",
             "rtdb-client-api links rtdb-columnar by default",
@@ -273,6 +283,7 @@ class ProductionFeatures(unittest.TestCase):
             ("rtdb-host", "bijection-object-store", "memory"),
             ("rtdb-host", "rtdb-format", "sim"),
             ("rtdb-cell-custody", "uuid", "keeper"),
+            ("rtdb-auth", "bytes", "oidc"),
             ("rtdb-auth", "serde_json", "oidc"),
             ("rtdb-auth", "serde_json", "test-support"),
             ("rtdb-effects", "futures-util", "host"),
