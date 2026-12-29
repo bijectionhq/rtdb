@@ -1,9 +1,8 @@
 {
-  "summary": "Speculative charges, restore chain claims, replay witnesses and fork retention.",
+  "summary": "Speculative charges, restore chain claims, series replay witnesses, fork retention and row sizes.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/lineage.rs",
     "rust/crates/budget/src/admission.rs",
-    "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/unit-store/src/lineage/fork_retention.rs",
     "rust/crates/schema/src/model.rs"
@@ -32,6 +31,31 @@
     "proof::laws::more_bytes_never_weigh_less": "verification/verus/w41_c09_steps/laws.rs"
   },
   "controls": {
+    "reuse_charge_capacity": {
+      "defect": "Checks the second charge against the original balance.",
+      "mutate": [{"file": "verification/verus/w41_c09_steps/laws.rs", "find": "stays_within((charged + first) as u64, second, ceiling)", "replace": "stays_within(charged, second, ceiling)"}],
+      "expect": [{"file": "verification/verus/w41_c09_steps/laws.rs", "function": "two_charges_fit_as_one", "category": "postcondition not satisfied"}]
+    },
+    "ignore_held_floor": {
+      "defect": "Assumes a lower fence replaces a higher retained floor.",
+      "mutate": [{"file": "verification/verus/w41_c09_steps/laws.rs", "find": "floor_after(held, asked) >= asked", "replace": "floor_after(held, asked) == asked"}],
+      "expect": [{"file": "verification/verus/w41_c09_steps/laws.rs", "function": "a_floor_never_falls", "category": "postcondition not satisfied"}]
+    },
+    "omit_racing_fence": {
+      "defect": "Drops the first fence when applying requests in reverse order.",
+      "mutate": [{"file": "verification/verus/w41_c09_steps/laws.rs", "find": "fork_retention_w41_step::floor_after(fork_retention_w41_step::floor_after(held, other), one)", "replace": "fork_retention_w41_step::floor_after(held, one)"}],
+      "expect": [{"file": "verification/verus/w41_c09_steps/laws.rs", "function": "the_order_of_fences_does_not_matter", "category": "postcondition not satisfied"}]
+    },
+    "conflate_birth_and_zero": {
+      "defect": "Treats a zero floor as the birth when comparing restore claims.",
+      "mutate": [{"file": "verification/verus/w41_c09_steps/laws.rs", "find": "lineage_w41_step::claimed(one) == lineage_w41_step::claimed(other)", "replace": "lineage_w41_step::claimed(one) == lineage_w41_step::claimed(other) || (one == Some(0u64) && other is None)"}],
+      "expect": [{"file": "verification/verus/w41_c09_steps/laws.rs", "function": "a_claim_tells_its_floor", "category": "postcondition not satisfied"}]
+    },
+    "require_growth_at_saturation": {
+      "defect": "Requires a larger byte count even after the row size saturates.",
+      "mutate": [{"file": "verification/verus/w41_c09_steps/laws.rs", "find": "model_w41_step::most(held) <= model_w41_step::most(held + more)", "replace": "more > 0 ==> model_w41_step::most(held) < model_w41_step::most(held + more)"}],
+      "expect": [{"file": "verification/verus/w41_c09_steps/laws.rs", "function": "more_bytes_never_weigh_less", "category": "postcondition not satisfied"}]
+    },
     "w41-c09-lineage-claim-of": {
       "defect": "Takes a chain that the server cut off for one that reaches the birth.",
       "mutate": [

@@ -1,11 +1,12 @@
 {
-  "summary": "Table versions, changed declarations, restore bounds and decision receipts.",
+  "summary": "Table versions and write authority, claim clocks and ranges, changed declarations, restore bounds, append rebinding and decision receipts.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/table_versions.rs",
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/tx/src/transact/state.rs",
-    "rust/crates/cell/src/lifecycle/seats/movement.rs",
+    "rust/crates/bounds/src/client_write.rs",
     "rust/crates/client-api/src/decision.rs",
+    "rust/crates/query/src/client_write_step.rs",
     "rust/crates/query/src/client_write.rs"
   ],
   "flags": [
@@ -16,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::gate::may_touch": "rust/crates/bounds/src/gate.rs",
     "proof::table_versions_w41_step::is_named": "rust/crates/adapter-api/src/typed/table_versions/table_versions_w41_step.rs",
     "proof::table_versions_w41_step::observation": "rust/crates/adapter-api/src/typed/table_versions/table_versions_w41_step.rs",
     "proof::decide_w41_step::claim_clock": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
@@ -50,6 +52,26 @@
     "proof::laws::a_table_has_a_version_where_a_client_puts_rows": "verification/verus/w41_c10_steps/laws.rs"
   },
   "controls": {
+    "untyped_writer_touches_typed_table": {
+      "defect": "Lets an untyped writer put rows into a typed table.",
+      "mutate": [{"file": "rust/crates/bounds/src/gate.rs", "find": "Owner::Typed => typed,", "replace": "Owner::Typed => true,"}],
+      "expect": [{"file": "rust/crates/bounds/src/gate.rs", "function": "may_touch", "category": "postcondition not satisfied"}]
+    },
+    "observe_wrong_table": {
+      "defect": "Attributes a successful observation to a different table.",
+      "mutate": [{"file": "verification/verus/w41_c10_steps/laws.rs", "find": "aligned && version == Some(told)", "replace": "!aligned && version == Some(told)"}],
+      "expect": [{"file": "verification/verus/w41_c10_steps/laws.rs", "function": "a_version_is_read_as_it_was_sent", "category": "postcondition not satisfied"}]
+    },
+    "reverse_restore_order": {
+      "defect": "Requires a later version to precede the restore marker.",
+      "mutate": [{"file": "verification/verus/w41_c10_steps/laws.rs", "find": "ensures state_w41_step::under(marker, later)", "replace": "ensures state_w41_step::under(later, marker)"}],
+      "expect": [{"file": "verification/verus/w41_c10_steps/laws.rs", "function": "a_later_version_stands_on_the_same_restore", "category": "postcondition not satisfied"}]
+    },
+    "restore_old_receipt": {
+      "defect": "Reverts a verified receipt to its original value on a second verification.",
+      "mutate": [{"file": "verification/verus/w41_c10_steps/laws.rs", "find": "held_after(recorded, once, verified) == once", "replace": "held_after(recorded, once, verified) == held"}],
+      "expect": [{"file": "verification/verus/w41_c10_steps/laws.rs", "function": "a_second_verification_changes_nothing", "category": "postcondition not satisfied"}]
+    },
     "tx_rebind_plain_publication": {
       "defect": "Rebinding ignores a deadline.",
       "mutate": [

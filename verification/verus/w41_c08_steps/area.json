@@ -30,6 +30,36 @@
     "proof::laws::no_change_precedes_the_first": "verification/verus/w41_c08_steps/laws.rs"
   },
   "controls": {
+    "discard_earlier_deadline": {
+      "defect": "Lets the second arm replace an earlier deadline.",
+      "mutate": [{"file": "verification/verus/w41_c08_steps/laws.rs", "find": ".deadline <= other,", "replace": ".deadline == other,"}],
+      "expect": [{"file": "verification/verus/w41_c08_steps/laws.rs", "function": "arms_keep_the_earliest_deadline", "category": "postcondition not satisfied"}]
+    },
+    "renewal_moves_deadline": {
+      "defect": "Treats a renewal as a request to bring the item forward.",
+      "mutate": [{"file": "verification/verus/w41_c08_steps/laws.rs", "find": "turned(false, held, asked, other)", "replace": "turned(true, held, asked, other)"}],
+      "expect": [{"file": "verification/verus/w41_c08_steps/laws.rs", "function": "a_renewal_is_passed_over", "category": "postcondition not satisfied"}]
+    },
+    "absent_function_has_zero_arity": {
+      "defect": "Gives a missing function the arity of an empty parameter list.",
+      "mutate": [{"file": "verification/verus/w41_c08_steps/laws.rs", "find": "counted::<T>(None) != Some(0usize)", "replace": "counted::<T>(None) == Some(0usize)"}],
+      "expect": [{"file": "verification/verus/w41_c08_steps/laws.rs", "function": "an_empty_function_has_an_arity", "category": "postcondition not satisfied"}]
+    },
+    "allow_staged_exact_page": {
+      "defect": "Treats a page over staged edits as exact.",
+      "mutate": [{"file": "verification/verus/w41_c08_steps/laws.rs", "find": "!query_w41_step::exact_page(places, families, true, section)", "replace": "query_w41_step::exact_page(places, families, true, section)"}],
+      "expect": [{"file": "verification/verus/w41_c08_steps/laws.rs", "function": "an_exact_page_has_one_form", "category": "postcondition not satisfied"}]
+    },
+    "skip_middle_change": {
+      "defect": "Drops the middle change when regrouping three positions.",
+      "mutate": [{"file": "verification/verus/w41_c08_steps/laws.rs", "find": "rows_w41_step::first(one, rows_w41_step::first(two, three))", "replace": "rows_w41_step::first(one, three)"}],
+      "expect": [{"file": "verification/verus/w41_c08_steps/laws.rs", "function": "the_first_change_has_no_order", "category": "postcondition not satisfied"}]
+    },
+    "first_must_precede_itself": {
+      "defect": "Requires a strictly earlier position even for a single change.",
+      "mutate": [{"file": "verification/verus/w41_c08_steps/laws.rs", "find": "first(Some(one), other)->Some_0 <= one", "replace": "first(Some(one), other)->Some_0 < one"}],
+      "expect": [{"file": "verification/verus/w41_c08_steps/laws.rs", "function": "no_change_precedes_the_first", "category": "postcondition not satisfied"}]
+    },
     "tx_image_known": {
       "defect": "A redaction with a complete mask history cannot be read.",
       "mutate": [
