@@ -18845,7 +18845,7 @@
       }
     },
     "rust/crates/tx-contract": {
-      "source": "6d4ff5ee07559bfcde6914dc8b4e467f751f01a761be6be3502fcea840acc317",
+      "source": "b42a0e2d485c3359b3a5652f64e223899b31ac36f27a34fb67d7be09b6883201",
       "functions": {
         "rust/crates/tx-contract/src/adapter/clock.rs": {
           "42": "rtdb_tx_contract::adapter::clock::submit_refusal"
@@ -18998,16 +18998,16 @@
           "84": "rtdb_tx_contract::values::values_step::capacity_after",
           "95": "rtdb_tx_contract::values::values_step::shortfall"
         },
-        "rust/crates/tx-contract/src/write_intent/write_intent_step.rs": {
-          "26": "rtdb_tx_contract::write_intent::write_intent_step::document_verb",
-          "50": "rtdb_tx_contract::write_intent::write_intent_step::option_fields",
-          "57": "rtdb_tx_contract::write_intent::write_intent_step::binding_fields",
-          "67": "rtdb_tx_contract::write_intent::write_intent_step::sql_header",
-          "74": "rtdb_tx_contract::write_intent::write_intent_step::argument_header",
-          "81": "rtdb_tx_contract::write_intent::write_intent_step::document_header",
-          "90": "rtdb_tx_contract::write_intent::write_intent_step::delete_fields",
-          "99": "rtdb_tx_contract::write_intent::write_intent_step::erase_fields",
-          "108": "rtdb_tx_contract::write_intent::write_intent_step::one_document"
+        "rust/crates/tx-contract/src/write_intent_step.rs": {
+          "26": "rtdb_tx_contract::write_intent_step::document_verb",
+          "50": "rtdb_tx_contract::write_intent_step::option_fields",
+          "57": "rtdb_tx_contract::write_intent_step::binding_fields",
+          "67": "rtdb_tx_contract::write_intent_step::sql_header",
+          "74": "rtdb_tx_contract::write_intent_step::argument_header",
+          "81": "rtdb_tx_contract::write_intent_step::document_header",
+          "90": "rtdb_tx_contract::write_intent_step::delete_fields",
+          "99": "rtdb_tx_contract::write_intent_step::erase_fields",
+          "108": "rtdb_tx_contract::write_intent_step::one_document"
         },
         "rust/crates/tx-contract/src/writer_admission/scope_step.rs": {
           "74": "rtdb_tx_contract::writer_admission::scope_step::pool_allowed",
