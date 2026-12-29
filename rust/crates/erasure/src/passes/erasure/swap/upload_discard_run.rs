@@ -11,9 +11,8 @@ use rtdb_effects::plan::{Next, Plan, contract::Law};
 use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// What becomes of an upload when a swap stops partway.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fate {
     /// Nobody knows whether a keyring names it, so its claim stays.
     Kept,

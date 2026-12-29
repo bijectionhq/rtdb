@@ -15,9 +15,8 @@ use vstd::prelude::*;
 /// The versions that one retained root shows of a file: none before the last drop of the table that every read comes
 /// after, and none past the cap of the restore or fork over the file. A fork at a valid time shows of these only what starts
 /// at `until` or before it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Shown {
     pub(crate) from: u64,
     pub(crate) to: u64,

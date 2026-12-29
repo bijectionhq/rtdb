@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// What reading one object for an erase's subjects found.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: erase_review
 pub(crate) enum Read {
     /// No reader opens a subject in the object. A page whose key is destroyed counts as clean too, so this never says that the
@@ -21,9 +20,8 @@ pub(crate) enum Read {
 }
 
 /// What a clean read of one data object discharges.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: erase_review
 pub(crate) enum ReadRole {
     Subjects,

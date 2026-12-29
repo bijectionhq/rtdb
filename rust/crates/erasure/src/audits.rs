@@ -11,8 +11,8 @@ use rtdb_storage_encoding::algebra::members::{pushed, taken_grows};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Audits {
     /// The latest keeper-witnessed time by which a pass whose audit passed settled the erase. `None` until one did.
     settled: Option<i64>,

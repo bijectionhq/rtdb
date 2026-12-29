@@ -15,9 +15,8 @@
 use vstd::prelude::*;
 
 /// Pure tag mirroring `KeyringRegions` for `require_ring_settled`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyringRegionTag {
     Retired,
     Live,
@@ -26,9 +25,8 @@ pub enum KeyringRegionTag {
 }
 
 /// Verdict of `require_ring_settled`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RingSettledVerdict {
     OkRetired,
     OkLive,
@@ -38,9 +36,8 @@ pub enum RingSettledVerdict {
 }
 
 /// Classification bucket for a single upload claim inside `discard_claims`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiscardClaimBucket {
     RetireRing,
     PunctureShared,
@@ -48,9 +45,8 @@ pub enum DiscardClaimBucket {
 }
 
 /// Pure tag mirroring `SwapAdmission`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SwapAdmissionTag {
     Send,
     Rebuild,

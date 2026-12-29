@@ -11,9 +11,8 @@
 use vstd::prelude::*;
 
 /// A database below the issuer that has a root, as its newest root and its records show it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Standing {
     /// It ended for good, or its successor resolves in its place. Nobody names a row of its history any more.
     pub(super) ended: bool,
@@ -24,9 +23,8 @@ pub(super) struct Standing {
 }
 
 /// A database that can come to read a posting of the issuer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Below {
     Rooted(Standing),
     /// An attempt to fork that has no root yet. Its parent resolved the erase or is waited for itself, and named every version
@@ -36,9 +34,8 @@ pub(super) enum Below {
 
 /// One ledger read against a single opened image.
 /// A read failure other than retirement supplies no reading.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: erase_review
 pub(super) enum ResolutionReading {
     Retired,

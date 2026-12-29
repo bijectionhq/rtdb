@@ -10,9 +10,8 @@ use vstd::prelude::*;
 
 /// One slot per committed position. Loading a deadline does not finish the pass.
 /// Several blockers at the same position still require only one page.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PassState<T, W> {
     Unread,
     Loaded(T),

@@ -27,9 +27,8 @@ pub(super) const WAKE_PERIOD: u64 = 43_200_000_000;
 pub(super) const REWRITE_LEAD: u64 = 3_600_000_000;
 
 /// Each time is no later than the next.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Due {
     /// The member's work starts: it is woken where its newest root does not show the erase yet.
     pub(super) start: i64,
@@ -40,9 +39,8 @@ pub(super) struct Due {
 }
 
 /// How far a review drives a member that still owes an erase.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Drive {
     /// The member's work has not started.
     Waits,
@@ -53,8 +51,8 @@ pub enum Drive {
 }
 
 /// Work requested before the paging margin. A run without a position retries every hold.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum FrameDrive {
     Wait,
     Run(Option<u64>),

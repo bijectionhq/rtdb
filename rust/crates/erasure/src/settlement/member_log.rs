@@ -10,9 +10,8 @@
 use vstd::prelude::*;
 
 /// What is proven of one member's log and stored state. No fact here is evidence for another.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Facts {
     /// Whether the log shows the punctures of the erase.
     pub(super) logged: bool,
@@ -23,9 +22,8 @@ pub(super) struct Facts {
 }
 
 /// Why a log holds the receipt open. `H` is what a review found in the way.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Open<H> {
     /// The frames are destroyed, and the log does not show the punctures yet.
     Unlogged,
