@@ -157447,6 +157447,7 @@
         "rtdb_writer::pipeline::suspension::suspension_step::pending": "rust/crates/writer/src/pipeline/suspension_step.rs",
         "rtdb_writer::pipeline::suspension::suspension_step::retained": "rust/crates/writer/src/pipeline/suspension_step.rs",
         "rtdb_writer::pipeline::suspension::suspension_step::scan_predecessor": "rust/crates/writer/src/pipeline/suspension_step.rs",
+        "rtdb_writer::pipeline::suspension::suspension_step::scan_end_step": "rust/crates/writer/src/pipeline/suspension_step.rs",
         "rtdb_writer::pipeline::suspension::suspension_step::serving": "rust/crates/writer/src/pipeline/suspension_step.rs",
         "rtdb_writer::pipeline::suspension::suspension_step::under_suspension": "rust/crates/writer/src/pipeline/suspension_step.rs",
         "rtdb_writer::pipeline::turns::lapses::ends": "rust/crates/writer/src/pipeline/turns/lapses.rs",
@@ -157610,6 +157611,7 @@
         "rtdb_writer::pipeline::writer::plan_step::settled_bytes_due": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::step_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::tells_own_erase": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+        "rtdb_writer::pipeline::writer::plan_step::continues_loss_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::accept_job_disposition": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::fork_birth_kind": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::local_head_covers_floors": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
@@ -161275,6 +161277,13 @@
           "replace": "    position && metadata\n}",
           "defect": "Allow files prepared for another cut tip."
         },
+        "writer_scan_misses_last_frame": {
+          "function": "rtdb_writer::pipeline::suspension::suspension_step::scan_end_step",
+          "file": "rust/crates/writer/src/pipeline/suspension_step.rs",
+          "find": "if next > head { Scanned::Erasure }",
+          "replace": "if next >= head { Scanned::Erasure }",
+          "defect": "Accepts a suspended scan missing its final record."
+        },
         "writer_scan_predecessor": {
           "function": "rtdb_writer::pipeline::suspension::suspension_step::scan_predecessor",
           "file": "rust/crates/writer/src/pipeline/suspension_step.rs",
@@ -161519,6 +161528,13 @@
           "find": "    subject_present && !unlogged\n}",
           "replace": "    !unlogged\n}",
           "defect": "Retires a router generation whose subject is absent."
+        },
+        "writer_lost_receipt_ignores_predecessor": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::continues_loss_step",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "linked && successor == database && lost == prior,",
+          "replace": "linked && successor == database,",
+          "defect": "Accepts a receipt chain ending at this head through a different lost database."
         },
         "any_own_receipt_tells_an_erase": {
           "function": "rtdb_writer::pipeline::writer::plan_step::tells_own_erase",

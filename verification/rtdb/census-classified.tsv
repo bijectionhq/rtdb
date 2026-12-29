@@ -38138,7 +38138,7 @@ rust/crates/writer/src/pipeline/seat.rs	withheld_root	shell	thin seat-lifecycle 
 rust/crates/writer/src/pipeline/seat.rs	writer_mut	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/suspension.rs	drop_limit	shell	maps the admission to read_frontier::drop_limit, or to no limit
 rust/crates/writer/src/pipeline/suspension.rs	erasures_only_between	shell	Uses needs_scan and retained to bound the read, records the first non-erasure incident and translates scan errors.
-rust/crates/writer/src/pipeline/suspension.rs	first_non_erase	shell	Searches retained entries or the log using commits_beyond_erasure on each decoded record.
+rust/crates/writer/src/pipeline/suspension.rs	first_non_erase	shell	Checks contiguous decoded frames with commits_beyond_erasure. scan_end_step decides whether the stream reached the inclusive head.
 rust/crates/writer/src/pipeline/suspension.rs	is_suspended	shell	asks the suspension projection whether the seat is restricted
 rust/crates/writer/src/pipeline/suspension.rs	leaves_lapses	shell	negates the pool constant beside the suspension projection
 rust/crates/writer/src/pipeline/suspension.rs	non_erase_through	shell	read_frontier::park decides whether to seal the exact violation or page and refuse
@@ -38278,7 +38278,7 @@ rust/crates/writer/src/pipeline/writer.rs	holding	shell	thin variant projection 
 rust/crates/writer/src/pipeline/writer.rs	holds_head_lease	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	idle_cut_due	shell	takes its decision from the verified `allows_idle_cut`, and moves values around it
 rust/crates/writer/src/pipeline/writer.rs	idle_delay	shell	passes the call on with its own arguments; open callees: idle_delay (writer/src/pipeline/flush.rs)
-rust/crates/writer/src/pipeline/writer.rs	inherited_receipt	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	inherited_receipt	shell	Checks adjacent losses and passes the final edge and applied head to continues_loss_step before lookup. Ancestor::inherits_origin places any receipt.
 rust/crates/writer/src/pipeline/writer.rs	install_writer	shell	thin shell; delegates decision to verified acknowledged
 rust/crates/writer/src/pipeline/writer.rs	into_anomaly	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	is_deciding	shell	thin delegation and state projection shell

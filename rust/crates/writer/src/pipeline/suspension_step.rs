@@ -106,3 +106,31 @@ pub(crate) fn frame_position(head: u64, floor: u64) -> Option<u64> {
 pub(super) fn scan_predecessor(prior: Option<u64>) -> u64 {
     match prior { Some(at) => at, None => 0 }
 }
+
+/// What a scan of a suspended log found.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Scanned<P> {
+    Erasure,
+    Commits(P),
+    Lacks,
+}
+
+/// The stream must have supplied the inclusive last frame before it ran out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Erasure <==> next > head,
+    out is Lacks <==> next <= head,
+))]
+pub(super) fn scan_end_step<P>(next: u64, head: u64) -> Scanned<P> {
+    if next > head { Scanned::Erasure } else { Scanned::Lacks }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exhausting_the_stream_before_the_last_frame_leaves_a_gap() {
+        assert!(matches!(scan_end_step::<u64>(7, 7), Scanned::Lacks));
+        assert!(matches!(scan_end_step::<u64>(8, 7), Scanned::Erasure));
+    }
+}

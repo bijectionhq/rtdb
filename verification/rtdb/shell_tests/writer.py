@@ -3712,7 +3712,7 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "suspension", "a suspended scan supplies the transaction classifier and treats a gap as unread",
-            'commits_beyond_erasure(record, sections, facts).map_err(FindTxError::Predicate)?', ("false",),
+            'commits_beyond_erasure(record, sections, facts)?', ("false",),
         )
         self.check_rejected_replacements(
             "suspension", "the new writer uses its sampled admission",

@@ -3703,9 +3703,10 @@ impl WriteView<'_> {
         );
         let head = self.database.applied_head()?;
         let linked = chain.windows(2).all(|pair| pair[0].successor() == pair[1].database());
-        let continues = chain.last().is_some_and(|last| head.cut().basis.database_id() == last.successor().into_bytes()
-            && head.meta.succeeds_loss() == Some(last.database().into_bytes()));
-        if !linked || !continues {
+        let last = chain.last().map(|loss| (loss.database().as_u128(), loss.successor().as_u128()));
+        let database = u128::from_be_bytes(head.cut().basis.database_id());
+        let predecessor = head.meta.succeeds_loss().map(u128::from_be_bytes);
+        if !plan_step::continues_loss_step(linked, last, database, predecessor) {
             return Err(unplaced("This database does not continue the lost history"));
         }
         let Some(receipt) = self.recorded_original(current, key, namespace, anchor).await? else { return Ok(None) };

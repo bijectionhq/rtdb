@@ -244,7 +244,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "a successor answers a receipt only when its own lineage places it on the lost history": "(?s)async fn inherited_receipt\\(.*?head\\.meta\\.succeeds_loss\\(\\) != Some\\(chain\\.last_lost\\(\\)\\.into_bytes\\(\\)\\).*?Ancestor::inherits_origin\\(\\s*head\\.meta\\.ancestors\\(\\), chain\\.successors\\(\\), receipt\\.basis\\.database_id\\(\\), receipt\\.basis\\.position\\(\\),\\s*\\) \\{\\s*return Err\\("
+        "a successor answers a receipt only when its own lineage places it on the lost history": "(?s)async fn inherited_receipt\\(.*?let head = self\\.database\\.applied_head\\(\\)\\?;\\s*let linked = chain\\.windows\\(2\\)\\.all\\(\\|pair\\| pair\\[0\\]\\.successor\\(\\) == pair\\[1\\]\\.database\\(\\)\\);\\s*let last = chain\\.last\\(\\)\\.map\\(\\|loss\\| \\(loss\\.database\\(\\)\\.as_u128\\(\\), loss\\.successor\\(\\)\\.as_u128\\(\\)\\)\\);\\s*let database = u128::from_be_bytes\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\)\\);\\s*let predecessor = head\\.meta\\.succeeds_loss\\(\\)\\.map\\(u128::from_be_bytes\\);\\s*if !plan_step::continues_loss_step\\(linked, last, database, predecessor\\) \\{\\s*return Err\\(unplaced\\(\"[^\"]+\"\\)\\);\\s*\\}\\s*let Some\\(receipt\\) = self\\.recorded_original\\(current, key, namespace, anchor\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let successors: Vec<_> = chain\\.iter\\(\\)\\.map\\(\\|loss\\| loss\\.successor\\(\\)\\.into_bytes\\(\\)\\)\\.collect\\(\\);\\s*if !rtdb_fold_core::ancestry::Ancestor::inherits_origin\\(\\s*head\\.meta\\.ancestors\\(\\), &successors, receipt\\.basis\\.database_id\\(\\), receipt\\.basis\\.position\\(\\),\\s*\\) \\{\\s*return Err\\("
       }
     },
     {

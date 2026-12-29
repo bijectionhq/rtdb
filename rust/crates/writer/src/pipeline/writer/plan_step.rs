@@ -219,3 +219,35 @@ pub(super) fn retry_ledger_matches(generation: bool, durable: bool, cut: bool) -
 pub(super) fn horizon_visible(committed: bool, published: bool) -> bool {
     committed && published
 }
+
+/// A linked history must end at this head and name its recorded predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (linked && match last {
+        Some((lost, successor)) => successor == database && predecessor == Some(lost),
+        None => false,
+    }),
+))]
+pub(super) fn continues_loss_step(
+    linked: bool, last: Option<(u128, u128)>, database: u128, predecessor: Option<u128>,
+) -> bool {
+    match (last, predecessor) {
+        (Some((lost, successor)), Some(prior)) => linked && successor == database && lost == prior,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod loss_tests {
+    use super::continues_loss_step;
+
+    #[test]
+    fn receipt_lookup_requires_both_ends_of_the_final_loss_and_a_linked_history() {
+        let last = Some((11, 12));
+        assert!(continues_loss_step(true, last, 12, Some(11)));
+        assert!(!continues_loss_step(false, last, 12, Some(11)));
+        assert!(!continues_loss_step(true, None, 12, Some(11)));
+        assert!(!continues_loss_step(true, last, 13, Some(11)));
+        assert!(!continues_loss_step(true, last, 12, Some(10)));
+        assert!(!continues_loss_step(true, last, 12, None));
+    }
+}

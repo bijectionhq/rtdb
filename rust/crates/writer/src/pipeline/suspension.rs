@@ -6,14 +6,14 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod suspension_step;
 use rtdb_value::error::public;
-use suspension_step as step;
+use suspension_step::{self as step, Scanned};
 
 use rtdb_storage_encoding::coord::Lsn;
-use super::grant::{WriterAdmission, scope_step};
+use super::grant::scope_step;
 use rtdb_format_keys::log_record::ContinuingRecord as Record;
 use rtdb_log::StorageRefusal;
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::error::{Anomaly, FaultKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use futures::StreamExt;
 use std::sync::Arc;
@@ -217,7 +217,7 @@ impl WriteView<'_> {
         }
     }
 
-    async fn first_non_erase(&self, state: &rtdb_tx::replay::Committed, from: Lsn, head: Lsn) -> Result<Scanned> {
+    async fn first_non_erase(&self, state: &rtdb_tx::replay::Committed, from: Lsn, head: Lsn) -> Result<Scanned<Lsn>> {
         let log = &self.database.db_log;
         let facts = log.codec().record_facts();
         if let Some(entries) = state.retained_entries(from, head) {
@@ -226,7 +226,7 @@ impl WriteView<'_> {
             }
             return Ok(Scanned::Erasure);
         }
-        let mut frames = log.log().read(log.database_id(), from, head).await.map_err(StorageRefusal::anomaly)?;
+        let mut frames = log.log().read(log.database_id(), from, head).map_err(StorageRefusal::anomaly)?;
         let mut next = from;
         while let Some(read) = frames.next().await {
             let (at, frame) = read.map_err(StorageRefusal::anomaly)?;
@@ -236,18 +236,8 @@ impl WriteView<'_> {
             if commits_beyond_erasure(&entry.entry.record, &entry.entry.sections, facts)? { return Ok(Scanned::Commits(at)); }
             next = at.next().ok_or_else(rtdb_log::errors::exhausted)?;
         }
-        Ok(if next > head { Scanned::Erasure } else { Scanned::Lacks })
+        Ok(step::scan_end_step(next.0, head.0))
     }
-}
-
-/// What a scan of a suspended log found.
-enum Scanned {
-    /// Every record is erasure.
-    Erasure,
-    /// This one commits more.
-    Commits(Lsn),
-    /// The log did not show every record.
-    Lacks,
 }
 
 /// The append-time backstop of [`WriterCore::require_admitted`]: refuses [`rtdb_value::error::SUSPENDED`] a record that

@@ -255,7 +255,7 @@ class ControlPlaneShellTests(ShellCase):
              "\"The original database was lost and the history that survived has no receipt for this key\",\n        ).with_prior_use_unknown(),",
              "\"The original database was lost and the history that survived has no receipt for this key\",\n        ),"),
             ("a successor answers a receipt only when its own lineage places it on the lost history",
-             "|| head.meta.succeeds_loss() != Some(chain.last_lost().into_bytes())", ""),
+             "head.meta.succeeds_loss().map(u128::from_be_bytes)", "last.map(|edge| edge.0)"),
             ("the issued identity supplies the horizon at claim",
              "let horizon = self.issued_key.horizon();\n        if lapsed", "let horizon = Timestamp::MAX;\n        if lapsed"),
             ("the current private binding format uses conditional deletion",
