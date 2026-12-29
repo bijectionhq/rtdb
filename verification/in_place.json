@@ -182139,6 +182139,48 @@
           "replace": "OutcomeEffect::NotApplied => Outcome::Unknown(why)",
           "defect": "Report an unknown outcome when the operation definitely did not apply."
         },
+        "writer_ack_hides_frames": {
+          "function": "rtdb_writer::acknowledged::Acknowledged::frames",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "&self.frames",
+          "replace": "&[]",
+          "defect": "Return an empty slice for a nonempty acknowledgment."
+        },
+        "writer_settled_begins_at_end": {
+          "function": "rtdb_writer::acknowledged::Settled::before",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "fn before(&self) -> Lsn { self.before }",
+          "replace": "fn before(&self) -> Lsn { self.through }",
+          "defect": "Report the last settled position as the position before the group."
+        },
+        "writer_settled_ends_before_group": {
+          "function": "rtdb_writer::acknowledged::Settled::through",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "fn through(&self) -> Lsn { self.through }",
+          "replace": "fn through(&self) -> Lsn { self.before }",
+          "defect": "Drop the entire settled group from its reported endpoint."
+        },
+        "writer_settled_forgets_epoch": {
+          "function": "rtdb_writer::acknowledged::Settled::epoch",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "fn epoch(&self) -> WriterEpoch { self.epoch }",
+          "replace": "fn epoch(&self) -> WriterEpoch { WriterEpoch(0) }",
+          "defect": "Report epoch zero for a settlement in a later tenure."
+        },
+        "writer_settled_forgets_database": {
+          "function": "rtdb_writer::acknowledged::Settled::database",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "fn database(&self) -> DatabaseId { self.database }",
+          "replace": "fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }",
+          "defect": "Replace the settled database with the zero identifier."
+        },
+        "writer_settled_forgets_offset": {
+          "function": "rtdb_writer::acknowledged::Settled::offset",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "fn offset(&self) -> i64 { self.offset }",
+          "replace": "fn offset(&self) -> i64 { 0 }",
+          "defect": "Report a zero offset even when the settlement lies on another line."
+        },
         "writer_ack_accepts_unmatched_waiters": {
           "function": "rtdb_writer::acknowledged::Acknowledged::for_waiters",
           "file": "rust/crates/writer/src/acknowledged.rs",
@@ -183392,12 +183434,110 @@
           "replace": "Some(last) if last > acknowledged => acknowledged,",
           "defect": "Disregards a landed claim above the acknowledged position."
         },
+        "writer_step_has_uncompared_key": {
+          "function": "rtdb_writer::pipeline::writer::asked::Asked::key",
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Asked::Step => Key::Absent,",
+          "replace": "Asked::Step => Key::Uncompared,",
+          "defect": "Mark a plain step as carrying an uncompared key."
+        },
+        "writer_split_loses_request_kind": {
+          "function": "rtdb_writer::pipeline::writer::asked::Queued::split",
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "(self.submission, self.asked)",
+          "replace": "(self.submission, Asked::Step)",
+          "defect": "Return every queued submission as a plain step."
+        },
+        "writer_step_queued_as_write": {
+          "function": "rtdb_writer::pipeline::writer::asked::step",
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Queued { submission: ask(reply), asked: Asked::Step }",
+          "replace": "Queued { submission: ask(reply), asked: Asked::Write }",
+          "defect": "Classify a plain request as a write."
+        },
+        "writer_boxed_step_queued_as_keyed": {
+          "function": "rtdb_writer::pipeline::writer::asked::boxed",
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Queued { submission: carry(made), asked: Asked::Step }",
+          "replace": "Queued { submission: carry(made), asked: Asked::Keyed }",
+          "defect": "Attach a key classification to a plain boxed request."
+        },
+        "writer_keyed_queued_as_step": {
+          "function": "rtdb_writer::pipeline::writer::asked::keyed",
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Queued { submission, asked: Asked::Keyed }",
+          "replace": "Queued { submission, asked: Asked::Step }",
+          "defect": "Lose the key classification when queuing a keyed request."
+        },
+        "writer_write_queued_as_keyed": {
+          "function": "rtdb_writer::pipeline::writer::asked::decided",
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Queued { submission: carry(made), asked: Asked::Write }",
+          "replace": "Queued { submission: carry(made), asked: Asked::Keyed }",
+          "defect": "Classify a submitted write as a keyed request that cannot apply a write."
+        },
+        "writer_unanswered_write_reports_closed": {
+          "function": "rtdb_writer::pipeline::writer::asked::told",
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Loss::Unanswered(Asked::Write) => unknown(),",
+          "replace": "Loss::Unanswered(Asked::Write) => closed(),",
+          "defect": "Report closure for an unanswered write that may have applied."
+        },
         "read_a_zero_tip": {
           "function": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::read",
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "find": "Self { database, epoch, head }",
           "replace": "Self { database, epoch, head: 0 }",
           "defect": "Records the won tip at zero."
+        },
+        "writer_kept_reports_epoch_as_head": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Kept::head",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "fn head(&self) -> u64 { self.tip.head }",
+          "replace": "fn head(&self) -> u64 { self.tip.epoch.0 }",
+          "defect": "Use the writer epoch as the retained log head."
+        },
+        "writer_serving_rejects_exact_opening": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Kept::serving",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if replayed.image() > opened",
+          "replace": "if replayed.image() >= opened",
+          "defect": "Reject replay from the exact image that was opened."
+        },
+        "writer_serving_reports_head_as_epoch": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::epoch",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "fn epoch(&self) -> u64 { self.tip.epoch.0 }",
+          "replace": "fn epoch(&self) -> u64 { self.tip.head }",
+          "defect": "Use the recovered head as the serving epoch."
+        },
+        "writer_serving_loses_owner": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::database",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "fn database(&self) -> DatabaseId { self.tip.database }",
+          "replace": "fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }",
+          "defect": "Report the zero database regardless of the owner of the won tip."
+        },
+        "writer_serving_reports_image_as_head": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::head",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "        self.tip.head\n    }",
+          "replace": "        self.replayed.image()\n    }",
+          "defect": "Report the starting image position instead of the head reached by replay."
+        },
+        "writer_serving_ignores_acknowledged_head": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::starts",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "self.captures(prefix_head) && self.captures(acknowledged)",
+          "replace": "self.captures(prefix_head)",
+          "defect": "Start from a matching prefix even when the acknowledged position differs."
+        },
+        "writer_serving_captures_stale_prefix": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::captures",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "prefix_head == self.tip.head",
+          "replace": "prefix_head <= self.tip.head",
+          "defect": "Accept a prefix behind the recovered head."
         },
         "reject_opening_at_the_tip": {
           "function": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::opens",
@@ -184034,6 +184174,55 @@
           "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
           "find": "if held.pins > 1 {",
           "replace": "if held.pins > 2 {"
+        },
+        "writer_receipts_accept_either_authority": {
+          "function": "rtdb_writer::pipeline::receipt_evidence::reads_owned",
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "{ owner && serves }",
+          "replace": "{ owner || serves }",
+          "defect": "Treat ownership or service alone as sufficient receipt evidence."
+        },
+        "writer_receipt_prefix_resets_position": {
+          "function": "rtdb_writer::pipeline::receipt_evidence::Prefix::of",
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "Self { database, applied }",
+          "replace": "Self { database, applied: Lsn(0) }",
+          "defect": "Reset the applied position when constructing a receipt prefix."
+        },
+        "writer_receipts_accept_foreign_log": {
+          "function": "rtdb_writer::pipeline::receipt_evidence::ReceiptsNow::of_log",
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "end.database().same(prefix.database) && reads_log(end.head(), prefix.applied.0)",
+          "replace": "reads_log(end.head(), prefix.applied.0)",
+          "defect": "Accept a log from another database when its head fits the prefix."
+        },
+        "writer_receipts_ignore_read_limit": {
+          "function": "rtdb_writer::pipeline::receipt_evidence::ReceiptsNow::of_read",
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "read.held_by(prefix.database, prefix.applied.0)",
+          "replace": "read.held_by(prefix.database, u64::MAX)",
+          "defect": "Accept a read that extends past the applied position."
+        },
+        "writer_receipts_assume_missing_service": {
+          "function": "rtdb_writer::pipeline::receipt_evidence::ReceiptsNow::of_owner",
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "Some(now) => now.is_of(prefix.database),\n            None => false,",
+          "replace": "Some(now) => now.is_of(prefix.database),\n            None => true,",
+          "defect": "Accept leadership without evidence that the database is being served."
+        },
+        "writer_recorded_receipt_loses_database": {
+          "function": "rtdb_writer::pipeline::receipt_evidence::Recorded::at",
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "Self { prefix, receipt }",
+          "replace": "Self { prefix: Prefix::of(DatabaseId([0; 16]), prefix.applied), receipt }",
+          "defect": "Record the receipt under the zero database while preserving its position."
+        },
+        "writer_receipt_opens_at_later_prefix": {
+          "function": "rtdb_writer::pipeline::receipt_evidence::Recorded::open",
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "self.prefix.applied.0 == current.prefix.applied.0",
+          "replace": "self.prefix.applied.0 <= current.prefix.applied.0",
+          "defect": "Open a receipt with evidence for a later prefix of the same database."
         },
         "receipt_evidence_reads_log_strict": {
           "function": "rtdb_writer::pipeline::receipt_evidence::reads_log",
