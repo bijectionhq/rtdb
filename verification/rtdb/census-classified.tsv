@@ -15617,13 +15617,13 @@ rust/crates/fold-persisted/src/persisted/read_set/feed.rs	feed_put_key	shell	ref
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	finish	shell	fallen decides what becomes of the put that names the row; the finish of a page sorts the rows and refuses a key twice
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	histories	shell	gives each version to its row and finishes the rows
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	inconsistent_key	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/persisted/read_set/feed.rs	is_put	shell	names the one operation that is a put
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	leave_unselected	shell	asks_key and unselected decide
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	let_go	shell	gives back the bytes that `feed_event_bytes` counted for the event
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	merge_intervals	shell	sorts the intervals and hands them to merged_keys
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	merge_routes	shell	sorts the spans and hands them to `merged_ids`, which keeps every id in any order
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	missing_source	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	named	shell	takes the signed rows or those that changed finds, and reads them
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	named_key	shell	Decodes binary _id values, then maps a missing put key refused by resolved_name to inconsistent_key.
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	named_row	shell	names_one_row decides
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	nominate	shell	takes the key of each put that lies in the intervals
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	nominated	shell	runs the two passes over one set of sources and confirms each row
@@ -15641,6 +15641,7 @@ rust/crates/fold-persisted/src/persisted/read_set/feed.rs	release_since	shell	le
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	route	shell	refuses a range that is not open and hands both routes to `common`
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	routed	shell	keeps the route and the keys of each interval that has one and merges both
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	routes_of	shell	keeps the route of each interval that has one and merges them
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	row_name	shell	Projects stored operation variants and the captured redaction key into RowName without reading cells when counting.
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	selection	shell	a span for one row and a list for any other number
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	settle	shell	has one arm for each answer of `fallen`
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	sources	shell	charges each source that the selection meets before it is decoded

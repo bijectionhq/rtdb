@@ -35,7 +35,7 @@ struct RowHistory {
     named: Option<StoredEvent>,
     /// An older put that the reader of labels could read. He is told of a later erase of the row.
     read: Option<StoredEvent>,
-    /// The puts that the sources gave.
+    /// The puts and named redactions that the sources gave.
     puts: usize,
     /// How many older versions the last count left standing.
     standing: usize,
@@ -65,23 +65,28 @@ struct Needs<'a> {
     reads: Option<ReadsPut<'a>>,
 }
 
-fn is_put(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperation::Put(_)) }
-
-/// The key that a version names its row by: a put by its `_id`, and a redacted one by the key that the mask left it.
-fn named_key(event: &StoredEvent) -> Result<Option<&[u8]>> {
+/// Project a put only when asked for its key. Counting a version never decodes its cells.
+fn row_name<'a, P>(
+    event: &'a StoredEvent, put: impl FnOnce(&'a rtdb_storage_encoding::ordered::StructFields<Value>) -> P,
+) -> step::RowName<P, &'a [u8]> {
     match &event.operation {
-        StoredOperation::Put(cells) => match cells.get("_id") {
-            Some(Value::Binary(key) | Value::FixedSizeBinary(key)) => Ok(Some(key)),
-            _ => Err(inconsistent_key()),
-        },
-        StoredOperation::Redacted => Ok(event.entity_key.as_deref()),
-        StoredOperation::Delete(_) | StoredOperation::Erase => Ok(None),
+        StoredOperation::Put(cells) => step::RowName::Put(put(cells)),
+        StoredOperation::Redacted => step::RowName::Redacted(event.entity_key.as_deref()),
+        StoredOperation::Delete(_) | StoredOperation::Erase => step::RowName::Unnamed,
     }
 }
 
-/// Whether a version names its row.
+/// A put must supply its binary key. A redaction can lack one if its image is gone.
+fn named_key(event: &StoredEvent) -> Result<Option<&[u8]>> {
+    let source = row_name(event, |cells| match cells.get("_id") {
+        Some(Value::Binary(key) | Value::FixedSizeBinary(key)) => Some(key.as_slice()),
+        _ => None,
+    });
+    step::resolved_name(source).map_err(|()| inconsistent_key())
+}
+
 fn names(event: &StoredEvent) -> bool {
-    is_put(event) || matches!(event.operation, StoredOperation::Redacted) && event.entity_key.is_some()
+    step::names_version(row_name(event, |_| ()))
 }
 
 /// The position of the commit that wrote a version, where the version records one.
@@ -751,6 +756,23 @@ mod tests {
         time::EventPosition,
     };
     use {rtdb_storage_encoding::calendar::CivilDate, rtdb_value::time::Interval};
+
+    fn is_put(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperation::Put(_)) }
+
+    #[test]
+    fn only_a_put_requires_a_key_and_only_a_named_redaction_counts() {
+        use step::{RowName, names_version, resolved_name};
+
+        assert!(names_version(RowName::<_, u8>::Put(())));
+        assert_eq!(resolved_name(RowName::Put(Some(3))), Ok(Some(3)));
+        assert_eq!(resolved_name(RowName::<_, u8>::Put(None)), Err(()));
+        for key in [None, Some(4)] {
+            assert_eq!(names_version(RowName::<(), _>::Redacted(key)), key.is_some());
+            assert_eq!(resolved_name(RowName::Redacted(key)), Ok(key));
+        }
+        assert!(!names_version(RowName::<(), u8>::Unnamed));
+        assert_eq!(resolved_name(RowName::<_, u8>::Unnamed), Ok(None));
+    }
 
     /// The versions that `window` leaves of `events`, given to the row in this order, and the most that was charged for them.
     fn within(window: FeedWindow, events: Vec<StoredEvent>) -> (Vec<StoredEvent>, usize) {

@@ -18,6 +18,45 @@ pub enum Addressed {
     Contradiction,
 }
 
+/// The put projection is empty when counting and holds the decoded key when resolving.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RowName<P, K> {
+    Put(P),
+    Redacted(Option<K>),
+    Unnamed,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match source {
+        RowName::Put(_) => true,
+        RowName::Redacted(key) => key is Some,
+        RowName::Unnamed => false,
+    },
+))]
+pub(super) fn names_version<P, K>(source: RowName<P, K>) -> bool {
+    match source {
+        RowName::Put(_) => true,
+        RowName::Redacted(key) => key.is_some(),
+        RowName::Unnamed => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match source {
+        RowName::Put(Some(key)) => out == Ok(Some(key)),
+        RowName::Put(None) => out is Err,
+        RowName::Redacted(key) => out == Ok(key),
+        RowName::Unnamed => out == Ok(None),
+    },
+))]
+pub(super) fn resolved_name<K>(source: RowName<Option<K>, K>) -> Result<Option<K>, ()> {
+    match source {
+        RowName::Put(None) => Err(()),
+        RowName::Put(key) | RowName::Redacted(key) => Ok(key),
+        RowName::Unnamed => Ok(None),
+    }
+}
+
 /// The position that a version records: that of its written basis, or else that of its transaction.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures basis is Some ==> out == basis, basis is None ==> out == transaction,
@@ -29,7 +68,7 @@ pub(super) fn position_of(basis: Option<u64>, transaction: Option<u64>) -> Optio
     }
 }
 
-/// Whether a version newer than the page is left at once. Only a put names a row, and one name is enough.
+/// Whether a version newer than the page is left at once. One put or named redaction is enough.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (newer && !(put && !named))))]
 pub(super) fn passes_over(newer: bool, named: bool, put: bool) -> bool {
     newer && (named || !put)
