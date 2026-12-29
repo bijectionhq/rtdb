@@ -14,6 +14,7 @@ use rtdb_storage_encoding::ordered_hex::fixed;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+#[verifier::opaque]
 pub open spec fn spelled(kind: Seq<u8>, parts: Seq<Seq<u8>>) -> Seq<u8>
     decreases parts.len(),
 {
@@ -32,7 +33,13 @@ pub fn spell(kind: &str, parts: &[&[u8]]) -> String {
     let mut out = kind.to_owned();
     let mut i = 0usize;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(listed(parts@).take(0).len() == 0); }
+    proof! {
+        let start = encode_utf8(kind@);
+        assert(spelled(start, listed(parts@).take(0)) == start) by {
+            assert(listed(parts@).take(0).len() == 0);
+            reveal(spelled);
+        }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= parts@.len(),
@@ -50,6 +57,9 @@ pub fn spell(kind: &str, parts: &[&[u8]]) -> String {
             let part = listed(parts@).take(i as int);
             assert(part.drop_last() =~= listed(parts@).take(i as int - 1));
             assert(part.last() == parts@[i as int - 1]@);
+            let start = encode_utf8(kind@);
+            assert(spelled(start, part) == spelled(start, part.drop_last()).push(47u8) + fixed::hex(part.last()))
+                by { reveal(spelled); }
         }
     }
     #[cfg(verus_keep_ghost)]

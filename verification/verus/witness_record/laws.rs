@@ -223,6 +223,7 @@ pub proof fn a_key_names_one_list(kind: Seq<u8>, left: Seq<Seq<u8>>, right: Seq<
     ensures left =~= right,
     decreases left.len(),
 {
+    reveal(spelled);
     reaches(kind, left);
     reaches(kind, right);
     if left.len() > 0 && right.len() > 0 {
@@ -257,6 +258,7 @@ proof fn reaches(kind: Seq<u8>, parts: Seq<Seq<u8>>)
     ensures spelled(kind, parts).len() >= kind.len() + parts.len(),
     decreases parts.len(),
 {
+    reveal(spelled);
     if parts.len() > 0 { reaches(kind, parts.drop_last()); }
 }
 
