@@ -77,8 +77,7 @@
         "rust/crates/writer/src/runtime.rs"
       ],
       "require": {
-        "a parked fork's stream is the line of its birth": "fn root_line\\(root: ColdRoot\\)[^{]*\\{\\s*root\\.version_line\\(\\)\\.map_err\\(\\|_\\|\\s*unreadable_stream\\(\\)\\)\\s*\\}",
-        "a fork's position is judged on the line that the parent's birth fixed while its new segment is empty": "if\\s*crate::pipeline::adapter_submit::submit_step::is_unwritten\\(newest\\.0,\\s*segment\\.genesis\\.base\\.0\\) \\{[\\s\\S]*?if\\s*let\\s*Some\\(birth\\)\\s*=\\s*observed\\.birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s*\\{\\s*return\\s*birth\\.version_line\\(log\\.facts\\(\\)\\);\\s*\\}"
+        "a fork translates the requested version on the line held under answer custody": "let ForkRequest::Position \\{ version \\} = request else \\{[^{}]*\\};\\s*let stream = self\\.0\\.capture_answer_custody\\(\\|core\\| core\\.version_line\\(\\)\\)\\.await\\?;\\s*stream\\.own_lsn\\(version\\)\\s*\\}"
       }
     },
     {
@@ -95,10 +94,37 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline.rs"
+      ],
+      "require": {
+        "the writer takes its version line from the committed prefix": "fn version_line\\(&self\\) -> Result<FrameCoordinates> \\{\\s*Ok\\(self\\.require_prefix\\(\\)\\?\\.stream\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "the observed version line uses the root store of the requested history": "fn version_line\\([^{]*\\{\\s*let \\(log, observed\\) = self\\.observe\\(&Pool::new\\(pool\\), database\\)\\.await\\?;\\s*observed_line\\(&log, &observed, history\\.map\\(StoredSealHistory::store\\)\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/floor_evidence.rs"
+      ],
+      "require": {
+        "a kept birth is verified at the birth position of the observed database": "let packet = CommittedPacket::decode\\(bytes::Bytes::copy_from_slice\\(kept\\)\\)\\.map_err\\(\\|_\\| damaged\\(\\)\\)\\?;\\s*if !floor_step::birth_matches\\(packet\\.database\\(\\) == DatabaseId::from\\(observed\\.db\\.0\\), packet\\.first\\(\\)\\.0, BIRTH\\.0\\) \\{ return Err\\(damaged\\(\\)\\); \\}\\s*packet\\.verify\\(log\\.log\\.as_ref\\(\\)\\)\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*Ok\\(Some\\(packet\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/observed_line.rs"
       ],
       "require": {
-        "the version line of an unborn fork is the line of its birth root": "ColdRoot::Fork\\(fork\\)\\s*=>\\s*fork\\.line\\(\\),"
+        "the observed line selects evidence from the kept birth and the same database's durable root": "let id = DatabaseId::from\\(observed\\.db\\.0\\);\\s*let birth = birth_packet\\(log, observed, None\\)\\.await\\?;\\s*let root = log\\.log\\.durable_root\\(id\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*match observed_line_source\\(birth\\.is_some\\(\\), head_line_kind\\(observed, root\\.as_ref\\(\\)\\)\\) \\{",
+        "the line selector distinguishes parked and ended heads with a root": "fn head_line_kind\\([^{]*\\{\\s*observed_line_step::line_kind\\(observed\\.standing\\.is_ended\\(\\), observed\\.is_parked\\(\\), root\\.is_some\\(\\)\\)\\s*\\}",
+        "a signed birth supplies the coordinates of its first frame": "ObservedLineSource::SignedBirth => \\{\\s*let birth = birth\\.as_ref\\(\\)\\.and_then\\(\\|packet\\| packet\\.frames\\(\\)\\.first\\(\\)\\)\\.ok_or_else\\(unreadable\\)\\?;\\s*StoredFrame::decode\\(&birth\\.body\\)\\?\\.opening\\.header\\.coordinates\\(\\)\\.map\\(Some\\)\\s*\\}",
+        "the version line of an unborn fork is the line of its birth root": "ObservedLineSource::DecodeRoot => \\{\\s*let \\(roots, root\\) = \\(roots\\.ok_or_else\\(unreadable\\)\\?, root\\.ok_or_else\\(unreadable\\)\\?\\);\\s*StoredRoots\\(roots\\)\\.image_of_root\\(observed\\.db\\.0, &root\\)\\.await\\?\\.ok_or_else\\(unreadable\\)\\?\\.decode\\(\\)\\?\\.version_line\\(\\)\\.map\\(Some\\)\\s*\\}"
       }
     }
   ]
