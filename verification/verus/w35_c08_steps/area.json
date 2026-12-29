@@ -34,6 +34,41 @@
     "proof::laws::a_decimal_rounds_one_way": "verification/verus/w35_c08_steps/laws.rs"
   },
   "controls": {
+    "skip_first_version": {
+      "defect": "Exclude version one from committed frame versions.",
+      "mutate": [{"file": "verification/verus/w35_c08_steps/laws.rs", "find": "ensures one == other, one > 0", "replace": "ensures one == other, one > 1"}],
+      "expect": [{"file": "verification/verus/w35_c08_steps/laws.rs", "function": "one_frame_answers_for_one_version", "category": "postcondition not satisfied"}]
+    },
+    "restore_in_second_frame": {
+      "defect": "Place the restore marker at the second frame of the birth batch.",
+      "mutate": [{"file": "verification/verus/w35_c08_steps/laws.rs", "find": "birth_batch, index == 0", "replace": "birth_batch, index == 1"}],
+      "expect": [{"file": "verification/verus/w35_c08_steps/laws.rs", "function": "an_issued_restore_opens_its_segment", "category": "postcondition not satisfied"}]
+    },
+    "mistake_restore_for_birth": {
+      "defect": "Reject an actual restore even when its position and batch match.",
+      "mutate": [{"file": "verification/verus/w35_c08_steps/laws.rs", "find": "!receipt::issued(false, alone, asked, at)", "replace": "!receipt::issued(true, alone, asked, at)"}],
+      "expect": [{"file": "verification/verus/w35_c08_steps/laws.rs", "function": "a_birth_is_no_issued_restore", "category": "postcondition not satisfied"}]
+    },
+    "use_fallback_despite_pin": {
+      "defect": "Require the pinned clock to equal the second fallback.",
+      "mutate": [{"file": "verification/verus/w35_c08_steps/laws.rs", "find": "ensures first == second", "replace": "ensures first == second, first.0 == other"}],
+      "expect": [{"file": "verification/verus/w35_c08_steps/laws.rs", "function": "a_pinned_clock_ignores_the_fallback", "category": "postcondition not satisfied"}]
+    },
+    "drop_as_absent_request": {
+      "defect": "Treat dropping a token as an absent request.",
+      "mutate": [{"file": "verification/verus/w35_c08_steps/laws.rs", "find": "dropped is Some, kept is Some", "replace": "dropped is None, kept is Some"}],
+      "expect": [{"file": "verification/verus/w35_c08_steps/laws.rs", "function": "a_dropped_token_is_no_named_one", "category": "postcondition not satisfied"}]
+    },
+    "exclude_smallest_whole_scale": {
+      "defect": "Exclude the finite whole case at scale minus 308.",
+      "mutate": [{"file": "verification/verus/w35_c08_steps/laws.rs", "find": "out is Whole ==> -308 <= scale <= 0", "replace": "out is Whole ==> -308 < scale <= 0"}],
+      "expect": [{"file": "verification/verus/w35_c08_steps/laws.rs", "function": "the_scale_bounds_the_power", "category": "postcondition not satisfied"}]
+    },
+    "ignore_underflow_in_second_rounding": {
+      "defect": "Require identical rounding after ignoring underflow on the second pass.",
+      "mutate": [{"file": "verification/verus/w35_c08_steps/laws.rs", "find": "rounding::rounds(zero, overflows, whole, underflows, other)", "replace": "rounding::rounds(zero, overflows, whole, false, other)"}],
+      "expect": [{"file": "verification/verus/w35_c08_steps/laws.rs", "function": "a_decimal_rounds_one_way", "category": "postcondition not satisfied"}]
+    },
     "w35_c08_receipt_stands_alone": {
       "defect": "Lets a birth share its batch with other frames.",
       "mutate": [

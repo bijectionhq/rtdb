@@ -23,6 +23,26 @@
     "proof::laws::a_receipt_holds_the_open_units_of_its_rows": "verification/verus/w35_c01_steps/laws.rs"
   },
   "controls": {
+    "pad_hour_twice": {
+      "defect": "Require a second zero after padding a one-digit hour.",
+      "mutate": [{"file": "verification/verus/w35_c01_steps/laws.rs", "find": "!zone_w35_step::short(length + 1)", "replace": "zone_w35_step::short(length + 1)"}],
+      "expect": [{"file": "verification/verus/w35_c01_steps/laws.rs", "function": "a_padded_hour_is_whole", "category": "postcondition not satisfied"}]
+    },
+    "allow_single_unit_region": {
+      "defect": "Treat every unsigned id as a region, even a single unit.",
+      "mutate": [{"file": "verification/verus/w35_c01_steps/laws.rs", "find": "<==> several && !signed", "replace": "<==> !signed"}],
+      "expect": [{"file": "verification/verus/w35_c01_steps/laws.rs", "function": "a_region_has_several_units_and_no_sign", "category": "postcondition not satisfied"}]
+    },
+    "drop_second_offset_sign": {
+      "defect": "Ignore the sign of the second id when comparing offsets.",
+      "mutate": [{"file": "verification/verus/w35_c01_steps/laws.rs", "find": "zone_w35_step::offset_named(other, true)", "replace": "zone_w35_step::offset_named(other, false)"}],
+      "expect": [{"file": "verification/verus/w35_c01_steps/laws.rs", "function": "a_signed_id_is_an_offset", "category": "postcondition not satisfied"}]
+    },
+    "retain_closed_receipt_unit": {
+      "defect": "Keep every ordinary row on the receipt even after closure.",
+      "mutate": [{"file": "verification/verus/w35_c01_steps/laws.rs", "find": "receipts_w35_step::attached(false, closed) == !closed", "replace": "receipts_w35_step::attached(false, closed)"}],
+      "expect": [{"file": "verification/verus/w35_c01_steps/laws.rs", "function": "a_receipt_holds_the_open_units_of_its_rows", "category": "postcondition not satisfied"}]
+    },
     "w35_c01_zone_lacks_a_digit": {
       "defect": "Pads a spelling that holds a sign alone.",
       "mutate": [

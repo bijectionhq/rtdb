@@ -35,6 +35,31 @@
     "proof::laws::an_undated_disposal_waits_for_none": "verification/verus/w35_c06_steps/laws.rs"
   },
   "controls": {
+    "discard_prior_definition": {
+      "defect": "Forget the earlier table definition when considering a later one.",
+      "mutate": [{"file": "verification/verus/w35_c06_steps/laws.rs", "find": "lowering::placed_by(head, defined || later)", "replace": "lowering::placed_by(head, later)"}],
+      "expect": [{"file": "verification/verus/w35_c06_steps/laws.rs", "function": "a_placed_table_stays_placed", "category": "postcondition not satisfied"}]
+    },
+    "exclude_maximum_end": {
+      "defect": "Require even the maximum valid end to precede an open end strictly.",
+      "mutate": [{"file": "verification/verus/w35_c06_steps/laws.rs", "find": "lowering::end_of(to) <= lowering::end_of(None)", "replace": "lowering::end_of(to) < lowering::end_of(None)"}],
+      "expect": [{"file": "verification/verus/w35_c06_steps/laws.rs", "function": "an_open_row_ends_last", "category": "postcondition not satisfied"}]
+    },
+    "require_spare_charge": {
+      "defect": "Require spare capacity even when the shown key saturates the charge.",
+      "mutate": [{"file": "verification/verus/w35_c06_steps/laws.rs", "find": "shown <= query::within_charge(shown + shown)", "replace": "shown < query::within_charge(shown + shown)"}],
+      "expect": [{"file": "verification/verus/w35_c06_steps/laws.rs", "function": "a_charged_key_covers_its_shown_form", "category": "postcondition not satisfied"}]
+    },
+    "double_charge_other_value": {
+      "defect": "Charge the other value twice in the reversed order.",
+      "mutate": [{"file": "verification/verus/w35_c06_steps/laws.rs", "find": "query::within_charge(held + other) + one", "replace": "query::within_charge(held + other) + other"}],
+      "expect": [{"file": "verification/verus/w35_c06_steps/laws.rs", "function": "the_order_of_values_charges_the_same", "category": "postcondition not satisfied"}]
+    },
+    "exclude_disposal_tie": {
+      "defect": "Require an undated disposal to precede even a disposal due at zero.",
+      "mutate": [{"file": "verification/verus/w35_c06_steps/laws.rs", "find": "due::disposed_at(None) <= due::disposed_at(Some(at))", "replace": "due::disposed_at(None) < due::disposed_at(Some(at))"}],
+      "expect": [{"file": "verification/verus/w35_c06_steps/laws.rs", "function": "an_undated_disposal_waits_for_none", "category": "postcondition not satisfied"}]
+    },
     "fold_attested": {
       "defect": "A closed log at a different position authorizes disposal.",
       "mutate": [

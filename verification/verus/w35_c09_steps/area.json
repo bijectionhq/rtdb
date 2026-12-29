@@ -30,6 +30,26 @@
     "proof::laws::a_moved_frame_keeps_its_length": "verification/verus/w35_c09_steps/laws.rs"
   },
   "controls": {
+    "exclude_full_day": {
+      "defect": "Reject a login proof age of exactly one day.",
+      "mutate": [{"file": "verification/verus/w35_c09_steps/laws.rs", "find": "1 <= age <= 86_400", "replace": "1 <= age < 86_400"}],
+      "expect": [{"file": "verification/verus/w35_c09_steps/laws.rs", "function": "a_proof_age_is_a_positive_day", "category": "postcondition not satisfied"}]
+    },
+    "strict_lookup_charge": {
+      "defect": "Demand distinct charges even for equal key lengths.",
+      "mutate": [{"file": "verification/verus/w35_c09_steps/laws.rs", "find": "ensures less <= more", "replace": "ensures less < more"}],
+      "expect": [{"file": "verification/verus/w35_c09_steps/laws.rs", "function": "a_longer_key_is_never_charged_less", "category": "postcondition not satisfied"}]
+    },
+    "reserve_zero_offset": {
+      "defect": "Reserve offset zero even for the first byte of a frame.",
+      "mutate": [{"file": "verification/verus/w35_c09_steps/laws.rs", "find": "ensures left == right", "replace": "ensures left == right, offset > 0"}],
+      "expect": [{"file": "verification/verus/w35_c09_steps/laws.rs", "function": "an_offset_names_one_position", "category": "postcondition not satisfied"}]
+    },
+    "measure_from_old_start": {
+      "defect": "Measure the relocated frame from its old start.",
+      "mutate": [{"file": "verification/verus/w35_c09_steps/laws.rs", "find": "moved.end - to == held - from", "replace": "moved.end - from == held - from"}],
+      "expect": [{"file": "verification/verus/w35_c09_steps/laws.rs", "function": "a_moved_frame_keeps_its_length", "category": "postcondition not satisfied"}]
+    },
     "w35_c09_authentication_issuer_admitted": {
       "defect": "An issuer URL with credentials is admitted.",
       "mutate": [

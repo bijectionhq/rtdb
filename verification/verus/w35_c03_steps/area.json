@@ -22,6 +22,31 @@
     "proof::laws::one_path_leads_at_most": "verification/verus/w35_c03_steps/laws.rs"
   },
   "controls": {
+    "exclude_own_recency": {
+      "defect": "Forbid a dated merge from recording its own recency.",
+      "mutate": [{"file": "verification/verus/w35_c03_steps/laws.rs", "find": "merge::recency(column, true) != ToldRecency::Kept", "replace": "merge::recency(column, true) != ToldRecency::Own"}],
+      "expect": [{"file": "verification/verus/w35_c03_steps/laws.rs", "function": "a_dated_row_never_takes_the_date_of_its_input", "category": "postcondition not satisfied"}]
+    },
+    "ignore_recency_column": {
+      "defect": "Assume the second output always has a recency column.",
+      "mutate": [{"file": "verification/verus/w35_c03_steps/laws.rs", "find": "merge::recency(column, other) is Nothing", "replace": "merge::recency(true, other) is Nothing"}],
+      "expect": [{"file": "verification/verus/w35_c03_steps/laws.rs", "function": "only_a_recorded_recency_is_told", "category": "postcondition not satisfied"}]
+    },
+    "forget_prior_cell": {
+      "defect": "Treat the next unread cell of a reported file as its first.",
+      "mutate": [{"file": "verification/verus/w35_c03_steps/laws.rs", "find": "merge::met(indexed, true) is Known", "replace": "merge::met(indexed, true) is First"}],
+      "expect": [{"file": "verification/verus/w35_c03_steps/laws.rs", "function": "a_told_file_is_not_told_again", "category": "postcondition not satisfied"}]
+    },
+    "accept_known_indexed_cell": {
+      "defect": "Accept an unread indexed cell as already known.",
+      "mutate": [{"file": "verification/verus/w35_c03_steps/laws.rs", "find": "merge::met(true, one) is Refused", "replace": "merge::met(true, one) is Known"}],
+      "expect": [{"file": "verification/verus/w35_c03_steps/laws.rs", "function": "an_indexed_output_takes_no_unread_cell", "category": "postcondition not satisfied"}]
+    },
+    "require_path_winner": {
+      "defect": "Require one path to lead even when the lengths tie.",
+      "mutate": [{"file": "verification/verus/w35_c03_steps/laws.rs", "find": "!(merge::longer(job, task) && merge::longer(task, job))", "replace": "merge::longer(job, task) || merge::longer(task, job)"}],
+      "expect": [{"file": "verification/verus/w35_c03_steps/laws.rs", "function": "one_path_leads_at_most", "category": "postcondition not satisfied"}]
+    },
     "w35_c03_merge_tells_outside_bounds": {
       "defect": "Passes over one row outside the bounds of its leaf in silence.",
       "mutate": [

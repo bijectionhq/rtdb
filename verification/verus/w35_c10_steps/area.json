@@ -26,6 +26,36 @@
     "proof::laws::a_part_leaves_no_byte_of_its_page": "verification/verus/w35_c10_steps/laws.rs"
   },
   "controls": {
+    "omit_split_instant": {
+      "defect": "Exclude the split instant from the second slice.",
+      "mutate": [{"file": "verification/verus/w35_c10_steps/laws.rs", "find": "|| derive::inside(middle, to, at)", "replace": "|| (middle < at && derive::inside(middle, to, at))"}],
+      "expect": [{"file": "verification/verus/w35_c10_steps/laws.rs", "function": "slices_that_meet_partition_the_whole", "category": "postcondition not satisfied"}]
+    },
+    "retract_before_image": {
+      "defect": "Match the retracted row against the before image of the assertion.",
+      "mutate": [{"file": "verification/verus/w35_c10_steps/laws.rs", "find": "derive::sides(false, row).0 == derive::sides(true, row).1", "replace": "derive::sides(false, row).0 == derive::sides(true, row).0"}],
+      "expect": [{"file": "verification/verus/w35_c10_steps/laws.rs", "function": "a_retraction_takes_back_what_was_asserted", "category": "postcondition not satisfied"}]
+    },
+    "reopen_cut_at_zero": {
+      "defect": "Reset the later floor to zero when checking a refused cut.",
+      "mutate": [{"file": "verification/verus/w35_c10_steps/laws.rs", "find": "!ephemeral::recordable(position, later)", "replace": "!ephemeral::recordable(position, 0)"}],
+      "expect": [{"file": "verification/verus/w35_c10_steps/laws.rs", "function": "a_passed_cut_stays_passed", "category": "postcondition not satisfied"}]
+    },
+    "raise_floor_to_largest_read": {
+      "defect": "Require the least read to clear the floor set by a later position.",
+      "mutate": [{"file": "verification/verus/w35_c10_steps/laws.rs", "find": "ensures ephemeral::recordable(position, floor)", "replace": "ensures ephemeral::recordable(least, position)"}],
+      "expect": [{"file": "verification/verus/w35_c10_steps/laws.rs", "function": "the_least_position_decides", "category": "postcondition not satisfied"}]
+    },
+    "forbid_final_part": {
+      "defect": "Require every part to end strictly before the range ends.",
+      "mutate": [{"file": "verification/verus/w35_c10_steps/laws.rs", "find": "at < unit_store::ends_at(range_end, page_end) <= range_end", "replace": "at < unit_store::ends_at(range_end, page_end) < range_end"}],
+      "expect": [{"file": "verification/verus/w35_c10_steps/laws.rs", "function": "each_part_moves_on", "category": "postcondition not satisfied"}]
+    },
+    "leave_page_tail": {
+      "defect": "Leave bytes unused on a page when the range continues.",
+      "mutate": [{"file": "verification/verus/w35_c10_steps/laws.rs", "find": "unit_store::ends_at(range_end, page_end) == page_end", "replace": "unit_store::ends_at(range_end, page_end) < page_end"}],
+      "expect": [{"file": "verification/verus/w35_c10_steps/laws.rs", "function": "a_part_leaves_no_byte_of_its_page", "category": "postcondition not satisfied"}]
+    },
     "w35_c10_derive_holds_instant": {
       "defect": "Writes an entry for a slice that holds no instant.",
       "mutate": [
