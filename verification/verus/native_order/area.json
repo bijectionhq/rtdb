@@ -1,5 +1,5 @@
 {
-  "summary": "The order type that Verus and Lean read says of two operands what the ordering of the standard library says, both ways, and a float is read back from its order key, with one NaN for all.",
+  "summary": "The order type that Verus and Lean read agrees with the standard library in both directions. An order key gives back one quiet NaN for all NaNs. A retained word gives back every bit of the original float.",
   "caller_sources": [
     "rust/crates/scalar/src/truth.rs",
     "rust/crates/scalar/src/float_order.rs",
@@ -12,11 +12,57 @@
     "proof::native_order::read": "rust/crates/scalar/src/native_order.rs",
     "proof::native_order::native": "rust/crates/scalar/src/native_order.rs",
     "proof::native_order::ties": "rust/crates/scalar/src/native_order.rs",
+    "proof::float_bits::is_nan": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::from_key": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::retained": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::from_retained": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::retained_words": "rust/crates/scalar/src/float_bits.rs",
     "proof::laws::an_order_comes_back": "verification/verus/native_order/laws.rs",
-    "proof::laws::a_float_comes_back": "verification/verus/native_order/laws.rs"
+    "proof::laws::a_float_comes_back": "verification/verus/native_order/laws.rs",
+    "proof::laws::a_retained_float_comes_back": "verification/verus/native_order/laws.rs"
   },
   "controls": {
+    "retained_field_writes_an_order_key": {
+      "defect": "Writing an order key discards the original NaN payload.",
+      "mutate": [{
+        "file": "verification/verus/native_order/laws.rs",
+        "find": "let word = retained(bits);",
+        "replace": "let word = key(bits);"
+      }],
+      "expect": [{
+        "file": "verification/verus/native_order/laws.rs",
+        "function": "a_retained_float_comes_back",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "retained_field_reads_an_order_key": {
+      "defect": "The order decoder replaces the retained payload at the maximum word with the quiet NaN.",
+      "mutate": [{
+        "file": "verification/verus/native_order/laws.rs",
+        "find": "    from_retained(word)",
+        "replace": "    from_key(word)"
+      }],
+      "expect": [{
+        "file": "verification/verus/native_order/laws.rs",
+        "function": "a_retained_float_comes_back",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "negative_zero_has_the_positive_key": {
+      "defect": "The order encoder collapses the two signed zeros.",
+      "mutate": [{
+        "file": "rust/crates/scalar/src/float_bits.rs",
+        "find": "if is_nan(bits) { u64::MAX } else if bits & SIGN == 0",
+        "replace": "if bits == SIGN { SIGN } else if is_nan(bits) { u64::MAX } else if bits & SIGN == 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/scalar/src/float_bits.rs",
+        "function": "key",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_native_less_is_read_as_equal": {
       "defect": "A smaller operand is read as a tie.",
       "mutate": [

@@ -21,6 +21,9 @@
     "proof::production::then": "rust/crates/scalar/src/scalar_order.rs",
     "proof::production::floats": "rust/crates/scalar/src/scalar_order.rs",
     "proof::production::numeric_coarsens_key": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::float_bits::is_nan": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::canonical": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::numeric": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::numeric_key": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::numeric_classes": "rust/crates/scalar/src/float_bits.rs",
@@ -48,6 +51,32 @@
     "proof::production::numeral_of_integer": "rust/crates/scalar/src/scalar_order.rs"
   },
   "controls": {
+    "infinity_is_classed_as_nan": {
+      "defect": "The scalar comparison treats infinities as NaNs.",
+      "mutate": [{
+        "file": "rust/crates/scalar/src/float_bits.rs",
+        "find": "bits & MAGNITUDE > INFINITE",
+        "replace": "bits & MAGNITUDE >= INFINITE"
+      }],
+      "expect": [{
+        "file": "rust/crates/scalar/src/float_bits.rs",
+        "function": "is_nan",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "nan_keys_keep_payloads": {
+      "defect": "Scalar ordering distinguishes NaNs with different payloads.",
+      "mutate": [{
+        "file": "rust/crates/scalar/src/float_bits.rs",
+        "find": "if is_nan(bits) { u64::MAX } else if bits & SIGN == 0",
+        "replace": "if is_nan(bits) { bits } else if bits & SIGN == 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/scalar/src/float_bits.rs",
+        "function": "key",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_numeral_keeps_the_raw_bits": {
       "defect": "A NaN hashes by its own bits, so two NaNs that a group puts together fall in two buckets.",
       "mutate": [

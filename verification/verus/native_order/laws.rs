@@ -1,6 +1,10 @@
 // The two spellings of an order, and the word that a float is kept under.
 
-use crate::{float_bits::{canonical_of, from_key, key, key_of}, native_order::{native, read}, truth::Order};
+use crate::{
+    float_bits::{canonical_of, from_key, from_retained, key, key_of, retained, retained_words},
+    native_order::{native, read},
+    truth::Order,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -19,6 +23,15 @@ pub fn a_float_comes_back(bits: u64) -> (out: u64)
     let word = key(bits);
     assert(key_of(bits) == word);
     from_key(word)
+}
+
+/// A retained field preserves every bit, including the sign and payload of a NaN.
+pub fn a_retained_float_comes_back(bits: u64) -> (out: u64)
+    ensures out == bits,
+{
+    let word = retained(bits);
+    proof { retained_words(bits); }
+    from_retained(word)
 }
 
 }
