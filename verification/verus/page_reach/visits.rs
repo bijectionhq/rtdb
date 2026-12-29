@@ -193,12 +193,14 @@ spec fn reader_contract<I, P, E, R: Fn(Task, P) -> Result<Vec<(I, P)>, E>>(
 // Count worst-case visits for a task of a given rank. Finite directories
 // are bounded by a Vec length. Neither a well-formed graph nor a supplied
 // visit bound is needed. This mathematical measure never runs in Rust.
+#[verifier::opaque]
 spec fn credits(rank: nat) -> nat
     decreases rank,
 {
     if rank == 0 { 1 } else { 1 + (usize::MAX as nat) * credits((rank - 1) as nat) }
 }
 
+#[verifier::opaque]
 spec fn effort<P>(pending: Seq<(Task, P)>) -> nat
     decreases pending.len(),
 {
@@ -209,6 +211,7 @@ spec fn effort<P>(pending: Seq<(Task, P)>) -> nat
 proof fn one<P>(pending: Seq<(Task, P)>, node: (Task, P))
     ensures effort(pending.push(node)) == effort(pending) + credits(tasks::rank(node.0) as nat),
 {
+    reveal(effort);
     assert(pending.push(node).drop_last() =~= pending);
     assert(pending.push(node).last() == node);
 }
@@ -253,7 +256,7 @@ proof fn progress<I, P>(
     charged(earlier, added, kind);
     let rank = tasks::rank(node.0) as nat;
     assert(rank > 0);
-    assert(credits(rank) == 1 + (usize::MAX as nat) * credits((rank - 1) as nat));
+    assert(credits(rank) == 1 + (usize::MAX as nat) * credits((rank - 1) as nat)) by { reveal(credits); }
     if rows.len() > 0 {
         assert(tasks::rank(kind) == rank - 1);
         vstd::arithmetic::mul::lemma_mul_inequality(
@@ -273,7 +276,10 @@ fn expand<I, P: Copy, E, R: Fn(Task, P) -> Result<Vec<(I, P)>, E>>(
 {
     match node.0 {
         Task::Page => {
-            proof { one(old(pending)@, node); }
+            proof {
+                one(old(pending)@, node);
+                assert(credits(tasks::rank(node.0) as nat) == 1) by { reveal(credits); }
+            }
             return true;
         }
         Task::Census(_) | Task::Table => {},
@@ -350,6 +356,7 @@ fn prefix<
 {
     let mut keys = initial_keys;
     if !visit(&mut keys, root, true, address, target, Ghost(hit)) {
+        assert(effort(Seq::<(Task, P)>::empty()) == 0) by { reveal(effort); }
         return (keys, Vec::new(), Ghost(0nat));
     }
     let mut pending = d.schedule(true);
@@ -376,7 +383,7 @@ fn prefix<
         proof {
             assert(prior =~= earlier.push(node));
             one(earlier, node);
-            assert(credits(tasks::rank(node.0) as nat) > 0);
+            assert(credits(tasks::rank(node.0) as nat) > 0) by { reveal(credits); }
             assert(prior.contains(node));
             assert forall|job: (Task, P)| #[trigger] earlier.contains(job) implies
                 job.0 != Task::Top by {
@@ -389,6 +396,7 @@ fn prefix<
         if let Some(n) = left { left = Some(n - 1); }
         proof { done = done + 1; }
         if !visit(&mut keys, node.1, opened, address, target, Ghost(hit)) {
+            assert(effort(Seq::<(Task, P)>::empty()) == 0) by { reveal(effort); }
             return (keys, Vec::new(), Ghost(done));
         }
         proof {
@@ -411,6 +419,7 @@ fn prefix<
 type Tops<P> = spec_fn(P) -> TopDependencies<P>;
 
 // Charge a top lookup plus its entire worklist for each live root.
+#[verifier::opaque]
 spec fn budget<P>(roots: Seq<P>, tops: Tops<P>) -> nat
     decreases roots.len(),
 {
@@ -423,6 +432,7 @@ proof fn next_root<P>(roots: Seq<P>, index: int, tops: Tops<P>)
     ensures budget(roots.take(index + 1), tops) ==
         budget(roots.take(index), tops) + 1 + effort(tops(roots[index]).pending(true)),
 {
+    reveal(budget);
     let next = roots.take(index + 1);
     assert(next.drop_last() =~= roots.take(index));
     assert(next.last() == roots[index]);

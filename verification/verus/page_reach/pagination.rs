@@ -116,6 +116,7 @@ spec fn all(directory: Seq<u8>, pages: Seq<Reply>, end: int, bound: u64) -> bool
 
 // Rows in fully accepted pages. A failing reply additionally records
 // the number of row projections attempted before the first refusal.
+#[verifier::opaque]
 spec fn rows(pages: Seq<Reply>, end: nat) -> nat
     decreases end,
 {
@@ -191,6 +192,7 @@ fn follow(directory: &ObjectKey, base: u64, pages: &[Reply], bound: u64)
     let mut next = base;
     let mut billed = 0u64;
     let ghost mut work = 0nat;
+    assert(rows(pages@, 0) == 0) by { reveal(rows); }
     let mut i = 0;
     while i < pages.len()
         invariant
@@ -214,7 +216,7 @@ fn follow(directory: &ObjectKey, base: u64, pages: &[Reply], bound: u64)
         proof {
             extend(directory.raw(), pages@, i as int, next, now, bound);
             work = work + count as nat;
-            assert(work == rows(pages@, i as nat + 1));
+            assert(work == rows(pages@, i as nat + 1)) by { reveal(rows); }
             assert(total as nat == saturated(work));
         }
         next = now;
