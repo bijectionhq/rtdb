@@ -155213,6 +155213,7 @@
         "rtdb_writer::pipeline::fork::boundary::boundary_step::cut_covers": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
         "rtdb_writer::pipeline::fork::boundary::boundary_step::is_seated": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
         "rtdb_writer::pipeline::fork::boundary::boundary_step::reader_floor": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+        "rtdb_writer::pipeline::fork::fork_step::birth_floor": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
         "rtdb_writer::pipeline::fork::fork_step::bitemporal_cut": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
         "rtdb_writer::pipeline::fork::fork_step::child_depth": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
         "rtdb_writer::pipeline::fork::fork_step::is_lost_parent": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
@@ -157175,6 +157176,18 @@
           "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
           "find": "    at == last\n}",
           "replace": "    at <= last\n}"
+        },
+        "writer_fork_birth_drops_parent_floor": {
+          "function": "rtdb_writer::pipeline::fork::fork_step::birth_floor",
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "find": "        Some(prior) => if prior > observed { prior } else { observed },",
+          "replace": "        Some(_) => observed,"
+        },
+        "writer_fork_birth_ignores_keeper_floor": {
+          "function": "rtdb_writer::pipeline::fork::fork_step::birth_floor",
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "find": "        Some(prior) => if prior > observed { prior } else { observed },",
+          "replace": "        Some(prior) => prior,"
         },
         "w14_c03_fork_bitemporal_cut": {
           "function": "rtdb_writer::pipeline::fork::fork_step::bitemporal_cut",

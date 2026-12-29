@@ -53,6 +53,19 @@ pub(crate) fn time_agrees(asserted: Option<i64>, recorded: i64) -> bool {
     }
 }
 
+/// A birth keeps the strongest lower bound witnessed by the parent or the keeper.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= observed,
+    held matches Some(prior) ==> out >= prior,
+    out == observed || held == Some(out),
+))]
+pub(super) fn birth_floor(held: Option<i64>, observed: i64) -> i64 {
+    match held {
+        Some(prior) => if prior > observed { prior } else { observed },
+        None => observed,
+    }
+}
+
 /// Whether the checkpoint and the log that a loss successor inherits are both of this database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (checkpoint == database && log == database),

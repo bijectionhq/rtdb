@@ -37754,10 +37754,10 @@ rust/crates/writer/src/pipeline/fork.rs	cut	shell	maps the optional exact cut to
 rust/crates/writer/src/pipeline/fork.rs	folded_fork_birth	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	fork_cold	shell	checks the window, then takes the cold point and the shared birth
 rust/crates/writer/src/pipeline/fork.rs	fork_cut	shell	fork_step::time_agrees decides; opens the basis, and records an exact cut unless the head was asked and reached
-rust/crates/writer/src/pipeline/fork.rs	fork_lost	shell	is_lost_parent decides; inherits the durable root or the one of an admitted birth
+rust/crates/writer/src/pipeline/fork.rs	fork_lost	shell	checks the parent and installed durable root, binds its registered checkpoint and writes the successor birth with the inherited window
 rust/crates/writer/src/pipeline/fork.rs	fork_over	shell	fork_step::child_depth decides; binds the image and opens the pinned fork
 rust/crates/writer/src/pipeline/fork.rs	fork_point	shell	fork_step::reported_depth decides; copies the publication into the pinned root
-rust/crates/writer/src/pipeline/fork.rs	fork_reaching	shell	covers_version and root_history.covers decide; takes the admitted root, the newest or a new one, in this order
+rust/crates/writer/src/pipeline/fork.rs	fork_reaching	shell	takes the admitted root, the newest passing fork_step::retained_frontier or a new one, then combines the parent and keeper floors through fork_step::birth_floor
 rust/crates/writer/src/pipeline/fork.rs	fork_root	shell	rolls the seat, and takes the rolled end for a fork from the head
 rust/crates/writer/src/pipeline/fork.rs	from	shell	one arm for each cut that fork_step::bitemporal_cut answers
 rust/crates/writer/src/pipeline/fork.rs	local_fork_point	shell	reads the frontier, a covering root and its cut

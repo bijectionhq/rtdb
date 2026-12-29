@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use super::{Lsn, WriterCore};
 use rtdb_writer_retention::retention::RetentionSnapshot;
-use rtdb_fold_persisted::history::{inherited_bound, settlement::Settlement};
+use rtdb_fold_persisted::history::settlement::Settlement;
 use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, ForkCut, ForkRoot, StoredRoots, checkpoint_cut};
 use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
@@ -93,7 +93,8 @@ impl ChildBasis {
     }
 
     pub fn with_witnessed_floor(mut self, floor: Timestamp) -> Self {
-        self.witnessed_floor = inherited_bound(self.witnessed_floor, Some(floor));
+        let held = self.witnessed_floor.map(|time| time.0);
+        self.witnessed_floor = Some(Timestamp(step::birth_floor(held, floor.0)));
         self
     }
 
@@ -377,9 +378,11 @@ impl Forks<'_> {
             let PinnedFork { owner, frontier, parent, owed, selection: ForkSelection { cap, exact, window, .. } } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
             let witnessed = self.database.keeper_time().await?;
             let birth_time = witnessed.upper();
-            let witnessed_floor = inherited_bound(parent_witnessed, Some(witnessed.lower().timestamp()));
             let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
-            Ok(ChildBasis { child, owner, point: PinnedRoot { at: at.0, frontier, root, cap, depth, window }, parent, exact, birth_time, witnessed_floor, owed })
+            Ok(ChildBasis {
+                child, owner, point: PinnedRoot { at: at.0, frontier, root, cap, depth, window },
+                parent, exact, birth_time, witnessed_floor: parent_witnessed, owed,
+            }.with_witnessed_floor(witnessed.lower().timestamp()))
         }).await
     }
 
