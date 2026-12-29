@@ -32,6 +32,61 @@
     "proof::page_hits::a_page_is_whole": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
   },
   "controls": {
+    "determinism_implies_ranking": {
+      "defect": "A deterministic comparison alone guarantees a total preorder.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures tells_later(later, before_of(later)),", "replace": "ensures tells_later(later, before_of(later)), ranks(before_of(later)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "total_later_tells", "category": "postcondition not satisfied"}]
+    },
+    "every_pair_ties": {
+      "defect": "Distinct ranks must compare in both directions.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures before(a, b) || before(b, a),", "replace": "ensures before(a, b) && before(b, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "compares", "category": "postcondition not satisfied"}]
+    },
+    "chain_reverses": {
+      "defect": "A chain of ordered rows also runs backwards.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures before(a, c),", "replace": "ensures before(a, c), before(c, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "boundary_always_rejects": {
+      "defect": "Every slice must have a rejected item at its cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "ensures cut(items, passes, from, at, to),", "replace": "ensures cut(items, passes, from, at, to), at < to,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "boundary_cuts", "category": "postcondition not satisfied"}]
+    },
+    "cursor_needs_spare_byte": {
+      "defect": "A cursor cannot use the last byte of room.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "find": "ensures fits(hits, stop, more, Some(room), cursor_bytes),", "replace": "ensures fits(hits, stop, more, Some(room), cursor_bytes), total(hits) + taken < room,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "function": "cursor_fits", "category": "postcondition not satisfied"}]
+    },
+    "total_fits_one_hit": {
+      "defect": "The sum of all hit sizes fits in a single hit size.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "find": "ensures total(hits) <= hits.len() * 0xffff_ffff_ffff_ffff,", "replace": "ensures total(hits) <= hits.len() * 0xffff_ffff_ffff_ffff, total(hits) <= u64::MAX,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "function": "a_total_is_small", "category": "postcondition not satisfied"}]
+    },
+    "counter_stays_narrow": {
+      "defect": "Adding the next hit never needs a wide counter.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "find": "ensures total(hits) + bytes <= u128::MAX,", "replace": "ensures total(hits) + bytes <= u64::MAX,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "function": "a_hit_can_be_counted", "category": "postcondition not satisfied"}]
+    },
+    "insertion_always_costs_bytes": {
+      "defect": "Inserting a zero-byte hit must increase the page size.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "find": "ensures total(hits.insert(at, hit)) == total(hits) + hit.page_bytes,", "replace": "ensures total(hits.insert(at, hit)) == total(hits) + hit.page_bytes, total(hits.insert(at, hit)) > total(hits),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "function": "a_hit_adds_its_bytes", "category": "postcondition not satisfied"}]
+    },
+    "strict_first_edge": {
+      "defect": "A strict second comparison makes the first comparison strict.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "find": "requires ranks(before), before(a, b), strictly(before, b, c),\n    ensures strictly(before, a, c),", "replace": "requires ranks(before), before(a, b), strictly(before, b, c),\n    ensures strictly(before, a, c), strictly(before, a, b),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "function": "no_later_then_strictly", "category": "postcondition not satisfied"}]
+    },
+    "strict_last_edge": {
+      "defect": "A strict first comparison makes the second comparison strict.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "find": "requires ranks(before), strictly(before, a, b), before(b, c),\n    ensures strictly(before, a, c),", "replace": "requires ranks(before), strictly(before, a, b), before(b, c),\n    ensures strictly(before, a, c), strictly(before, b, c),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "function": "strictly_then_no_later", "category": "postcondition not satisfied"}]
+    },
+    "page_has_no_continuation": {
+      "defect": "Every truncated page can omit its continuation cursor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "find": "ensures whole(before, seen, page.kept@.take(len), stop, more),", "replace": "ensures whole(before, seen, page.kept@.take(len), stop, more), whole(before, seen, page.kept@.take(len), stop, false),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/page_hits.rs", "function": "a_page_is_whole", "category": "postcondition not satisfied"}]
+    },
     "insert_at_front": {
       "defect": "The insertion search returns the front even when earlier hits precede the new hit.",
       "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/cut.rs","find":"let at = partition_within(items, 0, items.len(), test);\n    at","replace":"let at = partition_within(items, 0, items.len(), test);\n    0"}],

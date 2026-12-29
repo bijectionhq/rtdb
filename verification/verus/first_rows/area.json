@@ -32,6 +32,66 @@
     "proof::first_rows::replace_latest": "rust/crates/storage-encoding/src/algebra/first_rows.rs"
   },
   "controls": {
+    "determinism_implies_ranking": {
+      "defect": "A deterministic comparison alone guarantees a total preorder.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures tells_later(later, before_of(later)),", "replace": "ensures tells_later(later, before_of(later)), ranks(before_of(later)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "total_later_tells", "category": "postcondition not satisfied"}]
+    },
+    "every_pair_ties": {
+      "defect": "Distinct ranks must compare in both directions.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures before(a, b) || before(b, a),", "replace": "ensures before(a, b) && before(b, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "compares", "category": "postcondition not satisfied"}]
+    },
+    "chain_reverses": {
+      "defect": "A chain of ordered rows also runs backwards.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures before(a, c),", "replace": "ensures before(a, c), before(c, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "all_places_valid": {
+      "defect": "Even the first index past the rows is a valid heap place.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures lawful(by_latest(rows, before)),", "replace": "ensures lawful(by_latest(rows, before)), rows.len() < usize::MAX ==> (by_latest(rows, before).valid)(rows.len() as usize),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "the_places_have_an_order", "category": "postcondition not satisfied"}]
+    },
+    "last_place_excluded": {
+      "defect": "A heap place can never name the final row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures heap[i] < len,", "replace": "ensures heap[i] + 1 < len,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "a_place_is_a_row", "category": "postcondition not satisfied"}]
+    },
+    "root_has_lowest_index": {
+      "defect": "The root must have a smaller row index than every other heap slot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures heap[i] != heap[0],", "replace": "ensures heap[0] < heap[i],"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "the_root_stands_once", "category": "postcondition not satisfied"}]
+    },
+    "root_is_first_input": {
+      "defect": "The latest row must be the first input row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures heap[0] < rows.len(), forall", "replace": "ensures heap[0] == 0, heap[0] < rows.len(), forall"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "the_root_is_the_latest", "category": "postcondition not satisfied"}]
+    },
+    "last_head_is_least": {
+      "defect": "The last heap slot must also hold a least head.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures least(order, heads[0], heads),", "replace": "ensures least(order, heads[0], heads), least(order, heads.last(), heads),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "root_is_least", "category": "postcondition not satisfied"}]
+    },
+    "arrival_fills_page": {
+      "defect": "One arrival fills every remaining slot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures firsts(before, held.push(item), room, seen.insert(item)),", "replace": "ensures firsts(before, held.push(item), room, seen.insert(item)), held.len() + 1 == room,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "a_row_joins", "category": "postcondition not satisfied"}]
+    },
+    "refusal_excludes_ties": {
+      "defect": "A refused row cannot tie with a retained row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures firsts(before, held, room, seen.insert(item)),", "replace": "ensures firsts(before, held, room, seen.insert(item)), forall|i: int| 0 <= i < held.len() ==> !before(item, #[trigger] held[i]),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "a_row_is_refused", "category": "postcondition not satisfied"}]
+    },
+    "replacement_preserves_latest": {
+      "defect": "A replacement must leave the evicted row in its old slot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures firsts(before, held.update(at, item), room, seen.insert(item)),", "replace": "ensures firsts(before, held.update(at, item), room, seen.insert(item)), held.update(at, item)[at] == held[at],"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "a_row_replaces", "category": "postcondition not satisfied"}]
+    },
+    "missing_row_precedes_page": {
+      "defect": "An omitted row must precede every retained row.",
+      "mutate": [{"file": "verification/verus/first_rows/laws.rs", "find": "==> before(#[trigger] held[i], row),", "replace": "==> before(row, #[trigger] held[i]),"}],
+      "expect": [{"file": "verification/verus/first_rows/laws.rs", "function": "a_row_that_is_not_held_comes_behind_the_page", "category": "postcondition not satisfied"}]
+    },
     "root_left_unordered": {
       "defect": "Heap construction stops before placing the latest row at the root.",
       "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","find":"while start > 0 {","replace":"while start > 1 {"}],

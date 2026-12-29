@@ -9,6 +9,16 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::lex::compare_at": "rust/crates/scalar/src/lex.rs",
+    "proof::first_rows::the_places_have_an_order": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::a_place_is_a_row": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::the_root_stands_once": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::the_root_is_the_latest": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::arranged": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::settled": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::algebra_heap::root_is_least": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::arrange": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::sift": "rust/crates/storage-encoding/src/algebra/heap.rs",
     "proof::leaf_walk::leaves_have_an_order": "rust/crates/query/src/sections/query/leaf_walk.rs",
     "proof::leaf_walk::leaves_follow": "rust/crates/query/src/sections/query/leaf_walk.rs",
     "proof::leaf_walk::leaves_chain": "rust/crates/query/src/sections/query/leaf_walk.rs",
@@ -33,6 +43,121 @@
     "proof::laws::what_follows_a_full_page_is_behind_it": "verification/verus/leaf_walk/laws.rs"
   },
   "controls": {
+    "all_places_valid": {
+      "defect": "Even the first index past the rows is a valid heap place.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures lawful(by_latest(rows, before)),", "replace": "ensures lawful(by_latest(rows, before)), rows.len() < usize::MAX ==> (by_latest(rows, before).valid)(rows.len() as usize),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "the_places_have_an_order", "category": "postcondition not satisfied"}]
+    },
+    "last_place_excluded": {
+      "defect": "A heap place can never name the final row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures heap[i] < len,", "replace": "ensures heap[i] + 1 < len,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "a_place_is_a_row", "category": "postcondition not satisfied"}]
+    },
+    "root_has_lowest_index": {
+      "defect": "The root must have a smaller row index than every other heap slot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures heap[i] != heap[0],", "replace": "ensures heap[0] < heap[i],"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "the_root_stands_once", "category": "postcondition not satisfied"}]
+    },
+    "root_is_first_input": {
+      "defect": "The latest row must be the first input row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures heap[0] < rows.len(), forall", "replace": "ensures heap[0] == 0, heap[0] < rows.len(), forall"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "the_root_is_the_latest", "category": "postcondition not satisfied"}]
+    },
+    "last_head_is_least": {
+      "defect": "The last heap slot must also hold a least head.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures least(order, heads[0], heads),", "replace": "ensures least(order, heads[0], heads), least(order, heads.last(), heads),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "root_is_least", "category": "postcondition not satisfied"}]
+    },
+    "duplicate_run": {
+      "defect": "The merge takes its first run twice and omits another run.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "        heap.push(next);\n", "replace": "        heap.push(0);\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "every_row", "category": "assertion failed"}]
+    },
+    "wrong_run_index": {
+      "defect": "The next entry is always attributed to run zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "    (latest, &first.rows[latest])", "replace": "    (0, &first.rows[latest])"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "latest_row", "category": "postcondition not satisfied"}]
+    },
+    "unsifted_successor": {
+      "defect": "The successor stays at the root even when a different run should go first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "    #[cfg(verus_keep_ghost)]\n    proof_with! { Ghost(before) }\n    settled(first, later);\n    gone", "replace": "    let _ = later;\n    gone"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "replace_latest", "category": "postcondition not satisfied"}]
+    },
+    "unordered_heads": {
+      "defect": "The initial run heads stay in input order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "    #[cfg(verus_keep_ghost)]\n    proof_with! { Ghost(by_latest(rows@, before)) }\n    heap::arrange(&mut first.heap, row_at, later);", "replace": "    let _ = (row_at, later);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "arranged", "category": "postcondition not satisfied"}]
+    },
+    "repair_last_only": {
+      "defect": "After advancing a run, only the last heap slot is repaired.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "heap::sift(&mut first.heap, 0, row_at, later);", "replace": "heap::sift(&mut first.heap, first.room - 1, row_at, later);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "function": "settled", "category": "postcondition not satisfied"}]
+    },
+    "unordered_root": {
+      "defect": "Heap construction skips the root.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "while start > 0 {", "replace": "while start > 1 {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "arrange", "category": "postcondition not satisfied"}]
+    },
+    "wrong_child": {
+      "defect": "Sifting chooses the later child when the earlier one should head the walk.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "if precedes(right_key, child_key) {", "replace": "if precedes(child_key, right_key) {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "sift", "category": "assertion failed"}]
+    },
+    "different_byte_required": {
+      "defect": "Comparing two byte strings must encounter unequal bytes before either string ends.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == smaller(a, b, i),", "replace": "ensures before(a, b) == smaller(a, b, i), i < a.len() && i < b.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "first_difference", "category": "postcondition not satisfied"}]
+    },
+    "prefix_implies_equal_lengths": {
+      "defect": "Strings sharing the compared prefix must have equal lengths.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "before(b, a) == (a != b && !before(a, b)),\n    decreases a.len() - i,", "replace": "before(b, a) == (a != b && !before(a, b)),\n        a.len() == b.len(),\n    decreases a.len() - i,"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare_at", "category": "postcondition not satisfied"}]
+    },
+    "ties_are_ordered": {
+      "defect": "Equal byte strings must compare strictly in one direction.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "before(b, a) == (a != b && !before(a, b)),\n{\n    compare_at(a, b, 0);", "replace": "before(b, a) == (a != b && !before(a, b)),\n        before(a, b) || before(b, a),\n{\n    compare_at(a, b, 0);"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "order", "category": "postcondition not satisfied"}]
+    },
+    "byte_order_by_length": {
+      "defect": "Increasing byte keys must increase in length across a chain.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, c),\n{", "replace": "ensures before(a, c), a.len() < c.len(),\n{"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "transitive", "category": "postcondition not satisfied"}]
+    },
+    "distinct_cells_required": {
+      "defect": "Distinct leaves must belong to distinct cells.",
+      "mutate": [{"file": "rust/crates/query/src/sections/query/leaf_walk.rs", "find": "ensures leaf_before(a, b) == (a != b && !leaf_before(b, a)),", "replace": "ensures leaf_before(a, b) == (a != b && !leaf_before(b, a)), a != b ==> a.0 != b.0,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/query/leaf_walk.rs", "function": "leaves_have_an_order", "category": "postcondition not satisfied"}]
+    },
+    "cell_always_advances": {
+      "defect": "Moving forward twice always leaves the starting cell.",
+      "mutate": [{"file": "rust/crates/query/src/sections/query/leaf_walk.rs", "find": "ensures leaf_before(a, c),", "replace": "ensures leaf_before(a, c), a.0 < c.0,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/query/leaf_walk.rs", "function": "leaves_follow", "category": "postcondition not satisfied"}]
+    },
+    "chain_excludes_ties": {
+      "defect": "A nondecreasing chain must end strictly after its start.",
+      "mutate": [{"file": "rust/crates/query/src/sections/query/leaf_walk.rs", "find": "ensures !leaf_before(c, a),", "replace": "ensures !leaf_before(c, a), leaf_before(a, c),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/query/leaf_walk.rs", "function": "leaves_chain", "category": "postcondition not satisfied"}]
+    },
+    "heads_always_tie": {
+      "defect": "Either run head can go first regardless of its leaf.",
+      "mutate": [{"file": "rust/crates/query/src/sections/query/leaf_walk.rs", "find": "assert(no_later(a, b) || no_later(b, a));", "replace": "assert(no_later(a, b) && no_later(b, a));"}],
+      "expect": [{"file": "rust/crates/query/src/sections/query/leaf_walk.rs", "function": "the_heads_have_an_order", "category": "assertion failed"}]
+    },
+    "consecutive_entries_distinct": {
+      "defect": "Two consecutive versions cannot occupy the same leaf.",
+      "mutate": [{"file": "verification/verus/leaf_walk/laws.rs", "find": "assert(!leaf_before(leaf(other.order), leaf(one.order)));", "replace": "assert(leaf_before(leaf(one.order), leaf(other.order)));"}],
+      "expect": [{"file": "verification/verus/leaf_walk/laws.rs", "function": "an_entry_comes_no_earlier_than_the_last", "category": "assertion failed"}]
+    },
+    "page_excludes_equal_successor": {
+      "defect": "Two entries behind the page must be strictly ordered even when they share a leaf.",
+      "mutate": [{"file": "verification/verus/leaf_walk/laws.rs", "find": "assert(later);", "replace": "assert(later && leaf_before(leaf_at(one), leaf_at(other)));"}],
+      "expect": [{"file": "verification/verus/leaf_walk/laws.rs", "function": "what_follows_a_full_page_is_behind_it", "category": "assertion failed"}]
+    },
+    "replay_cannot_be_empty": {
+      "defect": "Agreement between read and replay requires a nonempty walk.",
+      "mutate": [{"file": "verification/verus/leaf_walk/laws.rs", "find": "ensures read == replay,", "replace": "ensures read == replay, read.len() > 0,"}],
+      "expect": [{"file": "verification/verus/leaf_walk/laws.rs", "function": "two_walks_over_the_same_leaves_agree", "category": "postcondition not satisfied"}]
+    },
     "first_difference_reversed": {
       "defect": "The first unequal byte reverses the order of leaf IDs or places.",
       "mutate": [{"file":"rust/crates/scalar/src/lex.rs","find":"return left[i].cmp(&right[i]);","replace":"return right[i].cmp(&left[i]);"}],
