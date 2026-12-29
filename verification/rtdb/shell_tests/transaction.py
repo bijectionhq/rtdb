@@ -276,6 +276,8 @@ class TransactionShellTests(ShellCase):
             ("the admitted trust arm is decoded only after predecessor validation",
              "            admit_trust()?;", ""),
             ('active trim rests on the evidence of the prepared root and on the root that the log holds',
+             'archive_through: state.head,', 'archive_through: Lsn(0),'),
+            ('active trim rests on the evidence of the prepared root and on the root that the log holds',
              'root.trim_evidence(installed.clone()).ok_or_else(|| super::errors::records_kept(TrimRefusal::Unnamed))?', 'TrimEvidence::Parked(installed.clone())'),
             ('active trim rests on the evidence of the prepared root and on the root that the log holds',
              'if self.database.require_prefix()?.newest_root().map(|root| (root.at, root.root)) != published { return Ok(()); }', ''),

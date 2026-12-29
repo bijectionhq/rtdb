@@ -591,9 +591,10 @@ It checks the returned bytes and the decoded parent cut before inheriting the im
 The former writerless boundary has no exemption to put a published root.
 The loss path must open the published parent from the register, pin that image, register the child basis and store the birth root with the parent's witnessed time window.
 
-## Archive and trim positions after `3a59ad7b00`
+## Archive and trim positions
 
-`registered-retained-roots` and `restorable-floor` require the writer to archive through the later of the cut and the root publication.
+`registered-retained-roots` and `retained-trust-predecessor` require the trim plan to capture the head from the same prefix as the published root.
+`registered-retained-roots`, `restore-chain` and `restorable-floor` require the writer to archive through the greatest of the cut, the root publication and that head, including any later coverage control already applied.
 The gap check, packet lookup and verified trim cursor still refer to the cut.
 The controls challenge a shorter archive, an ignored archive error and a cursor taken from the publication instead of the cut.
 
