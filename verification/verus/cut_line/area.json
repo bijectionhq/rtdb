@@ -30,6 +30,40 @@
     "proof::laws::an_incarnation_reads_back": "verification/verus/cut_line/laws.rs"
   },
   "controls": {
+    "a_relocated_suspension_has_no_time": {
+      "defect": "A suspension loses its time when it moves to another log position.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "find": "SuspensionFence { at: second, version, time_micros }",
+          "replace": "SuspensionFence { at: second, version, time_micros: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "function": "a_suspension_survives_relocation",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_logs_count_as_one": {
+      "defect": "The versions of two logs are compared as those of one log.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "find": "order(false, left, right)",
+          "replace": "order(true, left, right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "function": "versions_of_two_logs_have_no_order",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_suspension_reports_the_log_slot": {
       "defect": "A caller resuming an imported database names the local log position in place of its history version.",
       "mutate": [

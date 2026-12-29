@@ -25,6 +25,125 @@
     "proof::laws::an_unread_register_refuses_nobody": "verification/verus/database_address/laws.rs"
   },
   "controls": {
+    "a_conflicting_birth_agrees": {
+      "defect": "A birth that names another database is taken for one that agrees.",
+      "mutate": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "find": "configured_birth(Some(false))",
+          "replace": "configured_birth(Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "function": "a_conflicting_birth_never_uses_an_authorized_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_redirect_leads_back_to_the_lost_database": {
+      "defect": "The successor and the lost database are given to the redirect in the wrong order.",
+      "mutate": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "find": "lost_rescope(source, target, Some(at))",
+          "replace": "lost_rescope(target, source, Some(at))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "function": "the_redirect_does_not_move_the_surviving_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_later_end_is_read_as_the_epoch": {
+      "defect": "The later of two ends is told as the start of the epoch.",
+      "mutate": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "find": "end_micros(last)",
+          "replace": "end_micros(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "function": "a_later_record_cannot_move_an_end_earlier",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_ceiling_is_taken_for_a_configured_account": {
+      "defect": "A pool outside the ceiling is judged as one without a ceiling.",
+      "mutate": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "find": "pool_told(Some(false))",
+          "replace": "pool_told(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "function": "a_pool_outside_the_ceiling_is_not_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_ungranted_name_is_refused": {
+      "defect": "A name that no grant holds is judged as one whose grant refuses.",
+      "mutate": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "find": "names(NameGrant::Ungranted)",
+          "replace": "names(NameGrant::Refused)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "function": "a_name_without_a_grant_is_no_error",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_ungranted_database_counts_as_known": {
+      "defect": "A database that no grant names is judged as one that the caller may read.",
+      "mutate": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "find": "tells(Unbound::Ungranted)",
+          "replace": "tells(Unbound::Known)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "function": "not_there_is_not_yours",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unread_register_counts_as_a_refusal": {
+      "defect": "A register that could not be read is judged as a refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "find": "asks_elsewhere(Confirmed::Unread)",
+          "replace": "asks_elsewhere(Confirmed::Refused)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/database_address/laws.rs",
+          "function": "an_unread_register_refuses_nobody",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_authorized_name_overrides_a_conflicting_birth": {
       "defect": "A configured reader can use one name to read a database born with another name.",
       "mutate": [{

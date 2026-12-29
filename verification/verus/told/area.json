@@ -260,6 +260,57 @@
     "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
   },
   "controls": {
+    "a_frame_is_sent_with_the_other_choice": {
+      "defect": "A Total frame is sent with the opposite choice of valid time.",
+      "mutate": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "find": "crate::total_frame::fields(time, moving)",
+          "replace": "crate::total_frame::fields(time, !moving)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "total_frame_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_read_frame_is_written_with_the_other_choice": {
+      "defect": "A Total frame that was read is written again with the opposite choice of valid time.",
+      "mutate": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "find": "crate::total_frame::fields(at, choice)",
+          "replace": "crate::total_frame::fields(at, !choice)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "total_frame_reencodes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_known_end_is_left_out_of_the_merge": {
+      "defect": "The part of a time that knows its end is left out of the merge.",
+      "mutate": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "find": "row_times::row_times_message(row_times::merged(left, right));\n    let told = row_times::row_times(&wire);\n    assert(told.valid_to.most == right",
+          "replace": "row_times::row_times_message(row_times::merged(left, left));\n    let told = row_times::row_times(&wire);\n    assert(told.valid_to.most == right"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_partial_time_survives_the_wire",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "native_declaration_form": {
       "defect": "A current-only declaration grants archive access.",
       "mutate": [

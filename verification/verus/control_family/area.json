@@ -36,6 +36,23 @@
     "proof::laws::an_owner_keeps_its_segment": "verification/verus/control_family/laws.rs"
   },
   "controls": {
+    "a_cell_family_is_declared_for_a_pool": {
+      "defect": "A family of the cell is declared under a pool.",
+      "mutate": [
+        {
+          "file": "verification/verus/control_family/laws.rs",
+          "find": "ControlFamily::create_only(scope, discipline,",
+          "replace": "ControlFamily::create_only(CreateOnlyScope::Pool, discipline,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_family/laws.rs",
+          "function": "a_node_created_family_is_create_only",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "two_families_share_a_name": {
       "defect": "The read of a route name lists the records of the route placements.",
       "mutate": [

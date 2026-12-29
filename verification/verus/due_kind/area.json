@@ -26,6 +26,125 @@
     "proof::laws::a_disposal_keeps_its_own_work": "verification/verus/due_kind/laws.rs"
   },
   "controls": {
+    "a_due_that_stays_behind_moves": {
+      "defect": "A due that stays with its pool counts as one that follows the database.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "find": "let follows = kind.follows_database();",
+          "replace": "let follows = !kind.follows_database();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "function": "what_outlives_the_disposal_does_not_move",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "only_an_advancing_due_keeps_its_id": {
+      "defect": "Only a due that an arm moves to its own time keeps its id.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "find": "kind.keeps_id_when_retimed()",
+          "replace": "kind.advances_when_armed()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "function": "a_retimed_due_can_be_read_again",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_due_with_its_own_id_is_absorbed": {
+      "defect": "A due that keeps its id is taken for one that pays all that is owed.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "find": "kind.pays_all_owed()",
+          "replace": "kind.keeps_id_when_retimed()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "function": "an_arm_is_answered_only_by_its_own_obligation",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_attempt_is_taken_as_told": {
+      "defect": "The attempt before is taken to have told all that was to tell by now.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "find": "told.tells(before, failing);\n        assert(tells);",
+          "replace": "told.tells(failing, failing);\n        assert(tells);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "function": "no_due_fails_for_a_day_in_silence",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_second_attempt_tells_nothing": {
+      "defect": "The attempt after the one in between is judged at the time of that one.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "find": "told.tells(between, failing)",
+          "replace": "told.tells(between, between)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "function": "an_attempt_in_between_loses_no_telling",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_attempt_forgets_what_was_told": {
+      "defect": "A second attempt at one time is judged as the first one.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "find": "told.tells(failing, failing)",
+          "replace": "told.tells(0, failing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "function": "one_time_is_told_once",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_disposal_keeps_what_follows_the_database": {
+      "defect": "A disposal keeps the dues that follow the database instead of its own.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "find": "let kept = kind.outlives_disposal();",
+          "replace": "let kept = kind.follows_database();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_kind/laws.rs",
+          "function": "a_disposal_keeps_its_own_work",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_due_without_a_pool_tells_again": {
       "defect": "a due that no pool takes tells again and again",
       "mutate": [

@@ -28,6 +28,125 @@
     "proof::laws::a_task_goes_on_only_where_the_machine_does": "verification/verus/cut_attempt/laws.rs"
   },
   "controls": {
+    "a_search_with_a_next_attempt_runs_alone": {
+      "defect": "A search runs alone although its next attempt would be admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "find": "        intake_of((attempt + 1) as usize, limit, next) is None,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "function": "the_last_search_runs_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_attempt_counts_as_an_earlier_one": {
+      "defect": "The last admitted attempt counts as one that another can follow.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "find": "requires attempt + 1 < limit,",
+          "replace": "requires attempt < limit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "function": "an_earlier_attempt_leaves_intake_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_is_never_refused": {
+      "defect": "A catalog image goes on without a limit on its attempts, as a trim does.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "find": "ensures intake_of(attempt, limit, CheckpointWork::Trim)",
+          "replace": "ensures intake_of(attempt, limit, CheckpointWork::Image)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "function": "trim_is_never_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_running_trim_counts_as_finished": {
+      "defect": "A trim that still runs is judged as a finished one, which stops fresh writes.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "find": "closes_intake(mode, false)",
+          "replace": "closes_intake(mode, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "function": "only_trim_survives_exhaustion",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_handoff_is_taken_as_an_advance": {
+      "defect": "A handoff to a successor is taken as an advance, which the files of a cut also make.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "find": "CutStep::Handoff(successor)",
+          "replace": "CutStep::Advance(successor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "function": "only_a_checkpoint_can_hand_off",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_begin_is_taken_as_a_retirement": {
+      "defect": "A cut that begins over one in flight is taken as the retirement of that one.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "find": ".next(CutEvent::Begin)",
+          "replace": ".next(CutEvent::Retire)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "function": "a_cut_in_flight_is_never_replaced",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_step_is_taken_from_a_checkpoint": {
+      "defect": "Every step is taken as if the cut had reached its checkpoint.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "find": "step.taken(Some(prior))",
+          "replace": "step.taken(Some(CutPhase::Checkpoint))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_attempt/laws.rs",
+          "function": "a_task_goes_on_only_where_the_machine_does",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "trim_spends_an_attempt": {
       "defect": "A published root loses its trim when preparation exhausts the budget.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs", "find": "CheckpointWork::Trim => Some(CutIntake::Concurrent),", "replace": "CheckpointWork::Trim => if attempt < limit { Some(CutIntake::Concurrent) } else { None },"}],

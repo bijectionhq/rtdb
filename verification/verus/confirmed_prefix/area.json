@@ -20,6 +20,108 @@
     "proof::prefix_step::in_flight": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs"
   },
   "controls": {
+    "a_capture_ignores_the_owed_notice": {
+      "defect": "A prefix is captured as if no erase notice were owed.",
+      "mutate": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "find": "captured_through(head, owed_notice)",
+          "replace": "captured_through(head, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "function": "a_captured_answer_is_clear",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_read_asks_for_the_first_position": {
+      "defect": "A read is answered for the first position instead of its own target.",
+      "mutate": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "find": "requires record <= asked.target,\n{\n    let answer = asked.answers();",
+          "replace": "requires record <= asked.target,\n{\n    let answer = Asked { target: 0, ..asked }.answers();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "function": "an_answered_read_misses_no_record_and_no_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_lost_seat_still_leads": {
+      "defect": "A seat that no longer leads is judged as one that does.",
+      "mutate": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "find": "requires !asked.leads || asked.doubted || !asked.live,\n{\n    let answer = asked.answers();",
+          "replace": "requires !asked.leads || asked.doubted || !asked.live,\n{\n    let answer = Asked { leads: true, ..asked }.answers();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "function": "a_doubted_seat_answers_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_decided_and_applied_versions_are_swapped": {
+      "defect": "A write is under way where the applied version is past the decided one.",
+      "mutate": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "find": "in_flight(decided, applied)",
+          "replace": "in_flight(applied, decided)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "function": "a_short_prefix_waits_for_a_newer_decision",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_release_forgets_a_closed_writer": {
+      "defect": "The release of a masked head is judged as if the writer were open.",
+      "mutate": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "find": "after_masks(answer, closed)",
+          "replace": "after_masks(answer, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "function": "release_rechecks_the_captured_generation",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_longer_prefix_is_read_as_empty": {
+      "defect": "A longer prefix is judged as one that holds only the first position.",
+      "mutate": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "find": "(asked.answers(), longer.answers())",
+          "replace": "(asked.answers(), Asked { through: 0, ..longer }.answers())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/confirmed_prefix/laws.rs",
+          "function": "a_longer_prefix_still_answers",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_replaced_seat_answers": {
       "defect": "A prefix still answers after its publishing seat loses leadership.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "find": "if !self.leads || self.doubted || !self.live {", "replace": "if self.doubted || !self.live {"}],

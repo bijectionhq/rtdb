@@ -33,6 +33,125 @@
     "proof::laws::a_joint_time_needs_both_audits": "verification/verus/erase_audits/laws.rs"
   },
   "controls": {
+    "a_failed_audit_leaves_no_record": {
+      "defect": "A failed audit is not recorded before the earlier proofs are read.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "find": "    audits.record_failed(failed);\n    assert(audits.has_failed(failed)",
+          "replace": "    assert(audits.has_failed(failed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "function": "a_failure_hides_every_earlier_proof",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_pass_is_recorded_without_the_failure": {
+      "defect": "An audit that passed is recorded, and the failure that it had not read is lost.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "find": "    audits.record_failed(failed);\n    audits.record_passed(at, Some(mask), began);\n",
+          "replace": "    audits.record_passed(at, Some(mask), began);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "function": "an_audit_from_before_a_failure_answers_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_audit_passes_under_no_mask": {
+      "defect": "An audit that passed is recorded without its family mask.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "find": "audits.record_passed(at, Some(mask), began);\n    let under",
+          "replace": "audits.record_passed(at, None, began);\n    let under"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "function": "an_audit_that_read_every_failure_counts",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_later_failure_is_dropped": {
+      "defect": "A failure that is recorded after a pass is dropped.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "find": "    right.record_failed(failed);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "function": "the_order_of_the_records_is_irrelevant",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "only_a_failure_owes_an_audit": {
+      "defect": "A writer that no audit answered owes nothing while no audit failed.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "find": "audits.owed_after(writers)",
+          "replace": "audits.still_reached()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "function": "an_unaudited_writer_owes_an_audit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_answers_answer_themselves": {
+      "defect": "The answers are held against themselves instead of the owed passes.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "find": "answers_each(owed, answers)",
+          "replace": "answers_each(answers, answers)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "function": "a_walk_from_before_a_failure_counts_no_more",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_joint_time_skips_the_other_audit": {
+      "defect": "The time of two erases is read before the audits of the second one are joined.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "find": "    left.settle_with(right);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_audits/laws.rs",
+          "function": "a_joint_time_needs_both_audits",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "default_audits_claim_settlement": {
       "defect": "A fresh audit history reports a settlement time before any pass.",
       "mutate": [

@@ -25,6 +25,125 @@
     "proof::laws::an_order_of_erases_changes_nothing": "verification/verus/row_change/laws.rs"
   },
   "controls": {
+    "an_erased_version_is_told_as_a_standing_one": {
+      "defect": "A version that an erase hides is told as one that nothing hides.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "find": "    requires is_taken(version),\n{\n    let out = version.telling(",
+          "replace": "    requires is_taken(version),\n{\n    let out = RowVersion { hidden: false, ..version }.telling("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "function": "an_erased_image_is_never_shown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unread_image_is_told_as_erased": {
+      "defect": "The images that a version ended count as erased, although no reader may be told so.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "find": "Ended { readable, masked: false }",
+          "replace": "Ended { readable, masked: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "function": "a_reader_of_some_rows_hears_of_an_erasure_by_what_he_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_reader_of_an_ended_image_counts_as_a_stranger": {
+      "defect": "The reader of an image that a removal ended is judged as one who never read it.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "find": "Ended { readable: true, masked }",
+          "replace": "Ended { readable: false, masked }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "function": "a_removal_is_told_to_each_reader_of_what_it_ended",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_of_valid_time_counts_as_all_of_it": {
+      "defect": "A version that holds for a part of valid time is told as one that holds for all of it.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "find": "version.telling(ended, visible, marker, whole);\n    assert(names_erased(out.told) ==> !out.shows_ended);",
+          "replace": "version.telling(ended, visible, marker, true);\n    assert(names_erased(out.told) ==> !out.shows_ended);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "function": "a_told_erasure_shows_no_image",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_that_does_not_ask_turns_the_reader": {
+      "defect": "A page that does not ask for the ended images tells the version to the opposite reader.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "find": "version.telling(Ended { readable: false, masked: false }, visible, marker, whole)",
+          "replace": "version.telling(Ended { readable: false, masked: false }, !visible, marker, whole)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "function": "what_is_not_asked_changes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_images_go_to_every_reader": {
+      "defect": "The images that a row still holds go after its erase to a reader who is not told of it.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "find": "erase.puts_again(visible)",
+          "replace": "erase.puts_again(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "function": "no_erase_is_left_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_erase_is_counted_twice": {
+      "defect": "One of two erases is counted twice and the other one not at all.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "find": "erases.with(b, through).with(a, through)",
+          "replace": "erases.with(b, through).with(b, through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_change/laws.rs",
+          "function": "an_order_of_erases_changes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_redacted_image_counts_as_held": {
       "defect": "A stored image without its content counts as one that a page may show.",
       "mutate": [
