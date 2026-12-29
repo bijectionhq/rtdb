@@ -168,38 +168,38 @@ impl Asked {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(records@, project, rows@),
+    with Ghost(rows): Ghost<Seq<Named>>
+    requires projects(records@, project, rows),
     ensures
-        out is None <==> unpicked(spans(rows@), asked, 0),
-        forall|i: int| #[trigger] chosen(spans(rows@), asked, i) ==> out == Some(rows@[i].1),
-        out is None ==> forall|j: int| 0 <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows@[j]),
-        out is Some ==> exists|i: int| 0 <= i < records@.len() && #[trigger] chosen(spans(rows@), asked, i)
-            && out == Some(rows@[i].1)
-            && forall|j: int| i <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows@[j]),
+        out is None <==> unpicked(spans(rows), asked, 0),
+        forall|i: int| #[trigger] chosen(spans(rows), asked, i) ==> out == Some(rows[i].1),
+        out is None ==> forall|j: int| 0 <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows[j]),
+        out is Some ==> exists|i: int| 0 <= i < records@.len() && #[trigger] chosen(spans(rows), asked, i)
+            && out == Some(rows[i].1)
+            && forall|j: int| i <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows[j]),
 ))]
 fn scan<'a, E: 'a, Project: Fn(&'a E) -> Named>(
     records: &'a [E], project: Project, asked: Asked,
-    #[cfg(verus_keep_ghost)] rows: Ghost<Seq<Named>>,
 ) -> Option<RestoreLink> {
     let mut i = records.len();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= records@.len(),
-            projects(records@, project, rows@),
-            unpicked(spans(rows@), asked, i as int),
-            forall|j: int| i <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows@[j]),
+            projects(records@, project, rows),
+            unpicked(spans(rows), asked, i as int),
+            forall|j: int| i <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows[j]),
         decreases i,
     ))]
     while i > 0 {
         i -= 1;
         let link = project(&records[i]).1;
         #[cfg(verus_keep_ghost)]
-        proof! { assert(spans(rows@)[i as int] == (UndoneSpan { cap: link.cap.0, marker: link.marker.0 })); }
+        proof! { assert(spans(rows)[i as int] == (UndoneSpan { cap: link.cap.0, marker: link.marker.0 })); }
         if asked.holds(link.span()) {
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(chosen(spans(rows@), asked, i as int));
-                assert(forall|j: int| i <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows@[j]));
+                assert(chosen(spans(rows), asked, i as int));
+                assert(forall|j: int| i <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows[j]));
             }
             return Some(link);
         }
@@ -302,7 +302,9 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
         joined(first@, last@, asked);
         if let Asked::Undone(version) = asked { undone_is_covered(spans(first@ + last@), version); }
     }
-    let whole = scan(full, recent, asked, #[cfg(verus_keep_ghost)] last);
+    #[cfg(verus_keep_ghost)]
+    proof_with! { last }
+    let whole = scan(full, recent, asked);
     if whole.is_some() {
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -353,7 +355,9 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
         }
         return whole;
     }
-    let out = scan(compact, older, asked, #[cfg(verus_keep_ghost)] first);
+    #[cfg(verus_keep_ghost)]
+    proof_with! { first }
+    let out = scan(compact, older, asked);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|f2: Seq<Named>, l2: Seq<Named>|
@@ -435,33 +439,33 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
 
 /// The highest of `least` and the markers of the records.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(records@, project, rows@),
+    with Ghost(rows): Ghost<Seq<Named>>
+    requires projects(records@, project, rows),
     ensures
-        topped(spans(rows@), out),
+        topped(spans(rows), out),
         least is Some ==> out is Some && least->0 <= out->0,
-        out is Some ==> out == least || marks(spans(rows@), out->0),
+        out is Some ==> out == least || marks(spans(rows), out->0),
 ))]
 fn highest<'a, E: 'a, Project: Fn(&'a E) -> Named>(
     records: &'a [E], project: Project, least: Option<u64>,
-    #[cfg(verus_keep_ghost)] rows: Ghost<Seq<Named>>,
 ) -> Option<u64> {
     let mut top = least;
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= records@.len(),
-            projects(records@, project, rows@),
-            forall|j: int| 0 <= j < i ==> within((#[trigger] spans(rows@)[j]).marker, top),
+            projects(records@, project, rows),
+            forall|j: int| 0 <= j < i ==> within((#[trigger] spans(rows)[j]).marker, top),
             least is Some ==> top is Some && least->0 <= top->0,
-            top is Some ==> top == least || marks(spans(rows@), top->0),
+            top is Some ==> top == least || marks(spans(rows), top->0),
         decreases records@.len() - i,
     ))]
     while i < records.len() {
         let marker = project(&records[i]).1.marker.0;
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(spans(rows@)[i as int].marker == marker);
-            assert(marks(spans(rows@), marker));
+            assert(spans(rows)[i as int].marker == marker);
+            assert(marks(spans(rows), marker));
         }
         let higher = match top { Some(top) => top < marker, None => true };
         if higher { top = Some(marker); }
@@ -469,7 +473,7 @@ fn highest<'a, E: 'a, Project: Fn(&'a E) -> Named>(
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(spans(rows@).len() == i);
+        assert(spans(rows).len() == i);
     }
     top
 }
@@ -497,8 +501,12 @@ pub(super) fn last_undo<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent:
         total_named_projects(full@, recent);
     }
     let born = match inherited { Some(span) => Some(span.marker), None => None };
-    let evicted = highest(compact, older, born, #[cfg(verus_keep_ghost)] first);
-    highest(full, recent, evicted, #[cfg(verus_keep_ghost)] last)
+    #[cfg(verus_keep_ghost)]
+    proof_with! { first }
+    let evicted = highest(compact, older, born);
+    #[cfg(verus_keep_ghost)]
+    proof_with! { last }
+    highest(full, recent, evicted)
 }
 
 /// Whether a restore that is asked for was done, here or in the history before the birth. The inherited ones add masks and

@@ -1313,7 +1313,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
-          "find": "    let out = scan(compact, older, asked, #[cfg(verus_keep_ghost)] first);\n",
+          "find": "    #[cfg(verus_keep_ghost)]\n    proof_with! { first }\n    let out = scan(compact, older, asked);\n",
           "replace": "    let out = None;\n"
         }
       ],
@@ -1364,7 +1364,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
-          "find": "    let stop = lowest(\n        compact, older, from, upper, best,\n        #[cfg(verus_keep_ghost)] first,\n        #[cfg(verus_keep_ghost)] rows,\n        #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(0int)),\n    );\n",
+          "find": "    #[cfg(verus_keep_ghost)]\n    proof_with! { first, rows, Ghost(0int) }\n    let stop = lowest(compact, older, from, upper, best);\n",
           "replace": "    let stop = best;\n"
         }
       ],

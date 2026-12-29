@@ -167,28 +167,26 @@ pub(super) proof fn reads_nothing_undone(
 
 /// The restore with the lowest cap in `[from, below)`, the newest of equals, once `records` join those behind `best`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(rows): Ghost<Seq<Named>>, Ghost(all): Ghost<Seq<Named>>, Ghost(at): Ghost<int>
     requires
-        projects(records@, project, rows@),
-        0 <= at@, at@ + rows@.len() <= all@.len(),
-        forall|k: int| 0 <= k < rows@.len() ==> #[trigger] rows@[k] == all@[at@ + k],
-        found(all@, from, below, at@ + rows@.len(), best),
-    ensures found(all@, from, below, at@, out),
+        projects(records@, project, rows),
+        0 <= at, at + rows.len() <= all.len(),
+        forall|k: int| 0 <= k < rows.len() ==> #[trigger] rows[k] == all[at + k],
+        found(all, from, below, at + rows.len(), best),
+    ensures found(all, from, below, at, out),
 ))]
 fn lowest<'a, E: 'a, Project: Fn(&'a E) -> Named>(
     records: &'a [E], project: Project, from: u64, below: u64, best: Option<RestoreLink>,
-    #[cfg(verus_keep_ghost)] rows: Ghost<Seq<Named>>,
-    #[cfg(verus_keep_ghost)] all: Ghost<Seq<Named>>,
-    #[cfg(verus_keep_ghost)] at: Ghost<int>,
 ) -> Option<RestoreLink> {
     let mut best = best;
     let mut i = records.len();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= records@.len(),
-            projects(records@, project, rows@),
-            0 <= at@, at@ + rows@.len() <= all@.len(),
-            forall|k: int| 0 <= k < rows@.len() ==> #[trigger] rows@[k] == all@[at@ + k],
-            found(all@, from, below, at@ + i, best),
+            projects(records@, project, rows),
+            0 <= at, at + rows.len() <= all.len(),
+            forall|k: int| 0 <= k < rows.len() ==> #[trigger] rows[k] == all[at + k],
+            found(all, from, below, at + i, best),
         decreases i,
     ))]
     while i > 0 {
@@ -196,8 +194,8 @@ fn lowest<'a, E: 'a, Project: Fn(&'a E) -> Named>(
         let link = project(&records[i]).1;
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(rows@[i as int].1 == link);
-            one_more(all@, from, below, at@ + i, best);
+            assert(rows[i as int].1 == link);
+            one_more(all, from, below, at + i, best);
         }
         let end = match best { Some(best) => best.cap.0, None => below };
         if from <= link.cap.0 && link.cap.0 < end { best = Some(link); }
@@ -254,18 +252,12 @@ pub(super) fn page<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named + Copy, Recen
         }
         None => if after < upper { after + 1 } else { upper },
     };
-    let best = lowest(
-        full, recent, from, upper, None,
-        #[cfg(verus_keep_ghost)] last,
-        #[cfg(verus_keep_ghost)] rows,
-        #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(first@.len() as int)),
-    );
-    let stop = lowest(
-        compact, older, from, upper, best,
-        #[cfg(verus_keep_ghost)] first,
-        #[cfg(verus_keep_ghost)] rows,
-        #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(0int)),
-    );
+    #[cfg(verus_keep_ghost)]
+    proof_with! { last, rows, Ghost(first@.len() as int) }
+    let best = lowest(full, recent, from, upper, None);
+    #[cfg(verus_keep_ghost)]
+    proof_with! { first, rows, Ghost(0int) }
+    let stop = lowest(compact, older, from, upper, best);
     let through = match stop { Some(link) => link.cap.0, None => upper };
     #[cfg(verus_keep_ghost)]
     proof! {
