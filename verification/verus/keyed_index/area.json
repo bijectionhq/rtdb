@@ -9,6 +9,43 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::oracle::descends": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::reverse_bound": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::reverse_progress": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::floor_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::threshold_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::page_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::odd_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::drain_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::transfer_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fork_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::edit_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::write_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::detached_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::instant_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::row_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::member_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::threshold_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::instant_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::page_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::odd_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::drain_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::transfer_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::edit_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fork_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::write_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::detached_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::floor_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::threshold_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::page_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::odd_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::drain_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::transfer_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fork_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::edit_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::write_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::detached_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::instant_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -725,6 +762,191 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "incorrect_descends": {
+      "defect": "Allows a repeated key during reverse traversal.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "match previous { Some(upper) => key < upper, None => false }", "replace": "match previous { Some(upper) => key <= upper, None => false }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "descends", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_reverse_bound": {
+      "defect": "Loses the initial reverse bound before the first step.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "match low { Some(value) => Some(value), None => first }", "replace": "match low { Some(value) => Some(value), None => None }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "reverse_bound", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_reverse_progress": {
+      "defect": "Treats the second reverse entry as the start of the scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "started == (offset != 0) && rank_residue(tail, offset, true, below)", "replace": "started == (offset > 1) && rank_residue(tail, offset, true, below)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "reverse_progress", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_floor_descent": {
+      "defect": "Rejects a reverse scan starting exactly at the probe.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& match previous { Some((k, _)) => k <= probe, None => false }\n        && expected == Some(row.1)", "replace": "&& match previous { Some((k, _)) => k < probe, None => false }\n        && expected == Some(row.1)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "floor_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_threshold_descent": {
+      "defect": "Includes the open lower endpoint in a threshold scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(k) => lo < key && key < k && k <= hi && k < target,", "replace": "Some(k) => lo <= key && key < k && k <= hi && k < target,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "threshold_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_page_descent": {
+      "defect": "Ignores the page resume key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "descends(row_key(previous), row.0)\n        && page_member(row, after, through, odd)", "replace": "descends(row_key(previous), row.0)\n        && page_member(row, None, through, odd)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "page_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_odd_descent": {
+      "defect": "Accepts an index entry with no backing payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "descends(previous, key) && match payload { Some(v) => index_member(v), None => false }", "replace": "descends(previous, key) && match payload { Some(v) => index_member(v), None => true }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "odd_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_drain_descent": {
+      "defect": "Retains the drained boundary key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "descends(previous, key) && cut < key && remaining", "replace": "descends(previous, key) && cut <= key && remaining"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "drain_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_transfer_descent": {
+      "defect": "Accepts a transferred key present in only one index.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "descends(previous, key) && in_tree && in_set", "replace": "descends(previous, key) && (in_tree || in_set)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "transfer_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_fork_descent": {
+      "defect": "Accepts a removed payload that differs from the snapshot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "descends(row_key(previous), row.0)\n        && saved == Some(row.1) && taken == saved", "replace": "descends(row_key(previous), row.0)\n        && saved == Some(row.1) && taken.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "fork_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_edit_descent": {
+      "defect": "Accepts a predecessor absent from one version.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "descends(previous, key) && key < edited && saved && live", "replace": "descends(previous, key) && key < edited && (saved || live)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "edit_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_write_descent": {
+      "defect": "Counts the written key as its own predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "descends(row_key(previous), row.0)\n        && row.0 < written && expected == Some(row.1)", "replace": "descends(row_key(previous), row.0)\n        && row.0 <= written && expected == Some(row.1)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_detached_descent": {
+      "defect": "Accepts a detached row with a different model payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "descends(row_key(previous), row.0)\n        && original == Some(row.1) && model == original", "replace": "descends(row_key(previous), row.0)\n        && original == Some(row.1) && model.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "detached_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_instant_descent": {
+      "defect": "Rejects a previous timestamp at the inclusive upper bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(t) => time < t && t <= through && valid_time(Some(time), after, through),", "replace": "Some(t) => time < t && t < through && valid_time(Some(time), after, through),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "instant_descent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_row_adjacency": {
+      "defect": "Compares only the key of the current forward row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pair.0 == Some(row) && pair.1 == reverse_bound(low, first) && descends(row_key(pair.1), row.0)", "replace": "row_key(pair.0) == Some(row.0) && pair.1 == reverse_bound(low, first) && descends(row_key(pair.1), row.0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "row_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_member_adjacency": {
+      "defect": "Keeps the initial successor after the reverse cursor advances.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pair.0 == Some(key) && pair.1 == reverse_bound(low, first) && descends(pair.1, key)", "replace": "pair.0 == Some(key) && pair.1 == reverse_bound(first, low) && descends(pair.1, key)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "member_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_threshold_adjacency": {
+      "defect": "Allows the successor to reach the excluded threshold.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(next) => key < next && next < target, None => false", "replace": "Some(next) => key < next && next <= target, None => false"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "threshold_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_instant_adjacency": {
+      "defect": "Drops a successor exactly at the final timestamp.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(next) => time < next && next <= through, None => false", "replace": "Some(next) => time < next && next < through, None => false"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "instant_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_page_adjacency": {
+      "defect": "Skips the odd payload filter on the current page row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_adjacency(low, first, row, pair) && passes_filter(row.1, odd)", "replace": "row_adjacency(low, first, row, pair) && passes_filter(row.1, false)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "page_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_odd_adjacency": {
+      "defect": "Checks the current payload twice and misses an even successor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "member_adjacency(low, first, key, (Some(k), Some(next)))\n            && index_member(v) && index_member(w),", "replace": "member_adjacency(low, first, key, (Some(k), Some(next)))\n            && index_member(v) && index_member(v),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "odd_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_drain_adjacency": {
+      "defect": "Accepts an adjacent pair starting on the drained boundary.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "member_adjacency(low, first, key, pair) && key > cut", "replace": "member_adjacency(low, first, key, pair) && key >= cut"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "drain_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_transfer_adjacency": {
+      "defect": "Compares the transferred successor to the current key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "member_adjacency(low, first, key, pair) && members.0 == pair.0 && members.1 == pair.1", "replace": "member_adjacency(low, first, key, pair) && members.0 == pair.0 && members.1 == pair.0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "transfer_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_edit_adjacency": {
+      "defect": "Allows the edited successor only on removal.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(next) => next < edited || (!removing && next == edited),", "replace": "Some(next) => next < edited || (removing && next == edited),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "edit_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_fork_adjacency": {
+      "defect": "Compares the removed row to the initial hit after the cursor moves.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_adjacency(low, first, row, pair) && taken == low", "replace": "row_adjacency(low, first, row, pair) && taken == first"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "fork_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_write_adjacency": {
+      "defect": "Ignores the payload of the written endpoint.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_adjacency(low, first, row, pair) && first == Some(written) && row.0 < written.0", "replace": "row_adjacency(low, first, row, pair) && row_key(first) == Some(written.0) && row.0 < written.0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_detached_adjacency": {
+      "defect": "Allows the removed key as a detached successor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_adjacency(low, first, row, pair)\n        && match pair.1 { Some(next) => next.0 < removed, None => false }", "replace": "row_adjacency(low, first, row, pair)\n        && match pair.1 { Some(next) => next.0 <= removed, None => false }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "detached_adjacency", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_floor_reverse_step": {
+      "defect": "Leaves the floor cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& floor_descent(previous, row, probe, expected);\n    if accepted { *low = Some(row); }", "replace": "&& floor_descent(previous, row, probe, expected);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "floor_reverse_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_threshold_reverse_step": {
+      "defect": "Leaves the threshold cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& threshold_descent(previous, key, lo, hi, target);\n    if accepted { *low = Some(key); }", "replace": "&& threshold_descent(previous, key, lo, hi, target);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "threshold_reverse_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_page_reverse_step": {
+      "defect": "Leaves the page cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& page_descent(previous, row, after, through, odd);\n    if accepted { *low = Some(row); }", "replace": "&& page_descent(previous, row, after, through, odd);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "page_reverse_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_odd_reverse_step": {
+      "defect": "Leaves the odd cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& odd_descent(previous, key, payload);\n    if accepted { *low = Some(key); }", "replace": "&& odd_descent(previous, key, payload);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "odd_reverse_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_drain_reverse_step": {
+      "defect": "Leaves the drain cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& drain_descent(previous, key, cut, remaining);\n    if accepted { *low = Some(key); }", "replace": "&& drain_descent(previous, key, cut, remaining);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "drain_reverse_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_transfer_reverse_step": {
+      "defect": "Leaves the transfer cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& transfer_descent(previous, key, in_tree, in_set);\n    if accepted { *low = Some(key); }", "replace": "&& transfer_descent(previous, key, in_tree, in_set);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "transfer_reverse_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_fork_reverse_step": {
+      "defect": "Leaves the fork cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& fork_descent(previous, row, saved, taken);\n    if accepted { *low = Some(row); }", "replace": "&& fork_descent(previous, row, saved, taken);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "fork_reverse_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_edit_reverse_step": {
+      "defect": "Leaves the edit cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& edit_descent(previous, key, edited, saved, live);\n    if accepted { *low = Some(key); }", "replace": "&& edit_descent(previous, key, edited, saved, live);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "edit_reverse_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_write_reverse_step": {
+      "defect": "Leaves the write cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& write_descent(previous, row, written, expected);\n    if accepted { *low = Some(row); }", "replace": "&& write_descent(previous, row, written, expected);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_reverse_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_detached_reverse_step": {
+      "defect": "Leaves the detached cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& detached_descent(previous, row, original, model);\n    if accepted { *low = Some(row); }", "replace": "&& detached_descent(previous, row, original, model);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "detached_reverse_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_instant_reverse_step": {
+      "defect": "Leaves the instant cursor at its previous bound after accepting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "&& instant_descent(previous, time, after, through);\n    if accepted { *low = Some(time); }", "replace": "&& instant_descent(previous, time, after, through);\n    if accepted { *low = previous; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "instant_reverse_step", "category": "postcondition not satisfied"}]
+    },
     "incorrect_prefix_rows": {
       "defect": "Reads the first prefix for tag one.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_rows(rows: PrefixRows, tag: u32) -> Slots {\n    if tag == 0 { rows.0 } else if tag == 1 { rows.1 } else { (None, None, None) }\n}", "replace": "pub(super) fn prefix_rows(rows: PrefixRows, tag: u32) -> Slots {\n    if tag == 0 { rows.0 } else if tag == 1 { rows.0 } else { (None, None, None) }\n}"}],
