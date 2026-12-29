@@ -42,6 +42,7 @@ pub open spec fn either(first: Answer, next: Answer) -> Answer {
 }
 
 /// Lean `Failures.anyOf`.
+#[verifier::opaque]
 pub open spec fn any_of(answers: Seq<Answer>) -> Answer
     decreases answers.len(),
 {
@@ -80,6 +81,7 @@ pub open spec fn pair(place: Place, key: Answer, rest: Answer, other: Answer) ->
 }
 
 /// The answers that are kept.
+#[verifier::opaque]
 pub open spec fn kept(answers: Seq<Answer>, met: Seq<bool>) -> Seq<Answer>
     decreases answers.len(),
 {
@@ -100,6 +102,8 @@ pub proof fn the_hashed_mark_is_the_mark(answers: Seq<Answer>, met: Seq<bool>)
         any_of(kept(answers, met)) == any_of(answers),
     decreases answers.len(),
 {
+    reveal(kept);
+    reveal(any_of);
     if answers.len() > 0 {
         let (others, found) = (answers.drop_last(), met.drop_last());
         assert forall|at: int| 0 <= at < others.len() && !found[at] implies #[trigger] others[at] == no_match() by {

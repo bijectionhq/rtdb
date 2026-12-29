@@ -24,6 +24,7 @@ pub struct Fill {
 verus! {
 
 /// The bytes of all parts.
+#[verifier::opaque]
 pub open spec fn held(parts: Seq<Fill>) -> int
     decreases parts.len(),
 {
@@ -68,6 +69,8 @@ pub fn overfull(parts: &[Fill], limit: usize) -> Option<usize> {
     let mut sum = 0usize;
     let mut over = false;
     let mut largest = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(held(parts@.take(0)) == 0) by { reveal(held); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= parts@.len(),
@@ -86,7 +89,7 @@ pub fn overfull(parts: &[Fill], limit: usize) -> Option<usize> {
             let next = parts@.take(at + 1);
             assert(next.drop_last() =~= seen);
             assert(next.last() == parts@[at as int]);
-            assert(held(next) == held(seen) + bytes);
+            assert(held(next) == held(seen) + bytes) by { reveal(held); }
             assert forall|i: int| 0 <= i < at implies #[trigger] next[i] == seen[i] by {}
         }
         if !over {

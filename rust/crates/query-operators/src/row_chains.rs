@@ -53,6 +53,7 @@ spec fn leads<T>(rows: Seq<Row<T>>, at: int) -> bool {
 }
 
 /// The rows of a walk from `at`.
+#[verifier::opaque]
 spec fn walk<T>(rows: Seq<Row<T>>, at: int) -> Seq<int>
     decreases rows.len() - at,
 {
@@ -119,7 +120,9 @@ pub open spec fn after_append(before: Seq<int>, behind: Option<usize>, row: int)
 
 proof fn a_walk_is_not_empty<T>(rows: Seq<Row<T>>, at: int)
     ensures walk(rows, at).len() > 0, walk(rows, at)[0] == at,
-{}
+{
+    reveal(walk);
+}
 
 proof fn a_walk_grows_at_its_end<T>(rows: Seq<Row<T>>, behind: Option<usize>, item: T, at: int)
     requires
@@ -128,6 +131,7 @@ proof fn a_walk_grows_at_its_end<T>(rows: Seq<Row<T>>, behind: Option<usize>, it
     ensures walk(extended(rows, behind, item), at) =~= after_append(walk(rows, at), behind, rows.len() as int),
     decreases rows.len() - at,
 {
+    reveal(walk);
     let more = extended(rows, behind, item);
     let row = rows.len() as int;
     if behind is Some && behind->0 == at {
@@ -202,6 +206,7 @@ impl<T: Copy> Chains<T> {
         proof! {
             assert(self.rows@ =~= extended(before, behind, item));
             assert(!leads(self.rows@, row as int));
+            assert(self.from(row as int) =~= seq![row as int]) by { reveal(walk); }
             assert forall|other: int| 0 <= other < row implies #[trigger] self.from(other)
                 == after_append(walk(before, other), behind, row as int) by {
                 a_walk_grows_at_its_end(before, behind, item, other);
@@ -220,6 +225,8 @@ impl<T: Copy> Chains<T> {
         },
     ))]
     pub fn after(&self, row: usize) -> Option<usize> {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(walk); }
         let next = self.rows[row].next;
         if next == END { None } else { Some(next as usize) }
     }
@@ -426,6 +433,7 @@ proof fn an_item_moves_no_link<T>(before: Seq<Row<T>>, now: Seq<Row<T>>, at: int
     ensures walk(now, at) == walk(before, at),
     decreases before.len() - at,
 {
+    reveal(walk);
     assert(now[at].next == before[at].next);
     if leads(before, at) { an_item_moves_no_link(before, now, before[at].next as int); }
 }

@@ -10,6 +10,7 @@ pub proof fn one_part_changes_the_sum(parts: Seq<Fill>, part: int, fill: Fill)
     ensures held(parts.update(part, fill)) == held(parts) - parts[part].bytes + fill.bytes,
     decreases parts.len(),
 {
+    reveal(held);
     let changed = parts.update(part, fill);
     if part == parts.len() - 1 {
         assert(changed.drop_last() =~= parts.drop_last());
