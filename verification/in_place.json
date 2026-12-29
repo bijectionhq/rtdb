@@ -190359,6 +190359,8 @@
         "rtdb_value::database::identity::DatabaseId::eq": "rust/crates/value/src/database/order.rs",
         "rtdb_value::database::identity::DatabaseId::from_log_number": "rust/crates/value/src/database/identity.rs",
         "rtdb_value::database::identity::DatabaseId::from_slice": "rust/crates/value/src/database/identity.rs",
+        "rtdb_value::database::identity::DatabaseId::log_number_injective": "rust/crates/value/src/database/identity.rs",
+        "rtdb_value::database::identity::DatabaseId::log_number_round_trip": "rust/crates/value/src/database/identity.rs",
         "rtdb_value::database::identity::DatabaseId::partial_cmp": "rust/crates/value/src/database/order.rs",
         "rtdb_value::database::identity::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
         "rtdb_value::database::identity::Version::default": "rust/crates/value/src/database/identity.rs",
@@ -190607,6 +190609,27 @@
           "find": "out.into_bytes()",
           "replace": "Vec::new()",
           "defect": "Discards every byte of a nonempty committed image."
+        },
+        "value_database_log_number_zero": {
+          "function": "rtdb_value::database::identity::DatabaseId::from_log_number",
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "        out\n    }",
+          "replace": "        Self([0; 16])\n    }",
+          "defect": "Every log number returns the zero database identity."
+        },
+        "value_database_log_number_crossed_ends": {
+          "function": "rtdb_value::database::identity::DatabaseId::log_number_injective",
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "ensures a.0@ == b.0@ && a == b,",
+          "replace": "ensures a.0@[0] == b.0@[15] && a == b,",
+          "defect": "Equal log numbers identify the first byte of one database with the last byte of the other."
+        },
+        "value_database_log_number_missing_low_byte": {
+          "function": "rtdb_value::database::identity::DatabaseId::log_number_round_trip",
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "(n >> 8u128) as u8, n as u8,",
+          "replace": "(n >> 8u128) as u8, 0u8,",
+          "defect": "The round trip drops the least significant byte of the log number."
         },
         "value_default_database_id": {
           "function": "rtdb_value::database::identity::DatabaseId::default",

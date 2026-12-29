@@ -1298,7 +1298,7 @@ The table says what is registered. A run record says what passed.
 | [`node_walk`](../verus/node_walk/area.json) | 25 | 30 | `rust/crates/plan/src/node_walk.rs`, `rust/crates/plan/src/physical/projection_step.rs`, `rust/crates/plan/src/relation/relation_node.rs`, `rust/crates/plan/src/rewrite/edges.rs` |
 | [`number_bound`](../verus/number_bound/area.json) | 11 | 16 | `rust/crates/plan/src/number_bound.rs`, `rust/crates/plan/src/physical_step.rs` |
 | [`numbered_edit`](../verus/numbered_edit/area.json) | 3 | 4 | `rust/crates/store/src/register/numbered_edit.rs` |
-| [`numbers`](../verus/numbers/area.json) | 31 | 31 | `rust/crates/scalar/src/timestamp.rs`, `rust/crates/storage-encoding/src/counter.rs`, `rust/crates/storage-encoding/src/stretch.rs`, `rust/crates/value/src/database/identity.rs` |
+| [`numbers`](../verus/numbers/area.json) | 34 | 34 | `rust/crates/scalar/src/timestamp.rs`, `rust/crates/storage-encoding/src/counter.rs`, `rust/crates/storage-encoding/src/stretch.rs`, `rust/crates/value/src/database/identity.rs` |
 | [`object_key_order`](../verus/object_key_order/area.json) | 5 | 4 | `rust/crates/blob/src/key/order.rs` |
 | [`one_page`](../verus/one_page/area.json) | 1 | 3 | `rust/crates/plan/src/one_page.rs` |
 | [`one_parent`](../verus/one_parent/area.json) | 6 | 4 | `rust/crates/format/src/run_index/one_parent.rs` |
