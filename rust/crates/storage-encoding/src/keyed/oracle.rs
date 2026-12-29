@@ -8275,3 +8275,121 @@ pub(super) fn split_reverse_drain(
 ) -> bool {
     retained == Some(0) && extra.is_none() && lower == Some(11) && upper == Some(u32::MAX)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (row.0 == key),
+))]
+pub(super) fn duplicate_filter(row: (u32, u32), key: u32) -> bool {
+    lookup(row, key).is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (actual == expected && (actual is Some ==> actual->Some_0 >= target)),
+))]
+pub(super) fn threshold_selection(expected: Option<i32>, actual: Option<i32>, target: i32) -> bool {
+    actual == expected && match actual { Some(k) => k >= target, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (equal && original == rescanned),
+))]
+pub(super) fn restored_page(equal: bool, original: SlotHits, rescanned: SlotHits) -> bool {
+    original == rescanned && equal
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (equal && prior == restored && sizes.0 == sizes.1),
+))]
+pub(super) fn map_rollback(equal: bool, prior: Option<u32>, restored: Option<u32>, sizes: (usize, usize)) -> bool {
+    sizes.0 == sizes.1 && equal && restored == prior
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (local == shared && local.0 == (present == removing) && local.1 == local.0),
+))]
+pub(super) fn set_rollback(present: bool, removing: bool, local: (bool, bool), shared: (bool, bool)) -> bool {
+    let changed = membership_changes(present, removing);
+    local == (changed, changed) && shared == local
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] is None, out@[1] == Some(0u32), out@[2] == Some(u32::MAX),
+))]
+pub(super) fn index_replacements() -> [Option<u32>; 3] {
+    [None, Some(0), Some(u32::MAX)]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == prior, out@[1] == value,
+))]
+pub(super) fn index_priors(prior: Option<u32>, value: Option<u32>) -> [Option<u32>; 2] {
+    [prior, value]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == after && (after is Some ==> after->Some_0.0 > key)),
+))]
+pub(super) fn write_suffix(key: u32, before: SlotHit, after: SlotHit) -> bool {
+    before == after && match before { Some((k, _)) => k > key, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (successor == at_rank && (at_rank is Some ==> key < at_rank->Some_0.0)),
+))]
+pub(super) fn detached_payload(key: u32, successor: SlotHit, at_rank: SlotHit) -> bool {
+    match successor {
+        Some((k, v)) => key < k && at_rank == Some((k, v)),
+        None => at_rank.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((first is Some) == (hits > 0) && hits as int == rest as int + (if first is Some { 1int } else { 0int })),
+))]
+pub(super) fn time_resume_count(hits: usize, first: Option<i64>, rest: usize) -> bool {
+    match first { Some(_) => hits > 0 && rest == hits - 1, None => hits == 0 && rest == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old_row == (match displaced { Some(v) => Some((key, v)), None => None })),
+))]
+pub(super) fn write_displacement(key: u32, old_row: SlotHit, displaced: Option<u32>) -> bool {
+    old_row == replacement(key, displaced)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (refused && before == (equal, other) && equal is Some && other is None),
+))]
+pub(super) fn alias_refusal_frame(
+    before: (Option<u32>, Option<u32>), equal: Option<u32>, other: Option<u32>, refused: bool,
+) -> bool {
+    refused && equal.is_some() && other.is_none() && before == (equal, other)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (joined == (left || right) && left != right),
+))]
+pub(super) fn borrowed_union_sources(left: bool, right: bool, joined: bool) -> bool {
+    joined && (left != right)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (next == shared && (next is None) == (above == 0) && (next is Some ==> next->Some_0 > item)),
+))]
+pub(super) fn entry_suffix(item: u32, above: usize, next: Option<u32>, shared: Option<u32>) -> bool {
+    next == shared && match next { None => above == 0, Some(k) => above > 0 && item < k }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if same { 0usize } else { 1usize }),
+))]
+pub(super) fn union_last_index(same: bool) -> usize {
+    if same { 0 } else { 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!retained && above == Some(cut) && (below is Some ==> below->Some_0 < cut)),
+))]
+pub(super) fn split_boundary(cut: u32, below: Option<u32>, above: Option<u32>, retained: bool) -> bool {
+    !retained && above == Some(cut) && match below { Some(k) => k < cut, None => true }
+}
