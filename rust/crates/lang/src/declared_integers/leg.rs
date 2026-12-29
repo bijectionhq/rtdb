@@ -14,9 +14,8 @@ use rtdb_storage_encoding::coercion::{fits, most};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Leg<T> {
     Missing,
     Exact,
@@ -24,9 +23,8 @@ pub(crate) enum Leg<T> {
     Integer(Width, T),
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Restored {
     Keep,
     I8(i8),
@@ -34,8 +32,8 @@ pub(crate) enum Restored {
     I32(i32),
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Members<T> {
     Keep(T),
     Rebuild { values: T, bytes: usize },

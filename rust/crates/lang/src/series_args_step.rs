@@ -29,9 +29,8 @@ pub(crate) fn operands<'a, T>(
     Some((&args[0], &args[1], stride, flag))
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Argument<T> { Null, Present(T), Mismatch }
 
 /// During type derivation any null leg makes the whole combination null.
@@ -171,9 +170,8 @@ pub(crate) fn null_series(start_null: bool, end_null: bool, step_null: bool) -> 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum SeriesValue { Absent, Signed(i64), Other }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SeriesRoute {
     BadFlag,
     Null,

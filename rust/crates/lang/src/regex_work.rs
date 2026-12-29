@@ -77,9 +77,8 @@ pub(crate) fn replacement_flags<T>(arity: usize, first_text: Option<T>, empty: T
 }
 
 /// Typed flags admitted by RTDB regular expressions (`i`, `s`, `m`, `x`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RegexFlags {
     pub case_insensitive: bool,
     pub dot_matches_new_line: bool,
@@ -349,9 +348,8 @@ fn name_end(text: &[u8]) -> Option<usize> {
     None
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reference {
     Number(usize, usize),
     Undefined(u8),

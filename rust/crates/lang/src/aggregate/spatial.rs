@@ -6,9 +6,8 @@ use vstd::prelude::*;
 
 /// Spatial reductions share the scalar geometry input domain and always
 /// answer a nullable tagged binary, including over a nonempty group.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpatialAggregate { Extent, Collect, Union, MakeLine }
 
 /// Created on the first present input, even if the operation then releases it.

@@ -27,9 +27,8 @@ pub(crate) enum IdEqAnyStart<N, T> {
 }
 
 /// One step of the 3-valued OR fold inside `_id_eq_any`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: quantified_membership
 pub(crate) enum IdEqAnyStep {
     NoMatch,
@@ -125,9 +124,8 @@ pub(crate) fn ordering_to_signum(is_less: bool, is_greater: bool) -> i32 {
 
 /// SQL truth tests treat both absence and non-booleans as unknown.
 /// Only absence is a valid unknown operand for `NOT`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TruthInput {
     Absent,
     Boolean(bool),

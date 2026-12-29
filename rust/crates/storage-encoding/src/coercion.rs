@@ -21,9 +21,8 @@ pub const LEAST_LOCAL_SECOND: i64 = -31_557_014_135_596_800;
 pub const GREATEST_LOCAL_SECOND: i64 = 31_556_889_832_780_799;
 
 /// The width of a signed integer type.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Width { W8, W16, W32, W64 }
 
 /// What enters a type.
@@ -39,9 +38,8 @@ pub enum Entering {
     LocalTime { ticks: i64, unit: TimeUnit },
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Overflow,
     AboveSigned,

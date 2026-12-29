@@ -18,9 +18,8 @@ use rtdb_storage_encoding::logical::{decimal_join::{needed, wider}, units};
 use vstd::prelude::*;
 
 /// A type of numbers.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Number {
     Signed(Width),
     Unsigned(Width),
@@ -34,9 +33,8 @@ pub enum Number {
 }
 
 /// Which zone the common type of two timestamps has.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommonZone {
     /// None: both are local times.
     Local,

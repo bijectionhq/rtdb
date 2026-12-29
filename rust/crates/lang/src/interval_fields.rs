@@ -12,9 +12,8 @@ use self::Compound as C;
 use vstd::prelude::*;
 
 /// The fields as they are written. One that is not written is 0. `billionths` is the part of a second behind the point.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub struct Fields {
     pub years: i64,
     pub months: i64,
@@ -36,15 +35,13 @@ impl Default for Fields {
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IntervalParts { pub months: i32, pub days: i32, pub nanos: i64 }
 
 /// DAY as the leading field retains whole days. A SECOND tail needs the bound precision.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Normalization {
     Years,
     Months,
@@ -100,9 +97,8 @@ pub(crate) fn normalization(start: F, end: Option<F>, months: i32) -> Normalizat
 }
 
 /// Exactly the seven SQL qualifiers which span more than one field.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Compound { YearMonth, DayHour, DayMinute, DaySecond, HourMinute, HourSecond, MinuteSecond }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -236,9 +232,8 @@ pub(crate) fn interval_text(start: IntervalField, end: Option<IntervalField>) ->
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SecondScale { Zero, Overflow, Truncate }
 
 /// Avoid constructing a power of ten for extreme exponents.
