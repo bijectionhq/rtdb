@@ -1,5 +1,7 @@
 //! Replay over an in-memory log: from birth, along its records, and from the root that a trim installed.
 
+mod fenced;
+
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootBasis, RootCut, RootRef, publication, put_birth_root};
 use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement, BirthTerms, restore::{ExactRestoreCut, RestoreCutProof, RestoredCutSeal}};
 use rtdb_log::{AppendBatch, AppendOutcome, Writer};

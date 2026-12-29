@@ -1375,6 +1375,7 @@ impl Committed {
         }
     }
 
+    /// Both fence sites share the retry order of `RTDB.Recovery.FencedScan.retry_prefix`.
     async fn scan(
         &mut self, log: &dyn RtdbLog, codec: &RecordCodec, end: Lsn, verify: &mut Option<Lsn>,
     ) -> std::result::Result<(), WarmStop> {

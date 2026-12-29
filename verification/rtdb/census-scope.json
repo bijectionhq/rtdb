@@ -208,6 +208,9 @@
     }
   },
   "schedule": {
+    "rust/crates/tx/src/replay.rs::scan": {
+      "test": "rust/crates/tx/src/replay/log_tests/fenced.rs::fenced_scan_yields_once_per_retry_until_trim_or_exhaustion"
+    },
     "rust/crates/wire/src/whole_stream.rs::poll": {
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-api/src/whole_stream_tests.rs::a_service_takes_a_request_for_whole_only_where_its_client_ended_it"
