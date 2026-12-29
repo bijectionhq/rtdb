@@ -496,6 +496,20 @@ After `d4251fa329f`, `c0431bbd851` and `78767b8ebc7` the writer holds no sealed 
 | `seal-evidence` · quarantine requires a head continuing the exact held batch; quarantine checks fresh and retained successors at the selected revision | DELETED. A clearance takes the log over and reads it back to its tip. `seat-roll` holds that rule. |
 | `kept-evidence` · `left_at` and `published_boundary` judge kept evidence | DELETED with their files. Neither file is an exception any more, so the rule over all crates refuses such a judgment there. |
 
+## Disposal and history pages from the standing
+
+After `78767b8ebc7` the standing says that a database is over, and a history page rests on archived packets alone.
+
+| Rule | Disposition |
+| --- | --- |
+| `drop-deadline` · the register disposal's proof, claim, recorded ends and foreign reservation | REBOUND to `RegisterDisposer::proven_over`. The standing replaces the head and its terminal evidence. |
+| `drop-deadline` · a fence bars a birth in every pool of its storage domain | REBOUND. The standing retires an unborn id for the whole cell, so no route is asked. |
+| `drop-deadline` · a failed drop-register read pages with an unknown deadline | DELETED. The deadline stands in the order that the disposal already holds, so paging reads nothing that can fail. |
+| `disposal-tombstone` · only a stored order matching the selected record supplies the revision | SPLIT. The collection takes the revision of the standing's order, and `drop-deadline` holds that only an ordered drop has one. |
+| `disposal-tombstone` · the child's parent through unlink and collection, the armed timer, the tail that opens | REBOUND to the scoped log, which needs no handle on the parent's log. |
+| `archive-floor-coordinates` · the signed floor | DELETED. `restorable-floor` holds that retirement uses the frame of the raise in force. `reverse-birth` is rebound to the same bound. |
+| `archive-floor-coordinates` · the genesis probe, the page advance, the retained batch, the anchor and the head recheck; `seal-evidence` · history links the next batch | DELETED with the segment protocol. `history-boundaries` holds that a page checks its retention twice and that its packets follow without a gap. A failed archive read now returns before the second check. |
+
 ## A declared loss without a boundary root
 
 `c0431bbd851` deleted `writer/src/pipeline/fork/boundary.rs`, which derived a root at the sealed end of a lost database without a writer.

@@ -821,9 +821,6 @@ class LogShellTests(ShellCase):
 
     def test_archive_retirement_carries_the_raised_lsn(self):
         for law, original, mutant in (
-            ("archive retirement resolves a legacy logical floor through a signed opening",
-             "archive.signed_floor(rtdb_storage_encoding::coord::Version(floor.position), head.value.recorded(), facts).await?",
-             "archive.cut(Lsn(floor.position)).await?"),
             ("an archive upload at the floor is retained by its physical end",
              "range.last < floor", "range.last <= floor"),
         ):

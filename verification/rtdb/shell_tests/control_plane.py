@@ -2918,10 +2918,10 @@ class ControlPlaneShellTests(ShellCase):
             gate, (gate.replace("if late", "if !late"), ""),
         )
 
-    def test_disposal_pages_when_the_drop_register_is_unreadable(self):
+    def test_disposal_pages_by_the_order_in_the_standing(self):
         self.check_rejected_replacements(
-            "drop-deadline", "a failed drop-register read pages with an unknown deadline",
-            "collection.page_unfinished_drop(&opener.domain_floor(), &time, db, None).await;", ("",),
+            "drop-deadline", "disposal paging takes its deadline from the order in the standing",
+            "let deadline = Some(Timestamp(record.unreadable_by_micros));", ("let deadline = None;",),
         )
         unreadable = "None => true,"
         self.check_rejected_replacements(
@@ -2934,7 +2934,7 @@ class ControlPlaneShellTests(ShellCase):
         armed = "Invitation::Absent => None,"
         self.check_rejected_replacements(
             shell, "control checks the exact invitation and retained drop record before cleanup",
-            armed, ("Invitation::Absent => return Ok(()),",),
+            armed, ("Invitation::Absent => return Ok(db),",),
         )
         retained = "if self.0.control_records().dropped(pool, db).await?.is_some() {"
         self.check_rejected_replacements(
@@ -2983,40 +2983,44 @@ class ControlPlaneShellTests(ShellCase):
             "let now = rtdb_cell_registers::timing::wall_millis(self.plane.wall.as_ref());\n        let registers = self.plane.registers();",
             ("let now = 0;\n        let registers = self.plane.registers();",),
         )
-        proof = "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left"
+        proof = "control disposes only a database whose standing proves its end, and only the registers of the claim's pool and of pools the database left"
         for original, replacement in (
-            ("Ok(_) => {\n                let end = ", "Ok(_) | Err(_) => {\n                let end = "),
-            ("HeadProof::Ended { told: end.is_some() }", "HeadProof::Ended { told: true }"),
-            ("None => ((HeadProof::Absent, None, None), None),", "None => ((HeadProof::Unborn, None, None), None),"),
-            ("(RegistersNext::Disposed, None) | (RegistersNext::Keep, _) => DropProof::Unproven,",
-             "(RegistersNext::Keep, Some(head)) => DropProof::Disposed { head },\n            _ => DropProof::Unproven,"),
-            ("DropProof::Unproven => Err(", "DropProof::Unproven if true => Ok(()),\n            DropProof::Unproven => Err("),
-            ("self.delete_evidence(cell, pool, db, LastHead::Ended(&head)).await", "self.delete_evidence(cell, pool, db, LastHead::Unborn).await"),
+            ("let Some(ending) = Disposable::of(db, &row.value)? else { return Ok(None) };",
+             "let Some(ending) = Disposable::of(db, &row.value)? else { return Ok(Some(RegistersOver::Unborn)) };"),
+            ("if !cleanup_step::route_allows_cleanup(local) { return Ok(None); }", ""),
+            ("EndedAt::of(row.value.revision(), *end, Some(&order.record), now)", "EndedAt::of(row.value.revision(), 0, None, now)"),
             ("if disposal_step::keep_binding(same_pool, names_database) {", "if false {"),
             ("        if let Some(elsewhere) = named_elsewhere {\n            return Err(", "        if let Some(elsewhere) = named_elsewhere {\n            let _ = ("),
         ):
             self.check_rejected_replacements(shell, proof, original, (replacement,))
         for law, original, replacement in (
             ("disposal records the end of a database before its birth record goes",
-             "records.record_end(cell, db, &rtdb_cell_registers::records::EndedDatabase::of(db, birth, end, at, access)).await?;", ""),
+             "records.record_end(cell, db, &EndedDatabase::of(db, birth, DatabaseEnd::Dropped, at, access)).await", "Ok(())"),
             ("disposal records an unborn end for its caller before the birth record goes",
-             "self.record_disposed_end(cell, pool, db, &birth, end, admitted).await?;", ""),
+             "self.record_disposed_end(cell, pool, db, &birth, over, admitted).await?;", ""),
             ("disposal records an unborn end for its caller before the birth record goes",
              "UnbornBirth::of(db, reserved)", "None"),
             ("disposal records an unborn end for its caller before the birth record goes",
-             "if end.is_none() && let Some(birth) = &birth {", "if let Some(birth) = &birth {"),
-            ("disposal records an unborn end for its caller before the birth record goes",
-             "records.record_unborn(cell, db, &unborn).await?;", ""),
+             "records.record_unborn(cell, db, &unborn).await,", "Ok(()),"),
             ("a disposal finds its dues by the index and never clears its own work item",
              "marker.kind == DueKind::Dispose, marker.kind.outlives_disposal()", "false, marker.kind.outlives_disposal()"),
             ("an unborn end keeps the birth record that another pool reserved",
              "reserved.is_some_and(|reserved| reserved != pool)", "false"),
             ("an unborn end keeps the birth record that another pool reserved",
-             "        // Only an unborn id proves that nothing",
-             "        let birth = records.named(cell, db).await?.map(|record| record.value);\n        // Only an unborn id proves that nothing"),
-            ("a fence bars a birth in every pool of its storage domain",
-             "is_retired_unborn(&refusal), ObservedHead::RetiredUnborn, refusal,",
-             "false, ObservedHead::RetiredUnborn, refusal,"),
+             "let ended = matches!(over, RegistersOver::Dropped(_));", "let ended = true;"),
+            ("an unborn end keeps the birth record that another pool reserved",
+             "        let ended = matches!(over, RegistersOver::Dropped(_));",
+             "        let birth = records.named(cell, db).await?.map(|record| record.value);\n        let ended = matches!(over, RegistersOver::Dropped(_));"),
+            ("an id retired before any birth is over in every pool of the cell",
+             "return Ok(Some(RegistersOver::Unborn))", "return Ok(None)"),
+            ("the dispose timer hands the ending that the standing proves to the disposal",
+             "self.disposal.dispose(&ending).await", "Ok(None)"),
+            ("disposal takes only an unborn id or a drop with the order that the standing keeps",
+             "=> Recorded::Lost,", "=> Recorded::Unborn,"),
+            ("disposal takes only an unborn id or a drop with the order that the standing keeps",
+             "Some(EndingOrder::Drop(order)) => Some(order),", "Some(EndingOrder::Drop(_)) => None,"),
+            ("only an ordered drop supplies the revision that it was judged over",
+             "DropBasis::Unbound => None,", "DropBasis::Unbound => Some(0),"),
             ("the kept end holds a digest of the birth key and no name", "birth_key: [u8; 32],", "birth_key: Vec<u8>,"),
             ("the first recorded end of a database stands", "self.ended_databases().create(&key, ended)", "self.ended_databases().put(&key, ended)"),
             ("a disposed end is told only to a grant that names the id and its birth key",

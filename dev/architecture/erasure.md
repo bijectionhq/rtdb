@@ -885,8 +885,8 @@ It needs all of these:
   The section below says what has to happen first.
 - The database is closed to new readers, no fork of it is under way, and the family's permanent register names every relative. The section below has the order of these reads.
 - If a relative lives, `DatabaseLog::account_uncovered` settled every uncertified position: it opens now and owes no erase, or it is lost for good.
-- Without a living relative it settled only the positions of the last segment.
-  In both cases a last segment that opens keeps the database: this pass failed to certify it, and the next one can.
+- Without a living relative it settled only the range that ends the log.
+  In both cases a tail that opens keeps the database: this pass failed to certify it, and the next one can.
 - `DisposedUnread` is stored, after a copy for each living relative where part of the range is lost.
 
 A range is lost for good once Logkeeper proves it unreadable (`DatabaseLog::certify_unreadable`) for exactly these positions and the leases on the keys that it retired have ended.

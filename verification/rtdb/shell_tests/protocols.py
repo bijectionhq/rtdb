@@ -1384,7 +1384,6 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
     def test_continuity_callers_use_their_own_held_evidence_before_advancing(self):
-        history = "genesis.continuation_of(&prior.genesis, Some(before), Some(log.verifier.as_ref())).is_ok()"
         for law, original, replacement in (
             ('recovery requires its root and its generation before and after the replay to the tip',
              'require_authority(log, database, &root, generation).await?;\n    let tip', 'let tip'),
@@ -1400,7 +1399,6 @@ class ProtocolsShellTests(ShellCase):
              'replay(log, database, &mut projection, through, tip).await?;', ''),
             ('recovery requires its root and its generation before and after the replay to the tip',
              'require_authority(log, database, &root, generation).await?;\n    Ok(', 'Ok('),
-            ("history links the next batch from the certified predecessor and held seal", history, history.replace("Some(before)", "None")),
             ("the resumed head binds both database fields and its own version",
              "coordinates.database_id.as_ref() == id, cut.database == id,", "coordinates.database_id.as_ref() == id, true,"),
             ("the next head is compared to the last delivered version",
@@ -1547,25 +1545,6 @@ class ProtocolsShellTests(ShellCase):
              "self.verified(&packet)?;", ""),
             ("archive paging carries physical endpoints",
              "mut after: Lsn, through: Lsn", "mut after: Lsn, through: u64"),
-            ("the genesis probe rechecks the same first frame with the same database segment and chain",
-             "match probe_genesis(source, checked)", "match probe_genesis(Source::Archive, checked)"),
-            ("the genesis probe rechecks the same first frame with the same database segment and chain",
-             "let opens = usable && page_step::opens_at", "let opens = page_step::opens_at"),
-            ("the page advances from each signed batch and stops at the requested end",
-             "advance(at.0, through.0, linked, signed.previous_last.0", "advance(at.0, through.0, true, signed.previous_last.0"),
-            ("a retained batch must carry the seal read for its exact opening",
-             "frames.witness().seal.map(|held| held.reseals(&seal))", "Some(true)"),
-            ("a retained batch must carry the seal read for its exact opening",
-             "LiveBatch::Broken => return Err(HistoryError::Discontinuous),", "LiveBatch::Broken => break,"),
-            ("an anchor rechecks the same signed end after a live miss",
-             "archive.cut(at).await?.map(|cut| cut.witness)", "archive.cut(signed.previous_last).await?.map(|cut| cut.witness)"),
-            ("an anchor rechecks the same signed end after a live miss",
-             "match probe(source, witness)", "match probe(Source::Archive, witness)"),
-            ("an anchor rechecks the same signed end after a live miss",
-             "signed.reseals(batch(&held)?)", "true"),
-            ("a history page rechecks its head before returning even a failed read",
-             "Self::read_page(&archive, log, &start, at, through, max).await;",
-             "Self::read_page(&archive, log, &start, at, through, max).await; if page.is_err() { return page; }"),
         ):
             self.check_rejected_replacements("archive-floor-coordinates", law, original, (mutant,))
 

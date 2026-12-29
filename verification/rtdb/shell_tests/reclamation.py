@@ -551,7 +551,7 @@ class ReclamationShellTests(ShellCase):
             ("the child retains the tombstone's parent through unlink and collection",
              "lineage::spend(store, db_id).await", "Ok(true)"),
             ("the child retains the tombstone's parent through unlink and collection",
-             "deleted += Box::pin(self.collect_after_head(parent, true, None, parent_log.as_ref())).await?.deleted;\n            if !lineage::lineage",
+             "deleted += Box::pin(self.collect_after_head(parent, true, None)).await?.deleted;\n            if !lineage::lineage",
              "if !lineage::lineage"),
             ("the child retains the tombstone's parent through unlink and collection",
              "return Ok((deleted, true));", "return Ok((deleted, false));"),
@@ -570,7 +570,7 @@ class ReclamationShellTests(ShellCase):
              "        match self.store.create(&key, bytes).await? {",
              "        match self.store.replace(&key, &rtdb_blob::Tag::new(\"\"), bytes).await? {"),
             ("a still marked disposal leaves its timer armed",
-             "if opener.disposed(ended.db()).await? {", "if false {"),
+             "if self.databases.opener().disposed(ending.db.0).await? {", "if false {"),
         ):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
 
@@ -1362,7 +1362,7 @@ class ReclamationShellTests(ShellCase):
             ("orphan collection uses the committed archive floor or disposal", "probe_upload(expired.contains(*key), disposed,",
              "probe_upload(false, disposed,"),
             ("orphan collection uses the committed archive floor or disposal",
-             "let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));",
+             "let archive_floor = archive_floor_bound(seen).unwrap_or(Lsn(0));",
              "let archive_floor = Lsn(u64::MAX);"),
             ("orphan collection uses the committed archive floor or disposal",
              "let evidence = if expired.contains(key) { &expired_claims } else { &claims };", "let evidence = &claims;"),
@@ -2355,8 +2355,8 @@ class ReclamationShellTests(ShellCase):
              "lineage::close_to_readers(self.storage.store().as_ref(), database).await?;", ""),
             ("every living relative is flagged before the owed erase is stored",
              "write_record(store, child_entry(relative, OWED_ERASES, incident.database)?.key(), RECORD_FORMAT, incident).await?;", ""),
-            ("a last segment that opens keeps the database, with or without a reader",
-             "Ok(Accounting::Whole(history)) if history.last_segment_opens() => UnreadWait::LastSegment,", ""),
+            ("a tail that opens keeps the database, with or without a reader",
+             "Ok(Accounting::Whole(history)) if history.tail_opens => UnreadWait::Tail,", ""),
             ("a stale head cannot be sealed by the order", "!terminal_w29_step::selects_head(expected_version, version)", "false"),
             ("a retry keeps the original revision", "record.basis == order.record.basis", "true"),
             ("a retry keeps the original revision", "same_scope: original == scope", "same_scope: true"),
@@ -2366,9 +2366,8 @@ class ReclamationShellTests(ShellCase):
             ("a named delete binds a head revision", "Ordered { expected_version: u64 }", "Ordered"),
             ("a scoped drop binds the compared revision", "DropBasis::Ordered { expected_version }", "DropBasis::Unbound"),
             ("an operator drop checks the bound database", "if db != database_id", "if false"),
-            ("only a stored order matching the selected record supplies the revision", "stored == Some(record)", "true"),
-            ("only a stored order matching the selected record supplies the revision",
-             "disposal_step::selected_revision(same_record, ordered)", "ordered"),
+            ("the collection judges a drop under the revision of its order in the standing",
+             "expected_version: ending.ordered_version()", "expected_version: None"),
             ("an unread range requires a selected order and a closed masking mark", "mark_closed: self.mark_closed,", "mark_closed: true,"),
         ):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
