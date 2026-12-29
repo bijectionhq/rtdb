@@ -15,7 +15,7 @@ const LIVE: &[u8; 12] = b"rtdb/key/v1\0";
 const TOMBSTONE: &[u8; 22] = b"rtdb/key-destroyed/v1\0";
 
 /// Each tag ends in its only NUL byte, which is what tells the two apart.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 const _: () = {
     rtdb_storage_encoding::format_tag::named(LIVE);
     rtdb_storage_encoding::format_tag::named(TOMBSTONE);

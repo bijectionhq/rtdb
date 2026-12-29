@@ -25,7 +25,7 @@ pub const PAGE_BITS: u8 = 16;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const DEPTH: u8 = 32;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 const _: () = assert!(OBJECT_BITS == 16 && PAGE_BITS == 16 && DEPTH == OBJECT_BITS + PAGE_BITS);
 
 /// One step down a path.

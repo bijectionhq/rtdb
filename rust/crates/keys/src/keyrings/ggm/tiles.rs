@@ -13,7 +13,7 @@ use super::apart::Leaves;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 const WHOLE: u64 = 0x1_0000_0000;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 const _: () = assert!(WHOLE == 1 << super::path::DEPTH);
 
 #[cfg(verus_keep_ghost)]
