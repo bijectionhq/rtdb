@@ -24,7 +24,6 @@ use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_keys::{KeyService, lineage::LineageSecrets, names::LineageId};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_domain::lapse::WitnessedLower;
-use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_unit_store::birth_records;
 use uuid::Uuid;
 use rtdb_log::{DurableRoot, RtdbLog, StorageRefusal};
@@ -221,7 +220,7 @@ impl ParkedFloor {
 
     /// The state that `root` holds, and the pool that reads its files.
     async fn committed(&self, db_id: Uuid, root: &DurableRoot) -> Result<(ColdHead, Arc<BufferPool>)> {
-        if root.cursor().database() != DatabaseId::from(db_id) { return Err(StorageRefusal::IntegrityFault.anomaly()); }
+        let root = step::admit_root(root.cursor().database().0, db_id.into_bytes(), root).map_err(refused)?;
         let image = parked_image(&StoredRoots(self.store.as_ref()), db_id, root).await?;
         let root = image.opened()?;
         let founder = birth_records::lineage_of(self.store.as_ref(), db_id).await?;
@@ -276,6 +275,7 @@ async fn parked_image(roots: &StoredRoots<'_>, database: Uuid, root: &DurableRoo
 
 fn refused(reason: step::Refusal) -> Anomaly {
     match reason {
+        step::Refusal::WrongDatabase => StorageRefusal::IntegrityFault.anomaly(),
         step::Refusal::NoWriter => rtdb_log::errors::no_writer(),
         step::Refusal::Gone => Anomaly::gone("The database has ended"),
     }

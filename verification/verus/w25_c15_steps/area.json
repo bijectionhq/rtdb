@@ -45,7 +45,8 @@
     "proof::laws::unbounded_range_still_needs_measurement": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::equal_bounds_survive_but_reversed_bounds_do_not": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::a_missing_measurement_never_certifies_the_final_footprint": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::laws::numeric_and_temporal_overflow_share_only_the_range_class": "verification/verus/w25_c15_steps/laws.rs"
+    "proof::laws::numeric_and_temporal_overflow_share_only_the_range_class": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::parked_floor_step::admit_root": "rust/crates/writer-retention/src/parked_floor_step.rs"
   },
   "controls": {
     "w25_c15_unbounded_cost": {
@@ -452,6 +453,23 @@
         {
           "file": "verification/verus/w25_c15_steps/laws.rs",
           "function": "raw_overflow_wins_even_with_two_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retention_admit_root": {
+      "defect": "Accepts a root belonging to another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "find": "        Err(Refusal::WrongDatabase)",
+          "replace": "        Ok(root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "function": "admit_root",
           "category": "postcondition not satisfied"
         }
       ]

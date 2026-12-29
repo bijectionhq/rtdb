@@ -61,5 +61,19 @@
     "find": "floor <= time && time < opening",
     "replace": "time < opening",
     "theorem": "link_opening_held"
+  },
+  {
+    "name": "foreign_root_supplies_the_floor",
+    "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+    "find": "    named == requested\n}",
+    "replace": "    named == named\n}",
+    "theorem": "link_admit_root_spec"
+  },
+  {
+    "name": "the_frontier_itself_is_unavailable",
+    "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "find": "    position <= frontier",
+    "replace": "    position < frontier",
+    "theorem": "link_within_frontier_spec"
   }
 ]

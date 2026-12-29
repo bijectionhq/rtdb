@@ -187,7 +187,7 @@ impl RetentionSnapshot {
         }
         let position = head.meta.first_surviving_version(Version(position)).0;
         let head_version = self.stream.version(self.end)?;
-        if Version(position) > head_version {
+        if !crate::floor_step::within_frontier(position, head_version.0) {
             return Ok(RestorableFloor::default());
         }
         let time_micros = match floor_time(lane.map(|(after, time)| (after.0, time.map(|time| time.0))), position) {

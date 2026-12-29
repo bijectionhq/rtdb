@@ -36777,10 +36777,10 @@ rust/crates/writer-index/src/publication/directory.rs	stage_new_part	shell	CoW-t
 rust/crates/writer-index/src/publication/directory.rs	stock_refusal	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	stored_body	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	stored_charge	shell	part_charge decides
-rust/crates/writer-retention/src/parked_floor.rs	committed	shell	confines storage to the lineage and opens the checked cold root with its catalogs
+rust/crates/writer-retention/src/parked_floor.rs	committed	shell	passes the root admitted by admit_root to image lookup and opens the cold head with lineage-confined catalogs
 rust/crates/writer-retention/src/parked_floor.rs	parked_image	shell	reads the image that the given root names; cold_image refuses a root that names none
 rust/crates/writer-retention/src/parked_floor.rs	readable_window	shell	opens the checked head and reads its declared history window
-rust/crates/writer-retention/src/parked_floor.rs	refused	shell	renders the typed refusal from cold_image or live_floor as a storage anomaly
+rust/crates/writer-retention/src/parked_floor.rs	refused	shell	renders the typed refusal from admit_root, cold_image or live_floor as a storage anomaly
 rust/crates/writer-retention/src/parked_floor.rs	retention_floor	shell	reads the standing and checked head, then applies live_floor and in_force or projects the fenced lane
 rust/crates/writer-retention/src/reclaim.rs	check_cold_object_reachability	shell	reach_with_cold decides
 rust/crates/writer-retention/src/reclaim.rs	decide_cold_gc_removal	shell	decide_cold_object_removal decides
@@ -36792,7 +36792,7 @@ rust/crates/writer-retention/src/retention.rs	fenced	shell	looks up suspension c
 rust/crates/writer-retention/src/retention.rs	held_lane	shell	joins holds with window_lane and observes the birth index for lowest_lane only where need_births requires it
 rust/crates/writer-retention/src/retention.rs	held_position	shell	collects the version of the lane and of each live pin for kept_floor
 rust/crates/writer-retention/src/retention.rs	lane	shell	reads the recording time of a supplied version while preserving both kinds of absence
-rust/crates/writer-retention/src/retention.rs	project	shell	reads the holds and the time of the floor; past_opening and floor_time decide
+rust/crates/writer-retention/src/retention.rs	project	shell	reads the holds and the first survivor, checks past_opening and within_frontier and reads the time requested by floor_time
 rust/crates/writer-retention/src/retention.rs	readable_from	shell	folds the window with the oldest pin and reads the first version past it; held_from decides for an undated lane
 rust/crates/writer-retention/src/retention.rs	recorded_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs)
 rust/crates/writer-retention/src/retention.rs	standing	shell	reads the versions around the moment; the restore record says which of them survived

@@ -163423,6 +163423,8 @@
         "test-support"
       ],
       "required": {
+        "rtdb_writer_retention::parked_floor::parked_floor_step::admit_root": "rust/crates/writer-retention/src/parked_floor_step.rs",
+        "rtdb_writer_retention::floor_step::within_frontier": "rust/crates/writer-retention/src/retention/floor_step.rs",
         "rtdb_writer_retention::parked_floor::parked_floor_step::cold_image": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::parked_floor::parked_floor_step::floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::parked_floor::parked_floor_step::live_floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
@@ -163481,6 +163483,20 @@
           "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "Some(time) => opening > time, None => true",
           "replace": "Some(time) => opening > time, None => false"
+        },
+        "retention_admit_root": {
+          "function": "rtdb_writer_retention::parked_floor::parked_floor_step::admit_root",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "find": "        Err(Refusal::WrongDatabase)",
+          "replace": "        Ok(root)",
+          "defect": "Accepts a root belonging to another database."
+        },
+        "retention_within_frontier": {
+          "function": "rtdb_writer_retention::floor_step::within_frontier",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "    frontier >= position",
+          "replace": "    frontier > position",
+          "defect": "Rejects a survivor exactly at the applied frontier."
         },
         "w25_c15_parked_floor_cold_image": {
           "function": "rtdb_writer_retention::parked_floor::parked_floor_step::cold_image",

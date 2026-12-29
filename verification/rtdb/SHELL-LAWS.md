@@ -137,7 +137,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`fixed-table-profile`](shells/fixed-table-profile.json) | 11 | 0 | - | `bench/scripts`, `host` |
 | [`flight-upload-fixtures`](shells/flight-upload-fixtures.json) | 2 | 0 | - | `grpc-flight` |
 | [`floor-evidence`](shells/floor-evidence.json) | 7 | 0 | - | `cell`, `reclaim-ledger`, `writer` |
-| [`floor-raise`](shells/floor-raise.json) | 17 | 1 | - | `fold-persisted`, `writer-retention`, `writer` |
+| [`floor-raise`](shells/floor-raise.json) | 18 | 1 | - | `fold-persisted`, `writer-retention`, `writer` |
 | [`floor-reads`](shells/floor-reads.json) | 9 | 0 | - | `database`, `fold-persisted` |
 | [`floor-receipt-names-xact-and-tie-clamps`](shells/floor-receipt-names-xact-and-tie-clamps.json) | 1 | 0 | - | `adapter-services` |
 | [`fold-meta`](shells/fold-meta.json) | 23 | 0 | - | `fold-persisted`, `history`, `storage-encoding`, `tx` |

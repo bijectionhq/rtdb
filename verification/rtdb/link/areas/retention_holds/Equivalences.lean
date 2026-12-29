@@ -5,6 +5,14 @@ namespace RTDB.Link.retention_holds
 
 open RTDB.Writer
 
+theorem link_admit_root_spec (named requested : Vector UInt8 16) :
+    admit_root_spec named requested ↔ RetentionHolds.rootFor named requested := by
+  simp [admit_root_spec, RetentionHolds.rootFor]
+
+theorem link_within_frontier_spec (position frontier : Nat) :
+    within_frontier_spec position frontier ↔ RetentionHolds.withinFrontier position frontier := by
+  simp [within_frontier_spec, RetentionHolds.withinFrontier]
+
 theorem link_covers_spec (recorded : Option Nat) (requested : Nat) :
     covers_spec recorded requested ↔ RetentionHolds.alreadyRecorded recorded requested := by
   cases recorded <;> simp [covers_spec, RetentionHolds.alreadyRecorded]
@@ -50,6 +58,10 @@ theorem link_opening_held (floor opening : Int) (recorded : Option Int) :
     opening_held floor opening recorded ↔ RetentionHolds.held floor opening recorded := by
   cases recorded <;> simp [opening_held, RetentionHolds.held]
 
+#print axioms link_admit_root_spec
+#print axioms link_within_frontier_spec
+#print axioms RetentionHolds.a_root_cannot_serve_two_databases
+#print axioms RetentionHolds.a_surviving_frame_is_local
 #print axioms link_covers_spec
 #print axioms RetentionHolds.a_later_record_keeps_retries
 #print axioms link_own

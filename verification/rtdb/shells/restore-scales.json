@@ -241,7 +241,7 @@
         "rust/crates/writer-retention/src/retention.rs"
       ],
       "require": {
-        "floor projection compares the requested version against the applied version frontier": "let head_version = self\\.stream\\.version\\(self\\.end\\)\\?;\\s*if Version\\(position\\) > head_version \\{\\s*return Ok\\(RestorableFloor::default\\(\\)\\);"
+        "floor projection compares the requested version against the applied version frontier": "let head_version = self\\.stream\\.version\\(self\\.end\\)\\?;\\s*if !crate::floor_step::within_frontier\\(position, head_version\\.0\\) \\{\\s*return Ok\\(RestorableFloor::default\\(\\)\\);"
       }
     },
     {

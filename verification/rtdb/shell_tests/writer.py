@@ -153,6 +153,8 @@ class WriterShellTests(ShellCase):
     def test_parked_projection_uses_the_movement_fence_and_checked_deadlines(self):
         floor = "the parked floor respects the move and suspension fences on its checked cold head"
         for law, original, mutant in (
+            ("the parked root belongs to the requested database before image lookup",
+             "root.cursor().database().0, db_id.into_bytes(), root", "db_id.into_bytes(), db_id.into_bytes(), root"),
             (floor, "Some((suspended_at, moving.is_some()))", "Some((suspended_at, false))"),
             (floor, "Some((suspended_at, moving.is_some()))", "Some((None, moving.is_some()))"),
             (floor, "Phase::Ended(_) => None,", "Phase::Ended(_) => Some((None, false)),"),
@@ -1305,7 +1307,7 @@ class WriterShellTests(ShellCase):
             ("archived Exact evidence requires an LSN for physical reads",
              "pub async fn cut(&self, at: Lsn)", "pub async fn cut(&self, at: u64)"),
             ("floor projection compares the requested version against the applied version frontier",
-             "if Version(position) > head_version {", "if position > self.end.0 {"),
+             "within_frontier(position, head_version.0)", "within_frontier(position, self.end.0)"),
             ("a catalog fork pin carries a root LSN and an exact version on distinct types",
              "pub root_lsn: Lsn,", "pub root_lsn: u64,"),
             ("a catalog fork pin carries a root LSN and an exact version on distinct types",

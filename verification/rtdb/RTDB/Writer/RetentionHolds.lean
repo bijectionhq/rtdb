@@ -7,6 +7,14 @@ Missing time evidence neither retires a fence nor proves the last decision is in
 
 namespace RTDB.Writer.RetentionHolds
 
+def rootFor (named requested : Vector UInt8 16) : Prop := named = requested
+
+def withinFrontier (position frontier : Nat) : Prop := position ≤ frontier
+
+theorem a_root_cannot_serve_two_databases {named first second : Vector UInt8 16}
+    (left : rootFor named first) (right : rootFor named second) : first = second :=
+  Eq.trans (Eq.symm left) right
+
 /-- A raise, collection boundary or committed restore already covered by the standing. -/
 def alreadyRecorded (recorded : Option Nat) (requested : Nat) : Prop :=
   ∃ bound, recorded = some bound ∧ requested ≤ bound
@@ -43,6 +51,13 @@ def held (floor opening : Int) (recorded : Option Int) : Prop :=
 
 def ownFrame (position opening : Nat) (inherited : Option Nat) : Prop :=
   opening < position ∧ inherited.getD opening < position
+
+theorem a_surviving_frame_is_local {position survivor opening frontier : Nat}
+    {inherited : Option Nat} (localFrame : ownFrame position opening inherited)
+    (advance : position ≤ survivor) (applied : withinFrontier survivor frontier) :
+    ownFrame survivor opening inherited ∧ position ≤ frontier :=
+  ⟨⟨Nat.lt_of_lt_of_le localFrame.1 advance, Nat.lt_of_lt_of_le localFrame.2 advance⟩,
+    Nat.le_trans advance applied⟩
 
 theorem unknown_time_protects_both (floor opening : Int) :
     ¬ retired none floor ∧ needBirths none opening := by

@@ -63,6 +63,11 @@ pub open spec fn own(position: u64, opening: u64, inherited: Option<u64>) -> boo
     }
 }
 
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.withinFrontier
+pub open spec fn within_frontier_spec(position: u64, frontier: u64) -> bool {
+    position <= frontier
+}
+
 /// Whether a fork child born at `at` holds it: nothing after `at` was decided, as far as the head can tell.
 pub open spec fn stands_over(decided: Option<u64>, at: u64) -> bool {
     decided is None || decided->0 <= at
@@ -257,6 +262,12 @@ pub fn past_opening(position: u64, opening: u64, inherited: Option<u64>) -> bool
     }
 }
 
+/// The first survivor after a restore must still lie in the applied prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == within_frontier_spec(position, frontier)))]
+pub fn within_frontier(position: u64, frontier: u64) -> bool {
+    frontier >= position
+}
+
 /// The time floor that a root records: `readable`, held down by the time at the `lane` that something still reads, by the
 /// oldest read `pin` of this process and by the oldest `recorded` pin.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -278,6 +289,13 @@ pub fn held_time(readable: i64, lane: Option<i64>, pin: Option<i64>, recorded: O
         if at < floor { floor = at; }
     }
     floor
+}
+
+#[test]
+fn the_applied_frontier_is_inclusive_even_at_the_last_version() {
+    assert!(within_frontier(0, 0));
+    assert!(within_frontier(u64::MAX, u64::MAX));
+    assert!(!within_frontier(u64::MAX, u64::MAX - 1));
 }
 
 #[test]
