@@ -154,6 +154,236 @@
     "proof::delivery::receipt_admitted": "rust/crates/changes/src/changes/delivery.rs"
   },
   "controls": {
+    "charge_two_slots": {
+      "defect": "Charge two slots for one funded delivery.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "next == used + 1", "replace": "next == used + 2"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "funded_delivery_fits_both_counts", "category": "assertion failed"}]
+    },
+    "route_above_cut_locally": {
+      "defect": "Require local slots for a routed receipt above the cut.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(!local && floor.0", "replace": "assert(local && floor.0"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "beyond_the_cut_only_the_current_database_signs", "category": "assertion failed"}]
+    },
+    "ignore_requested_end": {
+      "defect": "Read to the head even when the requested interval ends earlier.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "PageBound::Through(end_spec(until, head))", "replace": "PageBound::Through(head)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "an_admitted_page_reads_to_the_interval_end", "category": "assertion failed"}]
+    },
+    "skip_opening_page": {
+      "defect": "Exclude page zero from the pages that can deliver a receipt.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "0 <= page < cursors.len() - 1 && gives(d, cursors, page)", "replace": "0 < page < cursors.len() - 1 && gives(d, cursors, page)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "some_page_gives_each_delivery", "category": "postcondition not satisfied"}]
+    },
+    "repeat_on_later_page": {
+      "defect": "Require a later page to repeat a delivery from an earlier page.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "!(gives(d, cursors, i) && gives(d, cursors, j))", "replace": "gives(d, cursors, i) ==> gives(d, cursors, j)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "no_two_pages_give_a_delivery", "category": "postcondition not satisfied"}]
+    },
+    "split_only_between_versions": {
+      "defect": "Forbid a page break between two ranks of the same version.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "first.0 < second.0 || (first.0 == second.0 && first.1 < second.1)", "replace": "first.0 < second.0"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "pages_are_in_order", "category": "postcondition not satisfied"}]
+    },
+    "resume_at_equal_rank": {
+      "defect": "Deliver the cursor receipt again when its rank matches.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "Some(rank > event)", "replace": "Some(rank >= event)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "production_decides_the_order", "category": "assertion failed"}]
+    },
+    "skip_partial_version": {
+      "defect": "Skip outstanding receipts in the version where the scan resumes.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "ensures is_within(at, after, through, past is Some)", "replace": "ensures is_within(at, after, through, false)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "the_scan_reads_every_owed_version", "category": "postcondition not satisfied"}]
+    },
+    "omit_resume_allowance": {
+      "defect": "Spend the only slot on the old receipt when the page limit is one.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "examined(limit, true)", "replace": "examined(limit, false)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_resumed_page_advances", "category": "assertion failed"}]
+    },
+    "undo_restore_cap": {
+      "defect": "Count the retained version at the restore cap as undone.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "spans[i]).0 < at < spans[i].1", "replace": "spans[i]).0 <= at < spans[i].1"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_page_holds_no_undone_version", "category": "postcondition not satisfied"}]
+    },
+    "move_start_to_lower_end": {
+      "defect": "Move the cursor to the lower bound while keeping the old end, even when the cursor lands on a restore cap.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "ensures stays_clear(after, lower, cap, marker)", "replace": "ensures stays_clear(lower, through, cap, marker)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_lower_end_stays_clear", "category": "postcondition not satisfied"}]
+    },
+    "read_past_undone_cursor": {
+      "defect": "Permit a page through a restore that invalidated its cursor.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(!(step is Through));", "replace": "assert(step is Through);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "an_undone_cursor_reads_no_page", "category": "assertion failed"}]
+    },
+    "require_distinct_batch_times": {
+      "defect": "Disallow equal timestamps on successive versions.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "ensures time_at(line, version) <= line[at].system_time.0", "replace": "ensures time_at(line, version) < line[at].system_time.0"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_later_batch_is_no_older", "category": "postcondition not satisfied"}]
+    },
+    "reject_cursor_at_floor": {
+      "defect": "Reject a cursor exactly at the admitted version floor.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "ensures floor <= after, floor_time", "replace": "ensures floor < after, floor_time"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "an_admitted_cursor_has_every_later_version", "category": "postcondition not satisfied"}]
+    },
+    "retain_every_seen_rank": {
+      "defect": "Require a full page to retain even ranks beyond the page end.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "seen.contains(at) && at <= end ==> held.contains(at)", "replace": "seen.contains(at) ==> held.contains(at)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_full_page_leaves_nothing_before_its_end", "category": "postcondition not satisfied"}]
+    },
+    "sign_from_birth": {
+      "defect": "Demand signatures for inherited rows starting at birth.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(whole(written, signed, from));", "replace": "assert(whole(written, signed, Some(birth)));"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_line_begins_after_all_it_holds", "category": "assertion failed"}]
+    },
+    "lose_new_signature": {
+      "defect": "Record the new commit without adding its signature.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "|at: u64| signed(at) || at == new, from", "replace": "|at: u64| signed(at), from"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_signed_commit_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "discard_cap_signature": {
+      "defect": "Drop the signature at the restore cap while keeping its commit.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "|at: u64| signed(at) && at <= cap, from", "replace": "|at: u64| signed(at) && at < cap, from"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_restore_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "ignore_edit_floor": {
+      "defect": "Allow a signed series below the edit floor when history still covers it.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "history <= at && edits <= at && signed is Some", "replace": "history <= at && signed is Some"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_series_requires_both_floors_and_a_signature", "category": "assertion failed"}]
+    },
+    "trim_floor_inclusively": {
+      "defect": "Remove the signature at the first retained version.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "signed(at) && floor <= at, Some(next)", "replace": "signed(at) && floor < at, Some(next)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_raised_floor_keeps_it", "category": "assertion failed"}]
+    },
+    "disclose_unstated_count": {
+      "defect": "Reveal whether an unstated put replaced any images.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(told == empty);", "replace": "assert((told == empty) <==> held == 0);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "an_unstated_put_tells_nothing_of_its_images", "category": "assertion failed"}]
+    },
+    "classify_mask_as_unselected": {
+      "defect": "Explain masking as an image omitted by selection.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(mask <==> told is Masked);", "replace": "assert(mask <==> told is Unselected);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "the_mask_explains_a_missing_image", "category": "assertion failed"}]
+    },
+    "repeat_as_new": {
+      "defect": "Report a repeated put as a new row.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(!(again is Nothing));", "replace": "assert(again is Nothing);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_repeated_put_is_not_new", "category": "assertion failed"}]
+    },
+    "promise_all_prior_commits": {
+      "defect": "Extend address coverage backwards to commits before the signed window.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "first <= at && #[trigger] written(at) ==> signed(at)", "replace": "at <= first && #[trigger] written(at) ==> signed(at)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_covered_window_misses_no_commit", "category": "assertion failed"}]
+    },
+    "forget_reflected_erase": {
+      "defect": "Keep the previous unsigned bound after recording a new reflected erase.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "changed(at) || at == new, signed, from, Some(new)", "replace": "changed(at) || at == new, signed, from, unsigned"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_recorded_reflection_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "include_earlier_unsigned_changes": {
+      "defect": "Extend a whole window to the possibly unsigned change just before it.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "first <= at && #[trigger] changed(at) ==> signed(at)", "replace": "first <= at + 1 && #[trigger] changed(at) ==> signed(at)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_whole_window_misses_no_change", "category": "assertion failed"}]
+    },
+    "retain_deleted_row": {
+      "defect": "Keep a previously held row after a delete or erase.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "PutTold::Delete | PutTold::Erased => false", "replace": "PutTold::Delete | PutTold::Erased => held"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_follower_of_a_put_holds_what_is_shown", "category": "assertion failed"}]
+    },
+    "retain_ended_row": {
+      "defect": "Keep a held image when the follower receives its end.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "held && !told_of_end(visible, ended, whole)", "replace": "held && told_of_end(visible, ended, whole)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_follower_of_an_end_holds_nothing", "category": "assertion failed"}]
+    },
+    "name_removed_series": {
+      "defect": "Name a removed series even when no sample stands beside the erase.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(!named);", "replace": "assert(named);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_removal_beside_an_erase_names_only_what_stands", "category": "assertion failed"}]
+    },
+    "commit_keeps_named_series": {
+      "defect": "Reduce a named series to its commit during rewrite.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(keeps is Commit <==> !named);", "replace": "assert(keeps is Commit <==> named);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_rewrite_takes_no_series_that_the_feed_named", "category": "assertion failed"}]
+    },
+    "retain_all_reached_samples": {
+      "defect": "Keep every sample when an erase reaches the edit.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(keeps is All ==> !seen.reached);", "replace": "assert(seen.reached ==> keeps is All);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "an_erased_sample_leaves_no_series_and_no_key", "category": "assertion failed"}]
+    },
+    "expose_invisible_end": {
+      "defect": "Mark an invisible row as having ended a selected image.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "told_of_end(false, false, whole)", "replace": "told_of_end(false, true, whole)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_reader_is_told_nothing_of_a_row_that_it_cannot_see", "category": "assertion failed"}]
+    },
+    "double_end_at_erase": {
+      "defect": "End a hidden image again when the erase coincides with the commit.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "here == !(erase <= commit.at)", "replace": "here == !(erase < commit.at)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_hidden_image_is_ended_once", "category": "assertion failed"}]
+    },
+    "settle_under_later_erase": {
+      "defect": "Declare a put settled while an erase can still account for a missing image.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(origin is Unstated && !settled);", "replace": "assert(origin is Unstated && settled);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_put_states_nothing_that_an_erase_can_have_taken", "category": "assertion failed"}]
+    },
+    "include_cursor_write": {
+      "defect": "Include the write at the excluded cursor in the retained window.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "cursor < written && written <= requested", "replace": "cursor <= written && written <= requested"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "retained_writes_use_the_exact_version", "category": "assertion failed"}]
+    },
+    "exclude_cut_event": {
+      "defect": "Require every event through the cut to precede it strictly.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(kept);", "replace": "assert(kept && at < end);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "no_event_through_the_cut_is_left_out", "category": "assertion failed"}]
+    },
+    "count_ties_as_earlier": {
+      "defect": "Use the inclusive cut test to classify an earlier image.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "let earlier = event.is_before(cut);", "replace": "let earlier = event.is_through(cut);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "no_later_image_counts_as_earlier", "category": "assertion failed"}]
+    },
+    "transition_needs_two_images": {
+      "defect": "Require two readable images for a transition with one prior image.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "prior.leaves is Image <==> readable == 1", "replace": "prior.leaves is Image <==> readable == 2"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_transition_hides_no_image", "category": "assertion failed"}]
+    },
+    "emit_newest_transition": {
+      "defect": "Emit the newest of two entries in one commit as a transition.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(!newest && !oldest);", "replace": "assert(newest && !oldest);"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_commit_with_two_entries_tells_no_transition", "category": "assertion failed"}]
+    },
+    "include_erase_barrier": {
+      "defect": "Let a group at the erase barrier onto the page.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "erase matches Some(e) ==> at < e", "replace": "erase matches Some(e) ==> at <= e"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_page_stays_before_both_stops", "category": "assertion failed"}]
+    },
+    "ignore_unrestricted_successor": {
+      "defect": "End a full page before an unrestricted successor with zero writes.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "more: writes > 0 || unrestricted", "replace": "more: writes > 0"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "only_a_visible_successor_continues_the_page", "category": "assertion failed"}]
+    },
+    "complete_stopped_feed": {
+      "defect": "Report a stopped feed as complete.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(end != (PageEnd::Answers { more: false }));", "replace": "assert(end == (PageEnd::Answers { more: false }));"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_stopped_feed_is_never_whole", "category": "assertion failed"}]
+    },
+    "refuse_nonempty_page": {
+      "defect": "Require a refused page to contain an undelivered change.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "!(end is Answers) ==> empty && !full", "replace": "!(end is Answers) ==> !empty && !full"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_refused_page_had_nothing_to_give", "category": "assertion failed"}]
+    },
+    "retry_at_stop": {
+      "defect": "Offer another page to a reader already at the stop.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "assert(!(end is Answers));", "replace": "assert(end == (PageEnd::Answers { more: true }));"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_reader_at_the_stop_is_refused", "category": "assertion failed"}]
+    },
+    "report_later_stop": {
+      "defect": "Report the later barrier instead of the first one.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "end is Dropped <==> drop < erase", "replace": "end is Dropped <==> erase < drop"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "the_first_stop_is_told", "category": "assertion failed"}]
+    },
+    "skip_commit_remainder": {
+      "defect": "Drop the receipt when resuming inside a commit and skip its remaining deliveries.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "after(version, Some(receipt)).first_version()", "replace": "after(version, None).first_version()"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_cursor_leaves_the_rest_of_its_commit", "category": "assertion failed"}]
+    },
     "a_late_source_reopens_the_window": {
       "defect": "The later source raises the shared bound.",
       "mutate": [{"file":"rust/crates/changes/src/changes/delivery.rs","find":"if current <= offered { current } else { offered }","replace":"if current >= offered { current } else { offered }"}],
