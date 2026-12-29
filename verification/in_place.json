@@ -32959,6 +32959,13 @@
         "rtdb_columnar::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
       },
       "controls": {
+        "columnar_prefix_flips_continuation": {
+          "function": "rtdb_columnar::ipc::message_place::a_prefix_has_one_form",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "input == prefix_bytes(continuation, length) + rest,",
+          "replace": "input == prefix_bytes(!continuation, length) + rest,",
+          "defect": "Reconstruct the message prefix with the opposite continuation flag."
+        },
         "columnar_ambiguous_leg": {
           "function": "rtdb_columnar::union_legs::only_one",
           "file": "rust/crates/columnar/src/union_legs.rs",
@@ -53961,6 +53968,20 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_persisted_field_distinct_endings": {
+          "function": "rtdb_fold_persisted::sections::fields::ends",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "a.image(number) == b.image(number),\n    ensures a == b,",
+          "replace": "a.image(number) == b.image(number),\n    ensures a != b,",
+          "defect": "Claim that identical final field bytes must encode different values."
+        },
+        "fold_persisted_field_scan_leaves_input": {
+          "function": "rtdb_fold_persisted::sections::fields::scanned",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "ensures scan(bytes_key(number), rows_at(number, rows), Seq::empty()) == Some((bodies(rows), Seq::<u8>::empty())),",
+          "replace": "ensures scan(bytes_key(number), rows_at(number, rows), Seq::empty()) == Some((bodies(rows), rows_at(number, rows))),",
+          "defect": "Leave the entire encoded input unread after scanning every row."
+        },
         "fold_history_definition_reached": {
           "function": "rtdb_fold_persisted::history::definitions::line::Asked::reached",
           "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
@@ -64935,6 +64956,41 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_symbol_distinct_twins": {
+          "function": "rtdb_format::fsst::stream::Symbol::one_key",
+          "file": "rust/crates/format/src/fsst/stream.rs",
+          "find": "ensures *self == *other,",
+          "replace": "ensures *self != *other,",
+          "defect": "Require canonical symbols with identical contents to be distinct."
+        },
+        "format_mask_ignores_deltas": {
+          "function": "rtdb_format::timeseries::row_masks::remaining_rows",
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "ensures names(out) == (names(first) && !among(deltas, names, count)),",
+          "replace": "ensures names(out) == names(first),",
+          "defect": "Keep every initially named row after applying retractions."
+        },
+        "format_mask_keeps_opening_retraction": {
+          "function": "rtdb_format::timeseries::row_masks::a_reader_misses_what_was_retracted_by_its_opening",
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "==> opening < deltas[i].0.0)",
+          "replace": "==> opening <= deltas[i].0.0)",
+          "defect": "Keep a row retracted exactly at the opening version."
+        },
+        "format_ending_version_excludes_tie": {
+          "function": "rtdb_format::trie::reach_step::a_version_that_ends_a_match_is_read",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "ensures ends(page, of), meets_first(Some(until), first), first.1 <= page.system.1,",
+          "replace": "ensures ends(page, of), meets_first(Some(until), first), first.1 < page.system.1,",
+          "defect": "Exclude a closing version tied with the first system timestamp."
+        },
+        "format_erase_excludes_tie": {
+          "function": "rtdb_format::trie::reach_step::an_erase_of_a_match_is_read",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "ensures erases(page, Some(until), read), first.1 <= page.system.1,",
+          "replace": "ensures erases(page, Some(until), read), first.1 < page.system.1,",
+          "defect": "Require the erase page to extend strictly beyond the earliest matching system time."
+        },
         "format_catalog_time_grain_is_coarse": {
           "function": "rtdb_format::catalog_time::grain::is_coarse",
           "file": "rust/crates/format/src/catalog_time/grain.rs",
@@ -70890,6 +70946,55 @@
         "rtdb_format_keys::vector_index_spec::vector_index_spec_step::raised": "rust/crates/format-keys/src/vector_index_spec_step.rs"
       },
       "controls": {
+        "format_keys_operation_omits_length": {
+          "function": "rtdb_format_keys::log_record::operation::framed",
+          "file": "rust/crates/format-keys/src/log_record/operation.rs",
+          "find": "parse(operation(tag, body), u64::MAX) == Ok::<_, varint::Issue>((key(tag), bytes(body.len() as u64) + body)),",
+          "replace": "parse(operation(tag, body), u64::MAX) == Ok::<_, varint::Issue>((key(tag), body)),",
+          "defect": "Consume the body length while parsing only the operation key."
+        },
+        "format_keys_date_short_suffix": {
+          "function": "rtdb_format_keys::table_name::a_date_stands",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "size == year.len() + 4 && at + size <= text.len()",
+          "replace": "size == year.len() + 3 && at + size <= text.len()",
+          "defect": "Allow only three digits for the month and day together."
+        },
+        "format_keys_version_ignores_sign": {
+          "function": "rtdb_format_keys::table_name::a_version_stands",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "start == dash + 2 + if version < 0 { 1int } else { 0 }",
+          "replace": "start == dash + 2",
+          "defect": "Count the minus sign of a negative version as its first digit."
+        },
+        "format_keys_piece_requires_suffix": {
+          "function": "rtdb_format_keys::table_name::behind",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "at + own.len() <= text.len(), text.subrange(at, at + own.len()) == own, text.skip(at + own.len()) == rest,",
+          "replace": "at + own.len() < text.len(), text.subrange(at, at + own.len()) == own, text.skip(at + own.len()) == rest,",
+          "defect": "Require a trailing byte even when the piece ends the name."
+        },
+        "format_keys_filename_zero_ordinal": {
+          "function": "rtdb_format_keys::table_name::the_pieces_stand",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "ensures pieces(text, at, kind, ordinal, encoding, version),",
+          "replace": "ensures pieces(text, at, kind, 0, encoding, version),",
+          "defect": "Read every file ordinal as zero."
+        },
+        "format_keys_filter_distinct_words": {
+          "function": "rtdb_format_keys::trie::filter_frame::same_words",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a != b,",
+          "defect": "Require identical filter frames to decode to different word sequences."
+        },
+        "format_keys_filter_loses_hit": {
+          "function": "rtdb_format_keys::trie::filter_step::same_filter",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "ensures admits(after, low, high),",
+          "replace": "ensures !admits(after, low, high),",
+          "defect": "Reject a previously admitted probe after copying the packed filter."
+        },
         "an_empty_key_names_a_patch": {
           "function": "rtdb_format_keys::derived::derived_step::patched_by",
           "file": "rust/crates/format-keys/src/derived/derived_step.rs",
@@ -112194,6 +112299,76 @@
         "rtdb_query_operators::first_rows::settled": "rust/crates/query-operators/src/first_rows.rs"
       },
       "controls": {
+        "query_operators_page_reverses_more": {
+          "function": "rtdb_query_operators::page_hits::a_page_is_whole",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
+          "find": "ensures whole(before, seen, page.kept@.take(len), stop, more),",
+          "replace": "ensures whole(before, seen, page.kept@.take(len), stop, !more),",
+          "defect": "Treat a complete empty page as having a continuation."
+        },
+        "query_operators_patch_agrees_on_coverage": {
+          "function": "rtdb_query_operators::patch::timeline::a_patch_covers_each_instant_once",
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "find": "ensures (out.1 is Some && out.1->0.holds(instant)) != out.2.holds(instant),",
+          "replace": "ensures (out.1 is Some && out.1->0.holds(instant)) == out.2.holds(instant),",
+          "defect": "Require the gap and patch spans to agree on coverage of each instant."
+        },
+        "query_operators_chain_skips_new_row": {
+          "function": "rtdb_query_operators::row_chains::a_walk_grows_at_its_end",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "after_append(walk(rows, at), behind, rows.len() as int),",
+          "replace": "after_append(walk(rows, at), behind, rows.len() as int + 1),",
+          "defect": "Point a growing walk one row beyond its appended tail."
+        },
+        "query_operators_chain_restarts_at_zero": {
+          "function": "rtdb_query_operators::row_chains::an_item_moves_no_link",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "ensures walk(now, at) == walk(before, at),",
+          "replace": "ensures walk(now, at) == walk(before, 0),",
+          "defect": "Compare every updated walk to the original walk from row zero."
+        },
+        "query_operators_tile_excludes_start": {
+          "function": "rtdb_query_operators::row_tiles::a_row_has_one_tile",
+          "file": "rust/crates/query-operators/src/row_tiles.rs",
+          "find": "exists|i: int| 0 <= i < ranges.len() && (#[trigger] ranges[i]).start <= row < ranges[i].end,",
+          "replace": "exists|i: int| 0 <= i < ranges.len() && (#[trigger] ranges[i]).start < row < ranges[i].end,",
+          "defect": "Exclude the first row of each tile from its coverage."
+        },
+        "query_operators_probe_passes_vacancy": {
+          "function": "rtdb_query_operators::slot_table::a_vacant_cell_ends_the_search",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "ensures on_the_way(from, at, end),",
+          "replace": "ensures on_the_way(from, end, at),",
+          "defect": "Put the vacant cell before the occupied probe on a full path."
+        },
+        "query_operators_probe_needs_two_vacancies": {
+          "function": "rtdb_query_operators::slot_table::a_walk_ends",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "ensures steps(from, at, cells.len() as int) + 1 < cells.len(),",
+          "replace": "ensures steps(from, at, cells.len() as int) + 2 < cells.len(),",
+          "defect": "Reserve an extra probe even when only one vacant slot remains."
+        },
+        "query_operators_sort_preserves_outside_run": {
+          "function": "rtdb_query_operators::sort::stable::kept",
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "#[trigger] now[p] == rows[p],\n    ensures placed(later, now, from, to),",
+          "replace": "#[trigger] now[p] == rows[p],\n    ensures placed(later, now, from, to), now == rows,",
+          "defect": "Claim that preserving a sorted run also preserves every row outside it."
+        },
+        "query_operators_merge_advances_left_on_right": {
+          "function": "rtdb_query_operators::sort::stable::merge_takes",
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "takes_right ==> merging(later, runs, now.update(left + right - mid, runs[right]), from, mid, to, left, right + 1),",
+          "replace": "takes_right ==> merging(later, runs, now.update(left + right - mid, runs[right]), from, mid, to, left + 1, right),",
+          "defect": "Advance the left cursor after taking a row from the right run."
+        },
+        "query_operators_merge_keeps_original_order": {
+          "function": "rtdb_query_operators::sort::stable::merge_ends",
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "merging(later, runs, now, from, mid, to, mid, right),\n    ensures placed(later, now, from, to),",
+          "replace": "merging(later, runs, now, from, mid, to, mid, right),\n    ensures placed(later, runs, from, to),",
+          "defect": "Claim the two input runs were already ordered across the merge boundary."
+        },
         "query_home_high_bits": {
           "function": "rtdb_query_operators::slot_table::home_of",
           "file": "rust/crates/query-operators/src/slot_table.rs",
@@ -122800,6 +122975,27 @@
         "rtdb_reclaim::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs"
       },
       "controls": {
+        "reclaim_queue_retains_selected": {
+          "function": "rtdb_reclaim::reach_walk::lemma_queued_survives",
+          "file": "rust/crates/reclaim/src/reach_walk.rs",
+          "find": "|| out == Some(queued(old_frontier, successors, old_visited)[k]),",
+          "replace": "&& out == Some(queued(old_frontier, successors, old_visited)[k]),",
+          "defect": "Require every unvisited queued member to be both retained and selected."
+        },
+        "reclaim_frontier_intersection": {
+          "function": "rtdb_reclaim::reach_walk::lemma_step_members",
+          "file": "rust/crates/reclaim/src/reach_walk.rs",
+          "find": "frontier.contains(x) ==> old_frontier.contains(x) || successors.contains(x),",
+          "replace": "frontier.contains(x) ==> old_frontier.contains(x) && successors.contains(x),",
+          "defect": "Require each pending member to come from both the old frontier and the new successors."
+        },
+        "reclaim_walk_requires_direct_edge": {
+          "function": "rtdb_reclaim::reach_walk::one_visit_further",
+          "file": "rust/crates/reclaim/src/reach_walk.rs",
+          "find": "ensures each_comes_from(visit, start, on),",
+          "replace": "ensures forall|x: u64| #[trigger] on.contains(x) ==> points(visit, start, x),",
+          "defect": "Require a direct edge from the start to every successor reached through an intermediate visit."
+        },
         "a_disposed_database_is_left_out_of_a_full_walk": {
           "function": "rtdb_reclaim::counted_roots::counted",
           "file": "rust/crates/reclaim/src/counted_roots.rs",
@@ -128511,6 +128707,20 @@
         "rtdb_scalar::word_bits::same_value": "rust/crates/scalar/src/word_bits.rs"
       },
       "controls": {
+        "scalar_quotient_strictly_shrinks": {
+          "function": "rtdb_scalar::division::sizes_truncate",
+          "file": "rust/crates/scalar/src/division.rs",
+          "find": "size(dividend) / size(divisor) <= size(dividend),",
+          "replace": "size(dividend) / size(divisor) < size(dividend),",
+          "defect": "Require division by one to reduce the magnitude of the dividend."
+        },
+        "scalar_low_drops_top_limb": {
+          "function": "rtdb_scalar::limbs::low_reads_its_limbs",
+          "file": "rust/crates/scalar/src/limbs.rs",
+          "find": "ensures low(left, n) == low(right, n),",
+          "replace": "ensures n > 0 ==> low(left, n) == low(right, (n - 1) as nat),",
+          "defect": "Drop the highest matching limb from the right operand."
+        },
         "scalar_decimal_excludes_unit_power": {
           "function": "rtdb_scalar::decimal_order::ten_to_positive",
           "file": "rust/crates/scalar/src/decimal_order.rs",
