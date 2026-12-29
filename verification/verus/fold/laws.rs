@@ -78,6 +78,7 @@ proof fn reached_bounds(image_cut: u64, taken: Seq<Taken>, bound: u64)
             ==> reached(image_cut, taken) < bound,
     decreases taken.len(),
 {
+    reveal(reached);
     if taken.len() > 0 {
         let before = taken.drop_last();
         reached_bounds(image_cut, before, bound);

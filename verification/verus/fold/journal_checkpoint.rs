@@ -101,6 +101,7 @@ proof fn linked_is_counted<C>(seed: C, step: Step<C>, log: spec_fn(int) -> Seq<u
     decreases count
 {
     reveal(counted);
+    reveal(linked);
     if count > 0 {
         linked_is_counted(seed, step, log, base, (count - 1) as nat);
         assert(base + count - 1 == base + (count - 1) as nat);
@@ -120,6 +121,7 @@ proof fn linked_frames<C>(
     decreases count
 {
     let all = frames(bytes, count);
+    reveal(linked);
     reveal_with_fuel(Seq::fold_left, 2);
     if count > 0 {
         let less = (count - 1) as nat;
@@ -175,6 +177,7 @@ fn scanned_root_chain<C: Copy, F: Fn(C, [u8; 32]) -> C>(
         out matches Some(next) ==> next.position() == at && next.of(seed, step, log, base),
 {
     let next = before.link(at, frame, link);
+    assert(next matches Some(chain) ==> chain.of(seed, step, log, base)) by { reveal(linked); }
     next
 }
 
@@ -196,6 +199,7 @@ fn replayed_root_chain<C: Copy, F: Fn(C, [u8; 32]) -> C>(
     match held {
         Some(before) => {
             let next = before.read(at, frame, link);
+            assert(next matches Some(chain) ==> chain.of(seed, step, log, base)) by { reveal(linked); }
             next
         }
         None => None,
@@ -237,6 +241,7 @@ fn seeded_root_chain<C: Copy>(
 ) -> (out: FrameChain<C>)
     ensures out.position() == base, out.of(seed, step, log, base as int),
 {
+    assert(linked(seed, step, log, base as int, base as int) == seed) by { reveal(linked); }
     FrameChain::anchored(seed, base)
 }
 

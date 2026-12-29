@@ -58,6 +58,7 @@ verus! {
     }
 
     /// The cut of the head once `taken` is folded over an image at `image_cut`.
+    #[verifier::opaque]
     pub open spec fn reached(image_cut: u64, taken: Seq<Taken>) -> u64
         decreases taken.len(),
     {
@@ -115,6 +116,8 @@ impl Standing {
         let image_cut = verus_exec_expr!(Ghost(cut));
         #[cfg(verus_keep_ghost)]
         let taken = verus_exec_expr!(Ghost(Seq::<Taken>::empty()));
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(reached(cut, taken@) == cut) by { reveal(reached); } }
         Some(Self {
             visited,
             cut,
@@ -209,6 +212,7 @@ impl Due {
         proof! {
             assert(taken@.drop_last() =~= standing.taken@);
             assert(taken@.last() == Taken { position: next.end(), moves: moves_cut, version: at });
+            assert(reached(standing.image_cut@, taken@) == cut) by { reveal(reached); }
             assert forall|i: int| 0 <= i < taken@.len() implies
                 (#[trigger] taken@[i]).position == next.applied()[i] by {
                 if i < standing.taken@.len() { assert(taken@[i] == standing.taken@[i]); }

@@ -19,6 +19,7 @@ pub open spec fn links_as<C, F: Fn(C, [u8; 32]) -> C>(link: F, step: Step<C>) ->
 }
 
 /// `seed`, the chain at `base`, linked over the frames of `log` through `through`.
+#[verifier::opaque]
 pub open spec fn linked<C>(seed: C, step: Step<C>, log: spec_fn(int) -> Seq<u8>, base: int, through: int) -> C
     decreases through - base
 {

@@ -53,6 +53,7 @@ verus! {
         pub event: Seq<u8>,
     }
 
+    #[verifier::opaque]
     pub open spec fn taken(effects: Seq<Option<RowSaid>>) -> Seq<RowSaid>
         decreases effects.len(),
     {
@@ -66,6 +67,7 @@ verus! {
         }
     }
 
+    #[verifier::opaque]
     pub open spec fn of_table(all: Seq<RowSaid>, table: Name, at: nat) -> Seq<Row>
         decreases all.len(),
     {

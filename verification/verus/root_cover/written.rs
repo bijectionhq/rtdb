@@ -30,6 +30,7 @@ proof fn listed(all: Seq<RowSaid>, table: Name, at: nat)
             (#[trigger] of_table(all, table, at)[k]).at == at && of_table(all, table, at)[k].table == table,
     decreases all.len(),
 {
+    reveal(of_table);
     if all.len() > 0 {
         let before = all.drop_last();
         listed(before, table, at);
@@ -60,6 +61,7 @@ pub proof fn rows_stand_at_their_record<W>(s: Said, rows: W, table: Name)
         shown(rows, s.receipt.table).last().event == s.receipt.event,
 {
     reveal(staged_as);
+    reveal(of_table);
     assert(shown(rows, s.receipt.table) == s.rows(s.receipt.table));
     assert(shown(rows, table) == s.rows(table));
     listed(s.all(), table, s.at);
