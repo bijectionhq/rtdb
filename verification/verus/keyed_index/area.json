@@ -250,6 +250,18 @@
     "proof::keyed::oracle::standard_displacement": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::standard_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::resume_after": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::shared_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::shared_snapshot_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_probes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_snapshot_end": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_snapshot_end": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::complete_map_history": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::complete_set_history": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_delta": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::next_time": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::miss_exhausts_range": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::hit_agrees_with_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::remaining_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
@@ -307,6 +319,66 @@
       "defect": "Reopens the entire timestamp range after a miss.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(time) => Some(time), None => after", "replace": "Some(time) => Some(time), None => None"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "resume_after", "category": "postcondition not satisfied"}]
+    },
+    "oracle_shared_value": {
+      "defect": "Drops the value reconstructed by replay.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "step += 1;\n    }\n    held\n}", "replace": "step += 1;\n    }\n    None\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_value", "category": "postcondition not satisfied"}]
+    },
+    "oracle_shared_snapshot_key": {
+      "defect": "Checks every snapshot against the initial map.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "read_value(map, key) == shared_value(end, key)", "replace": "read_value(map, key) == shared_value(0, key)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_snapshot_key", "category": "postcondition not satisfied"}]
+    },
+    "oracle_map_probes": {
+      "defect": "Omits the last map key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    0..24\n}", "replace": "    0..23\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "map_probes", "category": "postcondition not satisfied"}]
+    },
+    "oracle_map_snapshot_end": {
+      "defect": "Includes the edit taken after the map snapshot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "index as u32 * 16", "replace": "index as u32 * 16 + 1"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "map_snapshot_end", "category": "postcondition not satisfied"}]
+    },
+    "oracle_set_snapshot_end": {
+      "defect": "Includes the edit taken after the set snapshot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "index as u32 * 10", "replace": "index as u32 * 10 + 1"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "set_snapshot_end", "category": "postcondition not satisfied"}]
+    },
+    "oracle_complete_map_history": {
+      "defect": "Counts a map snapshot at the exclusive end.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "map_history(end - 1, saved)", "replace": "map_history(end, saved)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "complete_map_history", "category": "postcondition not satisfied"}]
+    },
+    "oracle_complete_set_history": {
+      "defect": "Counts a set snapshot at the exclusive end.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "set_history(end - 1, saved)", "replace": "set_history(end, saved)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "complete_set_history", "category": "postcondition not satisfied"}]
+    },
+    "oracle_set_delta": {
+      "defect": "Reverses the size change of a successful edit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "set_size(before, after, removing, removing)", "replace": "set_size(after, before, removing, removing)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "set_delta", "category": "postcondition not satisfied"}]
+    },
+    "oracle_next_time": {
+      "defect": "Restarts the timestamp scan at the beginning.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(t) => first_time(Some(t), through)", "replace": "Some(t) => first_time(None, through)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "next_time", "category": "postcondition not satisfied"}]
+    },
+    "oracle_miss_exhausts_range": {
+      "defect": "Ends a missed scan at the excluded lower cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "visits[visits.len() - 1] == hi", "replace": "visits[visits.len() - 1] == lo"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "miss_exhausts_range", "category": "postcondition not satisfied"}]
+    },
+    "oracle_hit_agrees_with_lookup": {
+      "defect": "Interchanges a range key and its payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some((key, value)) => read_value(map, key) == Some(value)", "replace": "Some((key, value)) => read_value(map, value) == Some(key)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "hit_agrees_with_lookup", "category": "postcondition not satisfied"}]
+    },
+    "oracle_remaining_pair": {
+      "defect": "Allows the second removed pair to survive.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "!removed && !sibling && only_selected(retained, absent)", "replace": "!removed && only_selected(retained, absent)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "remaining_pair", "category": "postcondition not satisfied"}]
     },
     "oracle_pair_searches": {
       "defect": "Overwrites the unfiltered baseline with the filtered result.",
