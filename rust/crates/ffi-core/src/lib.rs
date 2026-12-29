@@ -116,7 +116,7 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
         database_status: handle_result::<L, slots::DatabaseStatus, _>,
         database_drive: database_request::<L, slots::Drive>,
         write_open: database_request::<L, slots::OpenWrite>,
-        write_change: write_change::<L>,
+        write_change: span_action::<L, slots::WriteChange>,
         write_rows: write_rows::<L>,
         write_commit: handle_result::<L, slots::WriteCommit, _>,
         commit_settle: handle_result::<L, slots::CommitSettle, _>,
@@ -238,7 +238,7 @@ static ABI: RtdbAbi = RtdbAbi {
     database_status: handle_result::<RtdbAbi, slots::DatabaseStatus, _>,
     database_drive: database_request::<RtdbAbi, slots::Drive>,
     write_open: database_request::<RtdbAbi, slots::OpenWrite>,
-    write_change: write_change::<RtdbAbi>,
+    write_change: span_action::<RtdbAbi, slots::WriteChange>,
     write_rows: write_rows::<RtdbAbi>,
     write_commit: handle_result::<RtdbAbi, slots::WriteCommit, _>,
     commit_settle: handle_result::<RtdbAbi, slots::CommitSettle, _>,
@@ -254,7 +254,7 @@ static ABI: RtdbAbi = RtdbAbi {
     session_driver_info: handle_result::<RtdbAbi, sql::DriverInfo, _>,
     operation_new: handle_result::<RtdbAbi, sql::NewOperation, _>,
     statement_new: sql::statement_new,
-    statement_set_sql: sql::statement_set_sql,
+    statement_set_sql: span_action::<RtdbAbi, slots::SetSql>,
     statement_prepare: sql::statement_prepare,
     statement_bind: sql::statement_bind,
     statement_bind_retained: sql::statement_bind_retained,
@@ -431,8 +431,10 @@ unsafe extern "C" fn database_request<L: Library, A: slots::DatabaseRequest>(
 }
 
 #[allow(unsafe_code)]
-unsafe extern "C" fn write_change<L: Library>(write: u64, change: RtdbSlice, error: *mut u64) -> i32 {
-    unsafe { call::<L>(error, |handles| handles.write(write)?.change(bytes(change)?)) }
+unsafe extern "C" fn span_action<L: Library, A: slots::SpanAction>(handle: u64, span: RtdbSlice, error: *mut u64) -> i32 {
+    // SAFETY: the caller lends an immutable span and a distinct optional diagnostic slot.
+    // The operation can request the slice once and cannot retain it beyond the call.
+    unsafe { call::<L>(error, |handles| A::run(handles, handle, || bytes(span))) }
 }
 
 #[allow(unsafe_code)]

@@ -45,6 +45,28 @@ impl DatabaseRequest for SqlQuery {
     };
 }
 
+/// Defer borrowing the input until handle lookup and any region admission succeed.
+pub(super) trait SpanAction {
+    fn run<'a>(handles: &'static Handles, handle: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()>;
+}
+
+pub(super) enum WriteChange {}
+impl SpanAction for WriteChange {
+    fn run<'a>(handles: &'static Handles, write: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()> {
+        handles.write(write)?.change(read()?)
+    }
+}
+
+#[cfg(feature = "ephemeral")]
+pub(super) enum SetSql {}
+#[cfg(feature = "ephemeral")]
+impl SpanAction for SetSql {
+    fn run<'a>(handles: &'static Handles, statement: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()> {
+        let statement = handles.statement(statement)?;
+        statement.session.region.reads(|| Ok(statement.replace_source(crate::text(read()?)?, false)?))
+    }
+}
+
 pub(super) type Operation<R> = fn(&'static Handles, u64) -> Answer<R>;
 
 /// The result type selects the output slot, with unit for actions.

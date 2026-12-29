@@ -104,16 +104,6 @@ pub(crate) unsafe extern "C" fn statement_new(
 }
 
 #[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn statement_set_sql(statement: u64, source: RtdbSlice, error: *mut u64) -> i32 {
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let statement = handles.statement(statement)?;
-            statement.session.region.reads(|| Ok(statement.replace_source(bytes(source).and_then(text)?, false)?))
-        })
-    }
-}
-
-#[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_prepare(statement: u64, operation: u64, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {

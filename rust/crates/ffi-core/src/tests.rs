@@ -327,6 +327,17 @@ fn handle_results_check_output_before_lookup_and_initialize_both_slots_on_refusa
 }
 
 #[test]
+fn span_actions_resolve_the_handle_before_checking_the_input() {
+    let missing = RtdbSlice { data: std::ptr::null(), length: 1 };
+    for action in [abi().write_change, abi().statement_set_sql] {
+        let mut error = 0;
+        let status = unsafe { action(0, missing, &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+        assert_eq!(unsafe { action(0, missing, std::ptr::null_mut()) }, status);
+    }
+}
+
+#[test]
 fn statement_execution_initializes_each_result_before_lookup_and_rejects_missing_slots() {
     let mut error = 0;
     let mut cursor = u64::MAX;
