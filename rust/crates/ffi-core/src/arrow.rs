@@ -308,22 +308,27 @@ const _: () = {
     assert!(align_of::<SchemaHeader>() == align_of::<FFI_ArrowSchema>());
 };
 
-/// # Safety
-/// The caller must initialize the ArrowArray release field, even for an otherwise empty output.
-#[allow(unsafe_code)]
-pub(super) unsafe fn array_owned(slot: &MaybeUninit<FFI_ArrowArray>) -> bool {
-    let header = slot.as_ptr().cast::<ArrayHeader>();
-    // SAFETY: the C layout places release here. Read only that initialized field without borrowing the header.
-    unsafe { (&raw const (*header).release).read().is_some() }
+pub(super) trait ArrowOutput {
+    const RELEASE_OFFSET: usize;
+}
+
+impl ArrowOutput for FFI_ArrowArray {
+    const RELEASE_OFFSET: usize = std::mem::offset_of!(ArrayHeader, release);
+}
+
+impl ArrowOutput for FFI_ArrowSchema {
+    const RELEASE_OFFSET: usize = std::mem::offset_of!(SchemaHeader, release);
 }
 
 /// # Safety
-/// The caller must initialize the ArrowSchema release field, even for an otherwise empty output.
+/// T must be an Arrow C header with its nullable release callback initialized at
+/// T::RELEASE_OFFSET. The rest of the output may be uninitialized.
 #[allow(unsafe_code)]
-pub(super) unsafe fn schema_owned(slot: &MaybeUninit<FFI_ArrowSchema>) -> bool {
-    let header = slot.as_ptr().cast::<SchemaHeader>();
-    // SAFETY: the C layout places release here. Read only that initialized field without borrowing the header.
-    unsafe { (&raw const (*header).release).read().is_some() }
+pub(super) unsafe fn output_owned<T: ArrowOutput>(slot: &MaybeUninit<T>) -> bool {
+    let field = slot.as_ptr().wrapping_byte_add(T::RELEASE_OFFSET).cast::<Option<unsafe extern "C" fn(*mut T)>>();
+    // SAFETY: the repr(C) offset selects the aligned callback for this header type.
+    // Only that initialized field is read, without borrowing the header.
+    unsafe { field.read().is_some() }
 }
 
 #[cfg(all(test, feature = "ephemeral"))]

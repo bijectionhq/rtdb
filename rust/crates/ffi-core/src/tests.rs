@@ -300,10 +300,18 @@ fn c_outputs_need_only_the_arrow_release_fields_initialized() {
     assert_eq!(unsafe { present.assume_init() }, 1);
     let mut array = unsafe { array.assume_init() };
     let mut schema = unsafe { schema.assume_init() };
-    let status = unsafe { (abi().cursor_next)(cursor, &mut array, &mut schema, present.as_mut_ptr(), error.as_mut_ptr()) };
-    assert_ne!(status, 0);
-    diagnostic(status, unsafe { error.assume_init() });
-    assert_eq!(unsafe { present.assume_init() }, 0);
+    let (mut empty_array, mut empty_schema) = arrow::empty_outputs();
+    for (array_out, schema_out) in [
+        (&raw mut array, empty_schema.as_mut_ptr()),
+        (empty_array.as_mut_ptr(), &raw mut schema),
+        (&raw mut array, &raw mut schema),
+    ] {
+        let mut present = 1;
+        let mut error = 0;
+        let status = unsafe { (abi().cursor_next)(cursor, array_out, schema_out, &mut present, &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+        assert_eq!(present, 0);
+    }
     assert_eq!(StructArray::from(unsafe { from_ffi(array, &schema) }.unwrap()).len(), 1);
 }
 

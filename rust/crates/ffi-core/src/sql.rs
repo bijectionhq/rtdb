@@ -156,7 +156,7 @@ pub(crate) unsafe extern "C" fn statement_schema(
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?;
-            if arrow::schema_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
+            if arrow::output_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
             let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
             statement.session.region.reads(|| {
@@ -178,7 +178,7 @@ pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
                 return Err(invalid("Parameter and output schemas must be distinct").into());
             }
             let out = output(out)?;
-            if arrow::schema_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
+            if arrow::output_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
             let parameters = input(parameters)?;
             let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
