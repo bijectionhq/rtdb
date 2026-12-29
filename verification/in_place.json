@@ -68268,6 +68268,195 @@
           "replace": "if open.fits(xor) { return Some(xor); }",
           "defect": "Accept a new window when the writer must reuse the open window."
         },
+        "format_dod_directory_entry_stands": {
+          "function": "rtdb_format::dod::directory::Entry::stands",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "rows > 2 || self.width == 0",
+          "replace": "rows >= 2 || self.width == 0",
+          "defect": "Allow a two-row page to declare a nonzero code width."
+        },
+        "format_dod_directory_holds": {
+          "function": "rtdb_format::dod::directory::holds",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "if row == max { reached = true; }",
+          "replace": "if row <= max { reached = true; }",
+          "defect": "Accept a claimed maximum that every row falls short of."
+        },
+        "format_dod_directory_read_directory": {
+          "function": "rtdb_format::dod::directory::read_directory",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "Ok((order == 1, entries, rest))",
+          "replace": "Ok((order == 0, entries, rest))",
+          "defect": "Invert the decoded stream order flag."
+        },
+        "format_dod_directory_read_entry": {
+          "function": "rtdb_format::dod::directory::read_entry",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "first: first as i64, max: max as i64",
+          "replace": "first: max as i64, max: first as i64",
+          "defect": "Swap the first and greatest timestamps on decode."
+        },
+        "format_dod_directory_rows_at": {
+          "function": "rtdb_format::dod::directory::rows_at",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "if left < ROWS { left } else { ROWS }",
+          "replace": "if left < ROWS { 1 } else { ROWS }",
+          "defect": "Count every partial final page as a single row."
+        },
+        "format_dod_directory_write_directory": {
+          "function": "rtdb_format::dod::directory::write_directory",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "field::put_u64(out, entry.max as u64);",
+          "replace": "field::put_u64(out, entry.first as u64);",
+          "defect": "Write the first timestamp twice and lose the page maximum."
+        },
+        "format_entity_history_directory_history_range_at": {
+          "function": "rtdb_format::entity_history::directory::HistoryRange::at",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "index.checked_mul(ENTRY_BYTES)?.checked_add(HEADER_BYTES)?",
+          "replace": "index.checked_mul(ENTRY_BYTES)?.checked_add(ENTRY_BYTES)?",
+          "defect": "Skip an entry width instead of the header width before reading a range."
+        },
+        "format_entity_history_directory_history_range_put": {
+          "function": "rtdb_format::entity_history::directory::HistoryRange::put",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "field::put(out, &self.last.0);",
+          "replace": "field::put(out, &self.first.0);",
+          "defect": "Store the lower ID at both ends of a history range."
+        },
+        "format_entity_history_directory_history_range_span": {
+          "function": "rtdb_format::entity_history::directory::HistoryRange::span",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "Span { page: self.page, first_row: self.first_row, rows: self.rows",
+          "replace": "Span { page: self.page, first_row: self.rows, rows: self.first_row",
+          "defect": "Interchange the row offset and row count in the span."
+        },
+        "format_entity_history_directory_history_range_take": {
+          "function": "rtdb_format::entity_history::directory::HistoryRange::take",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "Some(Self { first, last, page, first_row, rows, offset, length, digest })",
+          "replace": "Some(Self { first, last, page: first_row, first_row: page, rows, offset, length, digest })",
+          "defect": "Decode the page number and first row in reverse order."
+        },
+        "format_entity_history_directory_history_root_encode": {
+          "function": "rtdb_format::entity_history::directory::HistoryRoot::encode",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "field::put_u64(&mut out, self.offset);",
+          "replace": "field::put_u64(&mut out, self.length as u64);",
+          "defect": "Encode the directory length in the root offset field."
+        },
+        "format_entity_history_directory_history_root_read": {
+          "function": "rtdb_format::entity_history::directory::HistoryRoot::read",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "size as u64 - offset != length as u64",
+          "replace": "size as u64 - offset < length as u64",
+          "defect": "Accept a directory that ends before the object does."
+        },
+        "format_entity_history_directory_check": {
+          "function": "rtdb_format::entity_history::directory::check",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "if !same(&stated, owner)",
+          "replace": "if same(&stated, owner)",
+          "defect": "Reject a directory whose owner matches the expected ID."
+        },
+        "format_entity_history_directory_same": {
+          "function": "rtdb_format::entity_history::directory::same",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "if a[at] != b[at] { return false; }",
+          "replace": "if a[at] != b[at] { return true; }",
+          "defect": "Report equal byte arrays on the first mismatch."
+        },
+        "format_float_xor_bit_stream_bit_reader_piece": {
+          "function": "rtdb_format::float_xor::bit_stream::BitReader::piece",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "self.used += take;",
+          "replace": "self.used = take;",
+          "defect": "Forget the bits already consumed in a partially read byte."
+        },
+        "format_float_xor_bit_stream_bit_writer_append": {
+          "function": "rtdb_format::float_xor::bit_stream::BitWriter::append",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "self.bytes[last] = (byte | piece) as u8;",
+          "replace": "self.bytes[last] = (byte & piece) as u8;",
+          "defect": "Intersect the new bits with the existing byte and lose set bits."
+        },
+        "format_float_xor_bit_stream_bit_writer_new": {
+          "function": "rtdb_format::float_xor::bit_stream::BitWriter::new",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "Self { bytes: Vec::new(), used: 0 }",
+          "replace": "Self { bytes: Vec::new(), used: 1 }",
+          "defect": "Claim a bit is already in use before allocating the first byte."
+        },
+        "format_float_xor_bit_stream_bit_writer_write": {
+          "function": "rtdb_format::float_xor::bit_stream::BitWriter::write",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "self.append(value, left - take, take);",
+          "replace": "self.append(value, 0, take);",
+          "defect": "Take each piece from the low bits of a multi-byte field."
+        },
+        "format_float_xor_value_stream_reader_next_value": {
+          "function": "rtdb_format::float_xor::value_stream::Reader::next_value",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "let value = xor ^ previous;",
+          "replace": "let value = xor | previous;",
+          "defect": "Keep previously set bits that the XOR should clear."
+        },
+        "format_float_xor_value_stream_reader_next_xor": {
+          "function": "rtdb_format::float_xor::value_stream::Reader::next_xor",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "if changed == 0 { return Ok(0); }",
+          "replace": "if changed == 0 { return Ok(1); }",
+          "defect": "Flip the lowest bit on an unchanged value marker."
+        },
+        "format_float_xor_value_stream_read_values": {
+          "function": "rtdb_format::float_xor::value_stream::read_values",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "values.push(value);",
+          "replace": "values.push(value ^ 1);",
+          "defect": "Toggle the lowest bit of every decoded value."
+        },
+        "format_float_xor_value_stream_write_value": {
+          "function": "rtdb_format::float_xor::value_stream::write_value",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "out.write(0b11, 2);",
+          "replace": "out.write(0b10, 2);",
+          "defect": "Signal reuse when opening a new XOR window."
+        },
+        "format_float_xor_value_stream_write_values": {
+          "function": "rtdb_format::float_xor::value_stream::write_values",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "open = write_value(&mut stored, previous, open, value);",
+          "replace": "open = write_value(&mut stored, previous, open, value ^ 1);",
+          "defect": "Encode each value with its lowest bit inverted."
+        },
+        "format_iid_bounds_branch_ends": {
+          "function": "rtdb_format::iid_bounds::branch_ends",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "\n    ends\n}",
+          "replace": "\n    (ends.1, ends.0)\n}",
+          "defect": "Return the upper branch bound before the lower bound."
+        },
+        "format_iid_bounds_in_path": {
+          "function": "rtdb_format::iid_bounds::in_path",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "matches!(compare_base4_path(id, path), std::cmp::Ordering::Equal)",
+          "replace": "matches!(compare_base4_path(id, path), std::cmp::Ordering::Less)",
+          "defect": "Treat IDs preceding the path as members."
+        },
+        "format_iid_bounds_with_digit": {
+          "function": "rtdb_format::iid_bounds::with_digit",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "let out = (byte & 63u8) | (bucket << 6usize);",
+          "replace": "let out = (byte & 31u8) | (bucket << 6usize);",
+          "defect": "Clear a bit of the second digit while setting the first."
+        },
+        "format_iid_native_before": {
+          "function": "rtdb_format::iid_native::before",
+          "file": "rust/crates/format/src/iid_native.rs",
+          "find": "u128::from_be_bytes(*left) < u128::from_be_bytes(*right)",
+          "replace": "u128::from_be_bytes(*left) <= u128::from_be_bytes(*right)",
+          "defect": "Treat an ID as strictly preceding itself."
+        },
         "format_float_xor_bit_stream_bit_writer_finish": {
           "function": "rtdb_format::float_xor::bit_stream::BitWriter::finish",
           "file": "rust/crates/format/src/float_xor/bit_stream.rs",
