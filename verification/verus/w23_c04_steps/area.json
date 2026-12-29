@@ -51,8 +51,7 @@
     "proof::laws::both_callers_charge_alike": "verification/verus/w23_c04_steps/laws.rs",
     "proof::laws::a_later_batch_has_one_kind": "verification/verus/w23_c04_steps/laws.rs",
     "proof::laws::a_later_batch_keeps_its_nulls": "verification/verus/w23_c04_steps/laws.rs",
-    "proof::laws::a_long_is_read_as_written": "verification/verus/w23_c04_steps/laws.rs",
-    "proof::served_step::needs": "rust/crates/served/src/served/served_step.rs"
+    "proof::laws::a_long_is_read_as_written": "verification/verus/w23_c04_steps/laws.rs"
   },
   "controls": {
     "grpc_idle_after_end": {
@@ -527,23 +526,6 @@
         {
           "file": "rust/crates/xtql/src/cast_step.rs",
           "function": "escape_letter",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lost_commit_is_claimed": {
-      "defect": "A commit above the point from which a loss took everything is still claimed.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/served_step.rs",
-          "find": "        History::LostAbove(end) => if position <= end { Needs::Nothing } else { Needs::Revoked },",
-          "replace": "        History::LostAbove(end) => if position <= end { Needs::Nothing } else { Needs::Claim },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/served_step.rs",
-          "function": "needs",
           "category": "postcondition not satisfied"
         }
       ]

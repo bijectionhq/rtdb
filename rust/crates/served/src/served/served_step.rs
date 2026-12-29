@@ -25,6 +25,35 @@ pub fn follows(seen: u64, at: u64, same_cut: bool) -> bool { seen < u64::MAX && 
 ))]
 pub fn reaches(last: u64, through: u64) -> bool { last == through }
 
+/// Only a pool answer has a deadline. An absent deadline means the lease already ran out.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Lease<T> {
+    Permanent,
+    Asked(Option<T>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (lease matches Lease::Asked(None)),
+))]
+pub(crate) fn lapsed<T>(lease: Lease<T>) -> bool {
+    match lease {
+        Lease::Permanent => false,
+        Lease::Asked(deadline) => deadline.is_none(),
+    }
+}
+
+/// Before the first record there is nothing for either keeper to protect.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> position > 0,
+))]
+pub(crate) fn requires_keeper(position: u64) -> bool { position != 0 }
+
+/// A reader may ask for the last committed record itself.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> position <= tip,
+))]
+pub fn within_tip(position: u64, tip: u64) -> bool { position <= tip }
+
 /// Where the history of a database ends for a claim in it.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -51,6 +80,7 @@ pub enum Needs {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Nothing <==> (match history { History::SafeThrough(end) => position <= end, History::LostAbove(end) => position <= end }),
+        out is Claim <==> (history matches History::SafeThrough(end) && position > end),
         out is Revoked <==> (history matches History::LostAbove(end) && position > end),
 ))]
 pub fn needs(position: u64, history: History) -> Needs {

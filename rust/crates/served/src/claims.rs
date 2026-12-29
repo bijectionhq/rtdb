@@ -10,7 +10,7 @@ use rtdb_effects::HeldSince;
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use rtdb_value::error::Result;
 
-use crate::served::Revocations;
+use crate::served::{Revocations, served_step::{self, Lease}};
 
 /// How long a reader serves a position on one answer of a pool node, from before it asked.
 /// The claim itself outlives this: the node keeps it until the end of the log settles it.
@@ -28,10 +28,10 @@ pub enum ServedStanding {
 
 impl ServedStanding {
     pub fn lapsed(self, clock: &dyn Monotonic) -> bool {
-        match self {
-            Self::Kept => false,
-            Self::Asked(asked) => asked.until(SERVED_CLAIM_LEASE, clock).is_none(),
-        }
+        served_step::lapsed(match self {
+            Self::Kept => Lease::Permanent,
+            Self::Asked(asked) => Lease::Asked(asked.until(SERVED_CLAIM_LEASE, clock)),
+        })
     }
 }
 
@@ -55,7 +55,7 @@ impl ClaimKeeper {
     /// Keeps a claim on `position` of `db` before a reader shows it. A refused position is not shown.
     pub async fn serve(&self, clock: &dyn Monotonic, db: DatabaseId, position: Lsn) -> Result<ServedStanding> {
         // Before its first record a database shows nothing that a loss can take back.
-        if position == Lsn(0) { return Ok(ServedStanding::Kept); }
+        if !served_step::requires_keeper(position.0) { return Ok(ServedStanding::Kept); }
         match self {
             Self::Own(journal) => journal.serve_position(db, position).await.map(|()| ServedStanding::Kept),
             Self::Pool(pool) => {

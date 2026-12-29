@@ -8,6 +8,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A position at the loss frontier survived.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> frontier < position,
+))]
+pub(super) fn above_frontier(position: u64, frontier: u64) -> bool { position > frontier }
+
 /// How far the settlement of a tail has come, without its positions.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

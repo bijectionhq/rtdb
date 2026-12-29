@@ -5,6 +5,7 @@
     "rust/crates/series/src/series_buckets.rs",
     "rust/crates/series/src/series_frames.rs",
     "rust/crates/series/src/series_resample.rs",
+    "rust/crates/served/src/claims.rs",
     "rust/crates/served/src/served.rs",
     "rust/crates/telemetry/src/metrics/mod.rs",
     "rust/crates/text/src/letters.rs",
@@ -66,7 +67,11 @@
     "proof::laws::declaration_round_trip": "verification/verus/w14_c06_steps/laws.rs",
     "proof::served_step::stands_on_birth": "rust/crates/served/src/served/served_step.rs",
     "proof::served_step::follows": "rust/crates/served/src/served/served_step.rs",
-    "proof::served_step::reaches": "rust/crates/served/src/served/served_step.rs"
+    "proof::served_step::reaches": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::needs": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::lapsed": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::requires_keeper": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::within_tip": "rust/crates/served/src/served/served_step.rs"
   },
   "controls": {
     "declaration_changes_version": {
@@ -884,6 +889,91 @@
         {
           "file": "rust/crates/writer/src/opener/opener_step.rs",
           "function": "raises_skew",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_commit_is_claimed": {
+      "defect": "A commit above the point from which a loss took everything is still claimed.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "        History::LostAbove(end) => if position <= end { Needs::Nothing } else { Needs::Revoked },",
+          "replace": "        History::LostAbove(end) => if position <= end { Needs::Nothing } else { Needs::Claim },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expired_answer_still_serves": {
+      "defect": "A reader keeps serving after its pool answer expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "Lease::Asked(deadline) => deadline.is_none(),",
+          "replace": "Lease::Asked(deadline) => deadline.is_some(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_record_skips_keeper": {
+      "defect": "The first record is served without a keeper.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ position != 0 }",
+          "replace": "{ position > 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "requires_keeper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tip_is_past_end": {
+      "defect": "The reader rejects the last committed record.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ position <= tip }",
+          "replace": "{ position < tip }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "within_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unprotected_position_skips_claim": {
+      "defect": "A position above the durable end bypasses the journal.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "History::SafeThrough(end) => if position <= end { Needs::Nothing } else { Needs::Claim }",
+          "replace": "History::SafeThrough(end) => if position >= end { Needs::Nothing } else { Needs::Claim }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "needs",
           "category": "postcondition not satisfied"
         }
       ]

@@ -35,7 +35,8 @@
     "proof::laws::the_rows_of_two_databases_are_apart": "verification/verus/w37_c06_steps/laws.rs",
     "proof::laws::no_rows_name_no_database": "verification/verus/w37_c06_steps/laws.rs",
     "proof::laws::an_unread_field_offers_no_remedy": "verification/verus/w37_c06_steps/laws.rs",
-    "proof::laws::only_a_stated_effect_rules_a_prior_use_out": "verification/verus/w37_c06_steps/laws.rs"
+    "proof::laws::only_a_stated_effect_rules_a_prior_use_out": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::rows_step::above_frontier": "rust/crates/served/src/served/ledger/rows/rows_step.rs"
   },
   "controls": {
     "w37_c06_rows_owes": {
@@ -238,6 +239,23 @@
         {
           "file": "rust/crates/adapter-api/src/status/received/received_step.rs",
           "function": "chosen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frontier_is_revoked": {
+      "defect": "The ledger rejects the surviving frontier itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "find": "{ position > frontier }",
+          "replace": "{ position >= frontier }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "function": "above_frontier",
           "category": "postcondition not satisfied"
         }
       ]

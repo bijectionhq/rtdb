@@ -652,7 +652,7 @@ impl ServedLedger {
     ))]
     pub fn above_loss(&self, db: DatabaseId, epoch: WriterEpoch, position: Lsn) -> Option<Lsn> {
         match self.lookup(db, epoch).loss() {
-            Some(f) if position > f => Some(f),
+            Some(f) if rows_step::above_frontier(position.0, f.0) => Some(f),
             _ => None,
         }
     }

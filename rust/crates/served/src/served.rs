@@ -16,7 +16,7 @@ use uuid::Uuid;
 mod breaks;
 mod ledger;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod served_step;
+pub(crate) mod served_step;
 
 use ledger::{ServedLedger, ServedRecord, TailEnd};
 pub use ledger::{RevocationIncident, ServedClaim};
@@ -183,7 +183,7 @@ impl Revocations {
             Needs::Claim => {}
         }
         let end = self.log.tip(db).await.map_err(StorageRefusal::anomaly)?;
-        if position > end { return Err(StorageRefusal::PastEnd { end }.anomaly()); }
+        if !served_step::within_tip(position.0, end.0) { return Err(StorageRefusal::PastEnd { end }.anomaly()); }
         let mut records = self.log.read(db, position, position).map_err(StorageRefusal::anomaly)?;
         let (_, record) = records.try_next().await.map_err(StorageRefusal::anomaly)?.ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())?;
         self.keep(db, record.epoch, position, position).await
