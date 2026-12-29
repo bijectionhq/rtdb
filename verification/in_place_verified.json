@@ -2,7 +2,7 @@
   "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
   "crates": {
     "rust/crates/adapter-api": {
-      "source": "c467a70fe7de7acd33625c32ead8332db8628967f2efa8ab0b5c5fdc9ee392d1",
+      "source": "b0dc472975c0b32d9523321eaefcf78c7bdd193208bfd2a556e888ce4d60dd69",
       "functions": {
         "rust/crates/adapter-api/src/certificate_step.rs": {
           "33": "rtdb_adapter_api::certificate_step::registry_base",
@@ -21377,7 +21377,7 @@
       }
     },
     "rust/crates/submit": {
-      "source": "86b42a14aa498bf53caf224615767d7292235740aabbb0018c770bf2fde9e3f8",
+      "source": "8805f425f92b20d67cd77ea10f9547cbcfb1d1e585ed07d0f57be4cee8cd40ab",
       "functions": {
         "rust/crates/submit/src/submit/columnar/columnar_step.rs": {
           "22": "rtdb_submit::submit::columnar::columnar_step::rows_after",
@@ -22700,7 +22700,7 @@
       }
     },
     "rust/crates/typed-plan": {
-      "source": "ef8fde99771f62c61cfd194dab28c6d9e328901808cd2627b7cfd3108ca69ec6",
+      "source": "c7b0e277524622c96703879f9b20b305654f998c6081813d2db00467ea09c4e3",
       "functions": {
         "rust/crates/typed-plan/src/algebra/algebra_step.rs": {
           "67": "rtdb_typed_plan::algebra::algebra_step::clock_bound",
@@ -22720,55 +22720,55 @@
           "229": "rtdb_typed_plan::algebra::algebra_step::ends_at_depth"
         },
         "rust/crates/typed-plan/src/algebra/properties.rs": {
-          "179": "rtdb_typed_plan::algebra::properties::Order::is_tie_broken",
-          "210": "rtdb_typed_plan::algebra::properties::Identity::is_stable",
-          "265": "rtdb_typed_plan::algebra::properties::ValidTime::requires_clock_invalidation",
-          "280": "rtdb_typed_plan::algebra::properties::ValidTime::join",
-          "328": "rtdb_typed_plan::algebra::properties::AccessPredicate::join",
-          "364": "rtdb_typed_plan::algebra::properties::Maintenance::join",
-          "400": "rtdb_typed_plan::algebra::properties::Dependency::snapshot",
-          "410": "rtdb_typed_plan::algebra::properties::Dependency::join",
-          "425": "rtdb_typed_plan::algebra::properties::Dependency::resting_on",
-          "455": "rtdb_typed_plan::algebra::properties::Approximation::is_exact",
-          "460": "rtdb_typed_plan::algebra::properties::Approximation::is_recall_bounded",
-          "468": "rtdb_typed_plan::algebra::properties::Approximation::exact_fallback",
-          "482": "rtdb_typed_plan::algebra::properties::Approximation::join",
-          "533": "rtdb_typed_plan::algebra::properties::Continuation::recomputes_per_page",
-          "562": "rtdb_typed_plan::algebra::properties::Bounds::join",
-          "609": "rtdb_typed_plan::algebra::properties::Basis::join",
-          "678": "rtdb_typed_plan::algebra::properties::Properties::basis",
-          "688": "rtdb_typed_plan::algebra::properties::Properties::satisfies",
-          "736": "rtdb_typed_plan::algebra::properties::Properties::can_use_retained_pages",
-          "763": "rtdb_typed_plan::algebra::properties::Properties::can_use_maintained_answers",
-          "786": "rtdb_typed_plan::algebra::properties::Properties::check_scoped_maintained_structure",
-          "822": "rtdb_typed_plan::algebra::properties::Properties::can_use_ordered_seek",
-          "843": "rtdb_typed_plan::algebra::properties::Properties::can_use_existence_access",
-          "857": "rtdb_typed_plan::algebra::properties::Properties::can_use_ranked_top_k_maintenance",
-          "937": "rtdb_typed_plan::algebra::properties::FastPathRefusal::into_composition_refusal"
+          "177": "rtdb_typed_plan::algebra::properties::Order::is_tie_broken",
+          "207": "rtdb_typed_plan::algebra::properties::Identity::is_stable",
+          "259": "rtdb_typed_plan::algebra::properties::ValidTime::requires_clock_invalidation",
+          "274": "rtdb_typed_plan::algebra::properties::ValidTime::join",
+          "321": "rtdb_typed_plan::algebra::properties::AccessPredicate::join",
+          "356": "rtdb_typed_plan::algebra::properties::Maintenance::join",
+          "391": "rtdb_typed_plan::algebra::properties::Dependency::snapshot",
+          "401": "rtdb_typed_plan::algebra::properties::Dependency::join",
+          "416": "rtdb_typed_plan::algebra::properties::Dependency::resting_on",
+          "445": "rtdb_typed_plan::algebra::properties::Approximation::is_exact",
+          "450": "rtdb_typed_plan::algebra::properties::Approximation::is_recall_bounded",
+          "458": "rtdb_typed_plan::algebra::properties::Approximation::exact_fallback",
+          "472": "rtdb_typed_plan::algebra::properties::Approximation::join",
+          "521": "rtdb_typed_plan::algebra::properties::Continuation::recomputes_per_page",
+          "549": "rtdb_typed_plan::algebra::properties::Bounds::join",
+          "595": "rtdb_typed_plan::algebra::properties::Basis::join",
+          "662": "rtdb_typed_plan::algebra::properties::Properties::basis",
+          "672": "rtdb_typed_plan::algebra::properties::Properties::satisfies",
+          "720": "rtdb_typed_plan::algebra::properties::Properties::can_use_retained_pages",
+          "747": "rtdb_typed_plan::algebra::properties::Properties::can_use_maintained_answers",
+          "770": "rtdb_typed_plan::algebra::properties::Properties::check_scoped_maintained_structure",
+          "806": "rtdb_typed_plan::algebra::properties::Properties::can_use_ordered_seek",
+          "827": "rtdb_typed_plan::algebra::properties::Properties::can_use_existence_access",
+          "841": "rtdb_typed_plan::algebra::properties::Properties::can_use_ranked_top_k_maintenance",
+          "920": "rtdb_typed_plan::algebra::properties::FastPathRefusal::into_composition_refusal"
         },
         "rust/crates/typed-plan/src/planning/checked.rs": {
           "42": "rtdb_typed_plan::planning::checked::may_list"
         },
         "rust/crates/typed-plan/src/planning/planning_step.rs": {
-          "52": "rtdb_typed_plan::planning::planning_step::strategy_name_step",
-          "85": "rtdb_typed_plan::planning::planning_step::receipt_push_admitted",
-          "97": "rtdb_typed_plan::planning::planning_step::may_reject_candidate"
+          "51": "rtdb_typed_plan::planning::planning_step::strategy_name_step",
+          "84": "rtdb_typed_plan::planning::planning_step::receipt_push_admitted",
+          "96": "rtdb_typed_plan::planning::planning_step::may_reject_candidate"
         },
         "rust/crates/typed-plan/src/planning/scope_admitted.rs": {
-          "86": "rtdb_typed_plan::planning::scope_admitted::is_public_clear",
-          "102": "rtdb_typed_plan::planning::scope_admitted::SelectionBasis::shown",
-          "116": "rtdb_typed_plan::planning::scope_admitted::RejectionReason::is_data_dependent",
-          "145": "rtdb_typed_plan::planning::scope_admitted::RejectionReason::is_shown"
+          "84": "rtdb_typed_plan::planning::scope_admitted::is_public_clear",
+          "100": "rtdb_typed_plan::planning::scope_admitted::SelectionBasis::shown",
+          "114": "rtdb_typed_plan::planning::scope_admitted::RejectionReason::is_data_dependent",
+          "143": "rtdb_typed_plan::planning::scope_admitted::RejectionReason::is_shown"
         },
         "rust/crates/typed-plan/src/section_access.rs": {
-          "188": "rtdb_typed_plan::section_access::scan_ordered_verdict",
-          "222": "rtdb_typed_plan::section_access::vector_rank_verdict",
-          "345": "rtdb_typed_plan::section_access::passed_index",
-          "396": "rtdb_typed_plan::section_access::scan_choice",
-          "451": "rtdb_typed_plan::section_access::vector_choice",
-          "504": "rtdb_typed_plan::section_access::rank_choice",
-          "533": "rtdb_typed_plan::section_access::page_access",
-          "558": "rtdb_typed_plan::section_access::order_refusal"
+          "177": "rtdb_typed_plan::section_access::scan_ordered_verdict",
+          "211": "rtdb_typed_plan::section_access::vector_rank_verdict",
+          "334": "rtdb_typed_plan::section_access::passed_index",
+          "385": "rtdb_typed_plan::section_access::scan_choice",
+          "440": "rtdb_typed_plan::section_access::vector_choice",
+          "493": "rtdb_typed_plan::section_access::rank_choice",
+          "522": "rtdb_typed_plan::section_access::page_access",
+          "547": "rtdb_typed_plan::section_access::order_refusal"
         }
       }
     },
@@ -23656,7 +23656,7 @@
       }
     },
     "rust/crates/wire": {
-      "source": "d7ea3f68b5216543bf9cfc7a17d5fd1fc7714f35e9981985fbb2cc022eedeff5",
+      "source": "56bc36767ba688d73b746589fe93eb5a87d3a3683fe3e942b1312332544d630c",
       "functions": {
         "rust/crates/wire/src/admission_rule.rs": {
           "39": "rtdb_wire::admission_rule::identifier_bytes",
@@ -23693,27 +23693,28 @@
         },
         "rust/crates/wire/src/error_codec/table.rs": {
           "70": "rtdb_wire::error_codec::table::decode_step",
-          "112": "rtdb_wire::error_codec::table::effect_number",
-          "124": "rtdb_wire::error_codec::table::effect_told",
-          "133": "rtdb_wire::error_codec::table::limit_number",
-          "152": "rtdb_wire::error_codec::table::limit_of",
-          "172": "rtdb_wire::error_codec::table::refused_limit_number",
-          "191": "rtdb_wire::error_codec::table::refused_limit_of",
-          "211": "rtdb_wire::error_codec::table::overload_number",
-          "231": "rtdb_wire::error_codec::table::overload_of",
-          "267": "rtdb_wire::error_codec::table::KindForm::default",
-          "301": "rtdb_wire::error_codec::table::copied",
-          "316": "rtdb_wire::error_codec::table::kind_form",
-          "342": "rtdb_wire::error_codec::table::remedy_form",
-          "371": "rtdb_wire::error_codec::table::remedy_told",
-          "442": "rtdb_wire::error_codec::table::grpc_code_number",
-          "476": "rtdb_wire::error_codec::table::duration_to_wire",
-          "488": "rtdb_wire::error_codec::table::duration_from_wire",
-          "502": "rtdb_wire::error_codec::table::restore_field",
-          "522": "rtdb_wire::error_codec::table::optional_exact32",
-          "553": "rtdb_wire::error_codec::table::marks_prior_use_unknown",
-          "566": "rtdb_wire::error_codec::table::admits_rejected_grant_root",
-          "581": "rtdb_wire::error_codec::table::rejected_root"
+          "110": "rtdb_wire::error_codec::table::ended_birth",
+          "119": "rtdb_wire::error_codec::table::effect_number",
+          "131": "rtdb_wire::error_codec::table::effect_told",
+          "140": "rtdb_wire::error_codec::table::limit_number",
+          "159": "rtdb_wire::error_codec::table::limit_of",
+          "179": "rtdb_wire::error_codec::table::refused_limit_number",
+          "198": "rtdb_wire::error_codec::table::refused_limit_of",
+          "218": "rtdb_wire::error_codec::table::overload_number",
+          "238": "rtdb_wire::error_codec::table::overload_of",
+          "274": "rtdb_wire::error_codec::table::KindForm::default",
+          "308": "rtdb_wire::error_codec::table::copied",
+          "323": "rtdb_wire::error_codec::table::kind_form",
+          "349": "rtdb_wire::error_codec::table::remedy_form",
+          "378": "rtdb_wire::error_codec::table::remedy_told",
+          "449": "rtdb_wire::error_codec::table::grpc_code_number",
+          "483": "rtdb_wire::error_codec::table::duration_to_wire",
+          "495": "rtdb_wire::error_codec::table::duration_from_wire",
+          "509": "rtdb_wire::error_codec::table::restore_field",
+          "529": "rtdb_wire::error_codec::table::optional_exact32",
+          "560": "rtdb_wire::error_codec::table::marks_prior_use_unknown",
+          "573": "rtdb_wire::error_codec::table::admits_rejected_grant_root",
+          "588": "rtdb_wire::error_codec::table::rejected_root"
         },
         "rust/crates/wire/src/fields_rule.rs": {
           "51": "rtdb_wire::fields_rule::FieldMemory::default",
