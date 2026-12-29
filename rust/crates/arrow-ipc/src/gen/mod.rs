@@ -30,6 +30,23 @@ pub mod SparseTensor;
 #[allow(clippy::all)]
 pub mod Tensor;
 
+/// A raw Table exposes both vtable header words even when it has no fields.
+/// FlatBuffers checks the declared vtable range but accepts a shorter header.
+#[inline]
+fn visit_table<'v, 'opts, 'buf>(
+    verifier: &'v mut flatbuffers::Verifier<'opts, 'buf>,
+    pos: usize,
+) -> Result<flatbuffers::TableVerifier<'v, 'opts, 'buf>, flatbuffers::InvalidFlatbuffer> {
+    let mut table = verifier.visit_table(pos)?;
+    // The second word is the inline object size. Like a field offset it is
+    // relative to the table start, so deref gives the exclusive object end.
+    let size_word = size_of::<flatbuffers::VOffsetT>() as flatbuffers::VOffsetT;
+    if table.deref(size_word)?.is_none_or(|end| end - pos < size_of::<flatbuffers::SOffsetT>()) {
+        return flatbuffers::InvalidFlatbuffer::new_missing_required("table object size");
+    }
+    Ok(table)
+}
+
 /// The slice starts at the slot itself, where forward offsets are based.
 #[inline]
 fn slot_tail<'a>(

@@ -288,7 +288,7 @@ impl flatbuffers::Verifiable for SparseTensorIndexCOO<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<flatbuffers::ForwardsUOffset<Int>>(
                 "indicesType",
                 Self::VT_INDICESTYPE,
@@ -488,7 +488,7 @@ impl flatbuffers::Verifiable for SparseMatrixIndexCSX<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<SparseMatrixCompressedAxis>(
                 "compressedAxis",
                 Self::VT_COMPRESSEDAXIS,
@@ -737,7 +737,7 @@ impl flatbuffers::Verifiable for SparseTensorIndexCSF<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<flatbuffers::ForwardsUOffset<Int>>(
                 "indptrType",
                 Self::VT_INDPTRTYPE,
@@ -1033,7 +1033,7 @@ impl flatbuffers::Verifiable for SparseTensor<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_union::<u8, _>(
                 "type_type",
                 Self::VT_TYPE_TYPE,

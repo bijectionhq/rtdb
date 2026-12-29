@@ -1053,7 +1053,7 @@ impl flatbuffers::Verifiable for Null<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -1119,7 +1119,7 @@ impl flatbuffers::Verifiable for Struct_<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -1182,7 +1182,7 @@ impl flatbuffers::Verifiable for List<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -1247,7 +1247,7 @@ impl flatbuffers::Verifiable for LargeList<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -1313,7 +1313,7 @@ impl flatbuffers::Verifiable for ListView<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -1378,7 +1378,7 @@ impl flatbuffers::Verifiable for LargeListView<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -1453,7 +1453,7 @@ impl flatbuffers::Verifiable for FixedSizeList<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<i32>("listSize", Self::VT_LISTSIZE, false)?
             .finish();
         Ok(())
@@ -1563,7 +1563,7 @@ impl flatbuffers::Verifiable for Map<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<bool>("keysSorted", Self::VT_KEYSSORTED, false)?
             .finish();
         Ok(())
@@ -1657,7 +1657,7 @@ impl flatbuffers::Verifiable for Union<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<UnionMode>("mode", Self::VT_MODE, false)?
             .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, i32>>>(
                 "typeIds",
@@ -1767,7 +1767,7 @@ impl flatbuffers::Verifiable for Int<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<i32>("bitWidth", Self::VT_BITWIDTH, false)?
             .visit_field::<bool>("is_signed", Self::VT_IS_SIGNED, false)?
             .finish();
@@ -1859,7 +1859,7 @@ impl flatbuffers::Verifiable for FloatingPoint<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<Precision>("precision", Self::VT_PRECISION, false)?
             .finish();
         Ok(())
@@ -1937,7 +1937,7 @@ impl flatbuffers::Verifiable for Utf8<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -2001,7 +2001,7 @@ impl flatbuffers::Verifiable for Binary<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -2066,7 +2066,7 @@ impl flatbuffers::Verifiable for LargeUtf8<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -2131,7 +2131,7 @@ impl flatbuffers::Verifiable for LargeBinary<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -2203,7 +2203,7 @@ impl flatbuffers::Verifiable for Utf8View<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -2273,7 +2273,7 @@ impl flatbuffers::Verifiable for BinaryView<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -2348,7 +2348,7 @@ impl flatbuffers::Verifiable for FixedSizeBinary<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<i32>("byteWidth", Self::VT_BYTEWIDTH, false)?
             .finish();
         Ok(())
@@ -2423,7 +2423,7 @@ impl flatbuffers::Verifiable for Bool<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -2491,7 +2491,7 @@ impl flatbuffers::Verifiable for RunEndEncoded<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?.finish();
+        super::visit_table(v, pos)?.finish();
         Ok(())
     }
 }
@@ -2592,7 +2592,7 @@ impl flatbuffers::Verifiable for Decimal<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<i32>("precision", Self::VT_PRECISION, false)?
             .visit_field::<i32>("scale", Self::VT_SCALE, false)?
             .visit_field::<i32>("bitWidth", Self::VT_BITWIDTH, false)?
@@ -2699,7 +2699,7 @@ impl flatbuffers::Verifiable for Date<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<DateUnit>("unit", Self::VT_UNIT, false)?
             .finish();
         Ok(())
@@ -2804,7 +2804,7 @@ impl flatbuffers::Verifiable for Time<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<TimeUnit>("unit", Self::VT_UNIT, false)?
             .visit_field::<i32>("bitWidth", Self::VT_BITWIDTH, false)?
             .finish();
@@ -3019,7 +3019,7 @@ impl flatbuffers::Verifiable for Timestamp<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<TimeUnit>("unit", Self::VT_UNIT, false)?
             .visit_field::<flatbuffers::ForwardsUOffset<&str>>(
                 "timezone",
@@ -3116,7 +3116,7 @@ impl flatbuffers::Verifiable for Interval<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<IntervalUnit>("unit", Self::VT_UNIT, false)?
             .finish();
         Ok(())
@@ -3200,7 +3200,7 @@ impl flatbuffers::Verifiable for Duration<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<TimeUnit>("unit", Self::VT_UNIT, false)?
             .finish();
         Ok(())
@@ -3302,7 +3302,7 @@ impl flatbuffers::Verifiable for KeyValue<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<flatbuffers::ForwardsUOffset<&str>>("key", Self::VT_KEY, false)?
             .visit_field::<flatbuffers::ForwardsUOffset<&str>>("value", Self::VT_VALUE, false)?
             .finish();
@@ -3429,7 +3429,7 @@ impl flatbuffers::Verifiable for DictionaryEncoding<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<i64>("id", Self::VT_ID, false)?
             .visit_field::<flatbuffers::ForwardsUOffset<Int>>(
                 "indexType",
@@ -3694,7 +3694,7 @@ impl flatbuffers::Verifiable for Field<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<flatbuffers::ForwardsUOffset<&str>>("name", Self::VT_NAME, false)?
             .visit_field::<bool>("nullable", Self::VT_NULLABLE, false)?
             .visit_union::<u8, _>(
@@ -4324,7 +4324,7 @@ impl flatbuffers::Verifiable for Schema<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<Endianness>("endianness", Self::VT_ENDIANNESS, false)?
             .visit_field::<flatbuffers::ForwardsUOffset<
                 flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<Field>>,

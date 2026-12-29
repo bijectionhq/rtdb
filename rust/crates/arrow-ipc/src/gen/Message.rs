@@ -428,7 +428,7 @@ impl flatbuffers::Verifiable for BodyCompression<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<CompressionType>("codec", Self::VT_CODEC, false)?
             .visit_field::<BodyCompressionMethod>("method", Self::VT_METHOD, false)?
             .finish();
@@ -594,7 +594,7 @@ impl flatbuffers::Verifiable for RecordBatch<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<i64>("length", Self::VT_LENGTH, false)?
             .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, FieldNode>>>(
                 "nodes",
@@ -767,7 +767,7 @@ impl flatbuffers::Verifiable for DictionaryBatch<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<i64>("id", Self::VT_ID, false)?
             .visit_field::<flatbuffers::ForwardsUOffset<RecordBatch>>("data", Self::VT_DATA, false)?
             .visit_field::<bool>("isDelta", Self::VT_ISDELTA, false)?
@@ -956,7 +956,7 @@ impl flatbuffers::Verifiable for Message<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<MetadataVersion>("version", Self::VT_VERSION, false)?
             .visit_union::<u8, _>(
                 "header_type",

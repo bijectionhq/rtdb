@@ -210,7 +210,7 @@ impl flatbuffers::Verifiable for Footer<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<MetadataVersion>("version", Self::VT_VERSION, false)?
             .visit_field::<flatbuffers::ForwardsUOffset<Schema>>("schema", Self::VT_SCHEMA, false)?
             .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, Block>>>(

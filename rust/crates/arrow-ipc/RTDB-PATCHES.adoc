@@ -42,6 +42,7 @@ Fields and both tensor formats share one mapping from type tags to wrappers.
 `MessageBuffer` follows a root without repeating verification only on the immutable bytes it verified at construction.
 Message, Schema and Decimal expose shared table references for locating fields.
 An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.
+Every table verifier checks the vtable's object size word even for an empty table, whose inline object still contains a signed offset.
 Scalar table accessors read bounded little-endian slices at verified vtable offsets and use schema defaults only for absent slots.
 String accessors follow the slot-relative offset and borrow the length-prefixed bytes through checked UTF-8 conversion.
 Custom metadata and tensor shapes use a borrowed `TableVector` of four-byte offsets.

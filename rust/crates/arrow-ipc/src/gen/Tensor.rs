@@ -78,7 +78,7 @@ impl flatbuffers::Verifiable for TensorDim<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_field::<i64>("size", Self::VT_SIZE, false)?
             .visit_field::<flatbuffers::ForwardsUOffset<&str>>("name", Self::VT_NAME, false)?
             .finish();
@@ -238,7 +238,7 @@ impl flatbuffers::Verifiable for Tensor<'_> {
         pos: usize,
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
-        v.visit_table(pos)?
+        super::visit_table(v, pos)?
             .visit_union::<u8, _>(
                 "type_type",
                 Self::VT_TYPE_TYPE,

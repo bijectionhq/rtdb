@@ -1108,6 +1108,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn empty_message_requires_both_vtable_words_and_room_for_the_signed_offset() {
+        let empty = [8u8, 0, 0, 0, 4, 0, 4, 0, 4, 0, 0, 0];
+        let message = crate::root_as_message(&empty).unwrap();
+        assert_eq!(message.table().vtable().num_fields(), 0);
+        assert_eq!(message.table().vtable().object_inline_num_bytes(), 4);
+        for (vtable_bytes, object_bytes) in [(0, 4), (2, 4), (4, 0), (4, 3)] {
+            let mut bytes = empty;
+            bytes[4] = vtable_bytes;
+            bytes[6] = object_bytes;
+            assert!(crate::root_as_message(&bytes).is_err());
+            assert!(MessageBuffer::try_new(Buffer::from(bytes.to_vec())).is_err());
+        }
+    }
+
+    #[test]
     fn field_dispatch_requires_a_matching_tag_even_for_a_readable_table() {
         let mut builder = FlatBufferBuilder::new();
         let absent = crate::Field::create(&mut builder, &Default::default());
@@ -1302,6 +1317,12 @@ mod tests {
         let retained = MessageBuffer::try_new(Buffer::from(bytes.clone())).unwrap();
         assert_eq!(retained.as_ref().header_type(), message.header_type());
         assert!(retained.as_ref().header().is_some());
+        let mut short = bytes.clone();
+        let header = message.header().unwrap();
+        let vtable = header.vtable().as_bytes().as_ptr().addr() - bytes.as_ptr().addr();
+        short[vtable..vtable + 2].copy_from_slice(&2u16.to_le_bytes());
+        assert!(crate::root_as_message(&short).is_err());
+        assert!(MessageBuffer::try_new(Buffer::from(short)).is_err());
         let table = message.table();
         let slot = table.loc() + usize::from(table.vtable().get(crate::Message::VT_HEADER));
         bytes[slot..slot + 4].copy_from_slice(&u32::MAX.to_le_bytes());
