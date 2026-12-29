@@ -5083,3 +5083,111 @@ pub(super) fn joined_fourth(
     if left[3].is_none() { return fourth == right[0]; }
     fourth == left[3]
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prefix == (if cut < len { cut as int } else { len as int }) && prefix + suffix == len),
+))]
+pub(super) fn split_count(len: usize, cut: usize, prefix: usize, suffix: usize) -> bool {
+    let taken = if cut < len { cut } else { len };
+    prefix == taken && suffix == len - taken
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((second is Some ==> first is Some && first->Some_0.0 < second->Some_0.0)
+        && (third is Some ==> second is Some && second->Some_0.0 < third->Some_0.0)
+        && (fourth is Some ==> third is Some && third->Some_0.0 < fourth->Some_0.0)),
+))]
+pub(super) fn page_window(
+    first: Option<(u32, u32)>, second: Option<(u32, u32)>,
+    third: Option<(u32, u32)>, fourth: Option<(u32, u32)>,
+) -> bool {
+    range_progress(first, second) && range_progress(second, third) && range_progress(third, fourth)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some((k, v)) => target <= *k && 1 <= *k <= 4 && *v == 10 * *k,
+        None => true,
+    }),
+))]
+pub(super) fn threshold_payload(hit: Option<(&i32, &i32)>, target: i32) -> bool {
+    match hit {
+        Some((key, value)) => *key >= target && trace_payload(*key, *value),
+        None => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live_old == Some(14) && saved_old == Some(22) && live == saved_old && saved == live_old),
+))]
+pub(super) fn fork_exchange(
+    live_old: Option<u32>, saved_old: Option<u32>, live: Option<u32>, saved: Option<u32>,
+) -> bool {
+    live == saved_old && saved == live_old && live_old == Some(14) && saved_old == Some(22)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        None => true,
+        Some((t, v)) => *t <= through
+            && ((*t == i64::MIN && *v == 1) || (*t == 0 && *v == 2) || (*t == i64::MAX && *v == 3)),
+    }),
+))]
+pub(super) fn reverse_instant(hit: Option<(&i64, &i32)>, through: i64) -> bool {
+    timestamp_payload(hit) && match hit {
+        Some((time, _)) => *time <= through,
+        None => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (selected == ranged && (selected is Some ==> key < selected->Some_0.0)),
+))]
+pub(super) fn successor_agreement(key: u32, selected: Option<(u32, u32)>, ranged: Option<(u32, u32)>) -> bool {
+    match selected {
+        Some(row) => row.0 > key && ranged == Some(row),
+        None => ranged.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (original == Some(7) && alias == original && taken == original && size == 0),
+))]
+pub(super) fn alias_survivor(original: Option<u32>, alias: Option<u32>, taken: Option<u32>, size: usize) -> bool {
+    size == 0 && taken == Some(7) && original == taken && alias == taken
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (added && low && high && size == 2),
+))]
+pub(super) fn tag_coexist(added: bool, low: bool, high: bool, size: usize) -> bool {
+    size == 2 && added && high && low
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed && low && !high && size == 1),
+))]
+pub(super) fn tag_unlink(removed: bool, low: bool, high: bool, size: usize) -> bool {
+    size == 1 && removed && !high && low
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (equal && live_only == 0 && saved_only == 0 && common == 1),
+))]
+pub(super) fn group_reunion(equal: bool, live_only: usize, saved_only: usize, common: usize) -> bool {
+    common == 1 && live_only == 0 && saved_only == 0 && equal
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed == Some(0) && displaced is None && live && !saved),
+))]
+pub(super) fn shared_set_independent(removed: Option<u32>, displaced: Option<u32>, live: bool, saved: bool) -> bool {
+    live && !saved && displaced.is_none() && removed == Some(0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (equal && remaining == 0 && smallest == Some(0) && largest == Some(u32::MAX)),
+))]
+pub(super) fn extreme_rejoin(equal: bool, remaining: usize, smallest: Option<u32>, largest: Option<u32>) -> bool {
+    remaining == 0 && equal && largest == Some(u32::MAX) && smallest == Some(0)
+}
