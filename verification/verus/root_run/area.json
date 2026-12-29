@@ -103,6 +103,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "append_a_superseded_root": {
+      "defect": "Allow appending the stored root after it was overtaken.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "Ask::Append(stored)) => holds(stored, root) && current(root)",
+          "replace": "Ask::Append(stored)) => holds(stored, root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "function": "an_overtaken_root_is_not_appended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cover_a_root_still_owed_a_job": {
+      "defect": "Allow covering a landed root before its jobs clear.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "place == at && asked == root && landed(at, root) && !owing(root)",
+          "replace": "place == at && asked == root && landed(at, root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "function": "a_root_that_is_owed_a_job_stays_withheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -68,6 +68,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "arm_before_entering": {
+      "defect": "Ask to arm a publication before entering the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "find": "Next::Ask(Ask::Enter { at }, OwedRun { at, stage: Stage::Entering })",
+          "replace": "Next::Ask(Ask::Arm { at }, OwedRun { at, stage: Stage::Entering })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_before_settlement": {
+      "defect": "Permit a mark before the subtree settles.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "find": "at == goal.at && may_mark(goal) && publishes(publication, at)",
+          "replace": "at == goal.at && publishes(publication, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "function": "the_mark_comes_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "close_without_a_mark": {
+      "defect": "Close a publication on the strength of a number alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "find": "goal.at <= mark && marked(mark) && publishes(publication, goal.at)",
+          "replace": "goal.at <= mark && publishes(publication, goal.at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "function": "a_publication_stands_until_the_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

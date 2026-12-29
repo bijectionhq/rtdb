@@ -140,6 +140,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "finish_before_decision": {
+      "defect": "Allow finishing while the last append is still undecided.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "find": "(Stage::Finishing, Ask::Finish) => decided(),",
+          "replace": "(Stage::Finishing, Ask::Finish) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "function": "the_log_is_judged_after_the_last_append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "append_without_a_due": {
+      "defect": "Allow staging alone to authorize an erase append.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+          "find": "(self.erases ==> due_stands()) && staged(record)",
+          "replace": "staged(record)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+          "function": "an_erase_is_appended_only_under_its_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

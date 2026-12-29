@@ -373,6 +373,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "unchanged_retention_is_relief": {
+      "defect": "Treat unchanged retained bytes as relief while useful work remains.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "retained < noted || exhausted(load)",
+          "replace": "retained <= noted || exhausted(load)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "relieved",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

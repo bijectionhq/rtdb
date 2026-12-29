@@ -6029,6 +6029,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "skip_matching_receipt": {
+      "defect": "Treat a receipt at the requested slot as a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+          "find": "rows.len() == 0 || slot < rows[0].basis.version.0",
+          "replace": "rows.len() == 0 || slot <= rows[0].basis.version.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+          "function": "lookup_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
