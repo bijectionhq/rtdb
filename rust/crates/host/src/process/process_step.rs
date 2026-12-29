@@ -13,6 +13,36 @@ pub open spec fn least(value: int, limit: int) -> int { if value <= limit { valu
 pub open spec fn compacting(threads: usize) -> bool { threads > 0 }
 }
 
+/// A node keeps its own served log or asks the nodes of its pool.
+pub(super) enum ClaimSource<N, P> {
+    Own(N),
+    Pool(P),
+}
+
+impl<N, P> ClaimSource<N, P> {
+    /// Only a local log supplies the node's watch and keeper probe.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match self {
+            ClaimSource::Own(node) => out == Some(node),
+            ClaimSource::Pool(_) => out is None,
+        },
+    ))]
+    pub(super) fn own(&self) -> Option<&N> {
+        match self {
+            Self::Own(node) => Some(node),
+            Self::Pool(_) => None,
+        }
+    }
+}
+
+/// Read the pool summary only for a standing member of a classified pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (standing && require_summary),
+))]
+pub(super) fn needs_summary(standing: bool, require_summary: bool) -> bool {
+    standing && require_summary
+}
+
 /// A policy version or digest can be checked only against its own cell's roots.
 #[cfg_attr(feature = "servers", allow(dead_code, reason = "Only a host without client servers implements CellTrustRoots."))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -134,4 +164,20 @@ fn a_summary_never_substitutes_for_a_standing_member() {
     assert!(!membership_ready(true, true, false));
     assert!(membership_ready(true, true, true));
     assert!(membership_ready(true, false, false));
+}
+
+#[test]
+fn only_local_claims_supply_a_watch_source() {
+    let local: ClaimSource<u8, u8> = ClaimSource::Own(7);
+    let remote: ClaimSource<u8, u8> = ClaimSource::Pool(9);
+    assert_eq!(local.own(), Some(&7));
+    assert_eq!(remote.own(), None);
+}
+
+#[test]
+fn only_standing_classified_members_read_a_summary() {
+    assert!(!needs_summary(false, false));
+    assert!(!needs_summary(false, true));
+    assert!(!needs_summary(true, false));
+    assert!(needs_summary(true, true));
 }

@@ -19644,7 +19644,8 @@ rust/crates/host/src/key_births.rs	caller	shell	the principal as Control knows i
 rust/crates/host/src/key_births.rs	current	shell	reads the birth and the position that a binding records
 rust/crates/host/src/key_births.rs	directory	shell	reads the route; births_step::is_confirmed judges its pool
 rust/crates/host/src/key_births.rs	disclosure	shell	births_step::may_tell judges the birth; the capability or the principal gives the scope
-rust/crates/host/src/key_births.rs	origin	shell	compares the birth with the one that a request names
+rust/crates/host/src/key_births.rs	losses	shell	reads standings and verifies each loss through the log and ContinuedLoss, rejecting cycles with births_step::revisits
+rust/crates/host/src/key_births.rs	origin	shell	maps an absent binding or the verdict of births_step::current_birth to KeyOrigin
 rust/crates/host/src/key_births.rs	original_directory	shell	the ended directory, else the routed one
 rust/crates/host/src/key_births.rs	original_receipt	shell	reads the receipt at the directory of the birth or of its successor, and requires that nothing changed
 rust/crates/host/src/key_births.rs	require_anchor	shell	compares two anchors
@@ -19705,12 +19706,14 @@ rust/crates/host/src/process.rs	fmt	shell	prints the names that are no secret
 rust/crates/host/src/process.rs	followed_attachment	shell	opens the reader of a database and hands it its access and scope; open callees: reader (this file)
 rust/crates/host/src/process.rs	follower_opener	shell	refuses media of another key role by their type and wires the opener
 rust/crates/host/src/process.rs	has_read_followers	shell	passes the question to the mover
+rust/crates/host/src/process.rs	keeper	shell	clones the local claims or pool reader into the corresponding ClaimKeeper variant
 rust/crates/host/src/process.rs	lifecycle_logs	shell	pairs the pool custody with a shared cached resolver of parent roots
 rust/crates/host/src/process.rs	node_domain	shell	refuses media of another key role by their type and wires the parts of the domain
 rust/crates/host/src/process.rs	open_claims	shell	opens the claims with the readers of the pool, or in the journal of the node
 rust/crates/host/src/process.rs	open_domain	shell	opens the units with the caches and incidents that are configured
 rust/crates/host/src/process.rs	open_read	shell	admit_database decides; narrows the scope and opens the cut view
 rust/crates/host/src/process.rs	peer	shell	hands the stream to accept_pool_relay; open callees: accept_pool_relay (grpc/src/server.rs)
+rust/crates/host/src/process.rs	place	shell	copies the cell and pool from the same scoped log into PoolPlace
 rust/crates/host/src/process.rs	policy_for	shell	Checks the cell with serves_policy before requesting the specified versions from the policy cache.
 rust/crates/host/src/process.rs	pool_readers	shell	dials the pool for a stateless reader; a host without servers refuses one
 rust/crates/host/src/process.rs	reader	shell	the admission of the pool reads, the governor and PoolReadDemand::place decide
@@ -19722,6 +19725,7 @@ rust/crates/host/src/process.rs	serves_no_reader	shell	builds one anomaly
 rust/crates/host/src/process.rs	serving_node	shell	projects the name of the node
 rust/crates/host/src/process.rs	session_state_keyring	shell	stages the key and wraps it
 rust/crates/host/src/process.rs	staged_session_state_keyring	shell	opens the staged key and wraps it
+rust/crates/host/src/process.rs	standings	shell	constructs CellStandings from the seat cell and control records
 rust/crates/host/src/process.rs	start_node	shell	assembles the ports of the node in order; admit_store, open_claims and start_role take its decisions
 rust/crates/host/src/process.rs	start_role	shell	passes the settings to the role of the node
 rust/crates/host/src/process.rs	suspended_reader	shell	the admission of the pool reads and the governor decide

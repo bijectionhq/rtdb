@@ -91,3 +91,41 @@ pub(super) fn judged_horizon(bound: bool, horizon: Option<i64>) -> Option<i64> {
 pub(super) fn binds_here(same_database: bool, same_feed: bool) -> bool {
     same_database && same_feed
 }
+
+/// A successor cannot be a database whose loss the chain already traversed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (earlier == successor),
+))]
+pub(super) fn revisits(earlier: u128, successor: u128) -> bool {
+    earlier == successor
+}
+
+/// A lookup without a feed checks only the database. A supplied feed must match in full.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_database && match requested {
+        None => true,
+        Some(key) => recorded@ =~= key@,
+    }),
+))]
+pub(super) fn current_birth(same_database: bool, recorded: &[u8], requested: Option<&[u8]>) -> bool {
+    if !same_database { return false; }
+    match requested {
+        None => true,
+        Some(key) => same_bytes(recorded, key),
+    }
+}
+
+#[test]
+fn a_loss_chain_compares_the_whole_database_id() {
+    assert!(revisits(7, 7));
+    assert!(!revisits(7, (1u128 << 64) | 7));
+}
+
+#[test]
+fn an_omitted_feed_does_not_override_a_database_mismatch() {
+    assert!(!current_birth(false, &[1], None));
+    assert!(!current_birth(false, &[1], Some(&[1])));
+    assert!(current_birth(true, &[1], None));
+    assert!(!current_birth(true, &[1], Some(&[])));
+    assert!(current_birth(true, &[1], Some(&[1])));
+}

@@ -67,6 +67,8 @@
     "proof::space_step::is_flat": "rust/crates/geometry/src/space/space_step.rs",
     "proof::space_step::refusal": "rust/crates/geometry/src/space/space_step.rs",
     "proof::space_step::retained": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::births_step::revisits": "rust/crates/host/src/key_births/births_step.rs",
+    "proof::births_step::current_birth": "rust/crates/host/src/key_births/births_step.rs",
     "proof::births_step::same_bytes": "rust/crates/host/src/key_births/births_step.rs",
     "proof::births_step::is_confirmed": "rust/crates/host/src/key_births/births_step.rs",
     "proof::births_step::differs": "rust/crates/host/src/key_births/births_step.rs",
@@ -946,6 +948,40 @@
         {
           "file": "rust/crates/geometry/src/space/space_step.rs",
           "function": "retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_births_revisits": {
+      "defect": "Lets the loss chain return to a database it has already left.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "find": "    earlier == successor\n}",
+          "replace": "    earlier != successor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "function": "revisits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_births_current_birth": {
+      "defect": "Treats a different feed of the same database as current.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "find": "        Some(key) => same_bytes(recorded, key),",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "function": "current_birth",
           "category": "postcondition not satisfied"
         }
       ]

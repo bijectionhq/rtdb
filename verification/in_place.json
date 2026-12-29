@@ -80054,6 +80054,8 @@
         "rtdb_host::keeper_time::keeper_time_step::distance": "rust/crates/host/src/keeper_time_step.rs",
         "rtdb_host::keeper_time::keeper_time_step::raised": "rust/crates/host/src/keeper_time_step.rs",
         "rtdb_host::keeper_time::keeper_time_step::wall_error": "rust/crates/host/src/keeper_time_step.rs",
+        "rtdb_host::key_births::births_step::revisits": "rust/crates/host/src/key_births/births_step.rs",
+        "rtdb_host::key_births::births_step::current_birth": "rust/crates/host/src/key_births/births_step.rs",
         "rtdb_host::key_births::births_step::binds_here": "rust/crates/host/src/key_births/births_step.rs",
         "rtdb_host::key_births::births_step::differs": "rust/crates/host/src/key_births/births_step.rs",
         "rtdb_host::key_births::births_step::is_confirmed": "rust/crates/host/src/key_births/births_step.rs",
@@ -80096,6 +80098,8 @@
         "rtdb_host::meters::pending_retirements::pending_retirements_step::scrape_bytes": "rust/crates/host/src/meters/pending_retirements_step.rs",
         "rtdb_host::meters::untaken_jobs::untaken_jobs_step::counts": "rust/crates/host/src/meters/untaken_jobs_step.rs",
         "rtdb_host::meters::untaken_jobs::untaken_jobs_step::kinds": "rust/crates/host/src/meters/untaken_jobs_step.rs",
+        "rtdb_host::process::process_step::needs_summary": "rust/crates/host/src/process/process_step.rs",
+        "rtdb_host::process::process_step::ClaimSource::own": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::compaction_threads": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::compacts": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::covers_unpublished": "rust/crates/host/src/process/process_step.rs",
@@ -80189,6 +80193,20 @@
           "find": "ahead_us: distance(before, upper) }",
           "replace": "ahead_us: distance(after, upper) }",
           "defect": "Judges how far the clock is ahead by its reading at the end of the round."
+        },
+        "w14_c07_process_needs_summary": {
+          "function": "rtdb_host::process::process_step::needs_summary",
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    standing && require_summary\n}",
+          "replace": "    standing || require_summary\n}",
+          "defect": "Reads a summary for a classified node before it stands."
+        },
+        "w14_c07_process_own": {
+          "function": "rtdb_host::process::process_step::ClaimSource::own",
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "Self::Own(node) => Some(node),",
+          "replace": "Self::Own(_) => None,",
+          "defect": "Hides the served log of a node that keeps its own claims."
         },
         "w14_c07_process_covers_unpublished": {
           "function": "rtdb_host::process::process_step::covers_unpublished",
@@ -80470,6 +80488,20 @@
           "file": "rust/crates/host/src/process/process_step.rs",
           "find": "    bytes as u64\n}",
           "replace": "    0\n}"
+        },
+        "w17_c10_births_revisits": {
+          "function": "rtdb_host::key_births::births_step::revisits",
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "find": "    earlier == successor\n}",
+          "replace": "    earlier != successor\n}",
+          "defect": "Lets the loss chain return to a database it has already left."
+        },
+        "w17_c10_births_current_birth": {
+          "function": "rtdb_host::key_births::births_step::current_birth",
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "find": "        Some(key) => same_bytes(recorded, key),",
+          "replace": "        Some(_) => true,",
+          "defect": "Treats a different feed of the same database as current."
         },
         "w17_c10_births_binds_here": {
           "function": "rtdb_host::key_births::births_step::binds_here",

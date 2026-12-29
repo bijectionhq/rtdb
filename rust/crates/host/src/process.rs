@@ -432,22 +432,9 @@ fn open_domain(
     Ok(OpenedDomain { units, registers, settings, families })
 }
 
-/// Who keeps the served claims of this process.
-enum ServedClaims {
-    /// The served log of this node, its watch, and what shows other nodes of the pool that the keepers take a write.
-    Own(NodeClaims),
-    /// A stateless reader writes nothing and asks the nodes of its pool.
-    Pool(Arc<rtdb_cell::peer::served_claims::ServedByPool>),
-}
+type ServedClaims = step::ClaimSource<NodeClaims, Arc<rtdb_cell::peer::served_claims::ServedByPool>>;
 
 impl ServedClaims {
-    fn own(&self) -> Option<&NodeClaims> {
-        match self {
-            Self::Own(own) => Some(own),
-            Self::Pool(_) => None,
-        }
-    }
-
     fn keeper(&self) -> ClaimKeeper {
         match self {
             Self::Own(own) => ClaimKeeper::Own(Arc::clone(&own.claims)),
@@ -1245,7 +1232,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             loop {
                 let record = registers.control_records().read_member(&pool, &node).await?.map(|tagged| tagged.value);
                 let standing = record.is_some_and(|record| step::member_stands(record.addr() == peer, record.draining()));
-                let summary_seen = standing && require_summary && matches!(
+                let summary_seen = step::needs_summary(standing, require_summary) && matches!(
                     registers.control_records().read_membership_summary(&pool, None).await?,
                     rtdb_store::register::RegisterRead::Changed(_)
                 );

@@ -136,7 +136,7 @@ impl ControlKeyBirths {
             let cut = self.log.log.verify_loss(DatabaseId::from(at), &proof).map_err(StorageRefusal::anomaly)?;
             let loss = ContinuedLoss::new(&cut, successor)?;
             // Every successor is a later birth, so a chain that comes back to a database is no history.
-            if losses.iter().any(|earlier| earlier.database() == successor) { return Err(unknown()); }
+            if losses.iter().any(|earlier| births_step::revisits(earlier.database().as_u128(), successor.as_u128())) { return Err(unknown()); }
             losses.push(loss);
             at = successor;
         }
@@ -189,7 +189,9 @@ fn unbindable() -> Anomaly {
 fn origin(original: Option<&ReceiptBirth>, database: Db, feed_key: Option<&[u8]>) -> KeyOrigin {
     match original {
         None => KeyOrigin::Unbound,
-        Some(original) if original.database() == database && feed_key.is_none_or(|key| original.feed_key() == key) => KeyOrigin::Current,
+        Some(original) if births_step::current_birth(
+            original.database() == database, original.feed_key(), feed_key,
+        ) => KeyOrigin::Current,
         Some(original) => KeyOrigin::Rebound { original: DatabaseId::from_uuid(original.database().0) },
     }
 }

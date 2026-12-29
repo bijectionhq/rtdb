@@ -90,6 +90,8 @@
     "proof::sql_time_step::time_offset_admitted": "rust/crates/storage-encoding/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::fraction_scale": "rust/crates/storage-encoding/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::time_in_day": "rust/crates/storage-encoding/src/sql_time/sql_time_step.rs",
+    "proof::process_step::needs_summary": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::ClaimSource::own": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::serves_policy": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::still_serves": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::endpoint_joins": "rust/crates/host/src/process/process_step.rs",
@@ -132,6 +134,40 @@
     "proof::process_step::owns_domain": "rust/crates/host/src/process/process_step.rs"
   },
   "controls": {
+    "w14_c07_process_needs_summary": {
+      "defect": "Reads a summary for a classified node before it stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    standing && require_summary\n}",
+          "replace": "    standing || require_summary\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "needs_summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_own": {
+      "defect": "Hides the served log of a node that keeps its own claims.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "Self::Own(node) => Some(node),",
+          "replace": "Self::Own(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c07_process_covers_unpublished": {
       "defect": "Refuses a quota that is exactly the bound on what a database holds unpublished.",
       "mutate": [
