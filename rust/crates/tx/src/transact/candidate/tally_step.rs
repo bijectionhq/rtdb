@@ -26,8 +26,8 @@ pub open spec fn indexes_unchanged_spec(dropped: bool, ordered: bool, ranked: bo
 }
 
 /// Only a change to an included live table can require scanning its history.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum IndexAction {
     Ignore,
     Clear,
@@ -93,8 +93,8 @@ pub(crate) fn unplaced_debt<T, E, F: FnOnce() -> Result<T, E>>(
 }
 
 /// An increase needs a known count before the declared limit can be checked.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Capacity {
     Unknown,
     Exceeded,
@@ -220,8 +220,8 @@ pub(crate) fn prepare_merge<T, E>(held: Result<T, E>, check: Option<Result<(), E
     }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Counting {
     Fixed(i64),
     Sweep,

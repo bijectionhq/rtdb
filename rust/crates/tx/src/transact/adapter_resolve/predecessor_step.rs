@@ -88,9 +88,8 @@ pub fn ends_in(expires: i64, after: i64, through: Option<i64>) -> bool {
 }
 
 /// Where an edit of a row lies, for a guard that read the row at a basis.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: predecessor_step
 pub enum EditAt {
     /// At or before the basis, so the guard has seen it.
@@ -251,8 +250,8 @@ pub fn bounded_expiry(ends: Option<(Option<i64>, Option<i64>)>) -> Option<(Optio
 }
 
 /// How an `absent` guard that pins no `_id` seeks its rows.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum GuardSeek {
     /// The `units` entries under the digest of the unit that its filter requires, at every place.
     Units([u8; 32]),

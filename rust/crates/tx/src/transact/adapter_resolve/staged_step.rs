@@ -7,8 +7,8 @@
 use vstd::prelude::*;
 
 /// What a restricted caller needs before the Stage can look at any unit.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 // lean-link: predecessor_step
 pub(crate) enum StageAccess<T> {
     Refused,

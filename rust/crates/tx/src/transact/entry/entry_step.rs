@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Classification of disallowed top-level sections on an entry before decoding `TxBatch`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntrySectionGate {
     Ok,
     ExtensionUnsupported,
@@ -201,9 +200,8 @@ pub(super) fn erasure_release<F: FnOnce() -> bool>(
 }
 
 /// A restore is its own entry and cannot be combined with either batch kind.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum BatchRoute {
     InvalidRestore,
     Trust,

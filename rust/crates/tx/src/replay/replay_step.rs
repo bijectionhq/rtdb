@@ -161,9 +161,8 @@ pub fn fork_materialization_ready(edge_settled: bool, caps_settled: bool) -> boo
 }
 
 /// Classification of the census control transition carried by an entry in `prepare_census`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CensusTransitionKind {
     Birth,
     None,
@@ -209,9 +208,8 @@ pub fn census_transition_kind(
 }
 
 /// Time-ordering validation for a `Restored` marker against head time and predecessor census moment.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestoreMarkerOrder {
     Valid,
     TimeNotAdvanced,

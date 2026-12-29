@@ -21,9 +21,8 @@ pub fn reads_all_valid_time(is_typed_data: bool, is_bound_table: bool) -> bool {
 }
 
 /// Read mode for judging a claimed row at a cut.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClaimReadKind {
     ChangesSince,
     FullHistory,
@@ -122,9 +121,8 @@ pub fn stage_single_pass(renewed_empty: bool, all_addressed_known: bool) -> bool
 }
 
 /// Whether `count_key` reads presence across columns or a bounded key range.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CountReadKind {
     Present,
     KeyRange,
@@ -153,9 +151,8 @@ pub fn address_authoring_enabled(is_author: bool, schema_admitted: bool) -> bool
 }
 
 /// Mode for advancing `DbHead` at a cut (expiry sweep vs normal transaction).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdvanceMode {
     Sweep,
     Normal,

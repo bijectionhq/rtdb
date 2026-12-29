@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// A declared key is immutable even when the replacement would omit every column.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum KeyDeclaration {
     Immutable,
     Implicit,
@@ -42,9 +41,8 @@ fn removing_a_declared_key_is_a_change_before_column_validation() {
 }
 
 /// Decision for fixing a table's placement class.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlacementTransition {
     NoOp,
     Admit,
@@ -52,9 +50,8 @@ pub enum PlacementTransition {
 }
 
 /// Decision for declaring a visibility column on a non-builtin table.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VisibilityDeclareAction {
     NoOp,
     Admit,
@@ -63,9 +60,8 @@ pub enum VisibilityDeclareAction {
 }
 
 /// Decision for enabling `SingleScopePerTx` on a table.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SingleScopeAction {
     Admit,
     RefuseNoVisibility,
@@ -73,9 +69,8 @@ pub enum SingleScopeAction {
 }
 
 /// Validation gate for a put to a visibility-governed table.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LabelledPutGate {
     Admit,
     InvalidLabel,
