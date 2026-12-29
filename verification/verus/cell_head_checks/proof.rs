@@ -1,0 +1,24 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/cell/src/agent/residency/attachment_step.rs"]
+mod attachment_step;
+
+#[path = "../../../rust/crates/cell/src/disposal/cleanup_step.rs"]
+mod cleanup_step;
+
+#[path = "../../../rust/crates/cell/src/head_evidence/cut_check_step.rs"]
+mod cut_check_step;
+
+#[path = "../../../rust/crates/cell/src/lifecycle/acts/report_step.rs"]
+mod report_step;
+
+#[path = "../../../rust/crates/cell/src/lifecycle/node_heads/seal_check_step.rs"]
+mod seal_check_step;
+
+#[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/partner/birth_read_step.rs"]
+mod birth_read_step;
+
+#[path = "../../../rust/crates/cell/src/lifecycle/seats/fork/retention_step.rs"]
+mod retention_step;
+
+fn main() {}

@@ -1,0 +1,290 @@
+{
+  "summary": "Writer attachment and seal evidence, recovery birth, retained fork cuts and disposal eligibility.",
+  "caller_sources": [
+    "rust/crates/cell/src/agent/residency.rs",
+    "rust/crates/cell/src/disposal.rs",
+    "rust/crates/cell/src/head_evidence.rs",
+    "rust/crates/cell/src/lifecycle/acts.rs",
+    "rust/crates/cell/src/lifecycle/node_heads.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/partner.rs",
+    "rust/crates/cell/src/lifecycle/seats/fork.rs",
+    "rust/crates/cell/src/head_access.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "attachment_step",
+    "--verify-module",
+    "cleanup_step",
+    "--verify-module",
+    "cut_check_step",
+    "--verify-module",
+    "report_step",
+    "--verify-module",
+    "seal_check_step",
+    "--verify-module",
+    "birth_read_step",
+    "--verify-module",
+    "retention_step"
+  ],
+  "required_functions": {
+    "proof::cut_check_step::before_first_writer": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+    "proof::cut_check_step::seal_applies": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+    "proof::cut_check_step::same_cut": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+    "proof::cut_check_step::effective_floor": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+    "proof::attachment_step::active_attachment": "rust/crates/cell/src/agent/residency/attachment_step.rs",
+    "proof::attachment_step::probe_matches": "rust/crates/cell/src/agent/residency/attachment_step.rs",
+    "proof::report_step::writer_reports": "rust/crates/cell/src/lifecycle/acts/report_step.rs",
+    "proof::seal_check_step::counters_block": "rust/crates/cell/src/lifecycle/node_heads/seal_check_step.rs",
+    "proof::seal_check_step::suspension_at": "rust/crates/cell/src/lifecycle/node_heads/seal_check_step.rs",
+    "proof::birth_read_step::birth_reachable": "rust/crates/cell/src/lifecycle/region_recovery/partner/birth_read_step.rs",
+    "proof::cleanup_step::storage_complete": "rust/crates/cell/src/disposal/cleanup_step.rs",
+    "proof::cleanup_step::check_unborn_name": "rust/crates/cell/src/disposal/cleanup_step.rs",
+    "proof::cleanup_step::route_allows_cleanup": "rust/crates/cell/src/disposal/cleanup_step.rs",
+    "proof::retention_step::retention": "rust/crates/cell/src/lifecycle/seats/fork/retention_step.rs"
+  },
+  "controls": {
+    "cell_before_first_writer": {
+      "defect": "Skips reader scope validation for a nonzero request.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+          "find": "    epoch == 0 && asked == 0\n",
+          "replace": "    epoch == 0 || asked == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+          "function": "before_first_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_seal_applies": {
+      "defect": "Accepts a seal from an earlier writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+          "find": "    parked == current\n",
+          "replace": "    parked <= current\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+          "function": "seal_applies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_same_cut": {
+      "defect": "Accepts two different timestamps at the same position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+          "find": "    position == expected && match (time, stamp) {\n        (Some(a), Some(b)) => a == b,\n        (None, None) => true,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n",
+          "replace": "    position == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+          "function": "same_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_effective_floor": {
+      "defect": "Loses the pinned timestamp when the floor is unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+          "find": "    if current > pinned { (current, None) } else { (pinned, time) }\n",
+          "replace": "    if current >= pinned { (current, None) } else { (pinned, time) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
+          "function": "effective_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_active_attachment": {
+      "defect": "Lets a detached writer pass on its scope alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency/attachment_step.rs",
+          "find": "    scope && holding\n",
+          "replace": "    scope || holding\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency/attachment_step.rs",
+          "function": "active_attachment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_probe_matches": {
+      "defect": "Confirms a key probe after the standing changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency/attachment_step.rs",
+          "find": "    version == asked && writer_matches\n",
+          "replace": "    writer_matches\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency/attachment_step.rs",
+          "function": "probe_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_writer_reports": {
+      "defect": "Reports through a replacement writer of another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/report_step.rs",
+          "find": "    !released && match held { Some(current) => current == epoch, None => false }\n",
+          "replace": "    !released && match held { Some(_) => true, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/report_step.rs",
+          "function": "writer_reports",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_counters_block": {
+      "defect": "Blocks a drop that explicitly gives up counters.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/node_heads/seal_check_step.rs",
+          "find": "    refuses && owed != 0\n",
+          "replace": "    owed != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/node_heads/seal_check_step.rs",
+          "function": "counters_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_suspension_at": {
+      "defect": "Borrows the suspension timestamp at a later position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/node_heads/seal_check_step.rs",
+          "find": "    at == position\n",
+          "replace": "    at <= position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/node_heads/seal_check_step.rs",
+          "function": "suspension_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_birth_reachable": {
+      "defect": "Misses the birth when it is the only frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner/birth_read_step.rs",
+          "find": "    first <= tip\n",
+          "replace": "    first < tip\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner/birth_read_step.rs",
+          "function": "birth_reachable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_storage_complete": {
+      "defect": "Forgets registers while storage still needs another pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/cleanup_step.rs",
+          "find": "    match step { Ok(None) => true, Ok(Some(_)) | Err(_) => false }\n",
+          "replace": "    match step { Ok(_) => true, Err(_) => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/cleanup_step.rs",
+          "function": "storage_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_check_unborn_name": {
+      "defect": "Reads the birth name before drop collection finishes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/cleanup_step.rs",
+          "find": "    unborn && match next { None => true, Some(_) => false }\n",
+          "replace": "    unborn\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/cleanup_step.rs",
+          "function": "check_unborn_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_route_allows_cleanup": {
+      "defect": "Prevents cleanup after the local route was released.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/cleanup_step.rs",
+          "find": "    match local { Some(here) => here, None => true }\n",
+          "replace": "    match local { Some(here) => here, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/cleanup_step.rs",
+          "function": "route_allows_cleanup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_retention": {
+      "defect": "Refuses the first restorable cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/retention_step.rs",
+          "find": "    if lapsed { Retention::Expired }\n    else if !before { Retention::Overlap }\n    else if cut < floor { Retention::Retired }\n    else { Retention::Retained }\n",
+          "replace": "    if lapsed { Retention::Expired }\n    else if !before { Retention::Overlap }\n    else if cut <= floor { Retention::Retired }\n    else { Retention::Retained }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/retention_step.rs",
+          "function": "retention",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
