@@ -100,7 +100,8 @@ impl CommittedPacket {
     }
 }
 
-fn damaged<E>(_: E) -> StorageRefusal { StorageRefusal::IntegrityFault }
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out => ensures out == StorageRefusal::IntegrityFault))]
+fn damaged<E>(_error: E) -> StorageRefusal { StorageRefusal::IntegrityFault }
 
 #[cfg(test)]
 mod tests {

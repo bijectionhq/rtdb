@@ -3,19 +3,41 @@ use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
 
 use crate::{adapter_step::{self, Admission}, AppendBatch, CommitProof, LogCursor, MutationError, StorageRefusal, proof::portable};
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Generation {
     epoch: WriterEpoch,
     id: [u8; 24],
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl Generation {
+        pub closed spec fn observed_epoch(self) -> WriterEpoch { self.epoch }
+        pub closed spec fn generation_id(self) -> [u8; 24] { self.id }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Generation {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.observed_epoch() == WriterEpoch(epoch), out.generation_id() == id,
+    ))]
     pub(crate) fn observed(epoch: u64, id: [u8; 24]) -> Self {
         Self { epoch: WriterEpoch(epoch), id }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.observed_epoch()))]
     pub fn epoch(self) -> WriterEpoch { self.epoch }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.generation_id()))]
     pub fn bytes(self) -> [u8; 24] { self.id }
+}
+
+impl Generation {
     /// The segment that this generation writes. Logkeeper lays a generation out as `version u64 ‖ segment u128`.
     pub fn segment(self) -> rtdb_frame_evidence::SegmentId {
         let segment = adapter_step::segment_bytes(&self.id);

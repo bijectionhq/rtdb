@@ -37,7 +37,7 @@
         "rust/crates/log/src/errors.rs"
       ],
       "require": {
-        "only the reader of the head register says that a database has no head": "pub const UNKNOWN_DATABASE: Code = public::NO_HEAD\\.named\\(\"rtdb/unknown-database\"\\);[\\s\\S]*?pub fn no_head\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(UNKNOWN_DATABASE,"
+        "only the reader of the head register says that a database has no head": "pub const UNKNOWN_DATABASE: Code = Code \\{ detail: Some\\(public::NO_HEAD\\), name: \"rtdb/unknown-database\", kind: Kind::NotFound\\(NotFoundKind::NotFound\\) \\};[\\s\\S]*?pub fn no_head\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(UNKNOWN_DATABASE,"
       }
     },
     {

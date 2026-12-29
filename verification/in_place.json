@@ -87693,7 +87693,17 @@
         "rtdb_log::adapter_step::packet_offset": "rust/crates/log/src/adapter_step.rs",
         "rtdb_log::adapter_step::packet_size": "rust/crates/log/src/adapter_step.rs",
         "rtdb_log::adapter_step::payload_fits": "rust/crates/log/src/adapter_step.rs",
-        "rtdb_log::adapter_step::segment_bytes": "rust/crates/log/src/adapter_step.rs"
+        "rtdb_log::adapter_step::segment_bytes": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::errors::no_head": "rust/crates/log/src/errors.rs",
+        "rtdb_log::errors::no_writer": "rust/crates/log/src/errors.rs",
+        "rtdb_log::errors::exhausted": "rust/crates/log/src/errors.rs",
+        "rtdb_log::errors::regressed": "rust/crates/log/src/errors.rs",
+        "rtdb_log::errors::tip_regressed": "rust/crates/log/src/errors.rs",
+        "rtdb_log::errors::record_changed": "rust/crates/log/src/errors.rs",
+        "rtdb_log::packet::damaged": "rust/crates/log/src/packet.rs",
+        "rtdb_log::writer::Generation::observed": "rust/crates/log/src/writer.rs",
+        "rtdb_log::writer::Generation::epoch": "rust/crates/log/src/writer.rs",
+        "rtdb_log::writer::Generation::bytes": "rust/crates/log/src/writer.rs"
       },
       "controls": {
         "w40-c05-log_address-name-of": {
@@ -87856,6 +87866,76 @@
           "find": "id[8], id[9],",
           "replace": "id[7], id[9],",
           "defect": "Includes a version byte in the segment identity."
+        },
+        "log_no_head_wrong_code": {
+          "function": "rtdb_log::errors::no_head",
+          "file": "rust/crates/log/src/errors.rs",
+          "find": "Anomaly::from_code(UNKNOWN_DATABASE,",
+          "replace": "Anomaly::from_code(NO_WRITER,",
+          "defect": "An empty register is reported as a missing writer."
+        },
+        "log_no_writer_wrong_code": {
+          "function": "rtdb_log::errors::no_writer",
+          "file": "rust/crates/log/src/errors.rs",
+          "find": "Anomaly::from_code(NO_WRITER,",
+          "replace": "Anomaly::from_code(UNKNOWN_DATABASE,",
+          "defect": "A missing writer is taken as proof that the database is absent."
+        },
+        "log_exhausted_wrong_code": {
+          "function": "rtdb_log::errors::exhausted",
+          "file": "rust/crates/log/src/errors.rs",
+          "find": "Anomaly::from_code(LOG_EXHAUSTED,",
+          "replace": "Anomaly::from_code(LOG_REGRESSED,",
+          "defect": "Position exhaustion is reported as a rewind."
+        },
+        "log_regressed_wrong_code": {
+          "function": "rtdb_log::errors::regressed",
+          "file": "rust/crates/log/src/errors.rs",
+          "find": "Anomaly::from_code(LOG_REGRESSED,",
+          "replace": "Anomaly::from_code(LOG_EXHAUSTED,",
+          "defect": "A rewind is reported as position exhaustion."
+        },
+        "log_tip_regressed_as_exhaustion": {
+          "function": "rtdb_log::errors::tip_regressed",
+          "file": "rust/crates/log/src/errors.rs",
+          "find": "regressed(format!(\"it ends at",
+          "replace": "Anomaly::from_code(LOG_EXHAUSTED, format!(\"it ends at",
+          "defect": "Reports a contradiction in the applied history as exhaustion."
+        },
+        "log_record_changed_as_exhaustion": {
+          "function": "rtdb_log::errors::record_changed",
+          "file": "rust/crates/log/src/errors.rs",
+          "find": "regressed(format!(\"position",
+          "replace": "Anomaly::from_code(LOG_EXHAUSTED, format!(\"position",
+          "defect": "Reports a contradiction in the applied history as exhaustion."
+        },
+        "log_damaged_as_invalid": {
+          "function": "rtdb_log::packet::damaged",
+          "file": "rust/crates/log/src/packet.rs",
+          "find": "{ StorageRefusal::IntegrityFault }",
+          "replace": "{ StorageRefusal::Invalid }",
+          "defect": "Treats damaged packet bytes as an invalid request."
+        },
+        "log_generation_observed": {
+          "function": "rtdb_log::writer::Generation::observed",
+          "file": "rust/crates/log/src/writer.rs",
+          "find": "Self { epoch: WriterEpoch(epoch), id }",
+          "replace": "Self { epoch: WriterEpoch(0), id }",
+          "defect": "Discards the epoch observed at takeover."
+        },
+        "log_generation_epoch": {
+          "function": "rtdb_log::writer::Generation::epoch",
+          "file": "rust/crates/log/src/writer.rs",
+          "find": "    pub fn epoch(self) -> WriterEpoch { self.epoch }",
+          "replace": "    pub fn epoch(self) -> WriterEpoch { WriterEpoch(0) }",
+          "defect": "Reports epoch zero for every writer."
+        },
+        "log_generation_bytes": {
+          "function": "rtdb_log::writer::Generation::bytes",
+          "file": "rust/crates/log/src/writer.rs",
+          "find": "    pub fn bytes(self) -> [u8; 24] { self.id }",
+          "replace": "    pub fn bytes(self) -> [u8; 24] { [0; 24] }",
+          "defect": "Collapses distinct generation identifiers to zero."
         }
       }
     },

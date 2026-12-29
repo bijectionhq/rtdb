@@ -1,6 +1,8 @@
 //! The error codes `rtdb-log` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
 use rtdb_storage_encoding::coord::Lsn;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 use rtdb_value::error::{Anomaly, public};
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
 
@@ -54,7 +56,8 @@ pub const WRITER_QUARANTINED: Code =
 pub const MOVING: Code = Code::new("rtdb/moving", Kind::Busy(BusyKind::Busy));
 pub const LOG_BUSY: Code = Code::new("rtdb/log-busy", Kind::Busy(BusyKind::Busy));
 pub const LOG_ENTRY: Code = Code::new("rtdb/log-entry", Kind::Fault(FaultKind::Internal));
-pub const LOG_EXHAUSTED: Code = Code::new("rtdb/log-exhausted", Kind::Fault(FaultKind::Internal));
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const LOG_EXHAUSTED: Code = Code { detail: None, name: "rtdb/log-exhausted", kind: Kind::Fault(FaultKind::Internal) };
 pub const LOG_FULL: Code = public::LOG_FULL.named("rtdb/log-full");
 /// Two signed votes name two histories of one segment. An incident: one of their keepers is wrong, and a retry finds the same votes.
 pub const LOG_HISTORY_SPLIT: Code = Code::new("rtdb/log-history-split", Kind::Fault(FaultKind::Internal));
@@ -64,7 +67,8 @@ pub const LOG_RECORD_COMPRESSION: Code = Code::new("rtdb/log-record-compression"
 /// or a position it applied holds a different record. A log never
 /// rewinds, so nothing here repairs it: the caller withdraws its writer and
 /// refuses until an operator investigates.
-pub const LOG_REGRESSED: Code = public::REGRESSED.named("rtdb/log-regressed");
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const LOG_REGRESSED: Code = Code { detail: Some(public::REGRESSED), name: "rtdb/log-regressed", kind: Kind::Fault(FaultKind::Internal) };
 /// The installed history no longer records the packet's origin end. Only
 /// application evidence can now resolve the original write.
 pub const LOG_END_UNRECORDED: Code = Code::new("rtdb/log-end-unrecorded", Kind::NotFound(NotFoundKind::NotRetained));
@@ -77,7 +81,8 @@ pub const LOSS_UNDECLARED: Code = Code::new("rtdb.multi/loss-undeclared", Kind::
 /// The code of a loss witness asked of a head that is not a declared loss's `End` naming a successor.
 pub const MULTI_NOT_LOST: Code = Code::new("rtdb.multi/not-lost", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NOT_LOST: Code = Code::new("rtdb/not-lost", Kind::Conflict(ConflictKind::Conflict));
-pub const NO_WRITER: Code = Code::new("rtdb/no-writer", Kind::Route(RouteRefusal::NoWriter));
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const NO_WRITER: Code = Code { detail: None, name: "rtdb/no-writer", kind: Kind::Route(RouteRefusal::NoWriter) };
 /// The code of a database whose unpublished-bytes bound U exceeds the cell's per-database Logkeeper quota (SHARD-v2 R59):
 /// Logkeeper would refuse its writes before RTDB's escrow of U does, so the configuration is refused where it opens.
 pub const QUOTA_BELOW_UNPUBLISHED: Code = Code::new("rtdb.log/quota-below-unpublished", Kind::Incorrect(IncorrectKind::Invalid));
@@ -106,7 +111,8 @@ pub const SEGMENT_KEY_UNAVAILABLE: Code = Code::new("rtdb/segment-key-unavailabl
 pub const SEAL_UNAVAILABLE: Code = Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TAIL_BEYOND_ROOT: Code = Code::new("rtdb/tail-beyond-root", Kind::Conflict(ConflictKind::Conflict));
 /// The code of a database whose register was read and is empty ([`no_head`]). No refusal of the log has it.
-pub const UNKNOWN_DATABASE: Code = public::NO_HEAD.named("rtdb/unknown-database");
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const UNKNOWN_DATABASE: Code = Code { detail: Some(public::NO_HEAD), name: "rtdb/unknown-database", kind: Kind::NotFound(NotFoundKind::NotFound) };
 pub const UNKNOWN_KEEPER: Code = Code::new("rtdb.log/unknown-keeper", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNPROVEN_LOSS: Code = Code::new("rtdb/unproven-loss", Kind::Incorrect(IncorrectKind::Invalid));
 /// The keepers agree on a time that lies further past the last known one than any right clock can tell. It is an incident:
@@ -119,26 +125,32 @@ pub const NOT_ENDED: Code = public::NOT_ENDED.named("rtdb.multi/not-ended");
 pub const TERMINAL_REGISTER: Code = Code::new("rtdb/terminal-register", Kind::Fault(FaultKind::Internal));
 
 /// Only the reader of a register that is empty says that there is no database. A log that answers `NotFound` says only that it refused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(UNKNOWN_DATABASE), out.message is Some))]
 pub fn no_head() -> Anomaly {
     Anomaly::from_code(UNKNOWN_DATABASE, "The database has no head")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(NO_WRITER), out.message is Some))]
 pub fn no_writer() -> Anomaly {
     Anomaly::from_code(NO_WRITER, "This node has no active writer epoch")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(LOG_EXHAUSTED), out.message is Some))]
 pub fn exhausted() -> Anomaly {
     Anomaly::from_code(LOG_EXHAUSTED, "The log has no next position")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(LOG_REGRESSED), out.message is Some))]
 pub fn regressed(detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(LOG_REGRESSED, format!("The log regressed: {detail}"))
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(LOG_REGRESSED), out.message is Some))]
 pub fn tip_regressed(tip: Lsn, applied: Lsn) -> Anomaly {
     regressed(format!("it ends at {} but this process applied through {}", tip.0, applied.0))
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(LOG_REGRESSED), out.message is Some))]
 pub fn record_changed(at: Lsn) -> Anomaly {
     regressed(format!("position {} holds a different record than the one this process applied", at.0))
 }

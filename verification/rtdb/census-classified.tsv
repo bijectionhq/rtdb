@@ -35827,12 +35827,6 @@ rust/crates/log/src/admin.rs	retire_log	shell	one retirement of the database's l
 rust/crates/log/src/admin.rs	statement	shell	reads the names back through log_address, asks the operator for its signature and puts the store fields behind it
 rust/crates/log/src/admin.rs	trim	shell	one trim at a cursor that only a verified proof makes
 rust/crates/log/src/admin.rs	with_operator	shell	installs the operator on the backend's handle
-rust/crates/log/src/errors.rs	exhausted	shell	constructs one anomaly
-rust/crates/log/src/errors.rs	no_head	shell	constructs the unknown database anomaly for an empty register
-rust/crates/log/src/errors.rs	no_writer	shell	constructs one anomaly
-rust/crates/log/src/errors.rs	record_changed	shell	constructs one anomaly
-rust/crates/log/src/errors.rs	regressed	shell	constructs one anomaly
-rust/crates/log/src/errors.rs	tip_regressed	shell	constructs one anomaly
 rust/crates/log/src/frame.rs	decode	shell	frame_held and frame_stands of the verified adapter_step decide; reads the fixed fields in order
 rust/crates/log/src/frame.rs	encode	shell	writes the format, database, position, version, epoch and body in their fixed order
 rust/crates/log/src/frame.rs	new	shell	joins_batch and batch_position of the verified adapter_step decide; encodes each frame at its position
@@ -35858,7 +35852,6 @@ rust/crates/log/src/lib.rs	verify_commit_proof	shell	asks proof::verify for an a
 rust/crates/log/src/lib.rs	verify_loss	shell	asks proof::verify for a loss proof and pairs the cursor with it
 rust/crates/log/src/lib.rs	verify_payloads	shell	passes the batch to proof::verify_payloads
 rust/crates/log/src/packet.rs	acknowledged	shell	constructs the packet with the append proof and checks its cursor with packet_cursor
-rust/crates/log/src/packet.rs	damaged	shell	maps a malformed wire field to IntegrityFault
 rust/crates/log/src/packet.rs	decode	shell	reads the tagged fields using frame_held, batch_position and payload_fits before decoding each frame and rebuilding the packet
 rust/crates/log/src/packet.rs	encode	shell	writes the batch and proof in wire order with packet_size for the count and lengths
 rust/crates/log/src/packet.rs	frame	shell	looks up the index returned by packet_offset in the frame vector
@@ -35884,6 +35877,7 @@ rust/crates/log/src/writer.rs	from	shell	exhaustively maps each backend verdict 
 rust/crates/log/src/writer.rs	generation	shell	copies the held generation
 rust/crates/log/src/writer.rs	leads	shell	asks the backend's writer
 rust/crates/log/src/writer.rs	park	shell	parkable and parked_as_asked of the verified adapter_step decide around one park call
+rust/crates/log/src/writer.rs	segment	shell	converts the suffix selected by segment_bytes from network byte order into a SegmentId
 rust/crates/log/src/writer.rs	settle	shell	one settle call; maps the verdict
 rust/crates/log/src/writer.rs	through	shell	projects the claim's last position
 rust/crates/query/src/scan_admission/identity.rs	array	shell	Reads the Arrow validity bit for array_source and lends the selected list iterator without decoding its cells.
