@@ -630,7 +630,9 @@ pub(crate) fn first_crossing<K, R>(
     }
     if let Some(found) = found {
         assert(crate::prefix::first_at(steps, exposure as int, found.at@));
-        assert(found.headroom < debits@[found.at@].1 + crate::prefix::balance(steps, found.at@) || found.full);
+        assert(found.headroom < debits@[found.at@].1 + crate::prefix::balance(steps, found.at@) || found.full) by {
+            reveal(crate::prefix::balance);
+        }
     }
 }
 
@@ -875,6 +877,7 @@ proof fn net_append(left: Seq<crate::debits::Edit>, right: Seq<crate::debits::Ed
     ensures crate::debits::net(left + right, group) == crate::debits::net(left, group) + crate::debits::net(right, group),
     decreases right.len(),
 {
+    reveal(crate::debits::net);
     if right.len() == 0 { assert(left + right =~= left); } else {
         assert((left + right).drop_last() =~= left + right.drop_last());
         net_append(left, right.drop_last(), group);
@@ -886,6 +889,7 @@ proof fn write_net<R>(totals: Seq<Total<R>>, group: int, erase: bool, before: Op
         == weight(totals, group, after) - weight(totals, group, before) + kept(totals, group, erase, before, after),
     decreases totals.len(),
 {
+    reveal(crate::debits::net);
     reveal_with_fuel(write_edits, 1);
     reveal_with_fuel(weight, 1);
     reveal_with_fuel(kept, 1);
@@ -902,6 +906,7 @@ pub(crate) proof fn net_is_row_change<A, R>(totals: Seq<Total<R>>, group: int, r
         == stock(totals, group, rows_after(rows, writes)) + retained(totals, group, rows, writes) - stock(totals, group, rows),
     decreases writes.len(),
 {
+    reveal(crate::debits::net);
     reveal_with_fuel(rows_after, 1);
     reveal_with_fuel(operation_edits, 1);
     reveal_with_fuel(retained, 1);

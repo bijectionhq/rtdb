@@ -41,6 +41,7 @@ verus! {
     }
 
     /// The net change `edits` make to the group's bounded quantity.
+    #[verifier::opaque]
     pub(super) open spec fn net(edits: Seq<Edit>, group: int) -> int
         decreases edits.len()
     {
@@ -52,6 +53,7 @@ verus! {
     pub(super) open spec fn names(share: Option<Share>, group: int) -> bool { share matches Some(share) && share.group == group }
 
     /// The maximum the group is judged under: its declaration's when the operation first reaches it.
+    #[verifier::opaque]
     pub(super) open spec fn limit(edits: Seq<Edit>, group: int) -> Option<u64>
         decreases edits.len()
     {
@@ -84,6 +86,7 @@ verus! {
     }
 
     /// The group's steps: one for each operation that changes it, in submitted order.
+    #[verifier::opaque]
     pub(super) open spec fn history<S>(ops: Seq<Op<S>>, group: int) -> Seq<Step<S>>
         decreases ops.len()
     {
@@ -113,6 +116,7 @@ verus! {
     }
 
     /// The exposure `ops` leave in a group that opened at `exposure`.
+    #[verifier::opaque]
     pub(super) open spec fn level<S>(ops: Seq<Op<S>>, group: int, exposure: int, n: int) -> int
         decreases n
     {
@@ -141,6 +145,7 @@ verus! {
         ensures level(ops, group, exposure, n) == level(ops.drop_last(), group, exposure, n),
         decreases n,
     {
+        reveal(level);
         if n > 0 { level_prefix(ops, group, exposure, n - 1); }
     }
 
@@ -155,6 +160,9 @@ verus! {
                 #[trigger] first_overrun(ops, group, exposure, n) && history(ops, group)[i] == ops[n].step(group),
         decreases ops.len(),
     {
+        reveal(history);
+        reveal(level);
+        reveal(balance);
         let steps = history(ops, group);
         if ops.len() > 0 {
             let earlier = ops.drop_last();
@@ -226,6 +234,7 @@ verus! {
             (forall|i: int| 0 <= i < history(ops, group).len() ==> !#[trigger] crosses(history(ops, group), exposure, i))
                 == (forall|n: int| 0 <= n < ops.len() ==> !#[trigger] overruns(ops, group, exposure, n)),
     {
+        reveal(history);
         let (steps, old, earlier) = (history(ops, group), history(ops.drop_last(), group), ops.drop_last());
         let len = ops.len() - 1;
         if forall|i: int| 0 <= i < steps.len() ==> !#[trigger] crosses(steps, exposure, i) {
@@ -279,6 +288,8 @@ verus! {
         ensures limit(edits, group) is None ==> net(edits, group) == 0,
         decreases edits.len(),
     {
+        reveal(limit);
+        reveal(net);
         if edits.len() > 0 { unreached(edits.drop_last(), group); }
     }
 }
@@ -289,7 +300,11 @@ use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, std_specs::btree::{btre
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Changes {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.sums(Seq::empty())))]
-    pub(super) fn new() -> Self { Self { by_group: BTreeMap::new() } }
+    pub(super) fn new() -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(limit); }
+        Self { by_group: BTreeMap::new() }
+    }
 
     /// One write's effect on one total. `None` refuses a sum past i128, or a second maximum for a group.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -305,6 +320,8 @@ impl Changes {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|edits: Seq<Edit>| #[trigger] start.sums(edits) implies self.sums(edits.push(Edit { max, before, after })) by {
+                reveal(limit);
+                reveal(net);
                 let next = edits.push(Edit { max, before, after });
                 assert(next.drop_last() =~= edits);
                 assert(next.last() == Edit { max, before, after });
@@ -467,7 +484,11 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S: Copy> Histories<S> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.follows(Seq::empty()), out.count() == 0))]
-    pub(super) fn new() -> Self { Self(Vec::new()) }
+    pub(super) fn new() -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(history); }
+        Self(Vec::new())
+    }
 
     /// Opens the next group, which no recorded operation has changed.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -537,6 +558,7 @@ impl<S: Copy> Histories<S> {
             assert forall|ops: Seq<Op<S>>, op: Op<S>|
                 #[trigger] old(self).follows(ops) && op.at == at && #[trigger] lists(debits@, op.edits) && ruled(debits@, refuses@, op)
                 implies self.follows(ops.push(op)) by {
+                reveal(history);
                 let next = ops.push(op);
                 assert(next.drop_last() =~= ops);
                 assert forall|group: int| in_debits(debits@, group) == (#[trigger] net(op.edits, group) != 0) by {
@@ -606,6 +628,7 @@ verus! {
         ensures limit(edits, group) is Some ==> 0 <= group <= usize::MAX,
         decreases edits.len(),
     {
+        reveal(limit);
         if edits.len() > 0 { reaches(edits.drop_last(), group); }
     }
 

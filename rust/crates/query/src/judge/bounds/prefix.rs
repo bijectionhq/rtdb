@@ -10,6 +10,7 @@ verus! {
     /// One recorded change: a positive `refuses` debit can cross `max`, and any other change only moves the balance.
     pub(super) struct Step<S> { pub max: u64, pub delta: i128, pub refuses: bool, pub at: S }
 
+    #[verifier::opaque]
     pub(super) open spec fn balance<S>(steps: Seq<Step<S>>, n: int) -> int
         decreases n
     {
@@ -43,6 +44,7 @@ verus! {
         ensures balance(steps.push(step), n) == balance(steps, n),
         decreases n,
     {
+        reveal(balance);
         if n > 0 { balance_prefix(steps, step, n - 1); }
     }
 }
@@ -129,7 +131,7 @@ verus! {
             let grown = after.candidates@.len() > before.candidates@.len();
             let at = if grown { old_at.push(len) } else { old_at };
             balance_prefix(steps, step, len);
-            assert(balance(next, len + 1) == balance(next, len) + step.delta);
+            assert(balance(next, len + 1) == balance(next, len) + step.delta) by { reveal(balance); }
             assert forall|k: int| 0 <= k < before.candidates@.len() implies #[trigger] before.candidates@[k] == after.candidates@[k] by {
                 if grown { assert(after.candidates@.take(before.candidates@.len() as int)[k] == after.candidates@[k]); }
             }
@@ -188,7 +190,7 @@ verus! {
             let old_at = choose|at: Seq<int>| #[trigger] before.indexes(steps, at);
             Self::indexed(before, after, steps, step, old_at);
             balance_prefix(steps, step, len);
-            assert(balance(next, len + 1) == balance(next, len) + step.delta);
+            assert(balance(next, len + 1) == balance(next, len) + step.delta) by { reveal(balance); }
             let low = choose|n: int| 0 <= n <= len && before.low == #[trigger] balance(steps, n);
             let high = choose|n: int| 0 <= n <= len && before.high == #[trigger] balance(steps, n);
             balance_prefix(steps, step, low);
@@ -242,7 +244,7 @@ verus! {
             }
             if cut < at.len() {
                 assert(storable(steps, exposure, 0) && storable(steps, exposure, end + 1));
-                assert(balance(steps, 0) == 0);
+                assert(balance(steps, 0) == 0) by { reveal(balance); }
                 assert(first_at(steps, exposure, end));
             }
         }
@@ -256,7 +258,7 @@ impl<S> Prefix<S> {
         let out = Self { delta: 0, low: 0, high: 0, candidates: Vec::new() };
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(balance(Seq::<Step<S>>::empty(), 0) == 0);
+            assert(balance(Seq::<Step<S>>::empty(), 0) == 0) by { reveal(balance); }
             assert(out.indexes(Seq::empty(), Seq::empty()));
         }
         out
