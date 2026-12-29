@@ -102,10 +102,26 @@ class Repository(Estate):
         return f"{registry.rpartition('/')[0]}/Equivalences.lean" if registry.startswith(LINK) else None
 
     def elsewhere(self, registry, file):
-        # The runners stage pinned dependency modules from Git objects.
-        return file.startswith(("logkeeper/", "datum/geometry/src/")) or (
+        return file.startswith("logkeeper/") or (
             registry.startswith("verification/rtdb/dependencies/") and not (self.root / file).is_file()
             and file.rpartition("/")[2] in self.logkeeper_sources(registry))
+
+    def pins(self, file):
+        return ("Cargo.toml", "Cargo.lock") if file.startswith("datum/geometry/") else ()
+
+    def source_reader(self):
+        local = reader(self.root)
+
+        @cache
+        def read(file):
+            if not self.pins(file):
+                return local(file)
+            try:
+                return self.owner("datum_sources").read_bytes(self.root, file).decode()
+            except (FileNotFoundError, UnicodeDecodeError):
+                return None
+
+        return read
 
     @cache
     def logkeeper_sources(self, registry):
@@ -215,8 +231,9 @@ class Repository(Estate):
             """Whether a changed path can alter what a shell finds. `*` crosses folders here, which takes in too much and never too little."""
             rule = rules.get(name, {})
             return (self.changed is None or manifests[name].relative_to(checker.ROOT).as_posix() in self.changed
-                    or any(fnmatch(path, pattern.replace("**/", "*")) for check in rule.get("checks", ())
-                           for pattern in check.get("paths", ()) for path in self.changed)
+                    or any(not self.changed.isdisjoint(self.pins(pattern))
+                           or any(fnmatch(path, pattern.replace("**/", "*")) for path in self.changed)
+                           for check in rule.get("checks", ()) for pattern in check.get("paths", ()))
                     or any(other in manifests and concerned(other) for other in rule.get("requires", ())))
 
         # A shell checks those that it requires, so only the others start a check.
@@ -240,7 +257,7 @@ class Repository(Estate):
 
     def areas(self, files):
         checker = self.owner("check_verus_bindings")
-        read = reader(self.root)
+        read = self.source_reader()
         found = []
         for file in files:
             if not re.fullmatch(r"verification/(?:verus|rtdb/dependencies)/\w+/area\.json", file) or not (self.root / file).is_file():

@@ -13,10 +13,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from preflight import concerning, scan  # noqa: E402
 from preflight_estate import ENCODER, FOLD, Repository  # noqa: E402
 
 AREA = "verification/verus/sample"
@@ -91,6 +93,39 @@ class Rules(unittest.TestCase):
         self.assertTrue(any("includes missing gone.rs" in item.message for item in found))
         self.assertTrue(any("declares `mod laws;` with no file" in item.message for item in found))
         self.assertEqual([(item.line, item.also) for item in found if "`proof::step::choose`" in item.message], [(4, (STEP,))])
+
+    def test_geometry_pin_controls_the_area_link_and_shell_even_with_a_local_copy(self):
+        source = "datum/geometry/src/step.rs"
+        area = "verification/verus/geometry/area.json"
+        link = "verification/rtdb/link/areas/geometry/controls.json"
+        shell = f"{SHELLS}/geometry.json"
+        files = {
+            source: "fn stale() {}",
+            area: {"required_functions": {"proof::current": source, "proof::stale": source},
+                   "controls": {"wrong_target": {"mutate": [{"file": source, "find": "current", "replace": "other"}],
+                                                 "expect": [{"file": source, "function": "proof::stale"}]}}},
+            link: [{"name": name, "file": source, "find": name, "replace": "other"} for name in ("current", "stale")],
+            shell: {"checks": [{"paths": [source], "require": {"old": "fn stale", "new": "fn current"}}]},
+        }
+        for file, value in files.items():
+            self.write(file, value if isinstance(value, str) else json.dumps(value))
+            self.addCleanup((self.root / file).unlink)
+        estate = Repository(self.root)
+        estate.rules = ("areas", "shells")
+        with mock.patch.object(estate.owner("datum_sources"), "geometry", return_value={Path(source): b"fn current() {}"}):
+            for pin in ("Cargo.toml", "Cargo.lock"):
+                found = concerning(self.root, "HEAD", {pin}, scan(estate, workers=1, changed={pin}))
+                self.assertCountEqual([(item.file, item.check) for item in found],
+                                      [(area, "area"), (area, "control"), (link, "control"), (shell, "shell")])
+                self.assertTrue(any("expects a failure in `proof::stale`" in item.message for item in found))
+                self.assertTrue(any("stale: find matches 0 times" in item.message for item in found))
+                self.assertTrue(any("missing old " in item.message for item in found))
+            unrelated = concerning(self.root, "HEAD", {STEP}, scan(estate, workers=1, changed={STEP}))
+            self.assertFalse(any(item.file in files for item in unrelated))
+        with mock.patch.object(estate.owner("datum_sources"), "geometry", return_value={}):
+            found = scan(estate, workers=1)
+            self.assertEqual({item.message for item in found if item.file == link},
+                             {f"{name}: {source} does not exist" for name in ("current", "stale")})
 
     def test_inventory_compares_rows_with_files(self):
         table = "verification/rtdb/inventory.tsv"

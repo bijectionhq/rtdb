@@ -26,8 +26,8 @@ a proof holds.
     fuel         (advice) a recursive spec function is neither opaque nor revealed
     ...          and the rules of this repository, in `preflight_estate.py`
 
-This file, `preflight_selftest.py` and `preflight_deprecated.tsv` are the same in
-Logkeeper and RTDB. `preflight_estate.py` is each repository's own.
+The core is shared with Logkeeper. `preflight_estate.py` owns the repository's
+rules and the resolution of pinned sources.
 """
 
 from __future__ import annotations
@@ -621,8 +621,15 @@ class Estate:
         return replace_once(text, edit)
 
     def elsewhere(self, registry: str, file: str) -> bool:
-        """Whether a registry names a file whose source is in another repository."""
+        """Whether a registry names a file that this repository cannot read."""
         return False
+
+    def source_reader(self):
+        return reader(self.root)
+
+    def pins(self, file: str) -> tuple[str, ...]:
+        """Files whose edits can change the contents of this source."""
+        return ()
 
     def link_file(self, area: str) -> str | None:
         """The Lean file that proves the correspondence of a Link area."""
@@ -699,7 +706,7 @@ def of_interest(*files: str | None) -> bool:
 
 def work(task: tuple[str, object]) -> tuple[str, object, list[Finding]]:
     kind, load = task
-    read = reader(ESTATE.root)
+    read = ESTATE.source_reader() if kind == "control" else reader(ESTATE.root)
     if kind == "lean":
         facts, found = {}, []
         for file in load:
@@ -939,8 +946,14 @@ def scan(estate: Estate, workers: int | None = None, changed: set[str] | None = 
             jobs += controls(registry, text, estate.default_file(registry))
         except ValueError as error:
             found.append(Finding(registry, getattr(error, "lineno", 1), "control", f"the registry does not load: {error}"))
-    jobs = [control for control in jobs if of_interest(control.registry, *(edit["file"] for edit in control.edits),
-                                                       *(file for file, _ in control.expected))]
+
+    def affected(control: Control) -> bool:
+        if of_interest(control.registry):
+            return True
+        files = [edit["file"] for edit in control.edits] + [file for file, _ in control.expected]
+        return any(file and of_interest(file, *estate.pins(file)) for file in files)
+
+    jobs = [control for control in jobs if affected(control)]
     # Controls of one file stay together, so that a worker reads it once.
     jobs.sort(key=lambda control: control.edits[0]["file"] or "")
     count = workers or max(1, min(10, (os.cpu_count() or 2) - 1))
@@ -957,7 +970,13 @@ def scan(estate: Estate, workers: int | None = None, changed: set[str] | None = 
             facts.update(value)
         elif kind == "rust":
             rows += value
-    return sorted(set(found + unknown_names(estate, facts) + lean_references(estate, facts, rows)))
+    found += unknown_names(estate, facts) + lean_references(estate, facts, rows)
+    if changed is not None:
+        for index, row in enumerate(found):
+            pins = {pin for file in row.also for pin in estate.pins(file)}
+            if pins:
+                found[index] = replace(row, also=(*row.also, *sorted(pins)))
+    return sorted(set(found))
 
 
 def touched(root: Path, base: str) -> tuple[str, set[str]]:
