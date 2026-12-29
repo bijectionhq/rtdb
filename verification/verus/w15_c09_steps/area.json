@@ -60,6 +60,7 @@
     "proof::desk_step::flush_for_erase": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::home_key_lookup": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::pin_enrollment": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::same_pin": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::laws::an_unarmed_entry_preserves_the_earliest_deadline": "verification/verus/w15_c09_steps/laws.rs"
   },
   "controls": {
@@ -806,6 +807,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "renew_replaced_enrollment": {
+      "defect": "Renew a replacement pin with the same cursor start and expiry.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/desk_step.rs", "find": "Some(at) => at == enrollment && same_start && held_expiry == expiry,", "replace": "Some(_) => same_start && held_expiry == expiry,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/desk_step.rs", "function": "same_pin", "category": "postcondition not satisfied"}]
+    },
+    "renew_without_enrollment": {
+      "defect": "Allow renewal when the live pin lacks an enrollment position.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/desk_step.rs", "find": "same_start && held_expiry == expiry,\n        None => false,", "replace": "same_start && held_expiry == expiry,\n        None => same_start && held_expiry == expiry,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/desk_step.rs", "function": "same_pin", "category": "postcondition not satisfied"}]
+    },
+    "renew_changed_cursor_start": {
+      "defect": "Treat two distinct cursor start times as equal whenever both are present.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/desk_step.rs", "find": "match (held_start, start) {\n        (Some(a), Some(b)) => a == b,", "replace": "match (held_start, start) {\n        (Some(_), Some(_)) => true,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/desk_step.rs", "function": "same_pin", "category": "postcondition not satisfied"}]
+    },
+    "renew_changed_expiry": {
+      "defect": "Renew a pin whose expiry has changed since the cursor was issued.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/desk_step.rs", "find": "at == enrollment && same_start && held_expiry == expiry,", "replace": "at == enrollment && same_start,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/desk_step.rs", "function": "same_pin", "category": "postcondition not satisfied"}]
     },
     "unarmed_entry_discards_first_deadline": {
       "defect": "The scan forgets the first entry when it sees an unarmed one.",
