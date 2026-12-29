@@ -45,6 +45,8 @@ That macro emits the two Verus impls shared by tagged and untagged codecs.
 The derive test `only_image_specs_and_proofs_depend_on_the_ghost_build` parses generated methods for plain and tagged records, single and multiple variants, and an enum that uses all 256 tags.
 It requires the conditional impls to come from `::vstd::prelude::verus!`.
 The inherent proofs, `Image` implementation, writers and readers must all target the record being derived.
+The check rejects type and const parameters that could shadow names in either build, and where clauses that could restrict which records an implementation covers.
+Borrowed packs may introduce a lifetime, whose attributes are checked like those on other parameters.
 It checks each trait's full path and keeps the variant helpers, `Committed::commit` and `CanonicalCodec::restore` in their respective impls.
 It checks each conditional method by name and mode, including the pack, owned value and proof for each variant, and requires every expected executable method to be unconditional.
 It accepts only `#[verifier::opaque]` on ghost methods and rejects attributes and macros inside their signatures before looking for their bodies.

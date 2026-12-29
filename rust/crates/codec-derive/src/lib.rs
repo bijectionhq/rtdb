@@ -706,6 +706,17 @@ mod tests {
     }
 
     impl<'ast> Visit<'ast> for BuildChoices {
+        fn visit_generics(&mut self, generics: &'ast syn::Generics) {
+            // A type or const parameter can shadow a record, field type or tag.
+            // Borrowed packs introduce a lifetime, which still needs the attribute walk.
+            if generics.where_clause.is_some()
+                || generics.params.iter().any(|param| !matches!(param, syn::GenericParam::Lifetime(_)))
+            {
+                self.conditional = true;
+            }
+            syn::visit::visit_generics(self, generics);
+        }
+
         fn visit_item(&mut self, _: &'ast syn::Item) {
             // The visitor starts at an impl or signature. A nested item can
             // introduce another module whose contents this walk never sees.
@@ -781,6 +792,10 @@ mod tests {
             format!("{verify} impl Row {{ {inherit} fn write() {{}} }}"),
             format!("{verify} impl Row {{ {explicit} fn write() {{}} fn read() {{}} }}"),
             format!("{verify} impl Row {{ {explicit} {explicit} fn read() {{}} }}"),
+            format!("{verify} impl<Row> ::rtdb_value::codec::Committed for Row {{ {inherit} fn commit() {{}} }}"),
+            format!("{verify} impl Row where Row: Alternate {{ {explicit} fn read() {{}} }}"),
+            format!("{verify} impl Row {{ {explicit} fn read<Row>() {{}} }}"),
+            format!("{verify} impl Row {{ {explicit} fn write<const TAG: u8>() {{}} }}"),
             format!("{verify} impl Row {{ {explicit} fn read(#[cfg(test)] bytes: &[u8]) {{}} }}"),
             format!("{verify} impl Row {{ {explicit} fn read(bytes: builtin #select_type(cfg!(test))) {{}} }}"),
             format!("{verify} impl Row {{ #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(ensures cfg!(test)))] fn read() {{}} }}"),
@@ -1074,6 +1089,10 @@ mod tests {
         use syn::parse::Parser;
 
         for body in [
+            "impl Row { spec fn pack<Row>() {} } impl ::rtdb_value::codec::Image for Row {}",
+            "impl Row { spec fn pack<#[cfg(test)] 'a>(&'a self) {} } impl ::rtdb_value::codec::Image for Row {}",
+            "impl Row {} impl ::rtdb_value::codec::Image for Row { proof fn exact<const TAG: u8>() {} }",
+            "impl Row {} impl ::rtdb_value::codec::Image for Row { proof fn exact() where Row: Alternate {} }",
             "impl Row { spec fn pack(#[cfg(test)] v: u64) {} } impl ::rtdb_value::codec::Image for Row {}",
             "impl Row {} impl ::rtdb_value::codec::Image for Row { proof fn exact(v: select_type!()) {} }",
             "impl Row { spec fn pack() -> builtin #select_type(cfg!(test)) {} } impl ::rtdb_value::codec::Image for Row {}",
