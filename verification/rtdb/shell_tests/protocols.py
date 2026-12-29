@@ -2557,11 +2557,11 @@ class ProtocolsShellTests(ShellCase):
     def test_owner_single_log_evidence_mutants(self):
         for law, original, mutant in (
             ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",
-             "let limit = through.min(home.cut().basis.version());", "let limit = through;"),
+             "let limit = Version(step::applied_top(through.0, home.cut().basis.version().0));", "let limit = through;"),
             ("SHARD-v2 §9 a partial cursor finishes the same commit before advancing",
              "step::page_cut(after.0, limit.0, partial)", "step::page_cut(after.0, limit.0, false)"),
             ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",
-             "first.filter(|(version, _)| *version == cut)", "first.filter(|(version, _)| *version >= cut)"),
+             "self.home_certificate_frame(cut).await?", "self.home_certificate_frame(limit).await?"),
             ("SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame",
              "Ok(Verified { version: v, window: *window, owner_page })", "Ok(Verified { version: v, window: CellRange::ALL, owner_page })"),
             ("SHARD-v2 §9 the single-log frame witnesses its own signed time",

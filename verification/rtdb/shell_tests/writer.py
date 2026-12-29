@@ -2337,23 +2337,25 @@ class WriterShellTests(ShellCase):
 
     def test_home_page_needs_the_requested_scope_the_checked_search_and_the_verified_owner(self):
         scope = "Home admits one table and window with the supplied owner hint and bounds idle evidence by applied"
-        exact = "the Exact search narrows only around an admitted frame or a fully read half"
+        exact = "the Exact search checks the retained packet first and asks the archive at the sampled tip on a miss"
         timed = "the timed Home search propagates archive failures and aligned frame refusals"
         owner = "Home returns only a verified page from a live version under the log verifier"
         for law, original, replacement in (
             (scope, "selection.windows.len(), selection.tables.len()", "selection.windows.len(), 1"),
             (scope, "single_log_scope_owner(window, hint)?", "single_log_scope_owner(window, None)?"),
             (scope, "step::applied_top(through.0, applied.0)", "through.0"),
-            (exact, "step::positions(1, end.0)", "step::positions(2, end.0)"),
-            (exact, "step::middle(low, high)", "step::middle(high, low)"),
-            (exact, "for at in middle..=high", "for at in middle..high"),
-            (exact, "self.source.frame(&self.log, Lsn(at)).await?", "self.source.frame(&self.log, Lsn(at)).await.ok().flatten()"),
-            (exact, "step::later(at, high)", "step::later(at, middle)"),
-            (exact, "step::earlier(low, middle)", "step::earlier(low, high)"),
-            (timed, "self.source.frame(&self.log, at).await?", "self.source.frame(&self.log, at).await.ok().flatten()"),
-            (timed, "admit_aligned_frame(&frame)? else", "admit_aligned_frame(&frame).ok().flatten() else"),
+            (exact, "self.source.kept.home(cut)", "self.source.kept.home(Version(0))"),
+            (exact, "Some(found) => Some(found),", "Some(found) => None,"),
+            (exact, "let end = self.log.tip(self.database()).await.map_err(StorageRefusal::anomaly)?;", "let end = Lsn(0);"),
+            (exact, ".home(cut, end).await?", ".home(cut, end).await.ok().flatten()"),
+            (exact, "let Some((at, packet)) = found else", "let Some((at, packet)) = found.filter(|(at, _)| at.0 != 1) else"),
+            (exact, "Ok(aligned_frame(&packet, at)?.map(|(frame, _)| frame))\n", "Ok(aligned_frame(&packet, packet.last())?.map(|(frame, _)| frame))\n"),
+            (timed, "self.newest_packet(next).await?", "self.newest_packet(next).await.ok().flatten()"),
+            (timed, "aligned_header(&packet, at)? else", "aligned_header(&packet, at).ok().flatten() else"),
+            (timed, "step::page_header(header.requires_extension(), header.is_genesis())", "step::page_header(false, header.is_genesis())"),
+            (timed, "Pick::Take => return Ok(aligned_frame(&packet, at)?", "Pick::Take => return Ok(aligned_frame(&packet, at).ok().flatten()"),
             (owner, "home.check_not_undone(version.0)?;", ""),
-            (owner, "Some(self.log.verifier.as_ref())", "None"),
+            (owner, "Some(self.trust.as_ref())", "None"),
         ):
             self.check_rejected_replacements("owner-single-log", law, original, (replacement,))
 

@@ -5140,7 +5140,7 @@ class ControlPlaneShellTests(ShellCase):
              "rtdb_fold_persisted::persisted::surviving_data_time(self.home.state(), &self.opener.buffers(), through).await",
              "Ok(Some(self.home.cut().system_time))"),
             ("owner-archive-passive", "SHARD-v2 §9 the archive verifies the opening under the checked Home log keeper verifier",
-             "&mut client, Some(self.log.verifier.as_ref()),", "&mut client, None,"),
+             "&mut client, Some(self.trust.as_ref()),", "&mut client, None,"),
             ("owner-archive-passive", "SHARD-v2 §9 the archive verifies the opening under the checked Home log keeper verifier",
              "home.check_not_undone(version.0)?;", ""),
             ("owner-archive-passive", "SHARD-v2 §9 only an Exact authenticated aligned continuing frame supplies Home evidence",
