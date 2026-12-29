@@ -45,6 +45,41 @@
     "proof::retry_step::pin_effect": "rust/crates/client-api/src/retry_key/retry_step.rs"
   },
   "controls": {
+    "lane_outside_pool": {
+      "defect": "Place a selected connection beyond the last valid index.",
+      "mutate": [{"file": "verification/verus/w37_c09_steps/laws.rs", "find": "Some(at) ==> at < beyond_first(count)", "replace": "Some(at) ==> at >= beyond_first(count)"}],
+      "expect": [{"file": "verification/verus/w37_c09_steps/laws.rs", "function": "every_lane_has_a_connection", "category": "postcondition not satisfied"}]
+    },
+    "second_copy_reuses_connection": {
+      "defect": "Send both copies on the same connection.",
+      "mutate": [{"file": "verification/verus/w37_c09_steps/laws.rs", "find": "placed(lane, 7) != placed(next(lane), 7)", "replace": "placed(lane, 7) == placed(next(lane), 7)"}],
+      "expect": [{"file": "verification/verus/w37_c09_steps/laws.rs", "function": "a_second_copy_takes_another_connection", "category": "postcondition not satisfied"}]
+    },
+    "read_before_registration": {
+      "defect": "Count a reply as a page before registration.",
+      "mutate": [{"file": "verification/verus/w37_c09_steps/laws.rs", "find": "!(acted(reply, own, cursor, false) is Read)", "replace": "acted(reply, own, cursor, false) is Read"}],
+      "expect": [{"file": "verification/verus/w37_c09_steps/laws.rs", "function": "no_page_counts_before_the_registration", "category": "postcondition not satisfied"}]
+    },
+    "registration_rejects_cursor": {
+      "defect": "Exclude the feed's own cursor from successful registration.",
+      "mutate": [{"file": "verification/verus/w37_c09_steps/laws.rs", "find": "reply == (Reply::<P, R, F>::Registered { id: own, after: cursor })", "replace": "reply != (Reply::<P, R, F>::Registered { id: own, after: cursor })"}],
+      "expect": [{"file": "verification/verus/w37_c09_steps/laws.rs", "function": "only_the_cursor_registers", "category": "postcondition not satisfied"}]
+    },
+    "lapse_excludes_feed_break": {
+      "defect": "Exclude a renewable feed break when registered authority ends.",
+      "mutate": [{"file": "verification/verus/w37_c09_steps/laws.rs", "find": "own, cursor, true) == Act::<P, R, F>::Break(Loss::Feed)", "replace": "own, cursor, true) != Act::<P, R, F>::Break(Loss::Feed)"}],
+      "expect": [{"file": "verification/verus/w37_c09_steps/laws.rs", "function": "a_lapsed_chain_can_be_renewed", "category": "postcondition not satisfied"}]
+    },
+    "partial_page_advances": {
+      "defect": "Show an incomplete page whenever it advances the cursor.",
+      "mutate": [{"file": "verification/verus/w37_c09_steps/laws.rs", "find": "is Page <==> whole && advances", "replace": "is Page <==> whole || advances"}],
+      "expect": [{"file": "verification/verus/w37_c09_steps/laws.rs", "function": "a_shown_page_is_whole", "category": "postcondition not satisfied"}]
+    },
+    "submission_names_distinct_logs": {
+      "defect": "Require distinct logs for the same submission name.",
+      "mutate": [{"file": "verification/verus/w37_c09_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w37_c09_steps/laws.rs", "function": "a_submission_has_one_log", "category": "postcondition not satisfied"}]
+    },
     "w37_c09_connections_is_https": {
       "defect": "Takes a scheme that only starts with https.",
       "mutate": [

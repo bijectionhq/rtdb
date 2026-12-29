@@ -42,6 +42,36 @@
     "proof::session_step::fault_of": "rust/crates/embedded/src/session/session_step.rs"
   },
   "controls": {
+    "read_requires_two_absences": {
+      "defect": "Require a read to omit both its exact cut and its lower bound.",
+      "mutate": [{"file": "verification/verus/w37_c04_steps/laws.rs", "find": "exact_of(asked) is None || session_step::least_of(asked) is None", "replace": "exact_of(asked) is None && session_step::least_of(asked) is None"}],
+      "expect": [{"file": "verification/verus/w37_c04_steps/laws.rs", "function": "a_read_names_one_place", "category": "postcondition not satisfied"}]
+    },
+    "progress_reports_nothing": {
+      "defect": "Report no changes when the end differs from the cursor.",
+      "mutate": [{"file": "verification/verus/w37_c04_steps/laws.rs", "find": "!(session_step::ends_at(cut_commit, through, after) is Nothing)", "replace": "session_step::ends_at(cut_commit, through, after) is Nothing"}],
+      "expect": [{"file": "verification/verus/w37_c04_steps/laws.rs", "function": "progress_is_never_withheld", "category": "postcondition not satisfied"}]
+    },
+    "decision_leaves_doubt": {
+      "defect": "Keep an unanswered submission unsettled after a decision.",
+      "mutate": [{"file": "verification/verus/w37_c04_steps/laws.rs", "find": "!retry_step::unsettled(retry_step::doubt(open, !session_step::undecided(fault)), true)", "replace": "retry_step::unsettled(retry_step::doubt(open, !session_step::undecided(fault)), true)"}],
+      "expect": [{"file": "verification/verus/w37_c04_steps/laws.rs", "function": "an_unknown_fate_stays_in_doubt", "category": "postcondition not satisfied"}]
+    },
+    "refusal_opens_doubt": {
+      "defect": "Raise doubt on a refusal that rules out a decision.",
+      "mutate": [{"file": "verification/verus/w37_c04_steps/laws.rs", "find": "!retry_step::doubt(false, !session_step::undecided(fault))", "replace": "retry_step::doubt(false, !session_step::undecided(fault))"}],
+      "expect": [{"file": "verification/verus/w37_c04_steps/laws.rs", "function": "a_refusal_raises_no_doubt", "category": "postcondition not satisfied"}]
+    },
+    "retry_skips_doubling": {
+      "defect": "Reuse the previous pause for the next retry.",
+      "mutate": [{"file": "verification/verus/w37_c04_steps/laws.rs", "find": "== retry_step::doubled(sent, sends)->0 + 1", "replace": "== retry_step::doubled(sent, sends)->0"}],
+      "expect": [{"file": "verification/verus/w37_c04_steps/laws.rs", "function": "sends_run_out", "category": "postcondition not satisfied"}]
+    },
+    "recovery_reasons_disagree": {
+      "defect": "Require different recovery inputs for identical standings.",
+      "mutate": [{"file": "verification/verus/w37_c04_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w37_c04_steps/laws.rs", "function": "each_frame_that_recovers_nothing_says_why", "category": "postcondition not satisfied"}]
+    },
     "w37_c04_session_exact": {
       "defect": "A read at one cut is answered at the head.",
       "mutate": [

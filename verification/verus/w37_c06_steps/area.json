@@ -39,6 +39,56 @@
     "proof::rows_step::above_frontier": "rust/crates/served/src/served/ledger/rows/rows_step.rs"
   },
   "controls": {
+    "standing_claim_repeated": {
+      "defect": "Require another claim at the standing position.",
+      "mutate": [{"file": "verification/verus/w37_c06_steps/laws.rs", "find": "!rows_step::raises(Some(position), revoked, position)", "replace": "rows_step::raises(Some(position), revoked, position)"}],
+      "expect": [{"file": "verification/verus/w37_c06_steps/laws.rs", "function": "a_standing_claim_is_not_owed_again", "category": "postcondition not satisfied"}]
+    },
+    "lower_claim_owed": {
+      "defect": "Require a fresh claim below the standing position.",
+      "mutate": [{"file": "verification/verus/w37_c06_steps/laws.rs", "find": "!rows_step::raises(Some(standing), revoked, lower)", "replace": "rows_step::raises(Some(standing), revoked, lower)"}],
+      "expect": [{"file": "verification/verus/w37_c06_steps/laws.rs", "function": "a_claim_implies_every_lower_one", "category": "postcondition not satisfied"}]
+    },
+    "claimed_base_lost": {
+      "defect": "Discard the established base on a later record.",
+      "mutate": [{"file": "verification/verus/w37_c06_steps/laws.rs", "find": "based(Some(base), claimed), frontier) == Cell::Claimed(base)", "replace": "based(Some(base), claimed), frontier) != Cell::Claimed(base)"}],
+      "expect": [{"file": "verification/verus/w37_c06_steps/laws.rs", "function": "a_claimed_row_keeps_its_base", "category": "postcondition not satisfied"}]
+    },
+    "loss_masks_first_claim": {
+      "defect": "Keep the frontier in place of the first claim after loss.",
+      "mutate": [{"file": "verification/verus/w37_c06_steps/laws.rs", "find": "based(None, Some(base)), Some(frontier)) == Cell::Claimed(base)", "replace": "based(None, Some(base)), Some(frontier)) == Cell::BeforeClaim(frontier)"}],
+      "expect": [{"file": "verification/verus/w37_c06_steps/laws.rs", "function": "the_first_claim_after_a_loss_gives_the_base", "category": "postcondition not satisfied"}]
+    },
+    "open_tail_final": {
+      "defect": "Require an open tail to be final.",
+      "mutate": [{"file": "verification/verus/w37_c06_steps/laws.rs", "find": "assert(!(open && last));", "replace": "assert(open ==> last);"}],
+      "expect": [{"file": "verification/verus/w37_c06_steps/laws.rs", "function": "an_open_tail_is_not_final", "category": "assertion failed"}]
+    },
+    "kept_claim_drops_lower": {
+      "defect": "Discard a lower position implied by a surviving claim.",
+      "mutate": [{"file": "verification/verus/w37_c06_steps/laws.rs", "find": "assert(kept && !raised ==> implied);", "replace": "assert(kept && !raised ==> !implied);"}],
+      "expect": [{"file": "verification/verus/w37_c06_steps/laws.rs", "function": "a_kept_claim_keeps_what_it_implies", "category": "assertion failed"}]
+    },
+    "database_spans_overlap": {
+      "defect": "Include the first database's row in the second database's span.",
+      "mutate": [{"file": "verification/verus/w37_c06_steps/laws.rs", "find": "!rows_step::in_span(key, (other, 0), (other, u128::MAX))", "replace": "rows_step::in_span(key, (other, 0), (other, u128::MAX))"}],
+      "expect": [{"file": "verification/verus/w37_c06_steps/laws.rs", "function": "the_rows_of_two_databases_are_apart", "category": "postcondition not satisfied"}]
+    },
+    "empty_ledger_names_database": {
+      "defect": "Require a database name even when the ledger has no rows.",
+      "mutate": [{"file": "verification/verus/w37_c06_steps/laws.rs", "find": "ensures out.len() == 0,", "replace": "ensures out.len() > 0,"}],
+      "expect": [{"file": "verification/verus/w37_c06_steps/laws.rs", "function": "no_rows_name_no_database", "category": "postcondition not satisfied"}]
+    },
+    "unread_field_offers_remedy": {
+      "defect": "Offer a remedy for a field the server never read.",
+      "mutate": [{"file": "verification/verus/w37_c06_steps/laws.rs", "find": "assert(!(told is Remedy));", "replace": "assert(told is Remedy);"}],
+      "expect": [{"file": "verification/verus/w37_c06_steps/laws.rs", "function": "an_unread_field_offers_no_remedy", "category": "assertion failed"}]
+    },
+    "unstated_effect_excludes_use": {
+      "defect": "Rule out prior use even without a stated effect.",
+      "mutate": [{"file": "verification/verus/w37_c06_steps/laws.rs", "find": "assert(unstated && !stated);", "replace": "assert(!unstated && !stated);"}],
+      "expect": [{"file": "verification/verus/w37_c06_steps/laws.rs", "function": "only_a_stated_effect_rules_a_prior_use_out", "category": "assertion failed"}]
+    },
     "w37_c06_rows_owes": {
       "defect": "A claim that already stands is written again.",
       "mutate": [

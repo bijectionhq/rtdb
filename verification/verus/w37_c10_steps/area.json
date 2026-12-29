@@ -31,6 +31,36 @@
     "proof::laws::a_drained_gate_admits_nobody": "verification/verus/w37_c10_steps/laws.rs"
   },
   "controls": {
+    "verdict_limit_exclusive": {
+      "defect": "Forbid filling the last available verdict slot.",
+      "mutate": [{"file": "verification/verus/w37_c10_steps/laws.rs", "find": "held_after(held, limit) <= limit", "replace": "held_after(held, limit) < limit"}],
+      "expect": [{"file": "verification/verus/w37_c10_steps/laws.rs", "function": "the_verdicts_never_pass_their_limit", "category": "postcondition not satisfied"}]
+    },
+    "search_past_last_bucket": {
+      "defect": "Continue the quantile search past the last sample.",
+      "mutate": [{"file": "verification/verus/w37_c10_steps/laws.rs", "find": "rank_in(asked, count) as int) is None", "replace": "rank_in(asked, count) as int) is Some"}],
+      "expect": [{"file": "verification/verus/w37_c10_steps/laws.rs", "function": "the_last_sample_ends_the_search", "category": "postcondition not satisfied"}]
+    },
+    "empty_sketch_finds_sample": {
+      "defect": "End the search at a bucket containing no samples in an empty sketch.",
+      "mutate": [{"file": "verification/verus/w37_c10_steps/laws.rs", "find": "rank_in(asked, 0) as int) == Some(0int)", "replace": "rank_in(asked, 0) as int) is None"}],
+      "expect": [{"file": "verification/verus/w37_c10_steps/laws.rs", "function": "an_empty_sketch_has_no_quantile", "category": "postcondition not satisfied"}]
+    },
+    "quantile_ranks_reversed": {
+      "defect": "Reverse the ordering of quantile ranks.",
+      "mutate": [{"file": "verification/verus/w37_c10_steps/laws.rs", "find": "rank_in(one, count) <= sketch_step::rank_in(other, count)", "replace": "rank_in(one, count) >= sketch_step::rank_in(other, count)"}],
+      "expect": [{"file": "verification/verus/w37_c10_steps/laws.rs", "function": "ranks_keep_the_order_of_quantiles", "category": "postcondition not satisfied"}]
+    },
+    "entered_gate_drained": {
+      "defect": "Declare the gate drained with a call still inside.",
+      "mutate": [{"file": "verification/verus/w37_c10_steps/laws.rs", "find": "!drain_gate_step::empty_for_good(later, drain_gate_step::entry(closed, inside)->0)", "replace": "drain_gate_step::empty_for_good(later, drain_gate_step::entry(closed, inside)->0)"}],
+      "expect": [{"file": "verification/verus/w37_c10_steps/laws.rs", "function": "a_gate_with_a_call_inside_has_not_drained", "category": "postcondition not satisfied"}]
+    },
+    "drained_gate_reopens": {
+      "defect": "Admit another call after the gate has drained.",
+      "mutate": [{"file": "verification/verus/w37_c10_steps/laws.rs", "find": "ensures drain_gate_step::entry(closed, inside) is None", "replace": "ensures drain_gate_step::entry(closed, inside) is Some"}],
+      "expect": [{"file": "verification/verus/w37_c10_steps/laws.rs", "function": "a_drained_gate_admits_nobody", "category": "postcondition not satisfied"}]
+    },
     "w37_c10_authority_forgets": {
       "defect": "Keeps one verdict more than the limit.",
       "mutate": [
