@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::series_w40_step::page_prefix": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
     "proof::database_w40_step::pin_receipt": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::pin_advances": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::series_w40_step::occurrences": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
@@ -61,6 +62,11 @@
     "proof::typed_tables_w40_step::admits_untyped": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs"
   },
   "controls": {
+    "w40-c02-series-page-prefix": {
+      "defect": "Copies the remaining suffix instead of the requested prefix.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "find": "page.split_at(taken(page.len(), wanted, held)).0", "replace": "page.split_at(taken(page.len(), wanted, held)).1"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "function": "page_prefix", "category": "postcondition not satisfied"}]
+    },
     "client_pin_receipt": {
       "defect": "Accept the outcome for a different history pin.",
       "mutate": [

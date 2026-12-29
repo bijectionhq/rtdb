@@ -1,5 +1,5 @@
 {
-  "summary": "Series directory admission, page membership and occurrence revisions.",
+  "summary": "Series directory admission, occurrence revisions, page boundaries, prefix lengths and digest authentication.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/series_pages.rs"
   ],
@@ -11,6 +11,16 @@
     "silent"
   ],
   "required_functions": {
+    "proof::series_w43_step::digest_source": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::has_length": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::prior_count": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::prefix_fits": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::authenticated": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::page_remainder": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::full_first_page": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::page_end": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::needs_source": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::resident_size": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
     "proof::series_w43_step::may_install": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
     "proof::series_w43_step::page_change": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
     "proof::series_w43_step::entry_matches": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
@@ -19,6 +29,56 @@
     "proof::laws::last_occurrence": "verification/verus/w43_a09_steps/laws.rs"
   },
   "controls": {
+    "w43-a09-series-digest-source": {
+      "defect": "Hashes the first page twice in a multipart value.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "DigestSource::Multipart(&pages[0], pages.split_at(1).1)", "replace": "DigestSource::Multipart(&pages[0], pages.split_at(0).1)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "function": "digest_source", "category": "postcondition not satisfied"}]
+    },
+    "w43-a09-series-has-length": {
+      "defect": "Treats a missing directory entry as a length match.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "match stored { Some(length) => length == wanted, None => false }", "replace": "match stored { Some(length) => length == wanted, None => true }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "function": "has_length", "category": "postcondition not satisfied"}]
+    },
+    "w43-a09-series-prior-count": {
+      "defect": "Resets a mismatched directory entry to zero occurrences.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "if old == length { Some(count) } else { None }", "replace": "if old == length { Some(count) } else { Some(0) }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "function": "prior_count", "category": "postcondition not satisfied"}]
+    },
+    "w43-a09-series-prefix-fits": {
+      "defect": "Rejects a prefix covering the whole value.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "wanted as u64 <= length", "replace": "(wanted as u64) < length"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "function": "prefix_fits", "category": "postcondition not satisfied"}]
+    },
+    "w43-a09-series-authenticated": {
+      "defect": "Admits an equal-length payload with a mismatched digest.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "actual == expected && digest_matches()", "replace": "actual == expected && !digest_matches()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "function": "authenticated", "category": "postcondition not satisfied"}]
+    },
+    "w43-a09-series-page-remainder": {
+      "defect": "Accepts a short page when it fits in the remaining bytes.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "if received != expected || received > remaining", "replace": "if received > expected || received > remaining"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "function": "page_remainder", "category": "postcondition not satisfied"}]
+    },
+    "w43-a09-series-full-first-page": {
+      "defect": "Accepts a short first page.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "    bytes == width\n}", "replace": "    bytes <= width\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "function": "full_first_page", "category": "postcondition not satisfied"}]
+    },
+    "w43-a09-series-page-end": {
+      "defect": "Extends a short final page to the next boundary.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "if length < boundary { length } else { boundary }", "replace": "boundary"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "function": "page_end", "category": "postcondition not satisfied"}]
+    },
+    "w43-a09-series-needs-source": {
+      "defect": "Drops the source for a single page.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "    pages > 0\n}", "replace": "    pages > 1\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "function": "needs_source", "category": "postcondition not satisfied"}]
+    },
+    "w43-a09-series-resident-size": {
+      "defect": "Rejects the largest representable resident size.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "if size <= usize::MAX as u64", "replace": "if size < usize::MAX as u64"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "function": "resident_size", "category": "postcondition not satisfied"}]
+    },
     "w43-a09-series-may-install": {
       "defect": "Accepts a repeated digest when it has a positive occurrence count.",
       "mutate": [

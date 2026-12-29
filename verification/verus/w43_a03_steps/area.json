@@ -1,5 +1,5 @@
 {
-  "summary": "Expiry clocks, spatial and lifetime index eligibility, series extent equality, revision reuse and the block and value cut required to reuse a checkpoint projection.",
+  "summary": "Expiry clocks, spatial and lifetime index eligibility, series extent equality, revision and projection reuse, history bounds, evidence, edit accounting and rewind decisions.",
   "caller_sources": [
     "rust/crates/query/src/sections/read.rs",
     "rust/crates/fold-persisted/src/timeseries_store.rs",
@@ -13,6 +13,35 @@
     "silent"
   ],
   "required_functions": {
+    "proof::timeseries_store_w43_step::remaining_slots": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::span_matches": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::evidence_since": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::complete_extents": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::settled_prefix": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::first_after": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::inspect_origin": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::outside_history": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::valid_displacements": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::cut_agrees": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::created_sample": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::zone_flags": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::wire_rows": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::erase_allocation": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::feed_allocation": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::newest_slot": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::needs_block": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::floor_creation": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::read_candidate": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::unit_certificate": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::removal_span": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::evidence_row": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::displaced_since": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::value_length": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::increasing_instants": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::held_by_the_head": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::edit_position": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::feed_charge": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::rewound_store": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
     "proof::read_w43_step::resolve": "rust/crates/query/src/sections/read/read_w43_step.rs",
     "proof::timeseries_store_w43_step::reusable": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
     "proof::laws::fixing_the_first_read_preserves_its_clock": "verification/verus/w43_a03_steps/laws.rs",
@@ -27,6 +56,151 @@
     "proof::read_w43_step::ordered_access": "rust/crates/query/src/sections/read/read_w43_step.rs"
   },
   "controls": {
+    "w43-a03-series-remaining-slots": {
+      "defect": "Treats an oversized mask as an empty remainder.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "left.checked_sub(hidden)", "replace": "Some(left.saturating_sub(hidden))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "remaining_slots", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-span-matches": {
+      "defect": "Skips the probe for a single instant.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "first <= last && probe()", "replace": "first < last && probe()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "span_matches", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-evidence-since": {
+      "defect": "Keeps the earlier evidence version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if change > since { change } else { since }", "replace": "if change < since { change } else { since }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "evidence_since", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-complete-extents": {
+      "defect": "Accepts fewer extents than blocks.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "    extents == blocks\n}", "replace": "    extents <= blocks\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "complete_extents", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-settled-prefix": {
+      "defect": "Excludes a block created at the floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "    created <= floor\n}", "replace": "    created < floor\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "settled_prefix", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-first-after": {
+      "defect": "Starts the next interval two versions ahead.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "prior.saturating_add(1)", "replace": "prior.saturating_add(2)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "first_after", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-inspect-origin": {
+      "defect": "Inverts the result of an origin inspection.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "inspect && outside()", "replace": "inspect && !outside()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "inspect_origin", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-outside-history": {
+      "defect": "Excludes a live version at the head.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "at > head || undone()", "replace": "at >= head || undone()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "outside_history", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-valid-displacements": {
+      "defect": "Requires a repeated displacement.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "follows && !repeated()", "replace": "follows && repeated()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "valid_displacements", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-cut-agrees": {
+      "defect": "Accepts a stamp older than the cut basis.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "    stamp == basis\n}", "replace": "    stamp <= basis\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "cut_agrees", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-created-sample": {
+      "defect": "Accepts a missing digest comparison.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "match matches_digest { Some(equal) => equal, None => false }", "replace": "match matches_digest { Some(equal) => equal, None => true }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "created_sample", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-zone-flags": {
+      "defect": "Drops the largest valid flag byte.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if flags <= u8::MAX as u32", "replace": "if flags < u8::MAX as u32"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "zone_flags", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-wire-rows": {
+      "defect": "Rejects the largest encodable row count.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if rows <= u32::MAX as usize", "replace": "if rows < u32::MAX as usize"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "wire_rows", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-erase-allocation": {
+      "defect": "Omits the base charge for the erase marks.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "base.saturating_add(count.saturating_mul(width))", "replace": "count.saturating_mul(width)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "erase_allocation", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-feed-allocation": {
+      "defect": "Charges only the larger of the edit and its units.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "edit.saturating_add(units)", "replace": "if edit > units { edit } else { units }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "feed_allocation", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-newest-slot": {
+      "defect": "Returns the oldest slot of a nonempty chain.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "Some(chain[chain.len() - 1])", "replace": "Some(chain[0])"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "newest_slot", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-needs-block": {
+      "defect": "Skips a block with a single start.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "    starts > 0\n}", "replace": "    starts > 1\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "needs_block", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-floor-creation": {
+      "defect": "Treats an earlier origin as creation at the floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "    origin == floor\n}", "replace": "    origin <= floor\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "floor_creation", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-read-candidate": {
+      "defect": "Selects candidates from other tables.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if same_table { Some(candidate) } else { None }", "replace": "if !same_table { Some(candidate) } else { None }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "read_candidate", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-unit-certificate": {
+      "defect": "Attaches keys to an unbound unit.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if unbound { None } else { Some(keys) }", "replace": "if unbound { Some(keys) } else { None }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "unit_certificate", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-removal-span": {
+      "defect": "Treats a missing end field as an explicitly unbounded end.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "None => Err(MissingBound::End),", "replace": "None => Ok((start, None)),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "removal_span", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-evidence-row": {
+      "defect": "Includes hidden samples as inline evidence.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if hidden { return EvidenceRow::Hidden; }", "replace": "if hidden { return EvidenceRow::Inline; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "evidence_row", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-displaced-since": {
+      "defect": "Advances evidence on a no-op displacement.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if newly_hidden == 0 { since }", "replace": "if newly_hidden == 0 { at }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "displaced_since", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-value-length": {
+      "defect": "Uses the inline length for a referenced value.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "match referenced { Some(bytes) => bytes, None => inline }", "replace": "inline"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "value_length", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-increasing-instants": {
+      "defect": "Accepts equal consecutive timestamps.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "    prior < next\n}", "replace": "    prior <= next\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "increasing_instants", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-held-by-the-head": {
+      "defect": "Requires resident decoding to fail at the native size limit.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "ensures out is Ok))]", "replace": "ensures out is Ok <==> _bytes < usize::MAX))]"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "held_by_the_head", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-edit-position": {
+      "defect": "Numbers the first edit at one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "    index as u64\n}", "replace": "    (index as u64).saturating_add(1)\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "edit_position", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-feed-charge": {
+      "defect": "Charges an empty batch as an append.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if count == 0 { return FeedCharge::Skip; }", "replace": "if count == 0 { return FeedCharge::Append; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "feed_charge", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-series-rewound-store": {
+      "defect": "Keeps a store emptied by rewind.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if empty { return Rewind::Remove; }", "replace": "if empty { return Rewind::Keep; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "rewound_store", "category": "postcondition not satisfied"}]
+    },
     "w43-a03-read-resolve": {
       "defect": "Replaces the explicit expiry instant with the current cut.",
       "mutate": [
