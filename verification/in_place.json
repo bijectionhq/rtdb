@@ -155232,6 +155232,7 @@
         "rtdb_storage_encoding::keyed::oracle::prefix_first": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::descends": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::reverse_bound": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::reverse_progress": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::floor_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::threshold_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::page_reverse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -163179,81 +163180,88 @@
           "replace": "fn reverse_bound<T>(low: Option<T>, first: Option<T>) -> Option<T> {\n    match low { Some(_) => first, None => first }\n}",
           "defect": "Restarts every comparison at the initial reverse hit."
         },
+        "keyed_oracle_reverse_progress": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reverse_progress",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn reverse_progress(position: (usize, usize, usize), started: bool) -> bool {\n    let (tail, offset, below) = position;\n    started == (offset != 0) && rank_residue(tail, offset, true, below)\n}",
+          "replace": "fn reverse_progress(position: (usize, usize, usize), started: bool) -> bool {\n    let (tail, offset, below) = position;\n    started == (offset == 0) && rank_residue(tail, offset, true, below)\n}",
+          "defect": "Requires a previous minimum only on the first reverse step."
+        },
         "keyed_oracle_floor_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::floor_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn floor_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = floor_descent(previous, row, probe, expected);\n    if accepted { *low = Some(row); }\n    accepted\n}",
-          "replace": "pub(super) fn floor_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = floor_descent(previous, row, probe, expected);\n    if !accepted { *low = Some(row); }\n    accepted\n}",
+          "find": "pub(super) fn floor_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && floor_descent(previous, row, probe, expected);\n    if accepted { *low = Some(row); }\n    accepted\n}",
+          "replace": "pub(super) fn floor_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && floor_descent(previous, row, probe, expected);\n    if !accepted { *low = Some(row); }\n    accepted\n}",
           "defect": "Advances the floor scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_threshold_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::threshold_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn threshold_reverse_step(\n    low: &mut Option<i32>, first: Option<i32>, key: i32, lo: i32, hi: i32, target: i32,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = threshold_descent(previous, key, lo, hi, target);\n    if accepted { *low = Some(key); }\n    accepted\n}",
-          "replace": "pub(super) fn threshold_reverse_step(\n    low: &mut Option<i32>, first: Option<i32>, key: i32, lo: i32, hi: i32, target: i32,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = threshold_descent(previous, key, lo, hi, target);\n    if !accepted { *low = Some(key); }\n    accepted\n}",
+          "find": "pub(super) fn threshold_reverse_step(\n    low: &mut Option<i32>, first: Option<i32>, key: i32, lo: i32, hi: i32, target: i32,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && threshold_descent(previous, key, lo, hi, target);\n    if accepted { *low = Some(key); }\n    accepted\n}",
+          "replace": "pub(super) fn threshold_reverse_step(\n    low: &mut Option<i32>, first: Option<i32>, key: i32, lo: i32, hi: i32, target: i32,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && threshold_descent(previous, key, lo, hi, target);\n    if !accepted { *low = Some(key); }\n    accepted\n}",
           "defect": "Advances the threshold scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_page_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::page_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn page_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = page_descent(previous, row, after, through, odd);\n    if accepted { *low = Some(row); }\n    accepted\n}",
-          "replace": "pub(super) fn page_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = page_descent(previous, row, after, through, odd);\n    if !accepted { *low = Some(row); }\n    accepted\n}",
+          "find": "pub(super) fn page_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && page_descent(previous, row, after, through, odd);\n    if accepted { *low = Some(row); }\n    accepted\n}",
+          "replace": "pub(super) fn page_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && page_descent(previous, row, after, through, odd);\n    if !accepted { *low = Some(row); }\n    accepted\n}",
           "defect": "Advances the page scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_odd_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::odd_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn odd_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, payload: Option<u32>,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = odd_descent(previous, key, payload);\n    if accepted { *low = Some(key); }\n    accepted\n}",
-          "replace": "pub(super) fn odd_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, payload: Option<u32>,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = odd_descent(previous, key, payload);\n    if !accepted { *low = Some(key); }\n    accepted\n}",
+          "find": "pub(super) fn odd_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, payload: Option<u32>,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && odd_descent(previous, key, payload);\n    if accepted { *low = Some(key); }\n    accepted\n}",
+          "replace": "pub(super) fn odd_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, payload: Option<u32>,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && odd_descent(previous, key, payload);\n    if !accepted { *low = Some(key); }\n    accepted\n}",
           "defect": "Advances the odd scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_drain_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::drain_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn drain_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, cut: u32, remaining: bool,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = drain_descent(previous, key, cut, remaining);\n    if accepted { *low = Some(key); }\n    accepted\n}",
-          "replace": "pub(super) fn drain_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, cut: u32, remaining: bool,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = drain_descent(previous, key, cut, remaining);\n    if !accepted { *low = Some(key); }\n    accepted\n}",
+          "find": "pub(super) fn drain_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, cut: u32, remaining: bool,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && drain_descent(previous, key, cut, remaining);\n    if accepted { *low = Some(key); }\n    accepted\n}",
+          "replace": "pub(super) fn drain_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, cut: u32, remaining: bool,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && drain_descent(previous, key, cut, remaining);\n    if !accepted { *low = Some(key); }\n    accepted\n}",
           "defect": "Advances the drain scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_transfer_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::transfer_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn transfer_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, in_tree: bool, in_set: bool,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = transfer_descent(previous, key, in_tree, in_set);\n    if accepted { *low = Some(key); }\n    accepted\n}",
-          "replace": "pub(super) fn transfer_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, in_tree: bool, in_set: bool,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = transfer_descent(previous, key, in_tree, in_set);\n    if !accepted { *low = Some(key); }\n    accepted\n}",
+          "find": "pub(super) fn transfer_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, in_tree: bool, in_set: bool,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && transfer_descent(previous, key, in_tree, in_set);\n    if accepted { *low = Some(key); }\n    accepted\n}",
+          "replace": "pub(super) fn transfer_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, in_tree: bool, in_set: bool,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && transfer_descent(previous, key, in_tree, in_set);\n    if !accepted { *low = Some(key); }\n    accepted\n}",
           "defect": "Advances the transfer scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_fork_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::fork_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn fork_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = fork_descent(previous, row, saved, taken);\n    if accepted { *low = Some(row); }\n    accepted\n}",
-          "replace": "pub(super) fn fork_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = fork_descent(previous, row, saved, taken);\n    if !accepted { *low = Some(row); }\n    accepted\n}",
+          "find": "pub(super) fn fork_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && fork_descent(previous, row, saved, taken);\n    if accepted { *low = Some(row); }\n    accepted\n}",
+          "replace": "pub(super) fn fork_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && fork_descent(previous, row, saved, taken);\n    if !accepted { *low = Some(row); }\n    accepted\n}",
           "defect": "Advances the fork scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_edit_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::edit_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn edit_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, edited: u32, saved: bool, live: bool,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = edit_descent(previous, key, edited, saved, live);\n    if accepted { *low = Some(key); }\n    accepted\n}",
-          "replace": "pub(super) fn edit_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, edited: u32, saved: bool, live: bool,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = edit_descent(previous, key, edited, saved, live);\n    if !accepted { *low = Some(key); }\n    accepted\n}",
+          "find": "pub(super) fn edit_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, edited: u32, saved: bool, live: bool,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && edit_descent(previous, key, edited, saved, live);\n    if accepted { *low = Some(key); }\n    accepted\n}",
+          "replace": "pub(super) fn edit_reverse_step(\n    low: &mut Option<u32>, first: Option<u32>, key: u32, edited: u32, saved: bool, live: bool,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && edit_descent(previous, key, edited, saved, live);\n    if !accepted { *low = Some(key); }\n    accepted\n}",
           "defect": "Advances the edit scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_write_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::write_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn write_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = write_descent(previous, row, written, expected);\n    if accepted { *low = Some(row); }\n    accepted\n}",
-          "replace": "pub(super) fn write_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = write_descent(previous, row, written, expected);\n    if !accepted { *low = Some(row); }\n    accepted\n}",
+          "find": "pub(super) fn write_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && write_descent(previous, row, written, expected);\n    if accepted { *low = Some(row); }\n    accepted\n}",
+          "replace": "pub(super) fn write_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && write_descent(previous, row, written, expected);\n    if !accepted { *low = Some(row); }\n    accepted\n}",
           "defect": "Advances the write scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_detached_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::detached_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn detached_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = detached_descent(previous, row, original, model);\n    if accepted { *low = Some(row); }\n    accepted\n}",
-          "replace": "pub(super) fn detached_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = detached_descent(previous, row, original, model);\n    if !accepted { *low = Some(row); }\n    accepted\n}",
+          "find": "pub(super) fn detached_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && detached_descent(previous, row, original, model);\n    if accepted { *low = Some(row); }\n    accepted\n}",
+          "replace": "pub(super) fn detached_reverse_step(\n    low: &mut SlotHit, first: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && detached_descent(previous, row, original, model);\n    if !accepted { *low = Some(row); }\n    accepted\n}",
           "defect": "Advances the detached scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_instant_reverse_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::instant_reverse_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "pub(super) fn instant_reverse_step(\n    low: &mut Option<i64>, first: Option<i64>, time: i64, after: Option<i64>, through: i64,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = instant_descent(previous, time, after, through);\n    if accepted { *low = Some(time); }\n    accepted\n}",
-          "replace": "pub(super) fn instant_reverse_step(\n    low: &mut Option<i64>, first: Option<i64>, time: i64, after: Option<i64>, through: i64,\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = instant_descent(previous, time, after, through);\n    if !accepted { *low = Some(time); }\n    accepted\n}",
+          "find": "pub(super) fn instant_reverse_step(\n    low: &mut Option<i64>, first: Option<i64>, time: i64, after: Option<i64>, through: i64,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && instant_descent(previous, time, after, through);\n    if accepted { *low = Some(time); }\n    accepted\n}",
+          "replace": "pub(super) fn instant_reverse_step(\n    low: &mut Option<i64>, first: Option<i64>, time: i64, after: Option<i64>, through: i64,\n    position: (usize, usize, usize),\n) -> bool {\n    let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && instant_descent(previous, time, after, through);\n    if !accepted { *low = Some(time); }\n    accepted\n}",
           "defect": "Advances the instant scan on rejection and leaves the minimum stale on success."
         },
         "keyed_oracle_floor_descent": {

@@ -908,10 +908,12 @@ mod tests {
             let mut reverse = reverse.rev().peekable();
             assert!(oracle::before_floor(key, through, floor, oracle::copy_hit(reverse.peek().copied())));
             let mut minimum = None;
-            let rest = reverse.inspect(|entry| {
+            let rest = reverse.enumerate().inspect(|(offset, entry)| {
                 let current = oracle::copy_row(*entry);
+                let forward = plain.iter().filter(|row| oracle::rank_prefix(row.0, current.0, false)).count();
                 assert!(oracle::floor_reverse_step(
                     &mut minimum, floor, current, key, oracle::get(plain, current.0),
+                    (oracle::suffix_length(through, 1), *offset, forward),
                 ));
             }).count();
             assert!(oracle::floor_minimum(key, through, minimum, oracle::copy_hit(map.into_iter().next())));
@@ -1065,11 +1067,14 @@ mod tests {
     fn list_lookup_keeps_the_first_hit_and_range_search_takes_the_least_pair() {
         let mut low = None;
         let first = Some((4, 9));
-        assert!(oracle::floor_reverse_step(&mut low, first, (2, 7), 4, Some(7)));
+        assert!(!oracle::floor_reverse_step(&mut low, first, (1, 6), 4, Some(6), (2, 0, 0)));
+        assert!(!oracle::floor_reverse_step(&mut low, first, (1, 6), 4, Some(6), (2, 1, 0)));
+        assert_eq!(low, None);
+        assert!(oracle::floor_reverse_step(&mut low, first, (2, 7), 4, Some(7), (2, 0, 1)));
         assert_eq!(low, Some((2, 7)));
-        assert!(!oracle::floor_reverse_step(&mut low, first, (3, 8), 4, Some(8)));
+        assert!(!oracle::floor_reverse_step(&mut low, first, (3, 8), 4, Some(8), (2, 1, 0)));
         assert_eq!(low, Some((2, 7)));
-        assert!(oracle::floor_reverse_step(&mut low, first, (1, 6), 4, Some(6)));
+        assert!(oracle::floor_reverse_step(&mut low, first, (1, 6), 4, Some(6), (2, 1, 0)));
         assert_eq!(low, Some((1, 6)));
         assert!(oracle::floor_descent(Some((3, 8)), (2, 7), 3, Some(7)));
         assert!(!oracle::floor_descent(Some((3, 8)), (2, 7), 2, Some(7)));
@@ -1340,10 +1345,12 @@ mod tests {
                 let mut back = back.rev().peekable();
                 assert!(oracle::threshold_neighbors(lo, target, below, prior, back.peek().copied()));
                 let mut minimum = None;
-                let rest = back.inspect(|entry| {
+                let rest = back.enumerate().inspect(|(offset, entry)| {
                     let current = *entry;
+                    let forward = map.keys().filter(|&&k| oracle::before_threshold(lo, hi, k, current)).count();
                     assert!(oracle::threshold_reverse_step(
                         &mut minimum, prior, current, lo, hi, target,
+                        (oracle::suffix_length(below, 1), *offset, forward),
                     ));
                 }).count();
                 assert!(oracle::threshold_minimum(lo, target, below, minimum, span.clone().next()));
@@ -1494,10 +1501,12 @@ mod tests {
                         let mut tail = tail.rev().peekable();
                         assert!(oracle::page_penultimate(page, count, oracle::copy_hit(tail.peek().copied())));
                         let mut minimum = None;
-                        let rest = tail.inspect(|entry| {
+                        let rest = tail.enumerate().inspect(|(offset, entry)| {
                             let current = oracle::copy_row(*entry);
+                            let forward = eligible_rows.clone().take_while(|(k, _)| oracle::rank_prefix(**k, current.0, false)).count();
                             assert!(oracle::page_reverse_step(
                                 &mut minimum, observed, current, after, through, odd,
+                                (oracle::suffix_length(count, 1), *offset, forward),
                             ));
                         }).count();
                         assert!(oracle::page_minimum(page, count, minimum));
@@ -1596,10 +1605,12 @@ mod tests {
                             local.iter().rev().skip(rank).nth(1).copied(),
                         ));
                         let mut minimum = None;
-                        let rest = reverse.inspect(|entry| {
+                        let rest = reverse.enumerate().inspect(|(offset, entry)| {
                             let current = **entry;
+                            let forward = local.range(..current).count();
                             assert!(oracle::odd_reverse_step(
                                 &mut minimum, observed, current, tree.get(&current).copied(),
+                                (oracle::suffix_length(oracle::suffix_length(local.len(), rank), 1), *offset, forward),
                             ));
                         }).count();
                         assert!(oracle::odd_minimum(
@@ -1698,10 +1709,12 @@ mod tests {
                         oracle::hit_key(source.iter().nth_back(1)),
                     ));
                     let mut minimum = None;
-                    let rest = reverse.inspect(|entry| {
+                    let rest = reverse.enumerate().inspect(|(offset, entry)| {
                         let current = **entry;
+                        let forward = local.range(..current).count();
                         assert!(oracle::drain_reverse_step(
                             &mut minimum, observed, current, key, oracle::slot_present(remaining, current),
+                            (oracle::suffix_length(source.len(), 1), *offset, forward),
                         ));
                     }).count();
                     assert!(oracle::drain_minimum(key, source.len(), minimum, member));
@@ -1809,10 +1822,12 @@ mod tests {
                             oracle::hit_key(tree.range(..=key).nth_back(1)), standard.range(..=key).nth_back(1).copied(),
                         ));
                         let mut minimum = None;
-                        let rest = reverse.inspect(|entry| {
+                        let rest = reverse.enumerate().inspect(|(offset, entry)| {
                             let current = **entry;
+                            let forward = standard.range(..current).count();
                             assert!(oracle::transfer_reverse_step(
                                 &mut minimum, floor, current, tree.contains_key(&current), standard.contains(&current),
+                                (oracle::suffix_length(through, 1), *offset, forward),
                             ));
                         }).count();
                         assert!(oracle::transfer_minimum(
@@ -1929,10 +1944,12 @@ mod tests {
                     key, below, oracle::copy_hit(reverse.peek().copied()), oracle::copy_hit(taken.iter().take(below).last()),
                 ));
                 let mut minimum = None;
-                let rest = reverse.inspect(|entry| {
+                let rest = reverse.enumerate().inspect(|(offset, entry)| {
                     let current = oracle::copy_row(*entry);
+                    let forward = taken.iter().take_while(|(k, _)| oracle::rank_prefix(**k, current.0, false)).count();
                     assert!(oracle::fork_reverse_step(
                         &mut minimum, observed, current, saved.get(&current.0).copied(), taken.get(&current.0).copied(),
+                        (below, *offset, forward),
                     ));
                 }).count();
                 assert!(oracle::fork_minimum(
@@ -2060,10 +2077,12 @@ mod tests {
                         key, removing, through, floor, reverse.peek().copied().copied(), standard.range(..=key).nth_back(1).copied(),
                     ));
                     let mut minimum = None;
-                    let rest = reverse.inspect(|entry| {
+                    let rest = reverse.enumerate().inspect(|(offset, entry)| {
                         let current = **entry;
+                        let forward = standard.range(..current).count();
                         assert!(oracle::edit_reverse_step(
                             &mut minimum, floor, current, key, tree.contains(&current), standard.contains(&current),
+                            (oracle::suffix_length(through, 1), *offset, forward),
                         ));
                     }).count();
                     assert!(oracle::edit_minimum(
@@ -2173,10 +2192,12 @@ mod tests {
                                 standard.iter().rev().skip(rank).nth(1).copied(),
                             ));
                             let mut minimum = None;
-                            let rest = reverse.inspect(|entry| {
+                            let rest = reverse.enumerate().inspect(|(offset, entry)| {
                                 let current = **entry;
+                                let forward = standard.range(..current).count();
                                 assert!(oracle::odd_reverse_step(
                                     &mut minimum, observed, current, tree.get(&current).copied(),
+                                    (oracle::suffix_length(oracle::suffix_length(standard.len(), rank), 1), *offset, forward),
                                 ));
                             }).count();
                             assert!(oracle::odd_minimum(
@@ -2277,10 +2298,12 @@ mod tests {
                 key, value, observed, oracle::copy_hit(reverse.peek().copied()), predecessor,
             ));
             let mut minimum = None;
-            let rest = reverse.inspect(|entry| {
+            let rest = reverse.enumerate().inspect(|(offset, entry)| {
                 let current = oracle::copy_row(*entry);
+                let forward = tree.range(..current.0).count();
                 assert!(oracle::write_reverse_step(
                     &mut minimum, observed, current, key, tree.get(&current.0).copied(),
+                    (below, *offset, forward),
                 ));
             }).count();
             assert!(oracle::write_minimum(
@@ -2385,10 +2408,12 @@ mod tests {
                 oracle::copy_hit(map.iter().rev().filter(|(k, _)| oracle::rank_prefix(**k, key, false)).nth(1)),
             ));
             let mut minimum = None;
-            let rest = reverse.inspect(|entry| {
+            let rest = reverse.enumerate().inspect(|(offset, entry)| {
                 let current = oracle::copy_row(*entry);
+                let forward = plain.iter().filter(|row| oracle::rank_prefix(row.0, current.0, false)).count();
                 assert!(oracle::detached_reverse_step(
                     &mut minimum, oracle::copy_hit(prior), current, map.get(&current.0).copied(), oracle::get(&plain, current.0),
+                    (oracle::suffix_length(rank, 1), *offset, forward),
                 ));
             }).count();
             assert!(oracle::detached_minimum(
@@ -2628,10 +2653,12 @@ mod tests {
                 hits, observed, oracle::hit_time(reverse.peek().copied()), previous,
             ));
             let mut minimum = None;
-            let rest = reverse.inspect(|entry| {
+            let rest = reverse.enumerate().inspect(|(offset, entry)| {
                 let current = *entry.0;
+                let forward = times.range(..current).filter(|(k, _)| oracle::valid_time(Some(**k), after, through)).count();
                 assert!(oracle::instant_reverse_step(
                     &mut minimum, observed, current, after, through,
+                    (oracle::suffix_length(hits, 1), *offset, forward),
                 ));
             }).count();
             assert!(oracle::instant_minimum(after, through, hits, minimum, time));
