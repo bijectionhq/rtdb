@@ -3857,7 +3857,10 @@
           "find": "    marker != 0\n",
           "replace": "    true\n"
         }
-      }
+      },
+      "in_part": [
+        "rust/crates/adapter-api/src/status/retired_wire.rs"
+      ]
     },
     "rust/crates/adapter-feeds": {
       "required": {
