@@ -89,7 +89,8 @@
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs",
     "proof::backfill_step::span_step": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::receipt_step::resumes": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::source_covers": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs"
+    "proof::receipt_step::source_covers": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::marker_follows": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs"
   },
   "controls": {
     "restore_source_future_frame": {
@@ -955,6 +956,23 @@
         {
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "restore_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_marker_frame_identity": {
+      "defect": "A marker for another frame passes at the same place.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "source < marker && root_bytes == 32 && same_place && same_frame\n}",
+          "replace": "source < marker && root_bytes == 32 && same_place\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "marker_follows",
           "category": "postcondition not satisfied"
         }
       ]

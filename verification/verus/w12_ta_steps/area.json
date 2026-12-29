@@ -35,7 +35,14 @@
     "proof::laws::floor_round_trip": "verification/verus/w12_ta_steps/laws.rs",
     "proof::laws::admitted_floor_is_canonical": "verification/verus/w12_ta_steps/laws.rs",
     "proof::model_step::counter_actor_for": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::counter_actor_matches": "rust/crates/tx/src/model/model_step.rs"
+    "proof::model_step::counter_actor_matches": "rust/crates/tx/src/model/model_step.rs",
+    "proof::seal_evidence_step::restored_opening_placed": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::genesis_floor_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::version_candidate": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::batch_admissible": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::required_field": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::same_evidence_bytes": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::restore_coordinates": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs"
   },
   "controls": {
     "tx_floor_swaps_positions": {
@@ -306,6 +313,125 @@
         {
           "file": "rust/crates/tx/src/model/model_step.rs",
           "function": "counter_actor_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_a_foreign_database": {
+      "defect": "The marker position alone admits a frame from another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "db_matches && at == marker\n}",
+          "replace": "at == marker\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "restored_opening_placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "start_genesis_after_zero": {
+      "defect": "A genesis floor begins after position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "start_position == 0 && !has_time_micros && genesis_position == 0",
+          "replace": "!has_time_micros && genesis_position == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "genesis_floor_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "return_version_instead_of_position": {
+      "defect": "The scan returns the matching version number as the packet position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "if actual == requested { Some(at) } else { None }\n}",
+          "replace": "if actual == requested { Some(actual) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "version_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_an_inexact_batch": {
+      "defect": "A small batch bypasses the exactness check.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "exact && genesis_bytes <= maximum\n}",
+          "replace": "genesis_bytes <= maximum\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "batch_admissible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_present_evidence": {
+      "defect": "A present required field is reported missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "Some(value) => Ok(value),",
+          "replace": "Some(_) => Err(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "required_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_a_different_evidence_byte": {
+      "defect": "Equal lengths suffice even when a digest byte differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "if left[i] != right[i] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(left@[i as int] != right@[i as int]); }\n            return false;",
+          "replace": "if left[i] != right[i] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(left@[i as int] != right@[i as int]); }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "same_evidence_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reuse_marker_as_cap": {
+      "defect": "The restore cap takes the marker position instead of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "((marker, cap_time), (cap, cap_time))\n}",
+          "replace": "((marker, cap_time), (marker, cap_time))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "restore_coordinates",
           "category": "postcondition not satisfied"
         }
       ]
