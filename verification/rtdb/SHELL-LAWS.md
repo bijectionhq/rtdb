@@ -315,7 +315,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`remote-port`](shells/remote-port.json) | 2 | 4 | - | `cell`, `writer` |
 | [`request-facts`](shells/request-facts.json) | 4 | 0 | - | `query`, `read` |
 | [`reservation-order`](shells/reservation-order.json) | 87 | 2 | - | `adapter-services`, `cell-bridge`, `cell-records`, `cell-registers`, `cell`, `database`, `fold-persisted`, `format-keys`, `index-witness`, `tx-contract`, `tx`, `writer` |
-| [`restorable-floor`](shells/restorable-floor.json) | 66 | 1 | - | `cell`, `erasure`, `fold-persisted`, `history`, `reclaim-ledger`, `reclaim`, `tx`, `writer`, every crate |
+| [`restorable-floor`](shells/restorable-floor.json) | 77 | 1 | - | `cell`, `erasure`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `reclaim`, `tx`, `writer`, every crate |
 | [`restore-chain`](shells/restore-chain.json) | 36 | 0 | - | `adapter-feeds`, `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `writer` |
 | [`restore-fork-cut-t-regression`](shells/restore-fork-cut-t-regression.json) | 2 | 0 | - | `fold-persisted` |
 | [`restore-mark-versions`](shells/restore-mark-versions.json) | 1 | 0 | - | `cell-records` |
@@ -1028,6 +1028,10 @@ The writer stores each pack and publishes its keys before the index names it.
 
 `restorable-floor` follows the receipt's version and time through packet lookup and the retention check on a miss.
 For a recorded decision, only a replay without a quorum requirement can accept an absent packet.
+The scoped log replaced the writer's walk through linked seals and retained votes with an append proof over the whole packet.
+For a recent commit, the shell follows the verified cursor and submitted frames into the installed prefix and the writer's memory.
+For an archived commit, it follows the original database, first position and ordered payloads through `CommittedPacket::verify` to the backend.
+A cut requests one packet, while a range shares one packet budget across adjacent packs and stops at the first gap.
 
 ## Embedded decision lookup
 
