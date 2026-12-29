@@ -302,7 +302,8 @@ async fn a_replacement_keeps_its_sources_time_floor_and_the_batch_times_below_it
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let replacement = cell.writer(REPLACEMENT, 1).await;
     assert_eq!(replacement.history_floor().unwrap(), floor);
-    let recorded = cell.logs.standings().floor_of(REPLACEMENT).map_or(0, |floor| floor.floor.position);
+    let recorded = rtdb_writer_retention::standing::Standings::read(cell.logs.standings().as_ref(), REPLACEMENT).await.unwrap()
+        .and_then(|s| s.floor).map_or(0, |floor| floor.position.0);
     assert_eq!(recorded, 0, "the birth records no position floor");
     let head = replacement.head();
     let reached = first_surviving_version_at_or_after(&head, &replacement.buffers, floor).await.unwrap().unwrap();
@@ -510,7 +511,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     let entries: Vec<_> = state.retained_entries(Lsn(4), Lsn(11)).unwrap().map(|(_, sections)| sections).collect();
     let frontier = receipts[1].basis.version();
     assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Boundary {
-        end: RootLsn(3), through_tx: Some(frontier),
+        end: Lsn(3), through_tx: Some(frontier),
     }));
     let names = [
         TableRef::new("rtdb", "batches"), TableRef::new("rtdb", "receipts"),
@@ -523,7 +524,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
         assert_eq!(published.publication().tail.unwrap().1, frontier);
     }
     let root = entries[7].decode_section::<RootPublish>().unwrap().unwrap().0;
-    assert_eq!((root.through, root.frontier, root.t_through), (RootLsn(3), frontier, receipts[1].system_time));
+    assert_eq!((root.through, root.frontier, root.t_through), (Lsn(3), frontier, receipts[1].system_time));
     // The flush answers the position of its root, and the record that the root is covered follows it.
     assert_eq!(state.head, Lsn(12));
     assert_eq!(state.version_at(state.head).unwrap(), Version(offset + 12));
@@ -572,10 +573,9 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
         other.reach(receipts[0].system_time.0);
         let auth = first.apply_transaction(&authorization).await.unwrap();
         assert_eq!(auth.basis, receipts[0].basis);
-        let single = first.write_view().adapter_exact_seal(&auth, CommitRequirement::Standard).await.unwrap().unwrap();
-        single.verify().unwrap();
-        let packet = single.witness.seal.unwrap();
-        assert_eq!((packet.previous_last, packet.last), (Lsn(1), Lsn(2)));
+        let single = first.write_view().adapter_cut_evidence(auth.basis.position()).await.unwrap().unwrap();
+        single.verify(other.observer_log().as_ref()).unwrap();
+        assert_eq!((single.first(), single.last()), (Lsn(2), Lsn(2)));
         drop(first);
 
         let mut next = other.writer(REPLACEMENT, 2).await;
@@ -596,20 +596,18 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
         assert_eq!(next.state().head, Lsn(10));
         let stored = next.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap().0;
         let root = stored.named();
-        assert_eq!((root.through, root.frontier, root.t_through), (RootLsn(2), auth.basis.version(), auth.system_time));
+        assert_eq!((root.through, root.frontier, root.t_through), (Lsn(2), auth.basis.version(), auth.system_time));
         assert_eq!(next.writes().append_root_record(epoch, stored).await.unwrap(), Some(Lsn(11)));
         drop(next);
-        live_packet(&other, 7, 4, 10).await;
 
         let mut third = other.writer(REPLACEMENT, 3).await;
         assert_eq!(third.state().head, Lsn(12));
         assert_eq!(third.flush_writer().flush().await.unwrap(), Some(Lsn(15)));
-        live_packet(&other, 13, 12, 14).await;
         {
             let state = third.state();
             let entries: Vec<_> = state.retained_entries(Lsn(12), Lsn(15)).unwrap().map(|(_, sections)| sections).collect();
             assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Boundary {
-                end: RootLsn(11), through_tx: Some(sibling.basis.version()),
+                end: Lsn(11), through_tx: Some(sibling.basis.version()),
             }));
             for (entry, name) in entries[1..3].iter().zip(&names[..2]) {
                 let file = entry.decode_section::<CatalogPublish>().unwrap().unwrap().0;
@@ -618,7 +616,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
                 assert_eq!(publication.tail, Some((auth.basis.version(), sibling.basis.version())));
             }
             let root = entries[3].decode_section::<RootPublish>().unwrap().unwrap().0;
-            assert_eq!((root.through, root.frontier, root.t_through), (RootLsn(11), Version(offset + 11), sibling.system_time));
+            assert_eq!((root.through, root.frontier, root.t_through), (Lsn(11), Version(offset + 11), sibling.system_time));
         }
         let retry = third.apply_transaction(&authorization).await.unwrap();
         assert!(retry.replayed);
@@ -633,10 +631,9 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
         let retry = third.apply_transaction(&terminal).await.unwrap();
         assert!(retry.replayed);
         assert_eq!(retry.basis.version(), Version(offset + 17));
-        let live = third.write_view().adapter_exact_seal(&retry, CommitRequirement::Standard).await.unwrap().unwrap();
-        live.verify().unwrap();
-        let packet = live.witness.seal.unwrap();
-        assert_eq!((packet.previous_last, packet.last), (Lsn(16), Lsn(17)));
+        let live = third.write_view().adapter_cut_evidence(retry.basis.position()).await.unwrap().unwrap();
+        live.verify(other.observer_log().as_ref()).unwrap();
+        assert_eq!((live.first(), live.last()), (Lsn(17), Lsn(17)));
         assert_eq!(rows_at(&reopened, table.table_ref(), reopened.head().cut()).await.len(), 3);
         dispatch(&other, third, &claim, &mark, 19).await;
     }).await;
@@ -652,7 +649,7 @@ async fn the_suffix_fold_preserves_versions_and_times() {
     let last = receipts.last().unwrap();
     assert_eq!(imported.birth_version(), last.basis.version());
     assert_eq!(imported.root_publish.t_through, last.system_time);
-    assert_eq!(imported.root_publish.through, RootLsn(0));
+    assert_eq!(imported.root_publish.through, Lsn(0));
 
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let mut replacement = cell.writer(REPLACEMENT, 1).await;
@@ -1025,7 +1022,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let first = issuer.state().stream.lsn(position).unwrap().0;
     let group = AppendGroup {
         database, log, tenure: WriterEpoch(epoch),
-        first: RootLsn(first), end_exclusive: RootLsn(first + 1), admit_before: Timestamp(30),
+        first: Lsn(first), end_exclusive: Lsn(first + 1), admit_before: Timestamp(30),
         effect: [42; 32], units: [KeyId(unit), KeyId(other)].into(),
     };
     let prepared = ledger.prepare_family_erase_seal(&active, &heads, &SealAdmission, group, position, BTreeSet::new())
@@ -1665,5 +1662,5 @@ async fn the_imported_restore_floor_needs_the_committed_birth_object() {
     let path = rtdb_fold_persisted::durable_roots::birth_object_path(REPLACEMENT).unwrap();
     cell.lose(path.key()).await;
     let error = writer.fork_history().restore_floor().await.unwrap_err();
-    assert_eq!(error.code.name, crate::BIRTH_EVIDENCE_MISSING);
+    assert_eq!(error.code, crate::BIRTH_EVIDENCE_MISSING);
 }

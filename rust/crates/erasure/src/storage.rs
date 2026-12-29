@@ -196,6 +196,11 @@ impl ErasureStorage {
     /// What the cell records of each database of the domain.
     pub(crate) fn standings(&self) -> &dyn Standings { self.standings.as_ref() }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_standings(&self, standings: Arc<dyn Standings>) -> Self {
+        Self { standings, ..self.clone() }
+    }
+
     pub fn object_retirement(&self) -> &ObjectRetirement {
         &self.object_retirement
     }

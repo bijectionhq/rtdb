@@ -33,7 +33,7 @@ pub(super) async fn accepted(pipeline: &crate::WriterHandle, row: u8, bytes: usi
 }
 
 /// The end of the root that the log stands on: the log holds nothing at or below it.
-async fn root_end(cell: &Cell) -> Option<Lsn> { cell.logs.durable_root(DATABASE).await.unwrap().map(|root| root.through) }
+async fn root_end(cell: &Cell) -> Option<Lsn> { cell.logs.durable_root(DATABASE).await.unwrap().map(|root| root.cursor().through()) }
 
 fn small(unpublished_bytes: u64) -> Cell { Cell::with_limits(Limits { unpublished_bytes, l0_files_per_table: 64 }) }
 

@@ -1289,7 +1289,7 @@ mod tests {
             Err(AttemptError::BeforeAppend(refusal)) => {
                 assert_eq!(authority.next, first);
                 assert_eq!(authority.budget.retained_bytes, held);
-                let failed = writer.writes().append_failed(AttemptError::BeforeAppend(refusal)).await;
+                let failed = writer.writes().begin_write_recovery(AttemptError::BeforeAppend(refusal));
                 assert!(!writer.seat.phase.recovering(), "a refusal that sends nothing costs no recovery");
                 assert!(writer.seat.phase.serving().is_some());
                 (held, Err(failed))
@@ -1530,7 +1530,7 @@ mod tests {
         assert!(writer.seat.phase.writer().is_none());
 
         // The step that every waiter of a failed publication is answered from.
-        let told = writer.writes().append_failed(AttemptError::Unresolved(error)).await;
+        let told = writer.writes().begin_write_recovery(AttemptError::Unresolved(error));
         assert_eq!(told.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
         assert_eq!(told.effect(), OutcomeEffect::MayHaveApplied);
         drop(writer);
@@ -1626,7 +1626,7 @@ mod tests {
         past_safe.admit_before = Some(authority.witnessed_lower());
         let Err(late) = authority.prepare(vec![past_safe]).await else { panic!("a passed deadline refuses") };
         assert!(matches!(&late, AttemptError::BeforeAppend(error) if error.code.name == crate::errors::SHARD_LATE_NAME));
-        assert_eq!(writer.writes().append_failed(late).await.code.name, crate::errors::SHARD_LATE_NAME);
+        assert_eq!(writer.writes().begin_write_recovery(late).code.name, crate::errors::SHARD_LATE_NAME);
         assert!(!writer.seat.phase.recovering());
     }
 

@@ -52,7 +52,7 @@ mod tests {
     #[tokio::test]
     async fn closure_wins_over_an_elapsed_deadline() {
         let (sender, receiver) = watch::channel(Lsn(0));
-        let mut applied = AppliedWatch::new(Arc::new(bijection_effects::SystemMonotonic), receiver);
+        let mut applied = AppliedWatch::new(rtdb_effects::system::monotonic(), receiver);
         drop(sender);
         let error = applied.changed(tokio::time::Instant::now()).await.unwrap_err();
         assert_eq!(error.code, rtdb_log::errors::DATABASE_CLOSED);

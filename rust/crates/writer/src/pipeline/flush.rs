@@ -2989,10 +2989,10 @@ pub(super) mod publication_tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
         writer.flush_writer().flush().await.unwrap().unwrap();
-        let control = SegmentScan::covering(writer.state()).unwrap();
+        let control = TrimPlan::covering(writer.state()).unwrap();
         let reader = cell.reader(DATABASE).await;
         assert_eq!(reader.state().newest_root().unwrap().root_publish, control);
-        assert!(SegmentScan::covering(reader.state()).is_none());
+        assert!(TrimPlan::covering(reader.state()).is_none());
     }
 
     #[tokio::test]
@@ -3008,9 +3008,8 @@ pub(super) mod publication_tests {
         assert_eq!(writer.state().head.0, tip.0 + 1);
         let frontier = first.frontier;
         let pending = writer.state().cut.clone().unwrap();
-        let CutTip::Own(seal) = pending.tip else { panic!("expected an own cut") };
-        assert_eq!(seal.last, tip);
-        assert!(pending.consumed.packet().is_some_and(|end| end.sealed_by(&seal)), "the fold stands on its own acknowledged group");
+        let CutTip::Own = pending.tip else { panic!("expected an own cut") };
+        assert_eq!(pending.at, tip.0);
         let mut stalled = Box::pin(first.upload());
         assert!(futures::poll!(&mut stalled).is_pending());
         drop(stalled);
@@ -3040,9 +3039,9 @@ pub(super) mod publication_tests {
         let plan = writer.flush_writer().prepare_retention(epoch, image).await.unwrap().unwrap();
         let prepared = plan.prepare().await.unwrap();
         let work = writer.flush_writer().commit_cut(epoch, prepared).await.unwrap();
-        let Some(CutWork::Segments(scan)) = work else { panic!("expected a published checkpoint") };
+        let Some(CutWork::Trim(scan)) = work else { panic!("expected a published checkpoint") };
         let evidence = scan.prepare().await.unwrap();
-        writer.flush_writer().drop_prepared_segments(epoch, evidence).await.unwrap();
+        writer.flush_writer().trim_prepared(epoch, evidence).await.unwrap();
 
         let registered = async |root: &JobRoot| {
             let register = CollectionRecords::new(&cell.store).read_root_register(DATABASE).await.unwrap().unwrap();
@@ -3134,7 +3133,7 @@ pub(super) mod publication_tests {
         let cold = winner.publication.cold_replacement().unwrap();
         assert_ne!(other.publication.cold_replacement().unwrap().summary.manifest_key, cold.summary.manifest_key);
         let retention = writer.options.adapter_receipt_retention;
-        let (earlier, _) = Committed::read_head(&writer.db_log, writer.catalogs(), retention, None)
+        let (earlier, _) = Committed::read_head(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), retention, None)
             .await.map_err(ReplayError::into_anomaly).unwrap();
         assert!(earlier.transactions.head().cold_archive(&table()).is_none());
 
@@ -3189,7 +3188,7 @@ pub(super) mod publication_tests {
         let birth = rtdb_fold_persisted::durable_roots::birth_object(&cell.store, DATABASE).await.unwrap().unwrap();
         let initial = Committed::from_cold(DATABASE, writer.catalogs(), retention, &birth.opened().unwrap()).await.unwrap();
         for start in [initial, earlier] {
-            let at_cut = Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, Some(start))
+            let at_cut = Committed::read_through(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), retention, end, Some(start))
                 .await.map_err(ReplayError::into_anomaly).unwrap();
             let recovered = at_cut.transactions.head();
             assert_eq!(at_cut.head, end);
@@ -3481,8 +3480,6 @@ pub(super) mod publication_tests {
 
 #[cfg(test)]
 mod scan_tests {
-    use rtdb_log::{SegmentLogError, segment_log::ScanError};
-
     use super::*;
 
     #[tokio::test]
@@ -3499,17 +3496,6 @@ mod scan_tests {
         for (target, frames) in [(5, vec![0; 33]), (5, vec![0; 64]), (6, vec![0; 32]), (3, Vec::new())] {
             assert_eq!(read(target, frames).await.err().unwrap().code.name, "rtdb/flush-chain");
         }
-    }
-
-    #[test]
-    fn record_scan_flush_chain_faults_on_missing_or_backward_records() {
-        for error in [ScanError::Gap, ScanError::Regressed] {
-            let fault = flush_chain_scan_error(error);
-            assert_eq!(fault.category(), AnomalyCategory::Fault);
-            assert_eq!(fault.code.name, "rtdb/flush-chain");
-        }
-        assert_eq!(flush_chain_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code.name, rtdb_value::error::HISTORY_WINDOW);
-        assert_eq!(flush_chain_scan_error(ScanError::Read(SegmentLogError::Unavailable)).code.name, "rtdb/log-unavailable");
     }
 }
 

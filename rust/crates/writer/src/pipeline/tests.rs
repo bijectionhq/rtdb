@@ -53,7 +53,7 @@ fn staged_docs(writer: &WriterCore, first: Version) -> Arc<rtdb_fold_persisted::
 
 #[tokio::test]
 async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledged_frames() {
-    use rtdb_tx::log_entry::{DecodedEntry, RecordLog};
+    use futures::StreamExt as _;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -70,7 +70,7 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
             lost: None,
         }.opened_birth().unwrap(),
     ).await.unwrap();
-    let (mut replay, _) = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, Some(birth))
+    let (mut replay, _) = Committed::read_head(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), writer.options.adapter_receipt_retention, Some(birth))
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
     let writes = vec![
         stage_local(&mut writer, put(2, 2, "insert")).await,
@@ -89,7 +89,7 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
     let mut expected = Vec::new();
     while let Some(read) = frames.next().await {
         let (at, frame) = read.unwrap();
-        let decoded = writer.db_log.codec().decode(at, &frame, rtdb_tx::record_codec::OpeningPurpose::Replay).await.unwrap().unwrap();
+        let decoded = writer.db_log.codec().decode(at, &frame, rtdb_tx::record_codec::OpeningPurpose::OrderedReplay).await.unwrap().unwrap();
         if at == first { assert!(!decoded.entry.witnessed.is_empty()); }
         let digest = rtdb_tx::record_codec::frame_digest(&frame).unwrap();
         assert_eq!(decoded.digest, digest);
@@ -142,22 +142,22 @@ async fn replaying_to_any_prefix_then_the_rest_ends_where_one_whole_replay_ends(
     writer.apply_transaction(&put(3, 1, "third")).await.unwrap();
     ends.push(writer.state().head);
     let retention = writer.options.adapter_receipt_retention;
-    let (whole, end) = Committed::read_head(&writer.db_log, writer.catalogs(), retention, None)
+    let (whole, end) = Committed::read_head(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), retention, None)
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
     assert_eq!(whole.head, writer.state().head);
-    assert_eq!(end.head(), whole.head.0);
+    assert_eq!(end, whole.head);
     for (at, &split) in ends.iter().enumerate() {
         for &end in &ends[at..] {
-            let once = Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, None)
+            let once = Committed::read_through(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), retention, end, None)
                 .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
-            let prefix = Committed::read_through(&writer.db_log, writer.catalogs(), retention, split, None)
+            let prefix = Committed::read_through(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), retention, split, None)
                 .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
             assert_eq!(prefix.head, split);
-            let resumed = Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, Some(prefix))
+            let resumed = Committed::read_through(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), retention, end, Some(prefix))
                 .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
             assert_eq!(once.head, end);
             assert_eq!(resumed.head, once.head);
-            assert_eq!((resumed.floor, resumed.log_floor), (once.floor, once.log_floor));
+            assert_eq!(resumed.floor, once.floor);
             assert_eq!(resumed.records.len(), once.records.len());
             assert_eq!(resumed.transactions.cut(), once.transactions.cut());
             assert_eq!(resumed.transactions.head().meta.witnessed_lo(), once.transactions.head().meta.witnessed_lo());
@@ -174,9 +174,9 @@ async fn a_log_whose_birth_root_is_lost_is_refused_rather_than_opened_as_new() {
     let mut lost = writer.catalogs().clone();
     lost.roots.store = rtdb_unit_store::memory::writer();
     let end = writer.state().head;
-    assert!(Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, None).await.is_ok());
+    assert!(Committed::read_through(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), retention, end, None).await.is_ok());
     assert!(matches!(
-        Committed::read_through(&writer.db_log, &lost, retention, end, None).await,
+        Committed::read_through(writer.db_log.log().as_ref(), writer.db_log.codec(), &lost, retention, end, None).await,
         Err(rtdb_tx::replay::ReplayError::Failed { .. }),
     ));
 }
@@ -187,14 +187,14 @@ async fn a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_r
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "prior")).await.unwrap();
-    let (mut prefix, _) = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, None)
+    let (mut prefix, _) = Committed::read_head(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), writer.options.adapter_receipt_retention, None)
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
     let mut writes = [
         stage_local(&mut writer, put(2, 2, "first")).await,
         stage_local(&mut writer, put(3, 3, "last")).await,
     ];
     for write in &mut writes { write.entry.coordinates = prefix.stream; }
-    let mut frames = writes.map(|write| crate::acknowledged::Frame { write, charge: 1, digest: [0; 32], commit: [0; 32] });
+    let mut frames = writes.map(|write| crate::acknowledged::Frame { write, charge: 1, digest: [0; 32] });
     frames[1].charge = 47;
     frames[1].digest = [1; 32];
     let sections = frames[0].write.entry.sections.clone();
@@ -281,7 +281,7 @@ async fn a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor() {
     let predecessor = writer.apply_transaction(&erasable(2)).await.unwrap();
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
-    let time = writer.seat.phase.writer().unwrap().log.time_window().await.unwrap();
+    let time = writer.db_log.log().time_window().await.unwrap();
 
     let receipt = writer.apply_transaction(&erase(3, 1)).await.unwrap();
     assert_eq!(receipt.system_time, time.upper().max(predecessor.system_time.next().unwrap()));
@@ -325,7 +325,7 @@ async fn placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor(
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
     let predecessor = writer.durable_transactions().unwrap().cut();
-    let time = writer.seat.phase.writer().unwrap().log.time_window().await.unwrap();
+    let time = writer.db_log.log().time_window().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
         time.upper()
     } else {
@@ -348,7 +348,7 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
     let predecessor = writer.durable_transactions().unwrap().cut();
-    let time = writer.seat.phase.writer().unwrap().log.time_window().await.unwrap();
+    let time = writer.db_log.log().time_window().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
         time.upper()
     } else {
@@ -747,9 +747,8 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     assert!(writer.seat.witnessed.latest_safe_lower().is_some_and(|append| append.as_micros() < 5_000));
 
     cell.logs.set_time(5_000);
-    let keepers = writer.seat.phase.writer().unwrap().log.clone();
-    let signed = keepers.witness().await.unwrap();
-    assert_eq!((signed.lower(), signed.upper()), (Timestamp(5_000 - CLOCK_BOUND), Timestamp(5_000 + CLOCK_LAG)));
+    let signed = writer.db_log.log().time_window().await.unwrap();
+    assert_eq!((signed.lower().timestamp(), signed.upper()), (Timestamp(5_000), Timestamp(5_000)));
 }
 
 #[tokio::test]
@@ -941,7 +940,7 @@ async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
     for window in [Duration::ZERO, rtdb_history::history_pin::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
         let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
         assert_eq!(refused.code.name, "rtdb.multi/history-window");
-        assert!(cell.logs.head(DATABASE).await.is_err(), "no head was created");
+        assert!(cell.logs.state(DATABASE).await.is_err(), "no head was created");
         assert!(rtdb_fold_persisted::durable_roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
     }
 }
@@ -1037,16 +1036,16 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
     let before = cell.storage.receipt_directory(DATABASE).await.unwrap();
     let namespace = [4; 32];
     let lookup_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
-    assert!(before.lookup(&lookup_key, namespace, Place::Home, None).await.unwrap().is_none());
+    assert!(before.lookup(&lookup_key, namespace, Place::Home).await.unwrap().is_none());
     let visibility = DecisionScope::unrestricted();
     let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
     let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap().into_receipt();
     let after = cell.storage.receipt_directory(DATABASE).await.unwrap();
     assert!(after.position() > before.position());
-    let replay = after.lookup(&lookup_key, namespace, Place::Home, None).await.unwrap().unwrap();
+    let replay = after.lookup(&lookup_key, namespace, Place::Home).await.unwrap().unwrap();
     assert!(replay.replayed);
     assert_eq!(replay.basis, written.basis);
-    assert!(after.lookup(&lookup_key, [5; 32], Place::Home, None).await.unwrap().is_none());
+    assert!(after.lookup(&lookup_key, [5; 32], Place::Home).await.unwrap().is_none());
     assert!(cell.storage.receipt_directory(OTHER).await.is_err());
 }
 
@@ -1092,8 +1091,8 @@ async fn only_a_log_that_has_ended_opens_the_last_receipt_directory() {
     assert!(last.ended());
     assert!(last.position() >= written.basis.position());
     let key = |byte| rtdb_domain::retry_identity::RetryIdentity::perpetual([byte; 16]).unwrap();
-    assert_eq!(last.lookup(&key(1), namespace, Place::Home, None).await.unwrap().unwrap().basis, written.basis);
-    assert!(last.lookup(&key(2), namespace, Place::Home, None).await.unwrap().is_none());
+    assert_eq!(last.lookup(&key(1), namespace, Place::Home).await.unwrap().unwrap().basis, written.basis);
+    assert!(last.lookup(&key(2), namespace, Place::Home).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -2084,9 +2083,16 @@ async fn pinned_past_the_window(cell: &Cell) -> (WriterCore, Timestamp) {
 
 #[tokio::test]
 async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() {
+    use rtdb_writer_retention::standing::Standings;
     let cell = Cell::new();
     let (mut writer, time) = pinned_past_the_window(&cell).await;
-    let held = cell.logs.standings().floor_of(DATABASE).map(|r| r.floor).unwrap_or_default();
+    let floor_of = || async {
+        cell.logs.standings().read(DATABASE).await.unwrap()
+            .and_then(|s| s.floor)
+            .map(|f| rtdb_fold_persisted::restorable_floor::RestorableFloor { position: f.position.0, time_micros: f.time_micros })
+            .unwrap_or_default()
+    };
+    let held = floor_of().await;
     assert_eq!(held.time_micros, Some(time.0));
     assert!(writer.history_floor().unwrap() <= time, "the pin holds the floor at its time");
     assert!(writer.state().compaction_horizon() <= time, "and the horizon");
@@ -2096,11 +2102,11 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
 
     writer.forks().release_pin("nightly").await.unwrap();
     writer.forks().release_pin("nightly").await.unwrap();
-    let raised = cell.logs.standings().floor_of(DATABASE).map(|r| r.floor).unwrap_or_default();
+    let raised = floor_of().await;
     assert!(raised.position > held.position);
     assert_eq!(writer.forks().pin_time("late", time, longest(time)).await.unwrap_err().code.name, "rtdb/basis-retired");
     writer.set_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW).await.unwrap();
-    assert_eq!(cell.logs.standings().floor_of(DATABASE).map(|r| r.floor).unwrap_or_default(), raised);
+    assert_eq!(floor_of().await, raised);
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
     cell.at(4_000_000);
     writer.apply_transaction(&put(4, 4, "after the release")).await.unwrap();
@@ -2167,7 +2173,10 @@ async fn parked_with_a_pin(cell: &Cell) -> (Timestamp, Timestamp) {
 #[tokio::test]
 async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
     use std::sync::atomic::{AtomicBool, Ordering};
-    use rtdb_writer_retention::standing::{DatabaseStanding, FloorRaiseOutcome, RaisedFloor, Standings};
+    use rtdb_log::{MutationError, StorageRefusal};
+    use rtdb_writer_retention::standing::{
+        CollectionPass, CommittedRestore, DatabaseStanding, RaisedFloor, StandingRevision, Standings,
+    };
 
     struct RefuseFloorOnce {
         inner: Arc<dyn Standings>,
@@ -2176,24 +2185,39 @@ async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
 
     #[async_trait::async_trait]
     impl Standings for RefuseFloorOnce {
-        async fn read(&self, db: Uuid) -> std::result::Result<Option<DatabaseStanding>, rtdb_log::StorageRefusal> {
+        async fn read(&self, db: Uuid) -> std::result::Result<Option<DatabaseStanding>, StorageRefusal> {
             self.inner.read(db).await
         }
-        async fn raise_floor(&self, db: Uuid, floor: RaisedFloor) -> std::result::Result<FloorRaiseOutcome, rtdb_log::StorageRefusal> {
+        async fn raise_floor(
+            &self, db: Uuid, prior: StandingRevision, floor: RaisedFloor, image_through: Option<Lsn>,
+        ) -> std::result::Result<DatabaseStanding, MutationError> {
             if self.refuse.swap(false, Ordering::SeqCst) {
-                return Err(rtdb_log::StorageRefusal::Transient);
+                return Err(MutationError::Refused(StorageRefusal::Transient));
             }
-            self.inner.raise_floor(db, floor).await
+            self.inner.raise_floor(db, prior, floor, image_through).await
         }
-        async fn advance_collected(&self, db: Uuid, before: Version) -> std::result::Result<(), rtdb_log::StorageRefusal> {
-            self.inner.advance_collected(db, before).await
+        async fn record_collection(
+            &self, db: Uuid, prior: StandingRevision, pass: CollectionPass,
+        ) -> std::result::Result<DatabaseStanding, MutationError> {
+            self.inner.record_collection(db, prior, pass).await
+        }
+        async fn record_restore(
+            &self, db: Uuid, prior: StandingRevision, restore: CommittedRestore,
+        ) -> std::result::Result<DatabaseStanding, MutationError> {
+            self.inner.record_restore(db, prior, restore).await
+        }
+        async fn give_up_restore(
+            &self, db: Uuid, prior: StandingRevision, retry: [u8; 32],
+        ) -> std::result::Result<DatabaseStanding, MutationError> {
+            self.inner.give_up_restore(db, prior, retry).await
         }
     }
 
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
     cell.set_keeper_interval(expires.0 + CLOCK_BOUND, expires.0 + CLOCK_BOUND + 1_000);
-    let before = cell.logs.standings().floor_of(DATABASE);
+    let floor_of = || async { cell.logs.standings().read(DATABASE).await.unwrap().and_then(|s| s.floor) };
+    let before = floor_of().await;
     let roots = root_objects(&cell, DATABASE).await;
     let standings = Arc::new(RefuseFloorOnce {
         inner: Arc::clone(cell.logs.standings()) as Arc<dyn Standings>,
@@ -2202,10 +2226,10 @@ async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
     let passes = cell.passes.with_standings(standings);
     let reclaim = Reclamation::over(&passes, cell.observer_log()).with_retirement(&cell.key_retirement);
     assert!(reclaim.collect_db(DATABASE).await.is_err());
-    assert_eq!(cell.logs.standings().floor_of(DATABASE), before);
+    assert_eq!(floor_of().await, before);
     assert_eq!(root_objects(&cell, DATABASE).await, roots);
     reclaim.collect_db(DATABASE).await.unwrap();
-    assert_ne!(cell.logs.standings().floor_of(DATABASE), before);
+    assert_ne!(floor_of().await, before);
     assert!(root_objects(&cell, DATABASE).await.len() < roots.len());
 }
 
@@ -3107,6 +3131,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let writer_epoch = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let cut = writer.state().cut.clone().expect("the FlushCut folded");
+    use futures::StreamExt as _;
     let mut frames = writer.log().read(writer.db_log.database_id(), Lsn(1), Lsn(cut.through())).unwrap();
     let mut prefix = Vec::new();
     while let Some(read) = frames.next().await {
@@ -3397,15 +3422,6 @@ async fn read_commands_share_the_actor_without_appending_or_granting_write_autho
     assert!(following.transact(put(2, 2, "follower")).await.is_err());
 }
 
-
-#[test]
-fn a_fence_follows_only_the_history_that_its_writer_applied() {
-    use super::seat::fence_follows;
-    assert!(fence_follows(7, 7, true));
-    assert!(!fence_follows(7, 7, false), "another record at the applied position");
-    assert!(!fence_follows(7, 6, true), "an applied record is missing");
-    assert!(fence_follows(7, 8, false), "an append whose outcome was unknown landed");
-}
 
 /// Stages a model for the one place of `table`, trained on rows that carry no unit.
 async fn stage_model_without_units(pipeline: &crate::WriterHandle, epoch: u64, table: TableRef) {
@@ -4711,7 +4727,8 @@ async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     Collector::over(&cell.passes, cell.observer_log()).dispose(&cell.key_retirement, ended).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(DATABASE).await.unwrap(), DisposalProgress::Remaining { .. }));
     let receipt = settled_disposal(&cell, DATABASE).await;
-    assert_eq!(receipt.end, ended.end().0);
+    let rtdb_reclaim_ledger::collection::DisposalEnd::Dropped { end } = ended.ending() else { panic!("dropped") };
+    assert_eq!(receipt.end, end);
     assert!(records.log_retirement(DATABASE).await.unwrap().is_gone());
 }
 
@@ -4747,7 +4764,8 @@ async fn a_disposed_leaf_releases_its_birth_reference_and_keeps_its_parents_rows
     let end = cell.end(CHILD).await;
     Collector::over(&cell.passes, cell.observer_log()).dispose(&cell.key_retirement, end).await.unwrap();
     let receipt = settled_disposal(&cell, CHILD).await;
-    assert_eq!(receipt.end, end.end().0);
+    let rtdb_reclaim_ledger::collection::DisposalEnd::Dropped { end } = end.ending() else { panic!("dropped") };
+    assert_eq!(receipt.end, end);
     assert!(!cell.storage.disposed(CHILD).await.unwrap(), "the leaf tombstone has been removed");
     assert!(!rtdb_unit_store::lineage::has_child(cell.store.as_ref(), DATABASE, CHILD).await.unwrap());
     assert!(rtdb_unit_store::lineage::incoming_birth_catalog(cell.store.as_ref(), CHILD).await.unwrap().is_none());
@@ -5312,9 +5330,14 @@ async fn a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail() {
         coordinates: Default::default(),
     };
     let generation = writer.db_log.seat().unwrap().generation();
-    let frame = writer.db_log.codec().encode(at, generation.segment(), writer.state().stream, &mut entry).await.unwrap();
+    let captured = rtdb_tx::log_entry::capture_continuing(
+        writer.db_log.codec().clone(),
+        rtdb_tx::record_codec::FrameSlot { at, coordinates: writer.state().stream, segment: generation.segment(), witnessed: Vec::new() },
+        &entry,
+    );
+    let frame = rtdb_tx::log_entry::encode_captured(captured, &mut entry).await.unwrap();
     let batch = rtdb_log::AppendBatch::new(at, &[frame.frame]).unwrap();
-    let landing = writer.db_log.seat().unwrap().append(generation, batch).await.landed().await;
+    let landing = writer.db_log.seat().unwrap().send(generation, batch).unwrap().landed().await;
     assert!(matches!(landing, crate::home_log::Landing::Committed(_)), "{landing:?}");
 
     let refusal = cell.logs.reader(DATABASE).await.err().expect("the base reader refuses the admitted family");
@@ -6271,16 +6294,20 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     assert_eq!(writer.head().applied_version(), renewed_head);
     assert_eq!(writer.head().meta.pin("feed").unwrap().expires, renewed_until);
 
-    let before = cell.logs.standings().floor_of(DATABASE).map(|r| r.floor).unwrap_or_default();
+    use rtdb_writer_retention::standing::Standings;
+    let floor_pos = || async {
+        cell.logs.standings().read(DATABASE).await.unwrap().and_then(|s| s.floor).map_or(0, |f| f.position.0)
+    };
+    let before = floor_pos().await;
     writer.apply_transaction(&put(2, 2, "between expiries")).await.unwrap();
     let watched = writer.watch_restorable_floor();
     let epoch = writer.authority().unwrap();
     writer.flush_read().advance_history_floor(epoch).await.unwrap();
-    let floor = cell.logs.standings().floor_of(DATABASE).map(|r| r.floor).unwrap_or_default();
-    assert!(floor.position > before.position);
-    assert_eq!(floor.position, after);
+    let floor = floor_pos().await;
+    assert!(floor > before);
+    assert_eq!(floor, after);
     assert!(watched.has_changed().unwrap(), "the raise wakes a change feed's floor watch");
-    assert_eq!(*watched.borrow(), floor.position);
+    assert_eq!(*watched.borrow(), floor);
     assert_eq!(writer.forks().pin_feed("feed", after, renewed_until, rtdb_history::history_pin::PinClass::Read, rtdb_history::history_pin::PinTerms::default()).await.unwrap(), recorded);
 }
 
@@ -6291,7 +6318,7 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let handle = cell.storage.writer_database(DATABASE).await.unwrap();
+    let handle = WriterHandle::new(cell.storage.writer_core(DATABASE).await.unwrap());
     assert_eq!(handle.database_id(), DATABASE.into_bytes());
     assert!(!handle.write_features().is_empty());
 
@@ -6645,7 +6672,7 @@ async fn persist_census_snapshot_refuses_expiring_or_expired_upload_lease_withou
     // An expired upload lease (`1`) and an expiring lease within `UPLOAD_COMMIT_MARGIN` must both refuse
     // without creating a `LogTail` claim and while keeping the leased `WriterEpoch` claim intact.
     let now = writer.keeper_time().await.unwrap();
-    let margin = rtdb_reclaim_ledger::deadline::Deadline::after(now, super::flush::UPLOAD_COMMIT_MARGIN)
+    let margin = rtdb_reclaim_ledger::deadline::Deadline::after(now.into(), super::flush::UPLOAD_COMMIT_MARGIN)
         .unwrap()
         .as_micros();
     let expiring = u64::try_from(margin).unwrap();

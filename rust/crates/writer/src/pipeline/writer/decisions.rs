@@ -1782,7 +1782,7 @@ pub(super) mod tests {
         assert!(GroupTime::acquire(&mut group, &writer, &put(3, 3, "fenced"), WriterEpoch(epoch.0 + 1)).await.is_err());
         let next = GroupTime::acquire(&mut None, &writer, &put(4, 4, "next"), epoch).await.unwrap();
         assert!(next.0.upper() > first.0.upper());
-        assert!(next.0.lower() > first.0.lower());
+        assert!(next.0.lower().0 > first.0.lower().0);
         writer.db_log.seat().unwrap().close();
         assert!(GroupTime::acquire(&mut group, &writer, &put(5, 5, "revoked"), epoch).await.is_err());
     }
@@ -1819,7 +1819,6 @@ pub(super) mod tests {
         let work = handle.prepare_work(Box::new(work)).await.unwrap();
         let request = &work.request;
         let prepared = work.prefetched.unwrap();
-        assert!(prepared.witness.is_none());
         for reads in [&prepared.durable, &prepared.reads] {
             assert!(reads.contains(&TransactState::anchored_receipt_read_key(&request.key, Some(namespace), request.anchor)));
             assert!(!reads.contains(&TransactState::anchored_receipt_read_key(&request.key, None, request.anchor)));
@@ -2158,7 +2157,7 @@ pub(super) mod tests {
         let writer = database.seat.phase.writer().unwrap();
         let snapshot = writer.pipeline.decision_snapshot().unwrap();
         let next = writer.next;
-        let witnessed = writer.log.time_window().await.unwrap();
+        let witnessed = database.db_log.log().time_window().await.unwrap();
         let grant = writer.grant_witnessed(stream, &witnessed, witnessed.upper(), rtdb_tx::time_window::TimeWindow::OPEN).unwrap();
         let reservation = rtdb_tx::reservation::book::Check { lapse: Some(grant.time.assigned().unwrap()), ..Default::default() };
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, None).unwrap();
@@ -2404,13 +2403,13 @@ pub(super) mod tests {
                 &claims,
                 None,
                 None,
-                Some(seat.epoch),
+                Some(seat.authority().epoch),
                 &database.buffers,
                 &mut admission,
                 None,
             ).await.unwrap();
             assert!(resolved.is_some(), "typed adapter submit {i} must pre-resolve");
-            let prefetched = Prefetched { mark: snap.mark, durable, reads, resolved, admission, witness: None };
+            let prefetched = Prefetched { mark: snap.mark, durable, reads, resolved, admission };
             batch_requests.push((req, Some(prefetched)));
         }
 
@@ -2540,18 +2539,14 @@ pub(super) mod tests {
         let seed_submit = typed_submit(db_id, 2, vec![typed_put(b"p1", b"seed", b"s0", 1)], None);
         database.writes().adapter_submit(epoch, [4; 32], seed_submit, DecisionScope::unrestricted()).await.unwrap();
 
-        let seat = database.db_log.seat().unwrap().clone();
         let writer = Arc::new(WriterHandle::new(database));
         let vis = DecisionScope::unrestricted();
-        let rounds = seat.stamp_rounds();
 
         let (r1, _) = writer.adapter_submit(
             epoch, [4; 32], typed_submit(db_id, 10, vec![typed_put(b"p1", b"open", b"v", 1)], None),
             None, vis.clone(),
         ).await.unwrap();
         assert!(matches!(r1.adapter, Some(Evidence::Applied { .. })), "{r1:?}");
-        let after_open = seat.stamp_rounds();
-        assert!(after_open > rounds);
 
         let (r2, _) = writer.adapter_submit(
             epoch, [4; 32],
@@ -2559,7 +2554,6 @@ pub(super) mod tests {
             None, vis.clone(),
         ).await.unwrap();
         assert!(matches!(r2.adapter, Some(Evidence::Applied { .. })), "{r2:?}");
-        assert!(seat.stamp_rounds() > after_open);
 
         let replies = bijection_effects::join_all((0..8u8).map(|i| {
             let w = Arc::clone(&writer);
@@ -2609,8 +2603,6 @@ pub(super) mod tests {
             typed_submit(id, 9, vec![typed_put(b"p1", b"seed", b"seed", 0)], None),
             DecisionScope::unrestricted()).await.unwrap();
         let claims = VerifiedClaims::default();
-        cell.at(20_000);
-        let stamp = db.db_log.seat().unwrap().prepare_witness().await.unwrap();
         cell.at(50_000);
         let mut batch = Vec::new();
         for n in 2..8 {
@@ -2621,7 +2613,6 @@ pub(super) mod tests {
             assert!(prepared.resolved.as_ref().is_some_and(|r| r.is_parallel_adapter_eligible()));
             batch.push((req, Some(prepared)));
         }
-        batch[0].1.as_mut().unwrap().witness = Some(stamp);
         let inputs = batch.iter_mut().map(|(request, prefetched)| DecisionInput {
             request, prefetched,
             order: TransactionOrder::Typed { epoch, grant: None, scope: None, require_dedicated_turn: false },
@@ -2629,11 +2620,8 @@ pub(super) mod tests {
             preparation: Preparation::Initial, claims: &claims,
         }).collect();
         cell.at(90_000);
-        let seat = db.db_log.seat().unwrap().clone();
-        let rounds = seat.stamp_rounds();
         let decisions = db.writes().decide_group(inputs).await;
-        assert_eq!(seat.stamp_rounds(), rounds + 1);
-        let suffix_floor = Timestamp(90_000 + i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap());
+        let suffix_floor = Timestamp(90_000);
         assert_eq!(decisions.len(), 6);
         for (index, decision) in decisions.into_iter().enumerate() {
             let GroupDecision::Decided(Ok(Planned::Append(write))) = decision else { panic!("expected append") };
@@ -2680,11 +2668,11 @@ pub(super) mod tests {
             let mut admission = Admission::read(&db.options.memory).unwrap();
             let durable = snap.receipt_reads(&req, None, &db.buffers, &mut admission).await.unwrap();
             let (reads, resolved) = snap.prefetch(
-                &req, db.write_view().write_features(), &claims, None, None, Some(seat.epoch),
+                &req, db.write_view().write_features(), &claims, None, None, Some(seat.authority().epoch),
                 &db.buffers, &mut admission, None,
             ).await.unwrap();
             assert!(resolved.is_some());
-            let prefetched = Prefetched { mark: snap.mark, durable, reads, resolved, admission, witness: None };
+            let prefetched = Prefetched { mark: snap.mark, durable, reads, resolved, admission };
             batch.push((req, Some(prefetched)));
         }
 
@@ -2725,7 +2713,7 @@ pub(super) mod tests {
             write.entry.coordinates = stream;
         }
         let mut frames: Vec<_> = writes.into_iter().map(|write| crate::acknowledged::Frame {
-            write, charge: 256, digest: [0; 32], commit: [0; 32],
+            write, charge: 256, digest: [0; 32],
         }).collect();
         let (state_opt, occupant) = db.seat.phase.take_prefix();
         let mut fast_state = state_opt.unwrap();
@@ -2775,7 +2763,7 @@ pub(super) mod tests {
             let GroupDecision::Decided(Ok(Planned::Append(mut write))) = decision else { panic!("expected append"); };
             write.materialize_entry().unwrap();
             write.entry.coordinates = replay_stream;
-            replayed_receipts.push(replay_state.apply_log(&replay_db.db_log, write.at, write.entry, 256).await.unwrap().unwrap());
+            replayed_receipts.push(replay_state.apply_log(replay_db.db_log.log().as_ref(), replay_db.db_log.codec(), write.at, write.entry, 256).await.unwrap().unwrap());
         }
         assert_eq!(receipts, replayed_receipts);
         assert_eq!(fast_state.transactions.cut(), replay_state.transactions.cut());
@@ -2784,8 +2772,7 @@ pub(super) mod tests {
             replay_state.transactions.head().meta.census_fold().aggregate(),
         );
 
-        let observed = db.db_log.observe();
-        db.install_committed(fast_state, observed).await.unwrap();
+        db.install_committed(fast_state);
         db.seat.phase.reoccupy(occupant);
         let state = db.state();
         let transactions = TransactState::captured(state).unwrap();

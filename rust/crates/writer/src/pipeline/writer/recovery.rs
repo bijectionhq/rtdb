@@ -529,14 +529,11 @@ mod tests {
         let (own, foreign) = (DatabaseId::from_uuid(DATABASE), DatabaseId::from_uuid(SIBLING));
         let head = writer.state().head.0;
         assert_eq!((other.state().head.0, other.authority().unwrap().epoch), (head, epoch), "only the database differs");
-        let opening = |database| cursor::opening(database, head, head, None).unwrap();
+        let kept = |database| cursor::Tip::read(database, epoch, head).opens(head).unwrap();
 
-        let claim = claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
-        assert!(claim.opens(opening(foreign)).is_none());
-        let claim = claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
-        assert!(claim.opens(opening(own)).unwrap().serving(other.state().replayed().unwrap()).is_none());
-        let claim = claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
-        let serving = claim.opens(opening(own)).unwrap().serving(writer.state().replayed().unwrap()).unwrap();
+        assert!(kept(foreign).serving(writer.state().replayed().unwrap()).is_none());
+        assert!(kept(own).serving(other.state().replayed().unwrap()).is_none());
+        let serving = kept(own).serving(writer.state().replayed().unwrap()).unwrap();
         assert!(serving.starts(own, epoch, head, head));
         assert!(!serving.starts(foreign, epoch, head, head));
         assert!(!serving.starts(own, WriterEpoch(epoch.0 + 1), head, head));
@@ -634,9 +631,9 @@ mod tests {
     fn only_a_definite_log_refusal_is_absent_and_never_may_hold() {
         for error in [
             StorageRefusal::Transient,
-            StorageRefusal::Capacity,
+            StorageRefusal::Changed,
             StorageRefusal::Fenced,
-            StorageRefusal::Ended,
+            StorageRefusal::Gone,
         ] {
             assert_eq!(AttemptFailureKind::of(&AttemptError::Log(error)), AttemptFailureKind::Absent);
             assert_eq!(AttemptFailureKind::of(&AttemptError::MayHold(error)), AttemptFailureKind::MayHold);
@@ -650,16 +647,19 @@ mod tests {
         let refusals = [
             StorageRefusal::Fenced,
             StorageRefusal::Transient,
+            StorageRefusal::Changed,
             StorageRefusal::Invalid,
             StorageRefusal::Unauthorized,
             StorageRefusal::NotFound,
-            StorageRefusal::OutOfOrder,
-            StorageRefusal::TooLarge,
-            StorageRefusal::Ended,
-            StorageRefusal::Capacity,
-            StorageRefusal::Quarantined,
+            StorageRefusal::OutOfOrder { next: Lsn(2) },
+            StorageRefusal::PastEnd { end: Lsn(1) },
+            StorageRefusal::EndMismatch { actual: Lsn(1) },
+            StorageRefusal::TooLarge { max: 1024 },
+            StorageRefusal::StillNeeded { through: Lsn(1) },
+            StorageRefusal::AlreadyExists,
+            StorageRefusal::Unsupported,
+            StorageRefusal::Gone,
             StorageRefusal::IntegrityFault,
-            StorageRefusal::Unknown,
         ];
         for refusal in refusals {
             let unsent = AttemptFailureKind::of(&AttemptError::Log(refusal));
@@ -767,7 +767,7 @@ mod tests {
         let seed = db.apply_transaction(&put(1, 1, "seed")).await.unwrap();
         let seed_lsn = db.seat.phase.serving().unwrap().acknowledged;
         let seed_pos = seed.basis.position();
-        assert!(db.db_log.seat().unwrap().witnessed.has_unfolded());
+        assert!(db.db_log.seat().unwrap().witnessed.pending_lower().is_some());
 
         // Second transaction carries W0 onto `seed_lsn + 1`, commits on keepers, but the region withholds the outcome.
         region.withhold_next_answer();
@@ -776,14 +776,14 @@ mod tests {
         assert_eq!(err.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
         let seat = db.db_log.seat().unwrap();
         assert!(seat.in_doubt());
-        assert!(seat.witnessed.has_unfolded(), "withheld outcome must not clear carried pending witness W0");
+        assert!(seat.witnessed.pending_lower().is_some(), "withheld outcome must not clear carried pending witness W0");
         assert!(db.seat.phase.recovering());
 
         // Authoritative recovery settles the withheld claim, replays `seed_lsn + 1`, confirms W0 was folded inside it, and clears W0.
         db.writes().recover_writer().await.unwrap();
         let writer = db.seat.phase.serving().unwrap();
         assert_eq!(writer.acknowledged, Lsn(seed_lsn.0 + 1));
-        assert!(!db.db_log.seat().unwrap().witnessed.has_unfolded());
+        assert!(db.db_log.seat().unwrap().witnessed.pending_lower().is_none());
 
         let replay = db.apply_transaction(&unknown_req).await.unwrap();
         assert!(replay.replayed);
@@ -878,7 +878,7 @@ mod tests {
         let seed = db.apply_transaction(&put(1, 1, "seed")).await.unwrap();
         let seed_lsn = db.seat.phase.serving().unwrap().acknowledged;
         let seed_pos = seed.basis.position();
-        assert!(db.db_log.seat().unwrap().witnessed.has_unfolded());
+        assert!(db.db_log.seat().unwrap().witnessed.pending_lower().is_some());
 
         let epoch = db.authority().unwrap();
         let req2 = put(2, 2, "never-landed");
@@ -895,7 +895,7 @@ mod tests {
         db.writes().recover_writer().await.unwrap();
         let writer = db.seat.phase.serving().unwrap();
         assert_eq!(writer.acknowledged, seed_lsn);
-        assert!(db.db_log.seat().unwrap().witnessed.has_unfolded());
+        assert!(db.db_log.seat().unwrap().witnessed.pending_lower().is_some());
 
         // Retry commits at `seed_lsn + 1` and folds preserved W0 into that entry.
         let retried = db.apply_transaction(&req2).await.unwrap();
@@ -903,7 +903,9 @@ mod tests {
         assert_eq!(retried.basis.position(), seed_pos + 1);
         let retried_lsn = db.seat.phase.serving().unwrap().acknowledged;
         assert_eq!(retried_lsn, Lsn(seed_lsn.0 + 1));
-        let confirmed = db.db_log.folded_witness_through_in(retried_lsn..=retried_lsn).await.unwrap();
+        let frame = cell.logs.frame(DATABASE, retried_lsn).await.unwrap().expect("retried frame");
+        let decoded = db.db_log.codec().decode(retried_lsn, &frame, rtdb_tx::record_codec::OpeningPurpose::OrderedReplay).await.unwrap().unwrap();
+        let confirmed: std::collections::BTreeSet<_> = decoded.entry.witnessed.iter().map(|w| w.through()).collect();
         assert_eq!(confirmed, std::collections::BTreeSet::from([seed_lsn]));
     }
 

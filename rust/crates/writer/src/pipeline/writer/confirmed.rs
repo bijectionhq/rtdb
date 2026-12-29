@@ -98,10 +98,10 @@ mod tests {
         let later = handle.transact(put(2, 2, "later")).await.unwrap();
         let (covered, _) = handle.confirmed_prefix(end).await.unwrap().unwrap();
         assert_eq!(covered.cut().basis, later.basis);
-        assert!(handle.read_masks().await.unwrap().unresolved().is_empty());
+        assert!(handle.read_masks().await.unwrap().0.unresolved().is_empty());
         handle.shutdown().await.unwrap();
         assert!(handle.confirmed_prefix(end).await.unwrap().is_none());
-        assert!(handle.read_masks().await.unwrap().unresolved().is_empty());
+        assert!(handle.read_masks().await.unwrap().0.unresolved().is_empty());
     }
 
     #[tokio::test]

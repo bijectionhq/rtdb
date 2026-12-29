@@ -40,14 +40,11 @@ impl LeaveAsks {
             loop {
                 if asks.wait_for(|asks| *asks > 0).await.is_err() { std::future::pending::<()>().await; }
                 let due = clock.now().saturating_add(LANDING_WAIT);
-                tokio::select! {
+                let closed = tokio::select! {
                     () = clock.sleep_until(due) => return,
-                    stays = asks.wait_for(|asks| *asks == 0) => {
-                        let closed = stays.is_err();
-                        drop(stays);
-                        if closed { std::future::pending::<()>().await; }
-                    }
-                }
+                    stays = asks.wait_for(|asks| *asks == 0) => stays.is_err(),
+                };
+                if closed { std::future::pending::<()>().await; }
             }
         }
     }
@@ -83,7 +80,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn an_append_is_left_behind_only_once_the_writer_was_asked_to_leave_for_the_whole_wait() {
         let asks = LeaveAsks::default();
-        let clock: Arc<dyn bijection_effects::Monotonic> = Arc::new(bijection_effects::SystemMonotonic);
+        let clock: Arc<dyn bijection_effects::Monotonic> = rtdb_effects::system::monotonic();
         let mut overdue = Box::pin(asks.overdue(Arc::clone(&clock)));
         let first = asks.ask();
         tokio::select! { () = &mut overdue => panic!("it lands meanwhile"), () = tokio::time::sleep(LANDING_WAIT / 2) => {} }

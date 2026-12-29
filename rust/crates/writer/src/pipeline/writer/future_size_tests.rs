@@ -13,7 +13,6 @@ use super::{
     submission::{Turn, burst},
 };
 use rtdb_domain::claim::evidence::ClaimVerifier;
-use rtdb_log::append_capacity::AppendKind;
 use rtdb_submit::submit::{Submit, SubmitGrant};
 use rtdb_domain::scope::DecisionScope;
 use tokio::sync::mpsc;
@@ -80,8 +79,8 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
         &mut violations,
     );
     check_future_budget(
-        |(authority, batch, kind): (&Authority, Prepared, AppendKind)| {
-            authority.send(batch, kind)
+        |(authority, batch): (&Authority, Prepared)| {
+            authority.send(batch)
         },
         "writer::append::Authority::send",
         4_096,

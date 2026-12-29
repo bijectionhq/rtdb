@@ -39,16 +39,16 @@ async fn an_open_write_takes_its_time_from_a_round_of_its_own() {
     cell.create(DATABASE).await;
     let watched = Watched::new(cell.logs.keepers().log(1));
     let database = cell.logs.writer_of(cell.storage.over_log(watched.clone()), DATABASE).await.unwrap();
-    let clock = database.seat.phase.writer().unwrap().log.clone();
+    let clock = database.db_log.seat().unwrap().witnessed.clone();
     let writer = WriterHandle::new(database);
     cell.at(1_000);
     cell.set_keeper_interval(ELEVEN_MINUTES, ELEVEN_MINUTES);
-    let (rounds, before) = (watched.times.load(Relaxed), clock.lower());
+    let (rounds, before) = (watched.times.load(Relaxed), clock.latest_safe_lower());
     let first = writer.transact(put(1, 1, "first")).await.unwrap();
     let after_first = watched.times.load(Relaxed);
     assert!(after_first > rounds);
     assert!(first.system_time >= Timestamp(ELEVEN_MINUTES));
-    assert!(clock.lower() > before);
+    assert!(clock.latest_safe_lower() > before);
     let second = writer.transact(put(2, 2, "second")).await.unwrap();
     assert!(watched.times.load(Relaxed) > after_first);
     assert!(second.system_time > first.system_time);
@@ -1255,8 +1255,9 @@ async fn restore_preserves_surviving_abandon_and_records_its_own_staging_release
 
 #[tokio::test]
 async fn a_flush_goes_on_after_the_floor_passes_a_staging_release() {
-    use crate::{pipeline::{flush::history_floor_in_force, tests::put}, test_support::{Cell, DATABASE}};
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_writer_retention::standing::Standings;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1278,7 +1279,7 @@ async fn a_flush_goes_on_after_the_floor_passes_a_staging_release() {
         above = Some(writer.apply_transaction(&put(key, i64::from(key), "above")).await.unwrap());
     }
     let raised = writer.raise_floor(above.unwrap().basis.position()).await;
-    let floor = history_floor_in_force(&writer.db_log.seat().unwrap().log).await.unwrap();
+    let floor = cell.logs.standings().read(DATABASE).await.unwrap().and_then(|s| s.floor).map_or(0, |f| f.position.0);
     assert!(floor > released, "the floor {floor} passed the release at {released}");
 
     for key in 4..=5u8 {
@@ -1516,7 +1517,7 @@ async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
     cell.at(10_000);
     let speculation = writer.seat.phase.writer().unwrap();
     let first = speculation.next;
-    let upper = speculation.log.time_window().await.unwrap().upper();
+    let upper = writer.db_log.log().time_window().await.unwrap().upper();
     let time = upper.max(predecessor.system_time.next().unwrap());
     let stream = writer.state().stream;
     let writes = [put(2, 2, "first"), put(3, 3, "second")];
@@ -1604,7 +1605,7 @@ async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let request = put(1, 1, "original");
     let original = writer.apply_transaction(&request).await.unwrap();
-    let before = writer.db_log.head().await.unwrap();
+    let before = writer.db_log.tip().await.unwrap();
     writer.seat.phase.begin_parking().unwrap();
 
     let retry = writer.apply_transaction(&request).await.unwrap();
@@ -1617,7 +1618,7 @@ async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
     ]).await.into_iter();
     assert!(matches!(decisions.next(), Some(decisions::GroupDecision::Decided(Err(error))) if error.code.name == "rtdb/idempotency-key"));
     assert!(matches!(decisions.next(), Some(decisions::GroupDecision::Decided(Err(error))) if error.code.name == "rtdb/parking"));
-    assert_eq!(writer.db_log.head().await.unwrap(), before);
+    assert_eq!(writer.db_log.tip().await.unwrap(), before);
 }
 
 #[tokio::test]
@@ -1747,7 +1748,7 @@ async fn maintenance_reopens_after_each_control_and_speculative_write_lands() {
     db.settled_flush(epoch).unwrap().finish_cut(epoch, files).await.unwrap().unwrap();
     assert!(db.flush_read().job_root().unwrap().through > root.through);
     assert!(db.flush_writer().flush().await.unwrap().is_some());
-    db.db_log.seat().unwrap().stand().mark_fenced();
+    db.db_log.seat().unwrap().close();
     assert!(db.settled_prefix().is_err());
     assert!(db.flush_read().job_root().is_none());
 }
@@ -1850,12 +1851,12 @@ async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_l
         let mut image = advance_cut(&mut writer, tables.ready().await, Continuation::Drain).await.unwrap().task().unwrap();
         let mut ready = image.ready().await;
         let mut pin = None;
-        for attempt in 0..DROP_ATTEMPTS {
+        for attempt in 0..ROOT_ATTEMPTS {
             let gate = Arc::new(tokio::sync::Barrier::new(2));
             writer.flush_cut.retention_gate = Some(Arc::clone(&gate));
             let mut search = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().task().unwrap();
             gate.wait().await;
-            let reserved = attempt + 1 == DROP_ATTEMPTS;
+            let reserved = attempt + 1 == ROOT_ATTEMPTS;
             assert_eq!(search.blocks_intake(search.is_finished()), reserved);
             if !reserved {
                 let key = 3 + attempt as u8;
@@ -2167,7 +2168,7 @@ async fn dropping_a_queued_caller_does_not_withdraw_its_decision() {
 
 #[tokio::test]
 async fn recovering_seat_cannot_answer_a_miss_from_the_previous_prefix() {
-    use crate::{pipeline::{seat::RecoveryCause, tests::put}, test_support::{Cell, DATABASE}};
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2175,7 +2176,7 @@ async fn recovering_seat_cannot_answer_a_miss_from_the_previous_prefix() {
     let key = put(1, 1, "pending").key;
     let miss = database.writes().tx_status(&key).await.unwrap_err();
     assert_eq!(miss.code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
-    database.seat.phase.recover(RecoveryCause::Other);
+    database.seat.phase.recover();
     let unavailable = database.writes().tx_status(&key).await.unwrap_err();
     assert_ne!(unavailable.code, miss.code);
     assert!(unavailable.prior_use_unknown());
@@ -2194,8 +2195,6 @@ async fn a_writer_on_the_opening_executor_stops_with_its_owner() {
     let (_control, controls) = mpsc::channel(1);
     let status = Observations {
         status: watch::channel(WriterStatus::of(&database)).0,
-        fresh: Arc::new(std::sync::Mutex::new(None)),
-        register: Arc::new(std::sync::Mutex::new(None)),
         snapshot: watch::channel(None).0,
     };
     let actor = WriterActor::spawn(Writer { database, status, input: receive, controls });

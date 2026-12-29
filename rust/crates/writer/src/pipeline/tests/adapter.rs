@@ -7023,6 +7023,3 @@ async fn a_write_with_more_units_to_look_up_than_places_is_decided() {
     let (applied, _) = handle.adapter_submit(epoch, PRINCIPAL, open, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
 }
-
-/// Unrun. A Stage tells of a closed unit only whoever may write its row. Anybody else hears the same for a closed unit and for an
-/// open one.

@@ -3975,7 +3975,7 @@ mod run_state_tests {
 
     #[tokio::test]
     async fn settled_prefix_excludes_recovery_unapplied_writes_and_withdrawal() {
-        use crate::pipeline::seat::{Health, RecoveryCause, WriterMode};
+        use crate::pipeline::seat::{Health, WriterMode};
         use crate::test_support::{Cell, DATABASE};
 
         let cell = Cell::new();
@@ -3989,10 +3989,10 @@ mod run_state_tests {
         writer.seat.phase.writer_mut().unwrap().acknowledged = head;
         // The token leaves the seat while the writer recovers, and only the same token comes back.
         let serving = std::mem::replace(
-            &mut writer.seat.phase.occupant_mut().unwrap().mode, WriterMode::Recovering(RecoveryCause::Other),
+            &mut writer.seat.phase.occupant_mut().unwrap().mode, WriterMode::Recovering,
         );
-        for cause in [RecoveryCause::Expired, RecoveryCause::Other] {
-            writer.seat.phase.recover(cause);
+        {
+            writer.seat.phase.recover();
             assert!(writer.seat.phase.prefix().is_some());
             assert!(writer.settled_prefix().is_err());
             let mut upload = None;

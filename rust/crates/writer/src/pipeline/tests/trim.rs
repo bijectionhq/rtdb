@@ -116,7 +116,7 @@ async fn a_reopened_writer_cannot_trim_before_registration_readback_and_archive_
     let missing = Images(rtdb_keys::memory::memory_bucket("missing"));
     assert!(records.trim_basis(&log, evidence(), &missing).await.is_err());
     let basis = records.trim_basis(&log, evidence(), &images).await.unwrap().unwrap();
-    let database_writer = cell.storage.writer_state(DATABASE).await.unwrap();
+    let database_writer = cell.storage.writer_core(DATABASE).await.unwrap();
     let view = database_writer.write_view();
     let refused = view.trim_history(&log, &basis).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
@@ -138,7 +138,7 @@ async fn a_reopened_writer_cannot_trim_before_registration_readback_and_archive_
     let budget = |first: u64| LogBudget {
         byte_limit: Some(100),
         retained_bytes: retained.iter().filter(|(at, _)| at.0 >= first).map(|(_, frame)| frame.body.len() as u64).sum(),
-        crowded: false, evidence_has_room: true, erasures_past_limit: 0,
+        evidence_has_room: true, erasures_past_limit: 0,
     };
     let first = owed.first_retained(now).position;
     assert_eq!(first, 1);

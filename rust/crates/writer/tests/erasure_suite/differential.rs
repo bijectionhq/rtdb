@@ -96,6 +96,12 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let domain = StorageDomain::new("test").unwrap();
     let objects = rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(object_retirement));
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+    let keepers = super::cell_logs::CellKeepers::new();
+    let standings = Arc::new(rtdb_writer_retention::standing::memory::MemoryStandings::default());
+    let place = rtdb_writer::opener::PoolPlace {
+        cell: rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(),
+        pool: rtdb_domain::placement::PoolId::new("test".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
+    };
     let collection = Arc::new(TestCollection::new(ByReachability::new(retirement), rtdb_erasure::CollectionParts {
         domain: domain.clone(),
         units: units.clone(),
@@ -107,12 +113,15 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         incidents: incidents.clone(),
         terminals: None,
         objects,
+        standings: Arc::clone(&standings) as Arc<dyn rtdb_writer_retention::standing::Standings>,
     }));
     let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
         rtdb_store::register::RegisterStore::in_memory(), domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
     );
     let storage = DatabaseOpener::new(OpenerParts {
-        replication: rtdb_log::physical::Replication::Standard,
+        log: keepers.log(0),
+        place,
+        standings: Arc::clone(&standings) as Arc<dyn rtdb_writer_retention::standing::Standings>,
         interpreters: rtdb_writer::OpenerInterpreters::aligned(),
         domain: domain.clone(),
         units: units.clone(),
@@ -132,7 +141,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     ));
     let buffers = storage.buffers();
     let store = Arc::clone(storage.store());
-    let logs = CellLogs::new(storage, jobs, store);
+    let logs = CellLogs::new(keepers, storage, jobs, store, standings);
     logs.create(DATABASE).await.unwrap();
     let writer: WriterHandle = logs.writer(DATABASE, 1).await.unwrap();
 

@@ -48,7 +48,7 @@ impl StoppedKeyService {
     async fn destroy(&self, generation: KeyName) -> Result<()> {
         if self.left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_err() {
             self.refused.fetch_add(1, Ordering::SeqCst);
-            return Err(Anomaly::unavailable("stopped"));
+            return Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.test/stopped", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Unavailable)), "stopped"));
         }
         self.keys.destroy_fixture_generation(generation).await
     }
@@ -129,7 +129,7 @@ impl World {
     fn seated(&mut self) -> &mut WriterCore { self.writer.as_mut().expect("the act begins with a writer") }
 
     async fn park(&mut self) -> Stopped {
-        self.seated().seat_lifecycle().park_cold().await.map_err(told)
+        self.seated().seat_lifecycle().park_cold().await.map(drop).map_err(told)
     }
 
     async fn wake(&mut self) -> Stopped {

@@ -1639,30 +1639,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_archiving_task_that_stops_without_an_answer_is_a_failed_archive() {
-        let stopped: Result<()> = {
-            let mut archiver = EvidenceArchiver {
-                active: Some(AbortOnDropHandle::new(tokio::spawn(async { panic!("the archive broke") }))),
-                pending: None,
-            };
-            let ended = archiver.ready().await;
-            assert!(!archiver.is_active(), "the next full pack can start another job");
-            ended
-        };
-        assert!(stopped.unwrap_err().message.unwrap().contains("stopped before it answered"));
-
-        let aborted = tokio::spawn(std::future::pending::<Result<()>>());
-        aborted.abort();
-        let mut archiver = EvidenceArchiver { active: Some(AbortOnDropHandle::new(aborted)), pending: None };
-        assert!(archiver.ready().await.is_err());
-
-        let mut archiver = EvidenceArchiver {
-            active: Some(AbortOnDropHandle::new(tokio::spawn(async { Ok(()) }))), pending: None,
-        };
-        archiver.ready().await.unwrap();
-    }
-
-    #[tokio::test]
     async fn intake_charges_whole_typed_requests_across_passes_without_consuming_the_next_arrival() {
         use rtdb_submit::submit::{Mutation, Submit};
         let cell = Cell::new();
@@ -1747,7 +1723,7 @@ mod tests {
         let mut successor = cell.writer(DATABASE, 2).await;
         successor.apply_transaction(&put(1, 1, "applied by the successor")).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        assert!(!displaced.db_log.seat().unwrap().has_head_lease());
+        assert!(!displaced.db_log.seat().unwrap().leads());
 
         let (retry, reply) = local(put(1, 1, "applied by the successor"));
         let (mut staged, mut joined) = (VecDeque::new(), JoinedRetries::default());
@@ -1830,8 +1806,6 @@ mod tests {
         let (_control, mut controls) = mpsc::channel(1);
         let status = Observations {
             status: watch::channel(WriterStatus::of(&writer)).0,
-            fresh: Arc::new(std::sync::Mutex::new(None)),
-            register: Arc::new(std::sync::Mutex::new(None)),
             snapshot: watch::channel(None).0,
         };
         let mut revocations = RevocationPoll::new(writer.monotonic().now());
@@ -1951,8 +1925,7 @@ mod tests {
         for (item, at) in [(&mut c, 9_000), (&mut d, 10_000), (&mut e, 11_000)] {
             cell.at(at);
             item.preparation = Preparation::Initial;
-            let mut reads = writer.writes().prefetch_at_snapshot(&item.request, &item.claims).await.unwrap();
-            reads.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
+            let reads = writer.writes().prefetch_at_snapshot(&item.request, &item.claims).await.unwrap();
             item.prefetched = Some(reads);
         }
         let reads = &mut c.prefetched.as_mut().unwrap().reads;
@@ -1971,7 +1944,7 @@ mod tests {
         let resumed = side.ready().await;
         assert_eq!(resumed.len(), 1);
         assert!(resumed[0].preparation == Preparation::Refreshed);
-        assert!(resumed[0].prefetched.as_ref().unwrap().witness.is_some());
+        assert!(resumed[0].prefetched.is_some());
         cell.at(30_000);
         stage_batch(&mut writer, &mut staged, &mut joined, resumed, &mut side).await;
         assert!(side.is_empty());
@@ -2078,8 +2051,7 @@ mod tests {
     }
 
     #[test]
-    fn burst_retries_busy_after_one_landing_but_drains_after_a_refusal() {
-        assert!(SendGate::Busy.after_landing(2) == SendGate::Open);
+    fn burst_drains_after_a_refusal() {
         assert!(SendGate::Drain.after_landing(1) == SendGate::Drain);
         assert!(SendGate::Drain.after_landing(0) == SendGate::Open);
     }
@@ -2122,10 +2094,8 @@ mod tests {
 
     async fn hot_delta_burst(guarded: bool, balance: i64) {
         use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
-        use crate::pipeline::cut_evidence::HomeFrameLookup;
         use rtdb_read::filter::{Predicate, ValidSelect};
         use rtdb_submit::submit::{Evidence, AtomicAdd, Guard, Mutation, Refusal};
-        use std::sync::Mutex;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2142,8 +2112,6 @@ mod tests {
         let (_control, mut controls) = mpsc::channel(1);
         let status = Observations {
             status: watch::channel(WriterStatus::of(&writer)).0,
-            fresh: Arc::new(Mutex::new(None)),
-            register: Arc::new(Mutex::new(None)),
             snapshot: watch::channel(None).0,
         };
         let mut revocations = RevocationPoll::new(writer.monotonic().now());
@@ -2197,12 +2165,11 @@ mod tests {
         }
         assert_eq!(accepted.len(), if guarded { 1 } else { balance as usize });
         let view = writer.write_view();
-        let mut seal = None;
-        for (i, (cut, time)) in accepted.iter().copied().enumerate() {
+        let mut packet = None;
+        for (i, (cut, _)) in accepted.iter().copied().enumerate() {
             assert_eq!(cut.position(), accepted[0].0.position() + i as u64, "a reply names its own write, not its group");
-            let frame = view.original_home_frame(cut, view.cut_lsn(cut.version()).unwrap(), HomeFrameLookup::Acknowledged, Some(time))
-                .await.unwrap().unwrap();
-            assert_eq!(seal.get_or_insert_with(|| frame.witness.clone()), &frame.witness);
+            let found = view.adapter_cut_evidence(cut.position()).await.unwrap().unwrap();
+            assert_eq!(packet.get_or_insert_with(|| found.clone()), &found);
         }
         let expected = balance - accepted.len() as i64;
         let probe = typed_submit(id, 90, vec![delta(-expected, Some(0))], None);
@@ -2256,8 +2223,6 @@ mod tests {
         });
         let status = Observations {
             status: watch::channel(WriterStatus::of(&writer)).0,
-            fresh: Arc::new(Mutex::new(None)),
-            register: Arc::new(Mutex::new(None)),
             snapshot: watch::channel(None).0,
         };
         let mut revocations = RevocationPoll::new(writer.monotonic().now());
@@ -2268,7 +2233,6 @@ mod tests {
         assert!(matches!(barrier, Some(Submission::Flush(_))));
         assert!(matches!(third_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
         assert!(matches!(receive.try_recv(), Ok(Submission::Write(_))));
-        use crate::pipeline::cut_evidence::HomeFrameLookup;
         let a = first_reply.await.unwrap().unwrap().0;
         let b = second_reply.await.unwrap().unwrap();
         let (first, second) = (a.basis, b.basis);
@@ -2302,11 +2266,9 @@ mod tests {
             assert_eq!(answers(rows), (None, None));
         }
         let view = writer.write_view();
-        let first_frame = view.original_home_frame(first, view.cut_lsn(first.version()).unwrap(), HomeFrameLookup::Acknowledged, None)
-            .await.unwrap().unwrap();
-        let second_frame = view.original_home_frame(second, view.cut_lsn(second.version()).unwrap(), HomeFrameLookup::Acknowledged, None)
-            .await.unwrap().unwrap();
-        assert_eq!(first_frame.witness, second_frame.witness);
+        let first_packet = view.adapter_cut_evidence(first.position()).await.unwrap().unwrap();
+        let second_packet = view.adapter_cut_evidence(second.position()).await.unwrap().unwrap();
+        assert_eq!(first_packet, second_packet);
     }
 
     #[tokio::test]
@@ -2473,12 +2435,12 @@ mod tests {
         assert!(duplicate.replayed);
         assert_eq!((&duplicate.key, duplicate.basis, duplicate.system_time), (&original.key, original.basis, original.system_time));
         let at = stream.lsn(original.basis.version()).unwrap();
-        let seal = seat.writer.committed_seal_holding(at).await.unwrap();
+        let packet = writer.adapter_cut_evidence(original.basis.position()).await.unwrap().unwrap();
         assert_eq!(stream.lsn(first.basis.version()), Some(Lsn(at.0 - 1)));
         assert_eq!(stream.lsn(last.basis.version()), Some(Lsn(at.0 + 1)));
-        assert!(seal.previous_last.0 < at.0 - 1 && seal.last.0 >= at.0 + 1);
+        assert!(packet.first().0 <= at.0 - 1 && packet.last().0 >= at.0 + 1);
         let checkpoint = writer.retained_root(None).await.unwrap();
-        assert!(checkpoint.0 >= seal.last.0);
+        assert!(checkpoint.0 >= packet.last().0);
         writer.shutdown().await.unwrap();
         let mut successor = cell.writer(DATABASE, 2).await;
         assert!(successor.seat_status().opened_checkpoint().unwrap().0 >= checkpoint.0);
@@ -2538,7 +2500,7 @@ mod tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let interrupted = writer.seat.phase.writer().unwrap().pipeline.generation();
-        writer.seat.phase.recover(crate::pipeline::seat::RecoveryCause::Other);
+        writer.seat.phase.recover();
         assert!(writer.authority().is_err());
         let (queued, reply) = work(put(1, 1, "decided before recovery"), epoch, interrupted);
         let mut staged = VecDeque::new();
@@ -2675,7 +2637,7 @@ mod tests {
             let [applied]: [Receipt; 1] = writer.writes().commit_one(authority, write).await.unwrap().receipts().try_into().unwrap();
             let _successor = if deposed { Some(cell.writer(DATABASE, 2).await) } else { None };
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            assert!(!writer.db_log.seat().unwrap().has_head_lease());
+            assert!(!writer.db_log.seat().unwrap().leads());
             joined.answer(&writer, work, Ok(applied.clone())).await;
 
             assert_eq!(original_reply.await.unwrap().unwrap().0, applied);
@@ -2883,7 +2845,7 @@ mod tests {
                 check_accounting(total_admitted, committed_lsn, &stage, &staged, &unclaimed, &flight, &settled_ok, &settled_err);
 
                 // Dispatch loop mirroring drive()
-                while stage.can_dispatch(flight.len(), pipeline_depth, flight.back().is_some_and(|b| b.holds)) {
+                while stage.can_dispatch(flight.len(), pipeline_depth) {
                     if stage.is_idle() {
                         if staged.is_empty() { break; }
                         if rng.chance(1, 20) {
@@ -2920,13 +2882,9 @@ mod tests {
                     // Simulate send outcome
                     let _ = stage.authority().expect("Ready holds authority");
                     match rng.pick(10) {
-                        0..=6 => {
+                        0..=8 => {
                             let holds = rng.chance(1, 8);
                             flight.push_back(SimFlight { waiters, batch, holds });
-                        }
-                        7 | 8 => {
-                            stage.on_send_busy(waiters, batch, !flight.is_empty(), &mut unclaimed);
-                            break;
                         }
                         _ => {
                             stage.on_send_refused(waiters, batch, SimErr::Unreachable, !flight.is_empty(), &mut unclaimed);
@@ -3100,8 +3058,6 @@ mod tests {
         let (_control, mut controls) = mpsc::channel(1);
         let status = Observations {
             status: watch::channel(WriterStatus::of(&database)).0,
-            fresh: Arc::new(Mutex::new(None)),
-            register: Arc::new(Mutex::new(None)),
             snapshot: watch::channel(None).0,
         };
         let mut revocations = RevocationPoll::new(database.monotonic().now());

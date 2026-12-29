@@ -302,7 +302,7 @@ impl WriterCore {
     /// The end of the longest lease that a Stage may ask for now.
     #[cfg(test)]
     pub(in crate::pipeline) async fn longest_lease(&self) -> Timestamp {
-        let witnessed = self.seat.phase.writer().unwrap().log.time_window().await.unwrap();
+        let witnessed = self.db_log.log().time_window().await.unwrap();
         Timestamp(witnessed.lower().0 + rtdb_writer_index::publication_step::LONGEST_LEASE)
     }
 

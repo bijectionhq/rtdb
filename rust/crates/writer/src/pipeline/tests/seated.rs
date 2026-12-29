@@ -55,7 +55,7 @@ async fn failover_replays_unflushed_committed_writes_and_fences_previous_writer(
 
     cell.at(3_000_000);
     let refused = first.apply_transaction(&put(3, 3, "stale")).await.unwrap_err();
-    assert_ne!(refused.category(), AnomalyCategory::Client, "a deposed writer does not commit");
+    assert_ne!(refused.category(), AnomalyCategory::Incorrect, "a deposed writer does not commit");
     second.apply_transaction(&put(4, 4, "live")).await.unwrap();
     assert_eq!(visible_docs(&second).await, 3);
 }
@@ -100,7 +100,8 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal() {
     cell.at(1_000_000);
     let kept = parent.apply_transaction(&put(1, 1, "survived")).await.unwrap();
     parent.flush_writer().flush().await.unwrap().expect("live rows are due");
-    let (at, root) = parent.flush_read().retained_root().await.unwrap();
+    let published = parent.flush_read().job_root().expect("flushed root");
+    let (at, root) = (published.through, published.root);
     drop(parent);
 
     let lost = cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
