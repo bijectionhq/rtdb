@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Erase review after a declared loss
+
+The `shared-reach` shell follows the patch reader decision into the review of outstanding erases before the disposal sweep.
+An absent ending or a pending loss cut keeps the issuer on hold.
+When the standing records a loss, the review propagates errors from reading the loss and advancing retirement.
+The retirement row must supply a deadline for its own recorded end, and the time observation must put that deadline in the past.
+
 ## Recovery checkpoint shipping
 
 The `shared-reach` shell checks that collection resumes closed root attempts before reading the database standing, log state and durable root.
