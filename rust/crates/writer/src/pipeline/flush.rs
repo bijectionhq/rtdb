@@ -35,7 +35,7 @@ use rtdb_catalog::Limits;
 use rtdb_erase_ledger::masking_mark::decision::ToldThrough;
 use rtdb_fold_persisted::live::{FrozenLive, coverage::{Cover, Covered}};
 use rtdb_catalog::{Decision, PublicationRequest};
-use rtdb_fold_persisted::history::{DbHead, settlement::Settlement};
+use rtdb_fold_persisted::{head::settlement::Settlement, history::DbHead};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use rtdb_flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::{rewrite_root, write_root};

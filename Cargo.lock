@@ -1180,12 +1180,12 @@ dependencies = [
 [[package]]
 name = "bijection-primitives"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=49654228cb1b93da743b64a4a9d84770b18036a7#49654228cb1b93da743b64a4a9d84770b18036a7"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=3afe75ef98c557e2c37b1bdcd5c3b5909e58d45b#3afe75ef98c557e2c37b1bdcd5c3b5909e58d45b"
 
 [[package]]
 name = "bijection-primitives"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=3afe75ef98c557e2c37b1bdcd5c3b5909e58d45b#3afe75ef98c557e2c37b1bdcd5c3b5909e58d45b"
+source = "git+https://github.com/bijectionhq/datum.git?rev=49654228cb1b93da743b64a4a9d84770b18036a7#49654228cb1b93da743b64a4a9d84770b18036a7"
 
 [[package]]
 name = "bijection-sim-wire"
