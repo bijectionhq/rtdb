@@ -159,6 +159,8 @@ class ProtocolsShellTests(ShellCase):
             (form, "(&forked.sealed, &forked.frame, false)", "(&forked.sealed, &forked.frame, true)"),
             (form, "(&created.sealed, &created.frame, true)", "(&created.sealed, &created.frame, false)"),
             (proof, "step::seal_is_whole(sealed.kind() == proto::SealKind::Exact, genesis.len(), seal.len())", "true"),
+            (proof, "id, genesis, seal, &frame.payload, frame.batch_index, &frame.tags,",
+             "id, genesis, seal, &[], frame.batch_index, &frame.tags,"),
             (proof, "self.admit_writer(&frame)?;\n        let birth = frame.birth(&AlignedFacts)?;",
              "let birth = frame.birth(&AlignedFacts)?;"),
             (proof, "step::birth_form_matches(birth.created().is_some(), created)", "true"),
