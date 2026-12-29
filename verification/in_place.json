@@ -149215,6 +149215,216 @@
           "find": "                }) by {}\n            }\n            return;\n",
           "replace": "                }) by {}\n            }\n            self.nan = wrapped(self.nan, 1);\n            return;\n"
         },
+        "storage_alignment_short_round": {
+          "function": "rtdb_storage_encoding::aligned::layout::aligned",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "let rounded = n.checked_add(7)?;",
+          "replace": "let rounded = n.checked_add(6)?;",
+          "defect": "Round a one-byte field down to zero."
+        },
+        "storage_payload_omits_header": {
+          "function": "rtdb_storage_encoding::aligned::layout::payload",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "count.checked_mul(ENTRY)?.checked_add(HEADER)?",
+          "replace": "count.checked_mul(ENTRY)?",
+          "defect": "Start the payload inside the directory by omitting the header."
+        },
+        "storage_epoch_rejects_exact_fit": {
+          "function": "rtdb_storage_encoding::aligned::layout::epoch_end",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "if end > limit",
+          "replace": "if end >= limit",
+          "defect": "Reject an epoch word ending exactly at the limit."
+        },
+        "storage_padding_reported_as_bounds": {
+          "function": "rtdb_storage_encoding::aligned::layout::read_field",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "return Err(FrameError::Padding);",
+          "replace": "return Err(FrameError::Bounds);",
+          "defect": "Report nonzero padding as a truncated field."
+        },
+        "storage_entry_skips_epoch": {
+          "function": "rtdb_storage_encoding::aligned::layout::read_entry",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "match epoch_end(epoch, bytes.len())",
+          "replace": "match Some(epoch)",
+          "defect": "Accept a missing epoch and leave the cursor before the epoch word."
+        },
+        "storage_capacity_short_slack": {
+          "function": "rtdb_storage_encoding::aligned::layout::capacity",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "size.checked_add(7)",
+          "replace": "size.checked_add(6)",
+          "defect": "Reserve one byte too little for worst-case alignment."
+        },
+        "storage_reader_starts_empty": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::new",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "Self { left: bytes }",
+          "replace": "Self { left: &bytes[0..0] }",
+          "defect": "Discard the input when opening the reader."
+        },
+        "storage_reader_hides_tail": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::left",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "fn left(&self) -> &'a [u8] { self.left }",
+          "replace": "fn left(&self) -> &'a [u8] { &self.left[0..0] }",
+          "defect": "Hide all unread bytes from the caller."
+        },
+        "storage_tag_accepts_empty": {
+          "function": "rtdb_storage_encoding::format_tag::check",
+          "file": "rust/crates/storage-encoding/src/format_tag.rs",
+          "find": "if tag.is_empty() { return Err(TagIssue::Empty); }",
+          "replace": "if tag.is_empty() { return Ok(()); }",
+          "defect": "Accept an empty tag without its terminating NUL."
+        },
+        "storage_tag_requires_body": {
+          "function": "rtdb_storage_encoding::format_tag::body",
+          "file": "rust/crates/storage-encoding/src/format_tag.rs",
+          "find": "if bytes.len() < tag.len()",
+          "replace": "if bytes.len() <= tag.len()",
+          "defect": "Reject a matching tag with an empty body."
+        },
+        "storage_demand_reads_low_bit": {
+          "function": "rtdb_storage_encoding::demand::asks",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
+          "find": "(words[row / 64] >> ((row % 64) as u64)) & 1 == 1",
+          "replace": "words[row / 64] & 1 == 1",
+          "defect": "Use the first row of each word for every demand bit."
+        },
+        "storage_demand_skips_first_row": {
+          "function": "rtdb_storage_encoding::demand::places",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
+          "find": "if asks(asking, row) { out.push(row); }",
+          "replace": "if row != 0 && asks(asking, row) { out.push(row); }",
+          "defect": "Omit row zero even when it asks."
+        },
+        "storage_demand_inverts_decision": {
+          "function": "rtdb_storage_encoding::demand::lift",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
+          "find": "if asks(decided, next)",
+          "replace": "if !asks(decided, next)",
+          "defect": "Mark asking rows whose decisions are clear."
+        },
+        "storage_cosine_keeps_negative_infinity": {
+          "function": "rtdb_storage_encoding::cosine_range::in_range",
+          "file": "rust/crates/storage-encoding/src/cosine_range.rs",
+          "find": "if bits <= 0xfff0_0000_0000_0000 { 0 } else { bits }",
+          "replace": "if bits < 0xfff0_0000_0000_0000 { 0 } else { bits }",
+          "defect": "Pass negative infinity through instead of clamping it to zero."
+        },
+        "storage_carry_counts_days_twice": {
+          "function": "rtdb_storage_encoding::day_carry::carried",
+          "file": "rust/crates/storage-encoding/src/day_carry.rs",
+          "find": "Some((all as i32, cut - full * DAY))",
+          "replace": "Some((all as i32, cut))",
+          "defect": "Include carried days again in the nanosecond remainder."
+        },
+        "storage_ticks_exclude_maximum": {
+          "function": "rtdb_storage_encoding::exact_ticks::exact_ticks",
+          "file": "rust/crates/storage-encoding/src/exact_ticks.rs",
+          "find": "count <= 0x7fff_ffff_ffff_ffff",
+          "replace": "count < 0x7fff_ffff_ffff_ffff",
+          "defect": "Reject the largest signed tick count."
+        },
+        "storage_micros_truncate_before_epoch": {
+          "function": "rtdb_storage_encoding::logical::time_unit::floor_micros",
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "TimeUnit::Nanosecond => ticks.checked_div_euclid(1_000)",
+          "replace": "TimeUnit::Nanosecond => Some(ticks / 1_000)",
+          "defect": "Map one nanosecond before the epoch to microsecond zero."
+        },
+        "storage_bins_drop_last": {
+          "function": "rtdb_storage_encoding::time_bins::bins_over",
+          "file": "rust/crates/storage-encoding/src/time_bins.rs",
+          "find": "(first, whole + 1)",
+          "replace": "(first, whole)",
+          "defect": "Count only the bins before the final intersecting bin."
+        },
+        "storage_bins_extend_past_end": {
+          "function": "rtdb_storage_encoding::time_bins::covered",
+          "file": "rust/crates/storage-encoding/src/time_bins.rs",
+          "find": "if to < upper { to } else { upper }",
+          "replace": "if to > upper { to } else { upper }",
+          "defect": "Extend coverage to the later of the two end points."
+        },
+        "storage_interval_requires_both_months": {
+          "function": "rtdb_storage_encoding::order::interval::refused",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
+          "find": "if a != 0 || b != 0",
+          "replace": "if a != 0 && b != 0",
+          "defect": "Allow a length comparison when only one interval includes months."
+        },
+        "storage_interval_accepts_negative_months": {
+          "function": "rtdb_storage_encoding::order::interval::length_key",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
+          "find": "if months == 0 { Some(days as i128",
+          "replace": "if months <= 0 { Some(days as i128",
+          "defect": "Assign a fixed duration to an interval with negative months."
+        },
+        "storage_interval_omits_year_month": {
+          "function": "rtdb_storage_encoding::order::compared::is_interval",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
+          "find": "matches!(key, OrderKey::IntervalYearMonth(_) | OrderKey::IntervalDayTime { .. }",
+          "replace": "matches!(key, OrderKey::IntervalDayTime { .. }",
+          "defect": "Exclude year-month keys from interval classification."
+        },
+        "storage_interval_refuses_mixed_families": {
+          "function": "rtdb_storage_encoding::order::compared::refused",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
+          "find": "if is_interval(left) && is_interval(right)",
+          "replace": "if is_interval(left) || is_interval(right)",
+          "defect": "Report a units mismatch when only one key is an interval."
+        },
+        "storage_interval_loses_days": {
+          "function": "rtdb_storage_encoding::order::compared::month_day_key",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
+          "find": "Some(length) => OrderKey::IntervalDayNanos(length)",
+          "replace": "Some(_length) => OrderKey::IntervalDayNanos(nanos as i128)",
+          "defect": "Drop whole days from the fixed-duration ordering key."
+        },
+        "storage_tx_excludes_last_id": {
+          "function": "rtdb_storage_encoding::position::key::TxId::from_version",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "if version.0 > i64::MAX as u64",
+          "replace": "if version.0 >= i64::MAX as u64",
+          "defect": "Refuse the last version with a signed transaction ID."
+        },
+        "storage_tx_resets_time": {
+          "function": "rtdb_storage_encoding::position::key::TransactionKey::from_version",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "Some(TransactionKey { tx_id: TxId::from_version(version)?, system_time })",
+          "replace": "Some(TransactionKey { tx_id: TxId::from_version(version)?, system_time: if system_time.0 < 0 { Timestamp(0) } else { system_time } })",
+          "defect": "Clamp transaction times before the epoch to zero."
+        },
+        "storage_tx_accepts_same_id_earlier_time": {
+          "function": "rtdb_storage_encoding::position::key::TransactionKey::at_or_before",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "self.tx_id.0 == through.tx_id.0 && self.system_time.0 == through.system_time.0",
+          "replace": "self.tx_id.0 == through.tx_id.0 && self.system_time.0 <= through.system_time.0",
+          "defect": "Treat a reused transaction ID with an earlier timestamp as a predecessor."
+        },
+        "storage_page_prefers_later_stop": {
+          "function": "rtdb_storage_encoding::page_merge::first_stop",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "if is_right { Some(right) } else { Some(left) }",
+          "replace": "if is_right { Some(left) } else { Some(right) }",
+          "defect": "Choose the later of two distinct page stops."
+        },
+        "storage_page_ignores_exact_fill": {
+          "function": "rtdb_storage_encoding::page_merge::full_before",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "if rows.len() < size { return None; }",
+          "replace": "if rows.len() <= size { return None; }",
+          "defect": "Lose the stop when a page fills exactly before the requested key."
+        },
+        "storage_page_accepts_stalled_stop": {
+          "function": "rtdb_storage_encoding::page_merge::Part::moved_on",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "if !stop_moved { return Err(Stands::Stop); }",
+          "replace": "if !stop_moved { return Ok(self); }",
+          "defect": "Accept a page whose stop fails to advance past the cursor."
+        },
         "aligned_borrow_repeats_the_key": {
           "function": "rtdb_storage_encoding::aligned::layout::borrow_row",
           "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
