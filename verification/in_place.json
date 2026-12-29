@@ -145053,6 +145053,202 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "column_seconds_as_millis": {
+          "function": "rtdb_storage_encoding::scalar_table::column_unit",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "pub fn column_unit(unit: TimeUnit) -> column_type::TimeUnit {\n    match unit {\n        TimeUnit::Second => column_type::TimeUnit::Second,",
+          "replace": "pub fn column_unit(unit: TimeUnit) -> column_type::TimeUnit {\n    match unit {\n        TimeUnit::Second => column_type::TimeUnit::Millisecond,",
+          "defect": "Store second counts as milliseconds."
+        },
+        "scalar_nanos_as_micros": {
+          "function": "rtdb_storage_encoding::scalar_table::scalar_unit",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "column_type::TimeUnit::Nanosecond => TimeUnit::Nanosecond,",
+          "replace": "column_type::TimeUnit::Nanosecond => TimeUnit::Microsecond,",
+          "defect": "Read a nanosecond column in microseconds."
+        },
+        "uuid_carrier_half_width": {
+          "function": "rtdb_storage_encoding::scalar_table::carrier",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "ExtensionType::Uuid => ColumnKind::FixedSizeBinary(16),",
+          "replace": "ExtensionType::Uuid => ColumnKind::FixedSizeBinary(8),",
+          "defect": "Allocate only eight bytes for a UUID."
+        },
+        "stored_date_loses_millis": {
+          "function": "rtdb_storage_encoding::scalar_table::stored",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "ScalarType::DateMilli => ColumnKind::Date64,",
+          "replace": "ScalarType::DateMilli => ColumnKind::Date32,",
+          "defect": "Store millisecond dates in the day column."
+        },
+        "timestamp_accepts_wrong_zone": {
+          "function": "rtdb_storage_encoding::scalar_table::scalar_of",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "if zoned != zone.is_some() { return None; }",
+          "replace": "if zoned == zone.is_some() { return None; }",
+          "defect": "Accept timestamp metadata whose zone presence disagrees with the column."
+        },
+        "decimal_accepts_partial_match": {
+          "function": "rtdb_storage_encoding::scalar_table::decimal_of",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "if p != decimal_storage_precision(precision) || s != decimal_storage_scale(scale)",
+          "replace": "if p != decimal_storage_precision(precision) && s != decimal_storage_scale(scale)",
+          "defect": "Accept a decimal with matching precision but mismatched scale."
+        },
+        "binary_read_requires_same_size": {
+          "function": "rtdb_storage_encoding::scalar_table::read_alike",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "(ColumnKind::FixedSizeBinary(_), ColumnKind::FixedSizeBinary(_)) => true,",
+          "replace": "(ColumnKind::FixedSizeBinary(_), ColumnKind::FixedSizeBinary(_)) => a == b,",
+          "defect": "Reject fixed binary columns of different widths as incompatible readers."
+        },
+        "opened_u64_narrows": {
+          "function": "rtdb_storage_encoding::scalar_table::signed_type",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "ScalarType::U64 => Some(ScalarType::I64),",
+          "replace": "ScalarType::U64 => Some(ScalarType::I32),",
+          "defect": "Open a 64-bit unsigned scalar as a 32-bit signed integer."
+        },
+        "list_reader_accepts_regclass": {
+          "function": "rtdb_storage_encoding::scalar_table::list_reader",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "| ScalarType::RegClass => false,",
+          "replace": "=> false,\n        ScalarType::RegClass => true,",
+          "defect": "Route relation names through the scalar list reader."
+        },
+        "unsigned_column_skips_open": {
+          "function": "rtdb_storage_encoding::scalar_table::signed_kind",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "ColumnKind::UInt16 => Some(ColumnKind::Int16),",
+          "replace": "ColumnKind::UInt16 => None,",
+          "defect": "Leave a 16-bit unsigned column unopened."
+        },
+        "judge_zoned_seconds": {
+          "function": "rtdb_storage_encoding::scalar_table::is_judged",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "ColumnKind::Timestamp { unit: column_type::TimeUnit::Second, zoned } => !zoned,",
+          "replace": "ColumnKind::Timestamp { unit: column_type::TimeUnit::Second, zoned } => zoned,",
+          "defect": "Apply calendar checks to zoned seconds and exempt local seconds."
+        },
+        "numeric_omits_decimal256": {
+          "function": "rtdb_storage_encoding::scalar_table::is_number",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "| ColumnKind::Decimal128(..) | ColumnKind::Decimal256(..) => true,",
+          "replace": "| ColumnKind::Decimal128(..) => true,",
+          "defect": "Exclude 256-bit decimals from numeric columns."
+        },
+        "scalar_includes_null_column": {
+          "function": "rtdb_storage_encoding::scalar_table::has_scalar",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "ColumnKind::Boolean | ColumnKind::Int8 | ColumnKind::Int16",
+          "replace": "ColumnKind::Null | ColumnKind::Boolean | ColumnKind::Int8 | ColumnKind::Int16",
+          "defect": "Give the null column a scalar type."
+        },
+        "flat_includes_list": {
+          "function": "rtdb_storage_encoding::scalar_table::is_flat",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "ColumnKind::Null | ColumnKind::LargeUtf8 | ColumnKind::LargeBinary => true,",
+          "replace": "ColumnKind::List | ColumnKind::Null | ColumnKind::LargeUtf8 | ColumnKind::LargeBinary => true,",
+          "defect": "Copy a list as flat data without its child column."
+        },
+        "nested_omits_run_ends": {
+          "function": "rtdb_storage_encoding::scalar_table::is_nested",
+          "file": "rust/crates/storage-encoding/src/scalar_table.rs",
+          "find": "| ColumnKind::Union { .. } | ColumnKind::RunEnds(_) => true,",
+          "replace": "| ColumnKind::Union { .. } => true,",
+          "defect": "Skip nested copying for run-end encoded columns."
+        },
+        "zero_request_stalls_page": {
+          "function": "rtdb_storage_encoding::request_limit::request_limit",
+          "file": "rust/crates/storage-encoding/src/request_limit.rs",
+          "find": "if requested == 0 || requested > most { most } else { requested }",
+          "replace": "if requested > most { most } else { requested }",
+          "defect": "Return an empty page for a zero request even when capacity remains."
+        },
+        "admission_excludes_maximum": {
+          "function": "rtdb_storage_encoding::request_limit::admitted_limit",
+          "file": "rust/crates/storage-encoding/src/request_limit.rs",
+          "find": "if requested > most {",
+          "replace": "if requested >= most {",
+          "defect": "Refuse a request exactly at the page limit."
+        },
+        "ranked_window_loses_cutoff": {
+          "function": "rtdb_storage_encoding::request_limit::ranked_window",
+          "file": "rust/crates/storage-encoding/src/request_limit.rs",
+          "find": "Some((kept, kept + 1))",
+          "replace": "Some((kept, kept))",
+          "defect": "Read only the retained hits and miss the first unseen hit."
+        },
+        "whole_list_rejects_full_page": {
+          "function": "rtdb_storage_encoding::request_limit::is_whole_list",
+          "file": "rust/crates/storage-encoding/src/request_limit.rs",
+          "find": "!more || rows >= limit",
+          "replace": "!more || rows > limit",
+          "defect": "Reject a full list when another hit follows."
+        },
+        "event_tie_precedes_itself": {
+          "function": "rtdb_storage_encoding::time::event_order::is_before",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
+          "find": "    left.1.1 < right.1.1\n",
+          "replace": "    left.1.1 <= right.1.1\n",
+          "defect": "Order an event strictly before itself on an ordinal tie."
+        },
+        "newest_forgets_first_event": {
+          "function": "rtdb_storage_encoding::time::event_order::NewestEvent::shown",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
+          "find": "None => Self(Some(event)),",
+          "replace": "None => self,",
+          "defect": "Leave the tracker empty after the first event."
+        },
+        "event_coverage_excludes_newest": {
+          "function": "rtdb_storage_encoding::time::event_order::NewestEvent::covers",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
+          "find": "Some(newest) => !is_before(newest, event),",
+          "replace": "Some(newest) => is_before(event, newest),",
+          "defect": "Exclude the newest event from its own coverage."
+        },
+        "event_bucket_collides_with_commit": {
+          "function": "rtdb_storage_encoding::time::event_order::precedence",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
+          "find": "let bucket = (transaction as i128 - i64::MIN as i128 + 1) as u128;",
+          "replace": "let bucket = (transaction as i128 - i64::MIN as i128) as u128;",
+          "defect": "Assign the minimum transaction to the bucket reserved for unpositioned commits."
+        },
+        "version_drops_first_transaction": {
+          "function": "rtdb_storage_encoding::time::event_order::transaction_version",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
+          "find": "Some(t) if t >= 0 => t as u64,",
+          "replace": "Some(t) if t > 1 => t as u64,",
+          "defect": "Map transaction one to the absent version."
+        },
+        "event_coordinates_lose_ordinal": {
+          "function": "rtdb_storage_encoding::time::event_position::EventPosition::coordinates",
+          "file": "rust/crates/storage-encoding/src/time/event_position.rs",
+          "find": "            Some(at) => Some((at.transaction.0, at.ordinal)),",
+          "replace": "            Some(at) => Some((at.transaction.0, 0)),",
+          "defect": "Report every positioned event as the first in its transaction."
+        },
+        "event_writer_ignores_tied_id": {
+          "function": "rtdb_storage_encoding::time::event_position::EventPosition::written_in",
+          "file": "rust/crates/storage-encoding/src/time/event_position.rs",
+          "find": "Some(at) => at.transaction.0 == key.tx_id.0 && system_from.0 == key.system_time.0,",
+          "replace": "Some(_) => system_from.0 == key.system_time.0,",
+          "defect": "Attribute an event to a different transaction at the same system time."
+        },
+        "ordinal_reads_source_byte": {
+          "function": "rtdb_storage_encoding::time::origin_bytes::ordinal",
+          "file": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
+          "find": "| bytes[23] as u64",
+          "replace": "| bytes[24] as u64",
+          "defect": "Take the low ordinal byte from the start of the source identifier."
+        },
+        "source_reads_ordinal_byte": {
+          "function": "rtdb_storage_encoding::time::origin_bytes::source",
+          "file": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
+          "find": "(bytes[24] as u64) << 56",
+          "replace": "(bytes[16] as u64) << 56",
+          "defect": "Use the high ordinal byte as the high source byte."
+        },
         "bin_after_origin_rounds_up": {
           "function": "rtdb_storage_encoding::bin_start::bin_start",
           "file": "rust/crates/storage-encoding/src/bin_start.rs",
