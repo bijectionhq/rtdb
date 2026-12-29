@@ -102,7 +102,6 @@
     "proof::decision_step::preresolved_eligible": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::parallel_wave_workers": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::serial_answer_is_recorded": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-    "proof::submission_step::coalesce_pending_evidence": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::turn_intake_depth": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::abort_needs_abandon": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::side_refresh_is_empty": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",

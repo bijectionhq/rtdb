@@ -26,7 +26,6 @@
     "proof::flush_step::masked_through": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
     "proof::flush_step::waited": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
     "proof::flush_step::settles_fork": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-    "proof::flush_step::floor_rose": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
     "proof::values_funded_step::group_end": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::list_slots": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::laws::padding_takes_room_but_empty_lists_do_not": "verification/verus/w16_c05_steps/laws.rs",

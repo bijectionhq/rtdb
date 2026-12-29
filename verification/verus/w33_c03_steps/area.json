@@ -17,7 +17,6 @@
     "proof::append_w33_step::is_application": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
     "proof::append_w33_step::arms_index": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
     "proof::append_w33_step::is_single": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
-    "proof::append_w33_step::admits_idle": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
     "proof::append_w33_step::is_client_work": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
     "proof::append_w33_step::is_erasure_work": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
     "proof::backup_w33_step::is_enrolled": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
