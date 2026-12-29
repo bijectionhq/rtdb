@@ -176728,6 +176728,223 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "writer_settlement_preempts_flush": {
+          "function": "rtdb_writer::pipeline::log_budget::LogAppend::owed",
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "if flush {",
+          "replace": "if flush && !settlement {",
+          "defect": "Let settlement take priority when a flush is also due."
+        },
+        "writer_deferrable_client_limit": {
+          "function": "rtdb_writer::pipeline::log_budget::LogAppend::rung",
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "fn rung(self) -> Rung {\n        match self {\n            Self::Client | Self::Erasure { .. } => Rung::Client,\n            Self::Deferrable | Self::Control => Rung::Control,",
+          "replace": "fn rung(self) -> Rung {\n        match self {\n            Self::Client | Self::Erasure { .. } | Self::Deferrable => Rung::Client,\n            Self::Control => Rung::Control,",
+          "defect": "Apply the client ceiling to deferrable control work."
+        },
+        "writer_settlement_waits": {
+          "function": "rtdb_writer::pipeline::log_budget::LogAppend::can_wait",
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "Self::Control | Self::Settlement | Self::Flush => false,",
+          "replace": "Self::Settlement => true,\n            Self::Control | Self::Flush => false,",
+          "defect": "Allow settlement to wait for evidence capacity."
+        },
+        "writer_one_erasure_per_append": {
+          "function": "rtdb_writer::pipeline::log_budget::LogAppend::erasures",
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "Self::Erasure { records } => Some(records),",
+          "replace": "Self::Erasure { .. } => Some(1),",
+          "defect": "Count each erasure append as one record regardless of group size."
+        },
+        "writer_stale_erasure_count": {
+          "function": "rtdb_writer::pipeline::log_budget::LogBudget::taking",
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "Some(count) => count,",
+          "replace": "Some(_) => self.erasures_past_limit,",
+          "defect": "Keep the old erasure count after accepting a new evidence total."
+        },
+        "writer_settlement_uses_flush_reserve": {
+          "function": "rtdb_writer::pipeline::log_headroom::limit",
+          "file": "rust/crates/writer/src/pipeline/log_headroom.rs",
+          "find": "Rung::Settlement => total - 2 * reserve,",
+          "replace": "Rung::Settlement => total - reserve,",
+          "defect": "Give settlement the higher flush ceiling."
+        },
+        "writer_reject_exact_log_fit": {
+          "function": "rtdb_writer::pipeline::log_headroom::stock",
+          "file": "rust/crates/writer/src/pipeline/log_headroom.rs",
+          "find": "if bytes > room { return None; }",
+          "replace": "if bytes >= room { return None; }",
+          "defect": "Refuse an append that exactly fills available log space."
+        },
+        "writer_discard_initial_version": {
+          "function": "rtdb_writer::pipeline::sequencer::home",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "Sequencer { last }",
+          "replace": "Sequencer { last: Version(0) }",
+          "defect": "Start at version zero even when the log already has a committed version."
+        },
+        "writer_report_first_version": {
+          "function": "rtdb_writer::pipeline::sequencer::Sequencer::last",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "fn last(&self) -> Version { self.last }",
+          "replace": "fn last(&self) -> Version { Version(1) }",
+          "defect": "Report version one regardless of the last version taken."
+        },
+        "writer_order_as_exhaustion": {
+          "function": "rtdb_writer::pipeline::sequencer::Sequencer::check",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "if first.0 <= self.last().0 { Err(Fault::Order) }",
+          "replace": "if first.0 <= self.last().0 { Err(Fault::Exhausted) }",
+          "defect": "Report exhaustion for a repeated or regressing version."
+        },
+        "writer_forget_grant_predecessor": {
+          "function": "rtdb_writer::pipeline::sequencer::Sequencer::grant",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "Ok(issue(first, previous, floor, window).0)",
+          "replace": "Ok(issue(first, None, floor, window).0)",
+          "defect": "Issue a grant without its predecessor timestamp."
+        },
+        "writer_validate_empty_batch": {
+          "function": "rtdb_writer::pipeline::sequencer::Sequencer::batch",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "if count > 0 {\n            self.check(first)?;",
+          "replace": "self.check(first)?;\n        if count > 0 {",
+          "defect": "Reject an empty batch when its unused first version fails the order check."
+        },
+        "writer_keep_lower_version": {
+          "function": "rtdb_writer::pipeline::sequencer::Sequencer::took",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "self.last.0 = self.last.0.max(last.0);",
+          "replace": "self.last.0 = self.last.0.min(last.0);",
+          "defect": "Keep the lower version when recording a staged decision."
+        },
+        "writer_resume_keeps_higher_version": {
+          "function": "rtdb_writer::pipeline::sequencer::Sequencer::resume",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "self.last = last;",
+          "replace": "self.last.0 = self.last.0.max(last.0);",
+          "defect": "Preserve a higher local version when resuming from a lower log position."
+        },
+        "writer_invent_unoccupied_epoch": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::serving_epoch",
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "Some(occupant.seated.epoch()),\n            _ => None,",
+          "replace": "Some(occupant.seated.epoch()),\n            _ => Some(0),",
+          "defect": "Report epoch zero for a seat without a writer."
+        },
+        "writer_lose_parked_open": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::opened_seat",
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "Phase::Parked { opened, .. } => Some(*opened),",
+          "replace": "Phase::Parked { .. } => None,",
+          "defect": "Hide the opened seat while parked."
+        },
+        "writer_invent_handoff": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::take",
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "_ => Phase::Unseated { prefix: Health::Unloaded },",
+          "replace": "_ => Phase::HandedOff { prefix: Health::Unloaded },",
+          "defect": "Turn an unseated phase into a handoff when taking it."
+        },
+        "writer_unpark_on_prefix_split": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::without_ready",
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "(ready, Phase::Parked { prefix, opened })",
+          "replace": "(ready, Phase::Vacant { prefix, opened })",
+          "defect": "Make a parked seat vacant when removing its ready prefix."
+        },
+        "writer_invert_start_admission": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::start",
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "if !admitted {",
+          "replace": "if admitted {",
+          "defect": "Reject admitted starts and let denied starts reach the epoch check."
+        },
+        "writer_lose_withdrawn_occupant": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::vacate",
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "opened: occupant.opened };\n                Some(occupant)",
+          "replace": "opened: occupant.opened };\n                None",
+          "defect": "Return no occupant after withdrawing a writing seat."
+        },
+        "writer_discard_mismatched_occupant": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::put_back",
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "if !same {\n            return Some(occupant);",
+          "replace": "if !same {\n            return None;",
+          "defect": "Signal a successful return when the occupant belongs to another seat."
+        },
+        "writer_deny_serving_mode": {
+          "function": "rtdb_writer::pipeline::seat::phase::Occupant::serves",
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "WriterMode::Serving(_) => true,",
+          "replace": "WriterMode::Serving(_) => false,",
+          "defect": "Treat a serving writer as unable to decide."
+        },
+        "writer_return_only_recovering_writer": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::serving_writer",
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "if occupant.serves() { Some(&occupant.writer) }",
+          "replace": "if !occupant.serves() { Some(&occupant.writer) }",
+          "defect": "Expose only the recovering writer for decisions."
+        },
+        "writer_empty_seat_recovers": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::recovering",
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "!occupant.serves(),\n            _ => false,",
+          "replace": "!occupant.serves(),\n            _ => true,",
+          "defect": "Report recovery even when the seat has no occupant."
+        },
+        "writer_retain_serving_mode": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::recover",
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "mode: _, admits, seated } = occupant;\n                Phase::Writing { prefix, occupant: Occupant { writer, opened, mode: WriterMode::Recovering, admits, seated } }",
+          "replace": "mode, admits, seated } = occupant;\n                Phase::Writing { prefix, occupant: Occupant { writer, opened, mode, admits, seated } }",
+          "defect": "Leave a serving writer able to decide after entering recovery."
+        },
+        "writer_ignore_dropped_prefix": {
+          "function": "rtdb_writer::pipeline::suspension::read_frontier::drop_limit",
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "if log_floor > read { log_floor - 1 } else { read }",
+          "replace": "read",
+          "defect": "Ignore the already dropped prefix when the log floor has moved past the reading."
+        },
+        "writer_restart_below_limit": {
+          "function": "rtdb_writer::pipeline::suspension::read_frontier::read_after",
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "if limit < fence { fence } else { limit }",
+          "replace": "fence",
+          "defect": "Restart at the fence even when the drop limit is higher."
+        },
+        "writer_reject_complete_read": {
+          "function": "rtdb_writer::pipeline::suspension::read_frontier::reads_all",
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "-> bool { read >= end }",
+          "replace": "-> bool { read > end }",
+          "defect": "Reject a reading that reaches the exact end of the range."
+        },
+        "writer_rescan_covered_end": {
+          "function": "rtdb_writer::pipeline::suspension::read_frontier::needs_scan",
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "{ covered < through }",
+          "replace": "{ covered <= through }",
+          "defect": "Scan again when the covered prefix already ends at the requested position."
+        },
+        "writer_retain_erasure_only_tail": {
+          "function": "rtdb_writer::pipeline::suspension::read_frontier::park",
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "None | Some(SuspendedReading::Erasure) => Park::Seal(None),",
+          "replace": "None => Park::Seal(None),\n        Some(SuspendedReading::Erasure) => Park::Retain,",
+          "defect": "Keep a fully read erasure tail instead of sealing it."
+        },
+        "writer_advance_without_reading": {
+          "function": "rtdb_writer::pipeline::suspension::read_frontier::release",
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "None => Release::Idle,",
+          "replace": "None => Release::Advance(through),",
+          "defect": "Advance the suspended frontier without a scan result."
+        },
         "writer_group_budget_over": {
           "function": "rtdb_writer::pipeline::writer::submission::group_budget::Intake::over",
           "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
