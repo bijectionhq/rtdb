@@ -665,6 +665,28 @@ fn adbc_unnamed_parameters_are_bound_by_ordinal_and_copied() {
 }
 
 #[test]
+fn c_data_bind_refusal_transfers_ownership_only_after_schema_admission() {
+    let batch = RecordBatch::try_from_iter([
+        ("_id", Arc::new(arrow_array::UInt64Array::from(vec![u64::MAX])) as arrow_array::ArrayRef),
+    ]).unwrap();
+    for (import, retained) in IMPORTS {
+        let mut schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
+        let mut array = FFI_ArrowArray::new(&StructArray::from(batch.clone()).to_data());
+        // SAFETY: arrow-rs exported both structures from the same live batch.
+        let refused = unsafe { import(&mut array, &mut schema, &MemoryBudget::new(0)) }.err().unwrap();
+        assert_eq!(refused.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+        assert_taken(&array, &schema, false);
+
+        let memory = MemoryBudget::new(1 << 20);
+        // SAFETY: neither input was transferred on the failed reservation.
+        let refused = unsafe { import(&mut array, &mut schema, &memory) }.err().unwrap();
+        assert_eq!(refused.code, rtdb_columnar::errors::UNSIGNED_RANGE);
+        assert_taken(&array, &schema, retained);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+}
+
+#[test]
 fn retained_c_data_binding_owns_the_original_child_until_the_last_batch_clone_drops() {
     let memory = MemoryBudget::new(16 << 20);
     let producer = MemoryBudget::new(16 << 20);

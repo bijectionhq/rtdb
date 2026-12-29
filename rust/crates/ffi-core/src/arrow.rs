@@ -589,8 +589,17 @@ pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc
 #[cfg(feature = "ephemeral")]
 #[allow(unsafe_code)]
 pub(crate) unsafe fn import_arguments(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
-    // SAFETY: the caller's contract. Nothing of the producer is left in what this returns.
-    bound_arguments(unsafe { import_rows(array, schema, memory) }?, memory, false)
+    // SAFETY: the producer lends both inputs through this call. Only funded copies escape.
+    let ImportedRows { schema, rows, charge } = unsafe { import_rows(array, schema, memory) }?;
+    let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
+    let columns = rows.columns().iter().map(|column| {
+        let mut owners = Vec::new();
+        let data = copy_foreign_data_funded(column.to_data(), memory, &mut owners)?;
+        Ok(FundedColumn::from_funded_copies(make_array(data), owners))
+    }).collect::<Result<Vec<_>>>()?;
+    let batch = FundedBatch::from_columns(schema, columns, rows.len())?;
+    drop(rows);
+    Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: charge })
 }
 
 /// Takes ownership of both structures by replacing them with released ones, and keeps the buffers of the producer.
@@ -600,35 +609,22 @@ pub(crate) unsafe fn import_arguments(array: &FFI_ArrowArray, schema: &FFI_Arrow
 #[cfg(feature = "ephemeral")]
 #[allow(unsafe_code)]
 pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
-    // SAFETY: the caller's contract.
-    bound_arguments(unsafe { take_rows(array, schema, memory) }?, memory, true)
-}
-
-/// The rows as arguments: over the producer's buffers with `retain`, and otherwise over copies.
-#[cfg(feature = "ephemeral")]
-fn bound_arguments(rows: ImportedRows, memory: &Arc<MemoryBudget>, retain: bool) -> Result<BoundArguments> {
-    let ImportedRows { schema: native_schema, rows: array, charge: schema_charge } = rows;
-    let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&native_schema), array.columns(), memory)?;
-    let options = RecordBatchOptions::new().with_row_count(Some(array.len()));
-    let batch = if retain {
-        let declared_bytes = declared_foreign_buffer_bytes(array.columns())?;
-        let reservation = memory.reserve(declared_bytes)?;
-        let batch = RecordBatch::try_new_with_options(native_schema, array.columns().to_vec(), &options).map_err(arrow_error)?;
-        FundedBatch::admit_transport(batch, reservation, None)?
-    } else {
-        let columns = array
-            .columns()
-            .iter()
-            .map(|column| {
-                let mut owners = Vec::new();
-                let data = copy_foreign_data_funded(column.to_data(), memory, &mut owners)?;
-                Ok(FundedColumn::from_funded_copies(make_array(data), owners))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        FundedBatch::from_columns(native_schema, columns, array.len())?
+    // SAFETY: both inputs are still the producer's and readable through the call.
+    let charge = unsafe { charge_schema(array, schema, memory) }?;
+    let ImportedRows { schema, rows, charge } = {
+        let array = std::mem::replace(array, FFI_ArrowArray::empty());
+        let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
+        // SAFETY: we own both release callbacks. Arrow keeps the array alive
+        // through its buffers, and the schema stays live through conversion.
+        unsafe { checked_rows(array, &schema, charge) }?
     };
-    drop(array);
-    Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: schema_charge })
+    let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
+    let options = RecordBatchOptions::new().with_row_count(Some(rows.len()));
+    let reservation = memory.reserve(declared_foreign_buffer_bytes(rows.columns())?)?;
+    let batch = RecordBatch::try_new_with_options(schema, rows.columns().to_vec(), &options).map_err(arrow_error)?;
+    let batch = FundedBatch::admit_transport(batch, reservation, None)?;
+    drop(rows);
+    Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: charge })
 }
 
 /// Checked rows that still use the producer's buffers.
@@ -637,7 +633,8 @@ pub(crate) struct ImportedRows { pub schema: Arc<Schema>, pub rows: StructArray,
 /// Reads both structures and leaves them with their caller.
 ///
 /// # Safety
-/// As for `import_arguments`. The rows are dropped before the caller of the slot gets its structures back.
+/// The schema must describe the array and both must satisfy the C Data Interface.
+/// Drop the rows and all derived views before returning the buffers to the producer.
 #[allow(unsafe_code)]
 pub(crate) unsafe fn import_rows(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows> {
     // SAFETY: the caller's contract.
@@ -648,21 +645,6 @@ pub(crate) unsafe fn import_rows(array: &FFI_ArrowArray, schema: &FFI_ArrowSchem
     unsafe { borrowed.set_release(None); }
     // SAFETY: the caller's contract, and the schema is not released.
     unsafe { checked_rows(borrowed, schema, charge) }
-}
-
-/// Takes both structures, unless either was released before.
-///
-/// # Safety
-/// As for `import_retained_arguments`.
-#[cfg(feature = "ephemeral")]
-#[allow(unsafe_code)]
-unsafe fn take_rows(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows> {
-    // SAFETY: the caller's contract.
-    let charge = unsafe { charge_schema(array, schema, memory) }?;
-    let array = std::mem::replace(array, FFI_ArrowArray::empty());
-    let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
-    // SAFETY: both are ours now, and the schema is ours until this returns.
-    unsafe { checked_rows(array, &schema, charge) }
 }
 
 /// # Safety
