@@ -13705,9 +13705,7 @@ rust/crates/fold-persisted/src/durable_roots.rs	valid_time	shell	gives back what
 rust/crates/fold-persisted/src/durable_roots.rs	version_line	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	window_micros	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	withdrawn	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
-rust/crates/fold-persisted/src/durable_roots/basis.rs	own	shell	Projects only the own variant payload of the basis.
-rust/crates/fold-persisted/src/durable_roots/basis.rs	parent	shell	Projects only the fork parent payload of the basis.
-rust/crates/fold-persisted/src/durable_roots/basis.rs	through	shell	Converts the own cut position through basis_position to a log coordinate.
+rust/crates/fold-persisted/src/durable_roots/basis.rs	installed	shell	Converts the database ID from installed_fields to a UUID and packages the returned position and digest.
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	bytes	shell	writes the tag_of a basis and its checkpoint
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	cut	shell	Converts the three slices from cut_fields to a UUID, big-endian position and digest.
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	read	shell	reads the checkpoint behind the tag that stated_by names

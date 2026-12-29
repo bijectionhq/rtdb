@@ -55979,6 +55979,7 @@
         "test-support"
       ],
       "in_part": [
+        "rust/crates/fold-persisted/src/durable_roots/basis.rs",
         "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"
       ],
       "areas_only": [
@@ -56265,6 +56266,10 @@
         "rtdb_fold_persisted::census::timeline::timeline_step::in_segment": "rust/crates/fold-persisted/src/census/timeline_step.rs",
         "rtdb_fold_persisted::census::timeline::timeline_step::index_bytes": "rust/crates/fold-persisted/src/census/timeline_step.rs",
         "rtdb_fold_persisted::census::timeline::timeline_step::unversioned": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+        "rtdb_fold_persisted::durable_roots::basis::RootBasis::own": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+        "rtdb_fold_persisted::durable_roots::basis::RootBasis::parent": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+        "rtdb_fold_persisted::durable_roots::basis::RootBasis::through": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+        "rtdb_fold_persisted::durable_roots::basis::RootCut::installed_fields": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
         "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::cut_fields": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
         "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::stated_by": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
         "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::tag_of": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
@@ -61840,6 +61845,30 @@
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
           "find": "pub(super) fn trim_checkpoint<T>(same_cut: bool, installed: T) -> Option<T> {\n    if same_cut { Some(installed) } else { None }\n}",
           "replace": "pub(super) fn trim_checkpoint<T>(same_cut: bool, installed: T) -> Option<T> {\n    Some(installed)\n}"
+        },
+        "fold_persisted_basis_own": {
+          "function": "rtdb_fold_persisted::durable_roots::basis::RootBasis::own",
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+          "find": "pub fn own(&self) -> Option<&RootCut> {\n        match self {\n            Self::Own(cut) => Some(cut),\n            Self::Empty | Self::Fork { .. } => None,\n        }\n    }",
+          "replace": "pub fn own(&self) -> Option<&RootCut> {\n        match self {\n            Self::Own(_) => None,\n            Self::Empty | Self::Fork { .. } => None,\n        }\n    }"
+        },
+        "fold_persisted_basis_parent": {
+          "function": "rtdb_fold_persisted::durable_roots::basis::RootBasis::parent",
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+          "find": "pub fn parent(&self) -> Option<&RootCut> {\n        match self {\n            Self::Fork { parent } => Some(parent),\n            Self::Empty | Self::Own(_) => None,\n        }\n    }",
+          "replace": "pub fn parent(&self) -> Option<&RootCut> {\n        match self {\n            Self::Fork { .. } => None,\n            Self::Empty | Self::Own(_) => None,\n        }\n    }"
+        },
+        "fold_persisted_basis_through": {
+          "function": "rtdb_fold_persisted::durable_roots::basis::RootBasis::through",
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+          "find": "pub fn through(&self) -> Lsn {\n        let own = match self.own() {\n            Some(cut) => Some(cut.through.0),\n            None => None,\n        };\n        Lsn(super::root_identity::basis_position(own))\n    }",
+          "replace": "pub fn through(&self) -> Lsn {\n        let own = match self.own() {\n            Some(cut) => Some(cut.through.0),\n            None => Some(1),\n        };\n        Lsn(super::root_identity::basis_position(own))\n    }"
+        },
+        "fold_persisted_basis_installed_fields": {
+          "function": "rtdb_fold_persisted::durable_roots::basis::RootCut::installed_fields",
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis.rs",
+          "find": "fn installed_fields(root: &DurableRoot) -> (DatabaseId, Lsn, [u8; 32]) {\n        let cursor = root.cursor();\n        (cursor.database(), cursor.through(), root.digest())\n    }",
+          "replace": "fn installed_fields(root: &DurableRoot) -> (DatabaseId, Lsn, [u8; 32]) {\n        let cursor = root.cursor();\n        (cursor.database(), Lsn(0), root.digest())\n    }"
         },
         "fold_persisted_basis_position": {
           "function": "rtdb_fold_persisted::durable_roots::root_identity::basis_position",

@@ -4,8 +4,10 @@
 //! storage, so a stored cut counts only once it is compared with the one that the log installed.
 
 use rtdb_log::DurableRoot;
-use rtdb_storage_encoding::coord::Lsn;
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use uuid::Uuid;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use vstd::prelude::*;
 
 /// One root of one database: where its image ends in the log of that database, and the digest of its reference bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,7 +21,21 @@ pub struct RootCut {
 impl RootCut {
     /// The root that the log of its database goes on from.
     pub fn installed(root: &DurableRoot) -> Self {
-        Self { database: root.cursor().database().uuid(), through: root.cursor().through(), digest: root.digest() }
+        let (database, through, digest) = Self::installed_fields(root);
+        Self { database: database.uuid(), through, digest }
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+impl RootCut {
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out.0 == root.spec_cursor().spec_database(),
+        out.1 == root.spec_cursor().spec_through(),
+        out.2 == root.spec_digest(),
+    ))]
+    fn installed_fields(root: &DurableRoot) -> (DatabaseId, Lsn, [u8; 32]) {
+        let cursor = root.cursor();
+        (cursor.database(), cursor.through(), root.digest())
     }
 }
 
@@ -27,6 +43,7 @@ impl RootCut {
 ///
 /// A birth stands at position zero of its own log, whatever it inherits: `Empty` and `Fork` alike.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RootBasis {
     /// The birth of a database that inherits nothing.
     Empty,
@@ -36,8 +53,15 @@ pub enum RootBasis {
     Fork { parent: RootCut },
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl RootBasis {
     /// The cut in this database's own log.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out == match self {
+            Self::Own(cut) => Some(cut),
+            Self::Empty | Self::Fork { .. } => None,
+        },
+    ))]
     pub fn own(&self) -> Option<&RootCut> {
         match self {
             Self::Own(cut) => Some(cut),
@@ -46,6 +70,12 @@ impl RootBasis {
     }
 
     /// The root of the parent that a child was born on.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out == match self {
+            Self::Fork { parent } => Some(parent),
+            Self::Empty | Self::Own(_) => None,
+        },
+    ))]
     pub fn parent(&self) -> Option<&RootCut> {
         match self {
             Self::Fork { parent } => Some(parent),
@@ -54,5 +84,17 @@ impl RootBasis {
     }
 
     /// Where a root on this basis stands in the log of its database.
-    pub fn through(&self) -> Lsn { Lsn(super::root_identity::basis_position(self.own().map(|cut| cut.through.0))) }
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out.0 == match self {
+            Self::Own(cut) => cut.through.0,
+            Self::Empty | Self::Fork { .. } => 0,
+        },
+    ))]
+    pub fn through(&self) -> Lsn {
+        let own = match self.own() {
+            Some(cut) => Some(cut.through.0),
+            None => None,
+        };
+        Lsn(super::root_identity::basis_position(own))
+    }
 }
