@@ -17,6 +17,31 @@
     "proof::arm_step::signals_owed_work": "rust/crates/cell/src/dues/arm_step.rs"
   },
   "controls": {
+    "immediate_arm_forgets_debt": {
+      "defect": "Forget that the immediate arm owes work now.",
+      "mutate": [{"file": "verification/verus/due_arming/laws.rs", "find": "brings_forward(advance, true, true, false, true)", "replace": "brings_forward(advance, false, true, false, true)"}],
+      "expect": [{"file": "verification/verus/due_arming/laws.rs", "function": "a_request_for_now_is_not_absorbed", "category": "assertion failed"}]
+    },
+    "running_act_looks_unclaimed": {
+      "defect": "Let a new arm move the item while its act runs.",
+      "mutate": [{"file": "verification/verus/due_arming/laws.rs", "find": "brings_forward(advance, owes_now, as_asked, true, sooner)", "replace": "brings_forward(advance, owes_now, as_asked, false, sooner)"}],
+      "expect": [{"file": "verification/verus/due_arming/laws.rs", "function": "a_claim_keeps_its_time", "category": "assertion failed"}]
+    },
+    "report_can_advance_backoff": {
+      "defect": "Give a report permission to advance an item in backoff.",
+      "mutate": [{"file": "verification/verus/due_arming/laws.rs", "find": "brings_forward(false, owes_now, false, claimed, sooner)", "replace": "brings_forward(true, owes_now, false, claimed, sooner)"}],
+      "expect": [{"file": "verification/verus/due_arming/laws.rs", "function": "a_report_leaves_a_waiting_item", "category": "assertion failed"}]
+    },
+    "fire_forgets_concurrent_arm": {
+      "defect": "Discard the arm that arrived during a successful fire.",
+      "mutate": [{"file": "verification/verus/due_arming/laws.rs", "find": "fires_again_now(every_end, true, true, true)", "replace": "fires_again_now(every_end, true, true, false)"}],
+      "expect": [{"file": "verification/verus/due_arming/laws.rs", "function": "a_met_claim_fires_again", "category": "assertion failed"}]
+    },
+    "unmet_claim_invents_arm": {
+      "defect": "Record a second arm even when none met the claim.",
+      "mutate": [{"file": "verification/verus/due_arming/laws.rs", "find": "fires_again_now(every_end, succeeded, pays_all, false)", "replace": "fires_again_now(every_end, succeeded, pays_all, true)"}],
+      "expect": [{"file": "verification/verus/due_arming/laws.rs", "function": "an_unmet_claim_waits", "category": "assertion failed"}]
+    },
     "a_request_joins_the_item_that_waits": {
       "defect": "An arm for now leaves an item at the later time that an earlier act asked for.",
       "mutate": [

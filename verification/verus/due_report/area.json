@@ -36,6 +36,26 @@
     "proof::report_step::superseded_key": "rust/crates/history/src/attachment/due/report_step.rs"
   },
   "controls": {
+    "later_deadline_precedes_now": {
+      "defect": "Reverse the comparison of an immediate duty and a later deadline.",
+      "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "fires_no_later(None, later)", "replace": "fires_no_later(later, None)"}],
+      "expect": [{"file": "verification/verus/due_report/laws.rs", "function": "due_now_stays", "category": "assertion failed"}]
+    },
+    "cover_fabricates_position_zero": {
+      "defect": "Give an unsealed cover a log position so it can replace a report.",
+      "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "report_step(held_rank, held_sealed, rank, None)", "replace": "report_step(held_rank, held_sealed, rank, Some(0))"}],
+      "expect": [{"file": "verification/verus/due_report/laws.rs", "function": "a_cover_never_replaces_a_report", "category": "assertion failed"}]
+    },
+    "higher_seal_loses_position": {
+      "defect": "Drop the incoming seal and join a higher rank instead of replacing.",
+      "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "report_step(held_rank, held_sealed, rank, Some(lsn))", "replace": "report_step(held_rank, held_sealed, rank, None)"}],
+      "expect": [{"file": "verification/verus/due_report/laws.rs", "function": "a_later_seal_replaces", "category": "assertion failed"}]
+    },
+    "stored_cover_borrows_seal": {
+      "defect": "Give the stored cover the incoming seal and lose the lower report’s duties.",
+      "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "report_step(held_rank, None, rank, Some(lsn))", "replace": "report_step(held_rank, Some(lsn), rank, Some(lsn))"}],
+      "expect": [{"file": "verification/verus/due_report/laws.rs", "function": "a_lower_seal_joins_a_stored_cover", "category": "assertion failed"}]
+    },
     "rank_discards_writer_epoch": {
       "defect": "A report ranks by standing revision alone.",
       "mutate": [{

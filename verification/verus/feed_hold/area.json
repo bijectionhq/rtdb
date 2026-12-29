@@ -22,6 +22,41 @@
     "proof::laws::a_hold_ends_late_and_not_by_much": "verification/verus/feed_hold/laws.rs"
   },
   "controls": {
+    "standing_hold_loses_enrollment": {
+      "defect": "Treat the standing hold as replaced at the retained floor.",
+      "mutate": [{"file": "verification/verus/feed_hold/laws.rs", "find": "held(after, floor, Some(floor), true)", "replace": "held(after, floor, Some(floor), false)"}],
+      "expect": [{"file": "verification/verus/feed_hold/laws.rs", "function": "a_hold_starting_at_the_floor_agrees_with_change_page", "category": "assertion failed"}]
+    },
+    "fresh_scan_inherits_images": {
+      "defect": "Use a resume cursor for a fresh scan and assume prior images.",
+      "mutate": [{"file": "verification/verus/feed_hold/laws.rs", "find": "let empty = starts_empty(None);", "replace": "let empty = starts_empty(Some(floor));"}],
+      "expect": [{"file": "verification/verus/feed_hold/laws.rs", "function": "a_fresh_scan_keeps_no_prior_images", "category": "assertion failed"}]
+    },
+    "hold_forgets_its_start": {
+      "defect": "Admit pages between the retained floor and a later hold start.",
+      "mutate": [{"file": "verification/verus/feed_hold/laws.rs", "find": "held(after, floor, Some(from), same)", "replace": "held(after, floor, Some(floor), same)"}],
+      "expect": [{"file": "verification/verus/feed_hold/laws.rs", "function": "no_page_below_the_hold", "category": "assertion failed"}]
+    },
+    "replacement_keeps_reader": {
+      "defect": "Reuse the old enrollment after the named hold was replaced.",
+      "mutate": [{"file": "verification/verus/feed_hold/laws.rs", "find": "held(after, floor, from, false)", "replace": "held(after, floor, from, true)"}],
+      "expect": [{"file": "verification/verus/feed_hold/laws.rs", "function": "a_replaced_hold_ends_the_reader", "category": "assertion failed"}]
+    },
+    "retry_replays_stale_cursor": {
+      "defect": "Retry at the original cursor and receive the same floor again.",
+      "mutate": [{"file": "verification/verus/feed_hold/laws.rs", "find": "held(told, floor, from, same)", "replace": "held(after, floor, from, same)"}],
+      "expect": [{"file": "verification/verus/feed_hold/laws.rs", "function": "the_told_floor_is_far_enough", "category": "assertion failed"}]
+    },
+    "hold_ignores_retained_floor": {
+      "defect": "Judge the hold from genesis even after the retained floor advanced.",
+      "mutate": [{"file": "verification/verus/feed_hold/laws.rs", "find": "let out = held(after, floor, from, same);", "replace": "let out = held(after, 0, from, same);"}],
+      "expect": [{"file": "verification/verus/feed_hold/laws.rs", "function": "a_hold_does_not_reach_past_the_floor", "category": "assertion failed"}]
+    },
+    "expiry_uses_latest_witness": {
+      "defect": "Use the latest possible time and expire a hold before its deadline.",
+      "mutate": [{"file": "verification/verus/feed_hold/laws.rs", "find": "hold_judged_at(earliest, latest)", "replace": "hold_judged_at(latest, latest)"}],
+      "expect": [{"file": "verification/verus/feed_hold/laws.rs", "function": "a_hold_ends_late_and_not_by_much", "category": "assertion failed"}]
+    },
     "a_stale_cursor_is_silently_advanced": {
       "defect": "Clamps an explicit stale cursor to the retained floor and skips missing changes.",
       "mutate": [

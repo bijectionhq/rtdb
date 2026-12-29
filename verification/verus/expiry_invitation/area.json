@@ -20,6 +20,31 @@
     "proof::laws::a_visit_makes_up_for_a_failed_arm": "verification/verus/expiry_invitation/laws.rs"
   },
   "controls": {
+    "first_append_invents_known_expiry": {
+      "defect": "Count the first row as already known so an elapsed invitation can suppress its arm.",
+      "mutate": [{"file": "verification/verus/expiry_invitation/laws.rs", "find": "match writer_owes(invited, None, row, now)", "replace": "match writer_owes(invited, Some(row), row, now)"}],
+      "expect": [{"file": "verification/verus/expiry_invitation/laws.rs", "function": "the_first_expiring_row_leaves_a_due", "category": "assertion failed"}]
+    },
+    "fire_forgets_pending_append": {
+      "defect": "Forget the standing invitation while its append is in flight.",
+      "mutate": [{"file": "verification/verus/expiry_invitation/laws.rs", "find": "\n        let again = fired(Invited::At(at), None, now);", "replace": "\n        let again = fired(Invited::Never, None, now);"}],
+      "expect": [{"file": "verification/verus/expiry_invitation/laws.rs", "function": "a_fire_keeps_the_due_of_an_append_on_its_way", "category": "assertion failed"}]
+    },
+    "standing_due_is_due_now": {
+      "defect": "Treat a future invitation as elapsed and arm the row twice.",
+      "mutate": [{"file": "verification/verus/expiry_invitation/laws.rs", "find": "writer_owes(Invited::At(at), next, row, now)", "replace": "writer_owes(Invited::At(now), next, row, now)"}],
+      "expect": [{"file": "verification/verus/expiry_invitation/laws.rs", "function": "a_standing_due_costs_no_write", "category": "assertion failed"}]
+    },
+    "settled_fire_retains_arm": {
+      "defect": "Record the spent invitation again after the fire settled.",
+      "mutate": [{"file": "verification/verus/expiry_invitation/laws.rs", "find": "\n    let recorded = after_fire(again);", "replace": "\n    let recorded = after_fire(Some(at));"}],
+      "expect": [{"file": "verification/verus/expiry_invitation/laws.rs", "function": "a_settled_fire_releases_the_next_claim", "category": "assertion failed"}]
+    },
+    "unanswered_arm_looks_current": {
+      "defect": "Treat an unanswered arm as a fire in progress and skip the retry.",
+      "mutate": [{"file": "verification/verus/expiry_invitation/laws.rs", "find": "seat_owes(Invited::Unanswered, next, now)", "replace": "seat_owes(Invited::At(now), next, now)"}],
+      "expect": [{"file": "verification/verus/expiry_invitation/laws.rs", "function": "a_visit_makes_up_for_a_failed_arm", "category": "assertion failed"}]
+    },
     "expiry_rearmed_at_equality": {
       "defect": "The seat replaces the same on-time invitation.",
       "mutate": [

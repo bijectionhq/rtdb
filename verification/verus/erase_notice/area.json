@@ -30,6 +30,26 @@
     "proof::erase_notice::reaches_table": "rust/crates/changes/src/changes/erase_notice.rs"
   },
   "controls": {
+    "second_restore_discards_prior_images": {
+      "defect": "Treat the reader as empty at the second restore and hide an erase from the first interval.",
+      "mutate": [{"file": "verification/verus/erase_notice/laws.rs", "find": "first < erases.ends().1,\n        erases.list()[i].reads || erases.list()[i].may_read,\n{\n    let past = PastRestore::new(false, erases);", "replace": "first < erases.ends().1,\n        erases.list()[i].reads || erases.list()[i].may_read,\n{\n    let past = PastRestore::new(true, erases);"}],
+      "expect": [{"file": "verification/verus/erase_notice/laws.rs", "function": "a_second_restore_hides_no_erase_under_the_first", "category": "assertion failed"}]
+    },
+    "genesis_reader_inherits_rows": {
+      "defect": "Require a reader from genesis to rebuild for a row it never held.",
+      "mutate": [{"file": "verification/verus/erase_notice/laws.rs", "find": "PastRestore::new(true, erases)", "replace": "PastRestore::new(false, erases)"}],
+      "expect": [{"file": "verification/verus/erase_notice/laws.rs", "function": "a_reader_from_genesis_passes_the_restore", "category": "assertion failed"}]
+    },
+    "restore_marker_reverses_span": {
+      "defect": "Report the restore position as the cap and the cap as the restore position.",
+      "mutate": [{"file": "verification/verus/erase_notice/laws.rs", "find": "(past.cap(), past.at())", "replace": "(past.at(), past.cap())"}],
+      "expect": [{"file": "verification/verus/erase_notice/laws.rs", "function": "the_marker_names_the_judged_interval", "category": "assertion failed"}]
+    },
+    "cap_reader_uses_restore_cursor": {
+      "defect": "Judge the cursor at the restore position and move a reader at the cap inside the interval.",
+      "mutate": [{"file": "verification/verus/erase_notice/laws.rs", "find": "PastRestore::inside(cap, cap, at)", "replace": "PastRestore::inside(at, cap, at)"}],
+      "expect": [{"file": "verification/verus/erase_notice/laws.rs", "function": "a_reader_at_the_cap_is_never_inside", "category": "assertion failed"}]
+    },
     "unproven_erase_passed": {
       "defect": "A reader who may hold the row, but can no longer be proved to read it, passes the erase in silence and keeps the row.",
       "mutate": [
