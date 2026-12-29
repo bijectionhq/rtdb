@@ -97,6 +97,56 @@
     "proof::suspension_step::scan_end_step": "rust/crates/writer/src/pipeline/suspension_step.rs"
   },
   "controls": {
+    "w19_c10_older_capture": {
+      "defect": "Carry freshness backwards to a capture below the floor.",
+      "mutate": [{"file": "verification/verus/w19_c10_steps/laws.rs", "find": "requires first <= next, partition_step::fresh", "replace": "requires next <= first, partition_step::fresh"}],
+      "expect": [{"file": "verification/verus/w19_c10_steps/laws.rs", "function": "newer_capture_preserves_freshness", "category": "postcondition not satisfied"}]
+    },
+    "w19_c10_ignore_tables": {
+      "defect": "Reuse a live partition after its tables change.",
+      "mutate": [{"file": "verification/verus/w19_c10_steps/laws.rs", "find": "!partition_step::reusable(live, tables)", "replace": "!partition_step::reusable(live, true)"}],
+      "expect": [{"file": "verification/verus/w19_c10_steps/laws.rs", "function": "replacing_either_input_forces_a_rebuild", "category": "postcondition not satisfied"}]
+    },
+    "w19_c10_early_midnight": {
+      "defect": "Encode midnight as the start of the preceding hour.",
+      "mutate": [{"file": "verification/verus/w19_c10_steps/laws.rs", "find": "tzdb_step::compact_hour(24)", "replace": "tzdb_step::compact_hour(23)"}],
+      "expect": [{"file": "verification/verus/w19_c10_steps/laws.rs", "function": "the_end_of_day_encodes_midnight", "category": "postcondition not satisfied"}]
+    },
+    "w19_c10_offset_overflow": {
+      "defect": "Allow a standard offset one second above the safe half-hour boundary.",
+      "mutate": [{"file": "verification/verus/w19_c10_steps/laws.rs", "find": "standard <= 63000", "replace": "standard <= 63001"}],
+      "expect": [{"file": "verification/verus/w19_c10_steps/laws.rs", "function": "a_half_hour_saving_stays_in_range", "category": "postcondition not satisfied"}]
+    },
+    "w19_c10_serving_suspended": {
+      "defect": "Classify an actively serving seat as suspended.",
+      "mutate": [{"file": "verification/verus/w19_c10_steps/laws.rs", "find": "suspension_step::Suspension::<u64>::Pending", "replace": "suspension_step::Suspension::<u64>::Serving"}],
+      "expect": [{"file": "verification/verus/w19_c10_steps/laws.rs", "function": "both_suspension_phases_restrict_writes", "category": "postcondition not satisfied"}]
+    },
+    "w19_c10_raise_read_floor": {
+      "defect": "Infer readability at a higher floor from a lower one.",
+      "mutate": [{"file": "verification/verus/w19_c10_steps/laws.rs", "find": "requires old_floor <= floor", "replace": "requires old_floor >= floor"}],
+      "expect": [{"file": "verification/verus/w19_c10_steps/laws.rs", "function": "a_retained_head_was_readable_before_the_floor_rose", "category": "postcondition not satisfied"}]
+    },
+    "w19_c10_settle_miss": {
+      "defect": "Treat a definitive miss as inconclusive.",
+      "mutate": [{"file": "verification/verus/w19_c10_steps/laws.rs", "find": "!write_retry_step::conclusive(Some(true))", "replace": "!write_retry_step::conclusive(Some(false))"}],
+      "expect": [{"file": "verification/verus/w19_c10_steps/laws.rs", "function": "no_hit_or_failed_lookup_settles_prior_use", "category": "postcondition not satisfied"}]
+    },
+    "w19_c10_ignore_fence": {
+      "defect": "Drop the fence signal from the redaction decision.",
+      "mutate": [{"file": "verification/verus/w19_c10_steps/laws.rs", "find": "write_retry_step::private_reason(!fenced, fenced)", "replace": "write_retry_step::private_reason(!fenced, false)"}],
+      "expect": [{"file": "verification/verus/w19_c10_steps/laws.rs", "function": "either_hold_signal_requires_redaction", "category": "postcondition not satisfied"}]
+    },
+    "w19_c10_zero_grant": {
+      "defect": "Count an unused zero grant as settled.",
+      "mutate": [{"file": "verification/verus/w19_c10_steps/laws.rs", "find": "requires lowering_step::settled(spent, grant)", "replace": "requires spent == grant"}],
+      "expect": [{"file": "verification/verus/w19_c10_steps/laws.rs", "function": "a_settled_block_cannot_also_be_deleted", "category": "postcondition not satisfied"}]
+    },
+    "w19_c10_wrong_end": {
+      "defect": "Select the discarded endpoint when joining spans.",
+      "mutate": [{"file": "verification/verus/w19_c10_steps/laws.rs", "find": "retained(last, next, earlier) { last } else { next }", "replace": "retained(last, next, earlier) { next } else { last }"}],
+      "expect": [{"file": "verification/verus/w19_c10_steps/laws.rs", "function": "a_join_never_loses_an_unbounded_end", "category": "postcondition not satisfied"}]
+    },
     "w19_c10_partition_installed": {
       "defect": "Rejects a present root value.",
       "mutate": [

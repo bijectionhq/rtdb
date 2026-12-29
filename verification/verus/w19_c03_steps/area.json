@@ -78,6 +78,66 @@
     "proof::laws::a_covered_floor_stays_covered": "verification/verus/w19_c03_steps/laws.rs"
   },
   "controls": {
+    "w19_c03_suppress_member": {
+      "defect": "Apply column suppression to nested underscore members.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "audit_step::Scope::Member, name, value, null", "replace": "audit_step::Scope::Column(first), name, value, null"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "row_and_member_agree_outside_the_system_namespace", "category": "assertion failed"}]
+    },
+    "w19_c03_self_compare": {
+      "defect": "Compare the expected digest with itself during readback.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "patch_step::readback(key, expected, observed, bytes)", "replace": "patch_step::readback(key, expected, expected, bytes)"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "a_changed_digest_rejects_the_descriptor", "category": "assertion failed"}]
+    },
+    "w19_c03_include_equal_bounds": {
+      "defect": "Leave room between equal endpoints despite the exclusive start.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "leaves_room(Some(after >= through))", "replace": "leaves_room(Some(after > through))"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "crossed_bounds_are_empty", "category": "assertion failed"}]
+    },
+    "w19_c03_exhausted_work": {
+      "defect": "Promise a fetch even with no work left.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "most >= 1, left >= 1", "replace": "most >= 1, left >= 0"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "an_open_page_fetches", "category": "postcondition not satisfied"}]
+    },
+    "w19_c03_reuse_work": {
+      "defect": "Give the next batch the full budget including already examined rows.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "batch_of(limit, held, least, most, work - examined)", "replace": "batch_of(limit, held, least, most, work)"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "a_batch_stays_within_the_work", "category": "postcondition not satisfied"}]
+    },
+    "w19_c03_strict_growth": {
+      "defect": "Require strict growth even when both batches hit the same cap.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "left) <= plan_page_step::batch_of(limit, held, more", "replace": "left) < plan_page_step::batch_of(limit, held, more"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "a_batch_grows_with_its_least", "category": "postcondition not satisfied"}]
+    },
+    "w19_c03_repeat_marks": {
+      "defect": "Charge the other row twice after reversing the rows.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "other * 64) + 512 + one * 64", "replace": "other * 64) + 512 + other * 64"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "a_reservation_ignores_the_order_of_rows", "category": "postcondition not satisfied"}]
+    },
+    "w19_c03_drop_held": {
+      "defect": "Discard the existing reservation when accounting for a new row.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "held <= patch_step::capped(held + 512 + marks * 64)", "replace": "held <= patch_step::capped(512 + marks * 64)"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "a_reservation_never_shrinks", "category": "postcondition not satisfied"}]
+    },
+    "w19_c03_allow_patches": {
+      "defect": "Use the non-Parquet patch rule for a whole replacement.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "!patch_step::patched(true, patches)", "replace": "!patch_step::patched(false, patches)"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "a_parquet_replacement_is_whole", "category": "postcondition not satisfied"}]
+    },
+    "w19_c03_rootless_tree": {
+      "defect": "Accept an empty tree without its empty root.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "!audit_step::stands(0, most, false)", "replace": "audit_step::stands(0, most, false)"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "an_empty_tree_has_one_root", "category": "postcondition not satisfied"}]
+    },
+    "w19_c03_shrink_to_zero": {
+      "defect": "Shrink a populated tree to zero leaves without requiring an empty root.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "1 <= fewer <= size", "replace": "0 <= fewer <= size"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "a_smaller_tree_stands", "category": "postcondition not satisfied"}]
+    },
+    "w19_c03_raise_floor": {
+      "defect": "Let the requested floor rise beyond the later root.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "lower <= floor, covered <= later", "replace": "lower >= floor, covered <= later"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "a_covered_floor_stays_covered", "category": "postcondition not satisfied"}]
+    },
     "keep_retracted_entry": {
       "defect": "The patch retains a retracted entry whenever it was not erased.",
       "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs", "find": "    !erased && !retracted\n}", "replace": "    !erased\n}"}],

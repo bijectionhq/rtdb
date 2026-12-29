@@ -83,6 +83,66 @@
     "proof::laws::masks_hold_every_earlier_erase": "verification/verus/w19_c02_steps/laws.rs"
   },
   "controls": {
+    "w19_c02_raise_cut": {
+      "defect": "Assume a fitting cut can be raised past its target.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "assert(upper ==> lower);", "replace": "assert(lower ==> upper);"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "a_lower_cut_reaches_the_same_target", "category": "assertion failed"}]
+    },
+    "w19_c02_ascending_version": {
+      "defect": "Require retirement versions to increase when walking backwards.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "second_version < first_version && floor <= cap", "replace": "second_version > first_version && floor <= cap"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "two_retirements_descend", "category": "assertion failed"}]
+    },
+    "w19_c02_extend_collection": {
+      "defect": "Extend collection beyond the floor from an earlier eligible position.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "assert(recent ==> earlier);", "replace": "assert(earlier ==> recent);"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "a_floor_holds_every_earlier_collection", "category": "assertion failed"}]
+    },
+    "w19_c02_premature_proof": {
+      "defect": "Treat a proof visible later as already visible at the earlier opening.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "assert(now ==> next);", "replace": "assert(next ==> now);"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "a_proof_stays_in_view", "category": "assertion failed"}]
+    },
+    "w19_c02_exclude_cap": {
+      "defect": "Exclude a collected prefix ending exactly at the retirement cap.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "before <= live && before <= cap", "replace": "before <= live && before < cap"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "a_retired_collection_is_bounded_by_both_cuts", "category": "assertion failed"}]
+    },
+    "w19_c02_missing_pass": {
+      "defect": "Treat an unanswered pass as sufficient audit evidence.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "walk_step::covers_audit(knew, answered)", "replace": "walk_step::covers_audit(knew, true)"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "walks_need_the_same_evidence", "category": "assertion failed"}]
+    },
+    "w19_c02_shared_slot": {
+      "defect": "Assign strings and bitmasks the same child slot.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "metadata_step::slot(true) != metadata_step::slot(false)", "replace": "metadata_step::slot(true) == metadata_step::slot(false)"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "strings_and_bitmasks_have_their_own_child", "category": "postcondition not satisfied"}]
+    },
+    "w19_c02_mixed_units": {
+      "defect": "Compare the shorter span in nanoseconds against the longer in microseconds.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "clock_step::at_most_range(clock_step::span(one) / 1_000)", "replace": "clock_step::at_most_range(clock_step::span(one))"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "rounding_keeps_the_order_of_spans", "category": "postcondition not satisfied"}]
+    },
+    "w19_c02_reverse_witness": {
+      "defect": "Reverse the order of the outer witnesses in a strict chain.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "==> register_step::further(first, third)", "replace": "==> register_step::further(third, first)"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "witnesses_have_one_order", "category": "postcondition not satisfied"}]
+    },
+    "w19_c02_lost_pin": {
+      "defect": "Read the second pin twice and lose a potentially earlier first pin.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "register_step::earliest(held, other)), one)", "replace": "register_step::earliest(held, other)), other)"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "the_oldest_pin_ignores_the_order_of_pins", "category": "postcondition not satisfied"}]
+    },
+    "w19_c02_dated_restore": {
+      "defect": "Substitute time zero for the missing restore time.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "register_step::earliest(held, port_step::least_or(None))", "replace": "register_step::earliest(held, port_step::least_or(Some(0i64)))"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "a_restore_without_a_time_holds_the_oldest_pin", "category": "postcondition not satisfied"}]
+    },
+    "w19_c02_extend_mask": {
+      "defect": "Assume a mask covering an earlier erase covers a later erase too.",
+      "mutate": [{"file": "verification/verus/w19_c02_steps/laws.rs", "find": "walk_step::masks(masked, position) ==> walk_step::masks(masked, earlier)", "replace": "walk_step::masks(masked, earlier) ==> walk_step::masks(masked, position)"}],
+      "expect": [{"file": "verification/verus/w19_c02_steps/laws.rs", "function": "masks_hold_every_earlier_erase", "category": "postcondition not satisfied"}]
+    },
     "w19_c02_lapse_notice_suffices": {
       "defect": "Starts a renewal with no time left to finish it.",
       "mutate": [
