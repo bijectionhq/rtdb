@@ -35,6 +35,7 @@
     "proof::hash_split::several_parts_read_a_bit": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::Split::again": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::Hashes::mixed_rows_differ": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::Hashes::beside_of": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::Hashes::none": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::Hashes::with": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::Hashes::beside": "rust/crates/query-operators/src/hash_split.rs",
@@ -46,6 +47,91 @@
     "proof::laws::a_row_is_in_the_part_of_its_hash": "verification/verus/hash_split/laws.rs"
   },
   "controls": {
+    "doubling_never_wraps": {
+      "defect": "Exclude the high bit whose double wraps to zero.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "ensures add(n, n) & sub(add(n, n), 1) == 0u32,", "replace": "ensures add(n, n) & sub(add(n, n), 1) == 0u32, n != 0u32 ==> add(n, n) != 0u32,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "double_one_bit", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "last_part_excluded": {
+      "defect": "Exclude the highest partition selected by the mask.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "ensures bits & sub(1u32 << width, 1) < 1u32 << width,", "replace": "ensures bits & sub(1u32 << width, 1) < sub(1u32 << width, 1),"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "a_part_is_below", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "last_turn_excluded": {
+      "defect": "Exclude the last turn encoded by the fine partition.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "(bits & sub(1u32 << fine, 1)) >> coarse < 1u32 << sub(fine, coarse),", "replace": "(bits & sub(1u32 << fine, 1)) >> coarse < sub(1u32 << sub(fine, coarse), 1),"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "a_part_splits", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "probe_uses_build_bound": {
+      "defect": "Bound the packed probe partition by the build partition count.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "ensures turn << coarse | part < 1u32 << fine,", "replace": "ensures turn << coarse | part < 1u32 << coarse,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "a_pair_is_a_part", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "low_bits_name_turn": {
+      "defect": "Read the turn from the bits reserved for the build partition.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "ensures bits & sub(1u32 << coarse, 1) == part,", "replace": "ensures bits & sub(1u32 << coarse, 1) == part, bits & sub(1u32 << coarse, 1) == turn,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "a_pair_names_its_part", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "swapped_pair_components": {
+      "defect": "Swap partition and turn when decoding equal packed values.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "ensures part == other_part, turn == other_turn,\n{}", "replace": "ensures part == other_part, turn == other_turn, part == other_turn,\n{}"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "a_pair_is_told_apart", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "two_bits_required": {
+      "defect": "Exclude a one-bit split into two partitions.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "ensures width > 0u32,", "replace": "ensures width > 1u32,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "several_parts_read_a_bit", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "zero_width_rejected": {
+      "defect": "Exclude the single partition at width zero.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "ensures 1u32 << width >= 1u32,", "replace": "ensures 1u32 << width > 1u32,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "a_count_has_a_mask", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "mixed_by_length": {
+      "defect": "Treat any two rows as evidence of different hashes.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "if let Some(first) = self.first {\n            let at = choose", "replace": "assert(seen.len() >= 2 ==> self.mixed());\n        if let Some(first) = self.first {\n            let at = choose"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "mixed_rows_differ", "category": "assertion failed"}]
+    },
+    "ignore_boundary_difference": {
+      "defect": "Assume two uniform runs remain uniform when concatenated.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "let all = seen + also;", "replace": "let all = seen + also;\n        assert(out.mixed() == (self.mixed() || other.mixed()));"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "beside_of", "category": "assertion failed"}]
+    },
+    "skip_turn_zero": {
+      "defect": "Require a later turn even for equal build and probe widths.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "ensures exists|turn: nat| turn < self.turns_of()", "replace": "ensures exists|turn: nat| 0 < turn < self.turns_of()"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "every_probe_row_has_a_turn", "category": "postcondition not satisfied"}]
+    },
+    "probe_turn_is_always_zero": {
+      "defect": "Collapse distinct probe turns onto the first turn.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "ensures part == other_part, turn == other_turn,\n    {", "replace": "ensures part == other_part, turn == other_turn, turn == 0,\n    {"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "a_probe_part_is_read_once", "category": "postcondition not satisfied"}]
+    },
+    "equal_depth_costs_less": {
+      "defect": "Require a strict work increase even for equal remaining depths.",
+      "mutate": [{"file": "verification/verus/hash_split/laws.rs", "find": "ensures steps(less) <= steps(more),", "replace": "ensures steps(less) < steps(more),"}],
+      "expect": [{"file": "verification/verus/hash_split/laws.rs", "function": "steps_rise", "category": "postcondition not satisfied"}]
+    },
+    "work_discards_waiting": {
+      "defect": "Forget the work already queued when appending parts.",
+      "mutate": [{"file": "verification/verus/hash_split/laws.rs", "find": "ensures work(waiting + more) == work(waiting) + work(more),", "replace": "ensures work(waiting + more) == work(waiting) + work(more), work(waiting + more) == work(more),"}],
+      "expect": [{"file": "verification/verus/hash_split/laws.rs", "function": "work_joins", "category": "postcondition not satisfied"}]
+    },
+    "one_budget_for_all_parts": {
+      "defect": "Charge a single maximum-depth budget for the whole queue.",
+      "mutate": [{"file": "verification/verus/hash_split/laws.rs", "find": "ensures work(parts) <= parts.len() * steps(most),", "replace": "ensures work(parts) <= parts.len() * steps(most), work(parts) <= steps(most),"}],
+      "expect": [{"file": "verification/verus/hash_split/laws.rs", "function": "work_is_bounded", "category": "postcondition not satisfied"}]
+    },
+    "split_saves_two_steps": {
+      "defect": "Require two steps of progress even when removing a single leaf.",
+      "mutate": [{"file": "verification/verus/hash_split/laws.rs", "find": "ensures work(waiting + parts) < work(waiting.push(part)),", "replace": "ensures work(waiting + parts) + 1 < work(waiting.push(part)),"}],
+      "expect": [{"file": "verification/verus/hash_split/laws.rs", "function": "a_step_shrinks_the_work", "category": "postcondition not satisfied"}]
+    },
+    "every_part_gets_every_row": {
+      "defect": "Send each row to every partition regardless of its hash.",
+      "mutate": [{"file": "verification/verus/hash_split/laws.rs", "find": "split.dealt(page, hashes, part, count).no_duplicates(),", "replace": "split.dealt(page, hashes, part, count).no_duplicates(),\n        row < count ==> split.dealt(page, hashes, part, count).contains((page, row)),"}],
+      "expect": [{"file": "verification/verus/hash_split/laws.rs", "function": "a_row_is_in_the_part_of_its_hash", "category": "postcondition not satisfied"}]
+    },
     "join_parts_exact_power": {
       "defect": "A block count that is a power of two does not get the next larger split.",
       "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "while (count as usize) <= blocks", "replace": "while (count as usize) < blocks"}],
