@@ -24,6 +24,26 @@
     "proof::laws::what_is_passed_over_holds_no_work": "verification/verus/w35_c05_steps/laws.rs"
   },
   "controls": {
+    "lift_above_negative_distance": {
+      "defect": "Apply the zero floor without establishing that the distance is nonnegative.",
+      "mutate": [{"file": "verification/verus/w35_c05_steps/laws.rs", "find": "bound.ieee_le(distance), 0.0f64.ieee_le(distance),", "replace": "bound.ieee_le(distance),"}],
+      "expect": [{"file": "verification/verus/w35_c05_steps/laws.rs", "function": "a_lifted_bound_passes_no_distance", "category": "postcondition not satisfied"}]
+    },
+    "reverse_gap_endpoints": {
+      "defect": "Use the bound on one directed difference to cover the opposite difference.",
+      "mutate": [{"file": "verification/verus/w35_c05_steps/laws.rs", "find": "ensures spans_gap(from, to, wider)", "replace": "ensures spans_gap(to, from, wider)"}],
+      "expect": [{"file": "verification/verus/w35_c05_steps/laws.rs", "function": "a_greater_gap_spans_as_well", "category": "postcondition not satisfied"}]
+    },
+    "truncate_second_page": {
+      "defect": "Compare the first live key of the full page with the result from an empty prefix.",
+      "mutate": [{"file": "verification/verus/w35_c05_steps/laws.rs", "find": "is_first_live(keys, other)", "replace": "is_first_live(keys.take(0), other)"}],
+      "expect": [{"file": "verification/verus/w35_c05_steps/laws.rs", "function": "a_page_has_one_first_live_key", "category": "postcondition not satisfied"}]
+    },
+    "skip_first_live_key": {
+      "defect": "Include the first live key in the prefix classified as tombstones.",
+      "mutate": [{"file": "verification/verus/w35_c05_steps/laws.rs", "find": "is_first_live(keys.take(at as int), None)", "replace": "is_first_live(keys.take(at as int + 1), None)"}],
+      "expect": [{"file": "verification/verus/w35_c05_steps/laws.rs", "function": "what_is_passed_over_holds_no_work", "category": "postcondition not satisfied"}]
+    },
     "w35_c05_predicates_apart": {
       "defect": "A box that lies on the other side is not apart.",
       "mutate": [

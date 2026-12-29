@@ -28,6 +28,26 @@
     "proof::laws::an_order_names_a_field": "verification/verus/w35_c07_steps/laws.rs"
   },
   "controls": {
+    "forget_required_read": {
+      "defect": "Resolve a read of the write as an ordinary miss.",
+      "mutate": [{"file": "verification/verus/w35_c07_steps/laws.rs", "find": "miss_of(true, erases_unknown, held)", "replace": "miss_of(false, erases_unknown, held)"}],
+      "expect": [{"file": "verification/verus/w35_c07_steps/laws.rs", "function": "a_read_of_the_write_comes_first", "category": "postcondition not satisfied"}]
+    },
+    "assume_prior_miss": {
+      "defect": "Pass over an unknown erase on the assumption that another miss is already held.",
+      "mutate": [{"file": "verification/verus/w35_c07_steps/laws.rs", "find": "miss_of(needs_reads, erases_unknown, held)", "replace": "miss_of(needs_reads, erases_unknown, true)"}],
+      "expect": [{"file": "verification/verus/w35_c07_steps/laws.rs", "function": "a_passed_miss_leaves_another", "category": "postcondition not satisfied"}]
+    },
+    "reuse_long_key_length": {
+      "defect": "Rank both indexes using the longer key length.",
+      "mutate": [{"file": "verification/verus/w35_c07_steps/laws.rs", "find": "rank_of(pinned, bounded, short)", "replace": "rank_of(pinned, bounded, long)"}],
+      "expect": [{"file": "verification/verus/w35_c07_steps/laws.rs", "function": "a_shorter_key_is_asked_first", "category": "postcondition not satisfied"}]
+    },
+    "swap_width_and_pins": {
+      "defect": "Use the pinned field count as the index width when selecting the leading field.",
+      "mutate": [{"file": "verification/verus/w35_c07_steps/laws.rs", "find": "leading_of(pinned, columns)", "replace": "leading_of(columns, pinned)"}],
+      "expect": [{"file": "verification/verus/w35_c07_steps/laws.rs", "function": "an_order_names_a_field", "category": "postcondition not satisfied"}]
+    },
     "extra_pinned_fields_ignored": {
       "defect": "Discards the extra pinned fields before comparing index ranks.",
       "mutate": [

@@ -26,6 +26,16 @@
     "proof::laws::a_partitioned_rewrite_has_no_dated_primary": "verification/verus/w35_c04_steps/laws.rs"
   },
   "controls": {
+    "forget_written_position": {
+      "defect": "Fall back to the second transaction even when the version supplies a position.",
+      "mutate": [{"file": "verification/verus/w35_c04_steps/laws.rs", "find": "position_of(Some(position), second)", "replace": "position_of(None, second)"}],
+      "expect": [{"file": "verification/verus/w35_c04_steps/laws.rs", "function": "a_version_keeps_its_own_position", "category": "postcondition not satisfied"}]
+    },
+    "preserve_partitioned_date": {
+      "defect": "Carry entries to the recorded primary date after partitioning the rewrite by date.",
+      "mutate": [{"file": "verification/verus/w35_c04_steps/laws.rs", "find": "primary_date(false, recorded)", "replace": "primary_date(true, recorded)"}],
+      "expect": [{"file": "verification/verus/w35_c04_steps/laws.rs", "function": "a_partitioned_rewrite_has_no_dated_primary", "category": "assertion failed"}]
+    },
     "w35_c04_spans_column_offsets": {
       "defect": "Writes built offsets over the ones that a source lends.",
       "mutate": [
