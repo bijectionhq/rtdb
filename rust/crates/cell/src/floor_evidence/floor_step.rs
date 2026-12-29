@@ -57,3 +57,10 @@ mod tests {
         assert!(matches!(birth_evidence_step(None, None::<u8>), InspectImage));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !same_database || first != birth,
+))]
+pub(super) fn birth_matches(same_database: bool, first: u64, birth: u64) -> bool {
+    same_database && first == birth
+}

@@ -106,3 +106,10 @@ mod retirement_tests {
         }
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> parked && (same || (was_suspended && suspended && !quarantined)),
+))]
+pub(super) fn parked_for_move(parked: bool, same: bool, was_suspended: bool, suspended: bool, quarantined: bool) -> bool {
+    parked && (same || (suspended && was_suspended && !quarantined))
+}

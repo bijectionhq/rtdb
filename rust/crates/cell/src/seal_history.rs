@@ -127,7 +127,7 @@ impl SealHistoryRead {
     async fn undone(&self, history: &StoredSealHistory, mut restore: KeptRestore, version: Version) -> Result<Option<RestoreMark>> {
         loop {
             let fields = &restore.opening.fields;
-            if fields.marker_version <= version { return Ok(None); }
+            if !page_step::marker_can_undo(fields.marker_version.0, version.0) { return Ok(None); }
             if (UndoneSpan { cap: fields.cap_position.0, marker: fields.marker_version.0 }).contains(version.0) {
                 return Ok(Some(fields.link().mark()));
             }

@@ -154,7 +154,7 @@ fn ordered(ended: u64, order: &DropOrder) -> Result<DropEvidence> {
     let record = order.record.clone();
     let Some(name) = &order.name else { return Ok(DropEvidence::Unbound { record }) };
     let scope = order.quarantine.map_or(DropScope::Ordinary, |evidence_digest| {
-        DropScope::Quarantined { version: ended.saturating_sub(1), evidence_digest }
+        DropScope::Quarantined { version: pool_heads_step::drop_predecessor(ended), evidence_digest }
     });
     Ok(DropEvidence::Named { name: rtdb_cell_registers::name::DatabaseName::parse(name)?, record, scope })
 }
@@ -222,7 +222,9 @@ impl PoolHeads {
         let intent = row.loss().ok_or_else(terminal_unsettled)?;
         let order: LossOrder = serde_json::from_slice(&intent.order).map_err(|_| terminal_unsettled())?;
         let expected = Standing::Ended(TerminalDecision::Lost { successor: intent.successor.0, end_position: intent.through });
-        if row.revision() != version || row.standing()? != expected || order.successor != intent.successor || !order.evidence.is_complete() {
+        if row.revision() != version
+            || !pool_heads_step::loss_order_matches(row.standing()? == expected, order.successor == intent.successor, order.evidence.is_complete())
+        {
             return Err(terminal_unsettled());
         }
         Ok(order)
@@ -422,7 +424,7 @@ impl PoolHeads {
         };
         let key = self.records.terminal_evidence_key(&self.cell, db, predecessor)?;
         let evidence = self.records.terminal_evidence().read(&key).await?.map(|record| record.value)
-            .filter(|record| record.database == db && record.digest() == *evidence_digest)
+            .filter(|record| pool_heads_step::terminal_binding(record.database == db, record.digest() == *evidence_digest))
             .ok_or_else(terminal_unsettled)?;
         if !pool_heads_step::terminal_retention_consistent(evidence.retain_for, evidence.retain_until_micros.is_some()) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_RETENTION,

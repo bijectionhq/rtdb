@@ -16874,6 +16874,28 @@
         "rtdb_cell::disposal::disposal_step::unbound_timer": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::unwritten_fork": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::floor_evidence::floor_step::birth_evidence_step": "rust/crates/cell/src/floor_evidence/floor_step.rs",
+        "rtdb_cell::observed::observation_step::locate_log": "rust/crates/cell/src/observed/observation_step.rs",
+        "rtdb_cell::observed::observation_step::standing_bound": "rust/crates/cell/src/observed/observation_step.rs",
+        "rtdb_cell::observed::observation_step::ends_suspension": "rust/crates/cell/src/observed/observation_step.rs",
+        "rtdb_cell::observed::observation_step::left_pool": "rust/crates/cell/src/observed/observation_step.rs",
+        "rtdb_cell::observed::observation_step::head_stage": "rust/crates/cell/src/observed/observation_step.rs",
+        "rtdb_cell::lifecycle::seats::evidence::receipt_step::has_record": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
+        "rtdb_cell::lifecycle::seats::evidence::receipt_step::cut_proven": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
+        "rtdb_cell::lifecycle::seats::parking::parking_step::selected_here": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+        "rtdb_cell::lifecycle::seats::parking::parking_step::suspension_selected": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+        "rtdb_cell::lifecycle::seats::parking::parking_step::end_recorded": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+        "rtdb_cell::lifecycle::seats::parking::parking_step::retry_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+        "rtdb_cell::lifecycle::seats::parking::parking_step::retired_before": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+        "rtdb_cell::lifecycle::seats::wake::seating_step::admission_floor": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+        "rtdb_cell::lifecycle::seats::wake::seating_step::quarantine_fault": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+        "rtdb_cell::lifecycle::seats::wake::seating_step::remaining_retries": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+        "rtdb_cell::lifecycle::pool_heads::pool_heads_step::drop_predecessor": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+        "rtdb_cell::lifecycle::pool_heads::pool_heads_step::terminal_binding": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+        "rtdb_cell::lifecycle::pool_heads::pool_heads_step::loss_order_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+        "rtdb_cell::lifecycle::seats::movement::movement_step::parked_for_move": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+        "rtdb_cell::floor_evidence::floor_step::birth_matches": "rust/crates/cell/src/floor_evidence/floor_step.rs",
+        "rtdb_cell::seal_history::page_step::marker_can_undo": "rust/crates/cell/src/seal_history/page_step.rs",
+        "rtdb_cell::lifecycle::seats::seats_step::applied_revision": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
         "rtdb_cell::floor_evidence::floor_step::is_empty_image": "rust/crates/cell/src/floor_evidence/floor_step.rs",
         "rtdb_cell::followers::followers_step::counted": "rust/crates/cell/src/followers/followers_step.rs",
         "rtdb_cell::followers::followers_step::feed_capacity": "rust/crates/cell/src/followers/followers_step.rs",
@@ -22937,6 +22959,160 @@
           "find": "(Some(true), None) => BirthEvidence::Unavailable,",
           "replace": "(Some(true), None) => BirthEvidence::Genesis(None),",
           "defect": "Treats a fork without its packet as an empty database."
+        },
+        "cell_locate_log": {
+          "function": "rtdb_cell::observed::observation_step::locate_log",
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "    match (home, state) {\n        (Some(false), _) | (None, None) => Location::Elsewhere,\n        (Some(true), None) => Location::Returning,\n        (Some(true), Some(local)) | (None, Some(local)) => Location::Local(local),\n    }\n",
+          "replace": "    match (home, state) {\n        (Some(false), _) | (None, None) => Location::Elsewhere,\n        (Some(true), None) => Location::Elsewhere,\n        (Some(true), Some(local)) | (None, Some(local)) => Location::Local(local),\n    }\n",
+          "defect": "Loses a log held by a late destination after the move ended."
+        },
+        "cell_standing_bound": {
+          "function": "rtdb_cell::observed::observation_step::standing_bound",
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "    match cut { Some(at) => at, None => u64::MAX }\n",
+          "replace": "    match cut { Some(at) => at, None => 0 }\n",
+          "defect": "Bounds an open log at genesis."
+        },
+        "cell_ends_suspension": {
+          "function": "rtdb_cell::observed::observation_step::ends_suspension",
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "    match frame { Some(at) => at > cut, None => false }\n",
+          "replace": "    match frame { Some(at) => at >= cut, None => false }\n",
+          "defect": "Ends a suspension at its own cut."
+        },
+        "cell_left_pool": {
+          "function": "rtdb_cell::observed::observation_step::left_pool",
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "    absent && !ended\n",
+          "replace": "    absent\n",
+          "defect": "Redirects an ended database after disposal."
+        },
+        "cell_head_stage": {
+          "function": "rtdb_cell::observed::observation_step::head_stage",
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "    if ended { Stage::End } else if parked { Stage::Cold } else { Stage::Hot }\n",
+          "replace": "    if parked { Stage::Cold } else if ended { Stage::End } else { Stage::Hot }\n",
+          "defect": "Lets a parked log override a terminal standing."
+        },
+        "cell_has_record": {
+          "function": "rtdb_cell::lifecycle::seats::evidence::receipt_step::has_record",
+          "file": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
+          "find": "    at > 0\n",
+          "replace": "    at > 1\n",
+          "defect": "Skips the birth record when finding a receipt."
+        },
+        "cell_cut_proven": {
+          "function": "rtdb_cell::lifecycle::seats::evidence::receipt_step::cut_proven",
+          "file": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
+          "find": "    sealed || (at == 0 && version == 0)\n",
+          "replace": "    sealed || at == 0\n",
+          "defect": "Accepts an unproved inherited version at position zero."
+        },
+        "cell_selected_here": {
+          "function": "rtdb_cell::lifecycle::seats::parking::parking_step::selected_here",
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "    here && seen == expected && same\n",
+          "replace": "    here && seen == expected\n",
+          "defect": "Parks over a different standing at the selected revision."
+        },
+        "cell_suspension_selected": {
+          "function": "rtdb_cell::lifecycle::seats::parking::parking_step::suspension_selected",
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "    seen == expected && same_db\n",
+          "replace": "    seen == expected || same_db\n",
+          "defect": "Accepts a stale suspension for the right database."
+        },
+        "cell_end_recorded": {
+          "function": "rtdb_cell::lifecycle::seats::parking::parking_step::end_recorded",
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "    !occupied && same_end\n",
+          "replace": "    same_end\n",
+          "defect": "Confirms a parked end despite an occupied seat."
+        },
+        "cell_retry_end": {
+          "function": "rtdb_cell::lifecycle::seats::parking::parking_step::retry_end",
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "    same_writer && (idle || same_order)\n",
+          "replace": "    idle || (same_writer && same_order)\n",
+          "defect": "Lets an idle park retry after the writer changed."
+        },
+        "cell_retired_before": {
+          "function": "rtdb_cell::lifecycle::seats::parking::parking_step::retired_before",
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "    epoch.saturating_sub(1)\n",
+          "replace": "    epoch\n",
+          "defect": "Retires the writer that committed the restore."
+        },
+        "cell_admission_floor": {
+          "function": "rtdb_cell::lifecycle::seats::wake::seating_step::admission_floor",
+          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+          "find": "    if standing >= selected { standing } else { selected }\n",
+          "replace": "    standing\n",
+          "defect": "Ignores the successor epoch selected by Resume."
+        },
+        "cell_quarantine_fault": {
+          "function": "rtdb_cell::lifecycle::seats::wake::seating_step::quarantine_fault",
+          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+          "find": "    corrupted || regressed\n",
+          "replace": "    corrupted\n",
+          "defect": "Drops a regression incident."
+        },
+        "cell_remaining_retries": {
+          "function": "rtdb_cell::lifecycle::seats::wake::seating_step::remaining_retries",
+          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+          "find": "    left.saturating_sub(1)\n",
+          "replace": "    left\n",
+          "defect": "Replenishes the retry budget after an inconclusive write."
+        },
+        "cell_drop_predecessor": {
+          "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::drop_predecessor",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    ended.saturating_sub(1)\n",
+          "replace": "    ended\n",
+          "defect": "Binds the quarantine to the terminal revision itself."
+        },
+        "cell_terminal_binding": {
+          "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::terminal_binding",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    same_database && same_digest\n",
+          "replace": "    same_digest\n",
+          "defect": "Accepts evidence of another database."
+        },
+        "cell_loss_order_matches": {
+          "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::loss_order_matches",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    same_standing && same_successor && complete\n",
+          "replace": "    same_standing && same_successor\n",
+          "defect": "Selects a loss backed by incomplete evidence."
+        },
+        "cell_parked_for_move": {
+          "function": "rtdb_cell::lifecycle::seats::movement::movement_step::parked_for_move",
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "    parked && (same || (suspended && was_suspended && !quarantined))\n",
+          "replace": "    parked && (same || (suspended && was_suspended))\n",
+          "defect": "Accepts a changed suspension newly under quarantine."
+        },
+        "cell_birth_matches": {
+          "function": "rtdb_cell::floor_evidence::floor_step::birth_matches",
+          "file": "rust/crates/cell/src/floor_evidence/floor_step.rs",
+          "find": "    same_database && first == birth\n",
+          "replace": "    same_database\n",
+          "defect": "Accepts a packet that starts after birth."
+        },
+        "cell_marker_can_undo": {
+          "function": "rtdb_cell::seal_history::page_step::marker_can_undo",
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "    marker > version\n",
+          "replace": "    marker >= version\n",
+          "defect": "Continues the undo search at the marker itself."
+        },
+        "cell_applied_revision": {
+          "function": "rtdb_cell::lifecycle::seats::seats_step::applied_revision",
+          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+          "find": "    prior.saturating_add(1)\n",
+          "replace": "    prior\n",
+          "defect": "Returns the predecessor after an applied write."
         },
         "w28_c13_floor_is_empty_image": {
           "function": "rtdb_cell::floor_evidence::floor_step::is_empty_image",

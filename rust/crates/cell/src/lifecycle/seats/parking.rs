@@ -7,6 +7,7 @@ use super::park_run::{self, Act, Told, Unfinished};
 use super::evidence::EndRecord;
 
 use rtdb_cell_registers::records::{ParkedEnd, Recorded, StandingRecord};
+use rtdb_cell_registers::standing::EvidenceDigest;
 use rtdb_effects::plan::drive;
 use rtdb_reclaim::kernel_step::{SuspendWriter, suspend_writer_step};
 use rtdb_store::register::Tagged;
@@ -81,13 +82,23 @@ struct Ending {
     next: Option<Standing>,
 }
 
+/// What changes beside the seat when the end is recorded.
+/// A suspension or erase carries the frame evidence across retries, but each attempt uses its own successor revision.
+enum ParkChange<'a> {
+    Idle,
+    Restore(&'a Standing),
+    Suspend { standing: &'a Standing, identity: &'a SuspensionId, record: EndRecord, sealed: Option<EvidenceDigest> },
+    Erase { standing: &'a Standing, writer_epoch: u64, record: EndRecord, non_erase_at: Option<u64> },
+}
+
 impl Ending {
     /// Whether `now` says it, whoever wrote it.
     fn stands(&self, now: &StandingRecord) -> Result<bool> {
-        Ok(now.seat().is_none() && now.parked_at(Lsn(self.end.through)) == Some(&self.end) && match &self.next {
-            Some(next) => now.standing()? == *next,
-            None => true,
-        })
+        Ok(parking_step::end_recorded(now.seat().is_some(), now.parked_at(Lsn(self.end.through)) == Some(&self.end))
+            && match &self.next {
+                Some(next) => now.standing()? == *next,
+                None => true,
+            })
     }
 }
 
@@ -104,7 +115,7 @@ impl Seats {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
         observed.record.value.require_not_moving()?;
         let here = matches!(decide::place(&observed, &self.me), Some(Place::Here));
-        if !here || observed.version() != expected_version || observed.standing != *standing {
+        if !parking_step::selected_here(here, observed.version(), expected_version, observed.standing == *standing) {
             return Err(head_moved(db, "the writer or standing selected for the park changed"));
         }
         self.park(db).await
@@ -116,7 +127,7 @@ impl Seats {
     pub(in crate::lifecycle) async fn park_suspended(&self, db: Db, expected_version: u64, identity: SuspensionId) -> Result<ParkedAt> {
         let before = self.observe(db).await?.ok_or_else(no_head)?;
         before.record.value.require_not_moving()?;
-        if before.version() != expected_version || identity.database_id != db.0 {
+        if !parking_step::suspension_selected(before.version(), expected_version, identity.database_id == db.0) {
             return Err(head_moved(db, "the database to suspend has changed"));
         }
         self.require_suspendable_writer(&before, &identity)?;
@@ -300,48 +311,79 @@ impl Seats {
             through: through.0, version: parked.end.version, time_micros: parked.end.time_micros, last_masking: parked.end.last_masking.0,
         };
         let sealed = self.keep_receipt(db, epoch, through, parked.last.as_ref()).await?;
-        let at_end = match &purpose {
-            ParkPurpose::Idle | ParkPurpose::Restored { .. } => None,
-            ParkPurpose::Erase { .. } | ParkPurpose::Suspend { .. } => {
-                let frame = self.frame_at(db, through).await?;
-                let frame_digest = frame.as_ref().map(rtdb_tx::record_codec::frame_digest).transpose()?;
-                Some(EndRecord { version: end.version, time_micros: end.time_micros, frame_digest })
-            }
+        let change = match &purpose {
+            ParkPurpose::Idle => ParkChange::Idle,
+            ParkPurpose::Restored { standing, .. } => ParkChange::Restore(standing),
+            ParkPurpose::Suspend { identity, standing, .. } => ParkChange::Suspend {
+                standing, identity, sealed, record: self.end_frame(db, end).await?,
+            },
+            ParkPurpose::Erase { writer_epoch, standing } => ParkChange::Erase {
+                standing, writer_epoch: *writer_epoch, non_erase_at: parked.non_erase_at, record: self.end_frame(db, end).await?,
+            },
         };
+        let version = self.commit_park(db, &judged, epoch, end, &change).await?;
+        Ok(OnRecord {
+            at: ParkedAt { version, lsn: through.0, writer_epoch: epoch },
+            due: parked.due,
+            arms_pass: arms_pass(matches!(change, ParkChange::Suspend { .. }), matches!(change, ParkChange::Erase { .. })),
+            owes_maintenance: parked.owes_maintenance,
+        })
+    }
+
+    async fn end_frame(&self, db: Db, end: ParkedEnd) -> Result<EndRecord> {
+        let frame = self.frame_at(db, Lsn(end.through)).await?;
+        let frame_digest = frame.as_ref().map(rtdb_tx::record_codec::frame_digest).transpose()?;
+        Ok(EndRecord { version: end.version, time_micros: end.time_micros, frame_digest })
+    }
+
+    fn park_standing(&self, change: &ParkChange<'_>, through: Lsn, epoch: u64, successor: u64) -> Result<Option<Standing>> {
+        match change {
+            ParkChange::Idle => Ok(None),
+            ParkChange::Restore(standing) => after_restore(standing, epoch),
+            ParkChange::Suspend { standing, identity, record, sealed } => {
+                let cut = self.suspension_cut(through, successor, *record, *sealed)?;
+                standing.suspend_at((*identity).clone(), cut, *sealed).map(Some)
+            }
+            ParkChange::Erase { standing, writer_epoch, record, non_erase_at } =>
+                erased(standing, record.cut(through, successor), *writer_epoch, *non_erase_at).map(Some),
+        }
+    }
+
+    async fn commit_park(
+        &self, db: Db, judged: &Tagged<StandingRecord>, epoch: u64, end: ParkedEnd, change: &ParkChange<'_>,
+    ) -> Result<u64> {
         let mut prior = judged.clone();
         for _ in 0..RECORD_ATTEMPTS {
             let successor = successor_of(&prior.value)?;
-            let next = match (&purpose, at_end) {
-                (ParkPurpose::Suspend { identity, standing, .. }, Some(end)) => {
-                    let cut = self.suspension_cut(through, successor, end, sealed)?;
-                    Some(standing.suspend_at(identity.clone(), cut, sealed)?)
-                }
-                (ParkPurpose::Erase { writer_epoch, standing }, Some(end)) =>
-                    Some(erased(standing, end.cut(through, successor), *writer_epoch, parked.non_erase_at)?),
-                (ParkPurpose::Restored { standing, .. }, _) => after_restore(standing, epoch)?,
-                (ParkPurpose::Idle, _) | (_, None) => None,
-            };
+            let next = self.park_standing(change, Lsn(end.through), epoch, successor)?;
             let ending = Ending { epoch: WriterEpoch(epoch), end, next };
-            let recorded = |version| OnRecord {
-                at: ParkedAt { version, lsn: through.0, writer_epoch: epoch },
-                due: parked.due.clone(),
-                arms_pass: arms_pass(matches!(purpose, ParkPurpose::Suspend { .. }), matches!(purpose, ParkPurpose::Erase { .. })),
-                owes_maintenance: parked.owes_maintenance,
-            };
-            let sent = if matches!(purpose, ParkPurpose::Suspend { .. }) {
-                own_write(self.send_end(&prior, &ending), |answer| matches!(answer, Ok(CasOutcome::Conflict))).await
-            } else {
-                self.send_end(&prior, &ending).await
-            };
-            if matches!(sent, Ok(CasOutcome::Applied(_))) { return Ok(recorded(successor)); }
+            if self.applied_end(&prior, &ending, change).await { return Ok(successor); }
             let now = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?;
-            if ending.stands(&now.value)? { return Ok(recorded(now.value.revision())); }
-            let same_writer = now.value.seat().is_some_and(|seat| seat.epoch() == epoch);
-            let same_order = matches!(purpose, ParkPurpose::Idle) || now.value.seats_as(&judged.value);
-            if !same_writer || !same_order { return Err(head_moved(db, "another writer or standing came before the end of the park")); }
+            if ending.stands(&now.value)? { return Ok(now.value.revision()); }
+            self.require_park_retry(db, &now.value, &judged.value, epoch, change)?;
             prior = now;
         }
         Err(crate::lifecycle::pool_heads::seal_unsettled(db))
+    }
+
+    fn require_park_retry(
+        &self, db: Db, now: &StandingRecord, judged: &StandingRecord, epoch: u64, change: &ParkChange<'_>,
+    ) -> Result<()> {
+        let same_writer = now.seat().is_some_and(|seat| seat.epoch() == epoch);
+        if !parking_step::retry_end(same_writer, matches!(change, ParkChange::Idle), now.seats_as(judged)) {
+            return Err(head_moved(db, "another writer or standing came before the end of the park"));
+        }
+        Ok(())
+    }
+
+    /// Every other answer, including a lost reply, must be settled by a read.
+    async fn applied_end(&self, prior: &Tagged<StandingRecord>, ending: &Ending, change: &ParkChange<'_>) -> bool {
+        let sent = if matches!(change, ParkChange::Suspend { .. }) {
+            own_write(self.send_end(prior, ending), |answer| matches!(answer, Ok(CasOutcome::Conflict))).await
+        } else {
+            self.send_end(prior, ending).await
+        };
+        matches!(sent, Ok(CasOutcome::Applied(_)))
     }
 
     async fn send_end(&self, prior: &Tagged<StandingRecord>, ending: &Ending) -> Result<CasOutcome> {
@@ -394,7 +436,7 @@ fn successor_of(record: &StandingRecord) -> Result<u64> {
 /// The standing after a restore that the writer of `epoch` committed, or `None` where it changes nothing. Every epoch before
 /// that writer is retired with the suspension that the restore ends.
 pub(super) fn after_restore(standing: &Standing, epoch: u64) -> Result<Option<Standing>> {
-    standing.after_restore(epoch.saturating_sub(1))
+    standing.after_restore(parking_step::retired_before(epoch))
 }
 
 /// The standing after a park that ends an erase under a suspension, which stays with its cut moved past the erase.

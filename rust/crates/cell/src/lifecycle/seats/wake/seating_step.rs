@@ -60,6 +60,27 @@ pub(super) fn owes_seat(here: bool, serving: bool, quarantined: bool) -> bool {
     here && serving && !quarantined
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= standing, out >= selected, out == standing || out == selected,
+))]
+pub(super) fn admission_floor(standing: u64, selected: u64) -> u64 {
+    if standing >= selected { standing } else { selected }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !corrupted && !regressed,
+))]
+pub(super) fn quarantine_fault(corrupted: bool, regressed: bool) -> bool {
+    corrupted || regressed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if left == 0 { 0int } else { left as int - 1 },
+))]
+pub(super) fn remaining_retries(left: u32) -> u32 {
+    left.saturating_sub(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

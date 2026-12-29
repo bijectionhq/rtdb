@@ -92,3 +92,24 @@ mod position_tests {
         assert_eq!(super::mark_position_step(Err(())), 0);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if ended == 0 { 0int } else { ended as int - 1 },
+))]
+pub(super) fn drop_predecessor(ended: u64) -> u64 {
+    ended.saturating_sub(1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !same_database || !same_digest,
+))]
+pub(super) fn terminal_binding(same_database: bool, same_digest: bool) -> bool {
+    same_database && same_digest
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !same_standing || !same_successor || !complete,
+))]
+pub(super) fn loss_order_matches(same_standing: bool, same_successor: bool, complete: bool) -> bool {
+    same_standing && same_successor && complete
+}

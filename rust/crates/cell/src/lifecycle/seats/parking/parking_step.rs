@@ -82,3 +82,38 @@ mod suspension_tests {
         assert!(suspension_readback_step(false, false, 8).is_err());
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !here || seen != expected || !same,
+))]
+pub(super) fn selected_here(here: bool, seen: u64, expected: u64, same: bool) -> bool {
+    here && seen == expected && same
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_db && expected == seen,
+))]
+pub(super) fn suspension_selected(seen: u64, expected: u64, same_db: bool) -> bool {
+    seen == expected && same_db
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> occupied || !same_end,
+))]
+pub(super) fn end_recorded(occupied: bool, same_end: bool) -> bool {
+    !occupied && same_end
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !same_writer || (!idle && !same_order),
+))]
+pub(super) fn retry_end(same_writer: bool, idle: bool, same_order: bool) -> bool {
+    same_writer && (idle || same_order)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if epoch == 0 { 0int } else { epoch as int - 1 },
+))]
+pub(super) fn retired_before(epoch: u64) -> u64 {
+    epoch.saturating_sub(1)
+}

@@ -69,7 +69,7 @@ pub(crate) async fn birth_packet(
     };
     let damaged = || Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED, "The standing keeps no birth of its own database");
     let packet = CommittedPacket::decode(bytes::Bytes::copy_from_slice(kept)).map_err(|_| damaged())?;
-    if packet.database() != DatabaseId::from(observed.db.0) || packet.first() != BIRTH { return Err(damaged()); }
+    if !floor_step::birth_matches(packet.database() == DatabaseId::from(observed.db.0), packet.first().0, BIRTH.0) { return Err(damaged()); }
     packet.verify(log.log.as_ref()).map_err(StorageRefusal::anomaly)?;
     Ok(Some(packet))
 }

@@ -223,9 +223,12 @@ impl Seats {
         self.park(db).await?;
         let parked = self.observe(db).await?.ok_or_else(no_head)?;
         // A park that ends an erase moves the cut of the suspension, which stays the same one.
-        let same = parked.standing == observed.standing
-            || (parked.standing.is_suspended() && observed.standing.is_suspended() && !parked.standing.is_quarantined());
-        if !parked.is_parked() || !same { return Err(head_moved(db, "the database changed as it was parked for its move")); }
+        if !movement_step::parked_for_move(
+            parked.is_parked(), parked.standing == observed.standing, observed.standing.is_suspended(),
+            parked.standing.is_suspended(), parked.standing.is_quarantined(),
+        ) {
+            return Err(head_moved(db, "the database changed as it was parked for its move"));
+        }
         Ok(parked)
     }
 
@@ -236,7 +239,7 @@ impl Seats {
             |answer| matches!(answer, Ok(Recorded::Written(CasOutcome::Conflict)))).await?;
         let version = match sent {
             Recorded::Stands => parked.version(),
-            Recorded::Written(CasOutcome::Applied(_)) => parked.version().saturating_add(1),
+            Recorded::Written(CasOutcome::Applied(_)) => seats_step::applied_revision(parked.version()),
             Recorded::Written(CasOutcome::Conflict) => return Err(head_moved(db, "another write came before the record of the move")),
         };
         Ok(SealOutcome::Sealed { version, lsn: through.0, writer_epoch: parked.writer_epoch() })

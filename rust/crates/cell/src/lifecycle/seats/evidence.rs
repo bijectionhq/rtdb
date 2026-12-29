@@ -1,5 +1,8 @@
 //! The receipts of the parked ends of a database, and the packets that they prove.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod receipt_step;
+
 use futures::TryStreamExt as _;
 use rtdb_cell_registers::records::ParkedSeal;
 use rtdb_cell_registers::standing::EvidenceDigest;
@@ -66,7 +69,7 @@ impl Seats {
 
     /// The frame of the record of `db` at `at`. The log lets go of a record once the archive has it.
     pub(super) async fn frame_at(&self, db: Db, at: Lsn) -> Result<Option<Frame>> {
-        if at == Lsn(0) { return Ok(None); }
+        if !receipt_step::has_record(at.0) { return Ok(None); }
         if let Some(packet) = self.history().packet_at(&self.own, db, at).await? { return Ok(packet.frame(at).cloned()); }
         let mut records = self.own.log.read(DatabaseId::from(db.0), at, at).map_err(StorageRefusal::anomaly)?;
         Ok(records.try_next().await.map_err(StorageRefusal::anomaly)?.map(|(_, frame)| frame))
@@ -74,7 +77,7 @@ impl Seats {
 
     /// The receipt of the packet at which the log of `db` is parked: the kept one, and else that of the archived packet.
     pub(super) async fn parked_receipt(&self, db: Db, at: Lsn) -> Result<Option<KeptSeal>> {
-        if at == Lsn(0) { return Ok(None); }
+        if !receipt_step::has_record(at.0) { return Ok(None); }
         if let Some(ParkedSeal { sealed, .. }) = self.records.parked_seal(&self.cell, db).await? {
             let cursor = self.own.log.verify_commit_proof(DatabaseId::from(db.0), sealed.proof()).map_err(StorageRefusal::anomaly)?;
             if is_of_end(cursor.through().0, at.0) { return Ok(Some(sealed)); }
@@ -106,7 +109,7 @@ impl Seats {
     pub(super) fn suspension_cut(
         &self, at: Lsn, successor: u64, end: EndRecord, sealed: Option<EvidenceDigest>,
     ) -> Result<SuspensionCut> {
-        if sealed.is_none() && (at != Lsn(0) || end.version != Version(0)) { return Err(no_receipt()); }
+        if !receipt_step::cut_proven(sealed.is_some(), at.0, end.version.0) { return Err(no_receipt()); }
         Ok(end.cut(at, successor))
     }
 }

@@ -1,6 +1,7 @@
 //! Seats a writer.
 
 use std::convert::Infallible;
+use std::ops::ControlFlow;
 
 use super::*;
 use super::seat_run::{self, Unfinished};
@@ -57,7 +58,7 @@ impl Admitted {
             Standing::Live { service: Service::Resuming { selected, .. }, .. } => selected.successor_from,
             Standing::Live { .. } | Standing::Ended(_) => 0,
         };
-        Ok(Self { kind, grant: seat_grant(standing, kind, pool, cell)?, floor: standing_floor(standing).max(selected) })
+        Ok(Self { kind, grant: seat_grant(standing, kind, pool, cell)?, floor: seating_step::admission_floor(standing_floor(standing), selected) })
     }
 }
 
@@ -110,7 +111,7 @@ type SeatTold = seat_run::Told<Observed, SealOver, Below, Won, Candidate, Answer
 
 /// The incident that `error` states of the log that a writer opened at `epoch`, if it is one.
 pub(super) fn fault_of(db: Db, epoch: u64, error: &Anomaly) -> Option<QuarantineEvidenceRecord> {
-    [rtdb_log::errors::LOG_CORRUPTED, rtdb_log::errors::LOG_REGRESSED].contains(&error.code)
+    seating_step::quarantine_fault(error.code == rtdb_log::errors::LOG_CORRUPTED, error.code == rtdb_log::errors::LOG_REGRESSED)
         .then(|| QuarantineEvidenceRecord { database: db, writer_epoch: epoch, fault: error.code.name.to_owned() })
 }
 
@@ -121,6 +122,16 @@ pub(in crate::lifecycle) async fn take_log(
 ) -> std::result::Result<Writer, MutationError> {
     let id = DatabaseId::from(observed.db.0);
     if observed.log == LogPlace::Returning { log.log.adopt(id).await } else { log.log.open_writer(id).await }
+}
+
+/// Only a write that can be retried leaves the revision undecided.
+fn settled_seat(db: Db, after: After, revision: u64, why: Option<Anomaly>) -> Result<Option<u64>> {
+    match after {
+        After::Seated => Ok(Some(revision)),
+        After::Again => Ok(None),
+        After::Moved => Err(head_moved(db, "the writer or standing changed while opening")),
+        After::Unsettled => Err(why.unwrap_or_else(|| crate::lifecycle::pool_heads::seal_unsettled(db))),
+    }
 }
 
 impl Seats {
@@ -286,21 +297,28 @@ impl Seats {
         let mut prior = judged.clone();
         let mut left = SEAT_RETRIES;
         loop {
-            let sent = own_write(self.send_seat(&prior, write, opening),
-                |answer| matches!(answer, Ok(Recorded::Written(CasOutcome::Conflict)))).await;
-            let why = match sent {
-                Ok(Recorded::Stands) => return Ok(prior.value.revision()),
-                Ok(Recorded::Written(CasOutcome::Applied(_))) => return Ok(prior.value.revision().saturating_add(1)),
-                Ok(Recorded::Written(CasOutcome::Conflict)) => None,
-                Err(error) => Some(error),
+            let why = match self.attempt_seat(&prior, write, opening).await {
+                ControlFlow::Break(version) => return Ok(version),
+                ControlFlow::Continue(why) => why,
             };
             let now = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?;
-            match after_write(now.value.seat() == Some(&opening.seat), now.value.seats_as(&judged.value), left) {
-                After::Seated => return Ok(now.value.revision()),
-                After::Again => (prior, left) = (now, left.saturating_sub(1)),
-                After::Moved => return Err(head_moved(db, "the writer or standing changed while opening")),
-                After::Unsettled => return Err(why.unwrap_or_else(|| crate::lifecycle::pool_heads::seal_unsettled(db))),
-            }
+            let after = after_write(now.value.seat() == Some(&opening.seat), now.value.seats_as(&judged.value), left);
+            if let Some(version) = settled_seat(db, after, now.value.revision(), why)? { return Ok(version); }
+            (prior, left) = (now, seating_step::remaining_retries(left));
+        }
+    }
+
+    /// Only a conflict or a write without an answer needs a fresh read.
+    async fn attempt_seat(
+        &self, prior: &Tagged<StandingRecord>, write: SeatWrite, opening: &Opening,
+    ) -> ControlFlow<u64, Option<Anomaly>> {
+        let sent = own_write(self.send_seat(prior, write, opening),
+            |answer| matches!(answer, Ok(Recorded::Written(CasOutcome::Conflict)))).await;
+        match sent {
+            Ok(Recorded::Stands) => ControlFlow::Break(prior.value.revision()),
+            Ok(Recorded::Written(CasOutcome::Applied(_))) => ControlFlow::Break(seats_step::applied_revision(prior.value.revision())),
+            Ok(Recorded::Written(CasOutcome::Conflict)) => ControlFlow::Continue(None),
+            Err(error) => ControlFlow::Continue(Some(error)),
         }
     }
 

@@ -180,3 +180,10 @@ mod tests {
         assert_eq!(ends(9, 9), Ends { first: None, last: Some(9) });
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> marker <= version,
+))]
+pub(super) fn marker_can_undo(marker: u64, version: u64) -> bool {
+    marker > version
+}

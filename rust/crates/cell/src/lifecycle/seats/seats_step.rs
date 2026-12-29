@@ -132,3 +132,10 @@ pub fn erase_only_grant_has_scope(is_erasure_only: bool, has_scope: bool) -> boo
 pub fn writer_wrote_nothing_status(is_err: bool, not_applied: bool) -> bool {
     is_err && not_applied
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if prior == u64::MAX { prior as int } else { prior as int + 1 },
+))]
+pub(super) fn applied_revision(prior: u64) -> u64 {
+    prior.saturating_add(1)
+}

@@ -3,6 +3,10 @@
 //! The standing decides who the database belongs to, how it ended and who has the seat. The log decides who can append and
 //! where it is parked. The record is always read first. So whoever acts on the pair names the record that it read, and a
 //! writer that opened in between has changed that record, or is refused its seat before it acknowledges anything.
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod observation_step;
+
 use rtdb_cell_registers::{
     pool_logs::ScopedLog,
     records::{ControlRecords, ParkedEnd, SeatedWriter, StandingRecord},
@@ -32,16 +36,15 @@ pub enum LogPlace {
 impl LogPlace {
     /// `home` says whether this pool or another one has the database since its last move ended.
     fn of(state: Option<State>, home: Option<bool>) -> Self {
-        match (home, &state) {
-            (Some(true), None) => return Self::Returning,
-            (Some(false), _) => return Self::Absent,
-            (Some(true), Some(_)) | (None, _) => {}
-        }
-        match state {
-            Some(State::Writing(generation)) => Self::Writing(generation),
-            Some(State::Parked { through, digest }) => Self::Parked { through, digest },
-            Some(State::Closed { through } | State::Lost { through }) => Self::Over { through },
-            None => Self::Absent,
+        use observation_step::Location;
+        match observation_step::locate_log(home, state) {
+            Location::Returning => Self::Returning,
+            Location::Elsewhere => Self::Absent,
+            Location::Local(state) => match state {
+                State::Writing(generation) => Self::Writing(generation),
+                State::Parked { through, digest } => Self::Parked { through, digest },
+                State::Closed { through } | State::Lost { through } => Self::Over { through },
+            },
         }
     }
 }
@@ -68,11 +71,11 @@ impl Observed {
 
     /// The place that a standing over the log has to cover. An open log has grown past every cut that it was parked at.
     fn reached(&self) -> ExpectedHead {
-        let position = match &self.log {
-            LogPlace::Parked { through, .. } | LogPlace::Over { through } => through.0,
-            LogPlace::Writing(_) | LogPlace::Returning | LogPlace::Absent => u64::MAX,
+        let cut = match &self.log {
+            LogPlace::Parked { through, .. } | LogPlace::Over { through } => Some(through.0),
+            LogPlace::Writing(_) | LogPlace::Returning | LogPlace::Absent => None,
         };
-        ExpectedHead { version: self.version(), position }
+        ExpectedHead { version: self.version(), position: observation_step::standing_bound(cut) }
     }
 
     /// The revision of the standing. Every change of it takes a new one, and an order names the one that it was judged over.
@@ -106,20 +109,17 @@ impl Observed {
     pub fn is_restored_over_suspension(&self) -> bool {
         use rtdb_cell_registers::standing::Service;
         let Standing::Live { service: Service::Suspended { cut, .. }, .. } = &self.standing else { return false };
-        self.record.value.last_restore().committed.is_some_and(|restore| restore.frame > cut.head_position)
+        let frame = self.record.value.last_restore().committed.map(|restore| restore.frame);
+        observation_step::ends_suspension(frame, cut.head_position)
     }
 
     pub fn is_parked(&self) -> bool { matches!(self.log, LogPlace::Parked { .. }) }
 
     /// Whether the log of the pool that was asked does not have the live database.
-    pub fn left(&self) -> bool { !self.standing.is_ended() && self.log == LogPlace::Absent }
+    pub fn left(&self) -> bool { observation_step::left_pool(self.standing.is_ended(), self.log == LogPlace::Absent) }
 
     pub fn stage(&self) -> Stage {
-        match (&self.standing, &self.log) {
-            (Standing::Ended(_), _) => Stage::End,
-            (Standing::Live { .. }, LogPlace::Parked { .. }) => Stage::Cold,
-            (Standing::Live { .. }, LogPlace::Writing(_) | LogPlace::Over { .. } | LogPlace::Returning | LogPlace::Absent) => Stage::Hot,
-        }
+        observation_step::head_stage(self.standing.is_ended(), self.is_parked())
     }
 
     /// The last position of the database. It asks the keepers only while a writer has the log.
