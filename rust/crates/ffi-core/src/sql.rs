@@ -11,7 +11,7 @@ mod settings;
 use std::sync::Arc;
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
-use crate::{RtdbSlice, arrow, bytes, call, handles::Handle, input, invalid, output, statement, text};
+use crate::{RtdbSlice, arrow, bytes, call, calls::Running, fault::Answer, handles::{Handle, Handles}, input, invalid, output, statement, text};
 
 #[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn session_open(
@@ -208,30 +208,46 @@ pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
     }
 }
 
-#[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn statement_query(statement: u64, operation: u64, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?.write(0);
-            let statement = handles.statement(statement)?;
-            let running = statement.enter(operation)?;
-            statement.session.region.reads(|| {
-                *out = handles.insert(Handle::Cursor(statement.query(running.token())?))?;
-                Ok(())
-            })
+type Execute<T> = fn(&'static Handles, &Arc<statement::StatementHandle>, &Running, &mut T) -> Answer<()>;
+
+pub(super) trait Execution {
+    type Output: Copy;
+    const EMPTY: Self::Output;
+    const RUN: Execute<Self::Output>;
+}
+
+pub(super) enum Query {}
+impl Execution for Query {
+    type Output = u64;
+    const EMPTY: u64 = 0;
+    const RUN: Execute<u64> = |handles, statement, running, out| {
+        statement.session.region.reads(|| {
+            *out = handles.insert(Handle::Cursor(statement.query(running.token())?))?;
+            Ok(())
         })
-    }
+    };
+}
+
+pub(super) enum Update {}
+impl Execution for Update {
+    type Output = i64;
+    const EMPTY: i64 = -1;
+    const RUN: Execute<i64> = |_, statement, running, affected| {
+        *affected = statement.session.region.writes(|| statement.update(running.token()))?;
+        Ok(())
+    };
 }
 
 #[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn statement_update(statement: u64, operation: u64, affected: *mut i64, error: *mut u64) -> i32 {
+pub(super) unsafe extern "C" fn execute<E: Execution>(statement: u64, operation: u64, out: *mut E::Output, error: *mut u64) -> i32 {
+    // SAFETY: the table lends distinct writable result and diagnostic slots.
+    // Initialize the typed result before lookup and pass only its exclusive borrow to RUN.
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
-            let affected = output(affected)?.write(-1);
+            let out = output(out)?.write(E::EMPTY);
             let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
-            *affected = statement.session.region.writes(|| statement.update(running.token()))?;
-            Ok(())
+            (E::RUN)(handles, &statement, &running, out)
         })
     }
 }

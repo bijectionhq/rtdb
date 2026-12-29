@@ -260,8 +260,8 @@ static ABI: RtdbAbi = RtdbAbi {
     statement_bind_retained: sql::statement_bind_retained,
     statement_schema: sql::statement_schema,
     statement_schema_with_parameters: sql::statement_schema_with_parameters,
-    statement_query: sql::statement_query,
-    statement_update: sql::statement_update,
+    statement_query: sql::execute::<sql::Query>,
+    statement_update: sql::execute::<sql::Update>,
 };
 
 #[cfg(feature = "ephemeral")]

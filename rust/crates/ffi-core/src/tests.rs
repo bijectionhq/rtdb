@@ -327,6 +327,24 @@ fn handle_results_check_output_before_lookup_and_initialize_both_slots_on_refusa
 }
 
 #[test]
+fn statement_execution_initializes_each_result_before_lookup_and_rejects_missing_slots() {
+    let mut error = 0;
+    let mut cursor = u64::MAX;
+    let status = unsafe { (abi().statement_query)(0, 0, &mut cursor, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+    assert_eq!(cursor, 0);
+    let mut affected = 42;
+    let status = unsafe { (abi().statement_update)(0, 0, &mut affected, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+    assert_eq!(affected, -1);
+
+    let status = unsafe { (abi().statement_query)(0, 0, std::ptr::null_mut(), &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+    let status = unsafe { (abi().statement_update)(0, 0, std::ptr::null_mut(), &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+}
+
+#[test]
 fn byte_views_clear_the_output_before_lookup_and_reject_missing_slots() {
     for read in [abi().bytes, abi().error_bytes] {
         let mut view = given(b"old");
