@@ -138258,6 +138258,195 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "storage_appended_drops_tail": {
+          "function": "rtdb_storage_encoding::submessage::appended",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "parse(bytes(tag, value) + tail, tag) == Some((value, tail)),",
+          "replace": "parse(bytes(tag, value) + tail, tag) == Some((value, Seq::empty())),",
+          "defect": "Discard every byte following a complete submessage."
+        },
+        "storage_sized_extra_byte": {
+          "function": "rtdb_storage_encoding::submessage::sized",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "ensures bytes(tag, value).len() == varint::delimited(value.len() as u64),",
+          "replace": "ensures bytes(tag, value).len() == 1 + varint::delimited(value.len() as u64),",
+          "defect": "Count the tag twice in the delimited size."
+        },
+        "storage_canonical_tail_first": {
+          "function": "rtdb_storage_encoding::submessage::canonical",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "input == bytes(tag, value) + tail && value.len() <= u64::MAX &&",
+          "replace": "input == tail + bytes(tag, value) && value.len() <= u64::MAX &&",
+          "defect": "Reconstruct the input with the unread suffix before the decoded field."
+        },
+        "storage_interrupted_accepts_prefix": {
+          "function": "rtdb_storage_encoding::submessage::interrupted",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "ensures parse(bytes(tag, value).take(cut), tag) == None,",
+          "replace": "ensures parse(bytes(tag, value).take(cut), tag) is Some,",
+          "defect": "Accept a truncated submessage as complete."
+        },
+        "storage_next_row_prepends": {
+          "function": "rtdb_storage_encoding::submessage::next_row",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "ensures rows(tag, values.take(i + 1)) == rows(tag, values.take(i)) + bytes(tag, values[i]),",
+          "replace": "ensures rows(tag, values.take(i + 1)) == bytes(tag, values[i]) + rows(tag, values.take(i)),",
+          "defect": "Prepend the next encoded row ahead of its predecessors."
+        },
+        "storage_prefix_bound_strict": {
+          "function": "rtdb_storage_encoding::submessage::prefix_bound",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "ensures rows(tag, values.take(i)).len() <= rows(tag, values).len(),",
+          "replace": "ensures rows(tag, values.take(i)).len() < rows(tag, values).len(),",
+          "defect": "Require even the full row prefix to be shorter than the encoding."
+        },
+        "storage_with_rows_forgets_rows": {
+          "function": "rtdb_storage_encoding::submessage::with_rows",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "ensures scan(tag, rows(tag, values) + tail, Seq::empty()) == scan(tag, tail, values),",
+          "replace": "ensures scan(tag, rows(tag, values) + tail, Seq::empty()) == scan(tag, tail, Seq::empty()),",
+          "defect": "Resume scanning the tail with no record of the decoded rows."
+        },
+        "storage_lemma_number_read_zero": {
+          "function": "rtdb_storage_encoding::proto_field::lemma_number_read",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "parse_number(number_spec(key, n) + tail, key) == Some((n, tail)),",
+          "replace": "parse_number(number_spec(key, n) + tail, key) == Some((0, tail)),",
+          "defect": "Decode every unsigned field as zero."
+        },
+        "storage_lemma_signed_read_loses_sign": {
+          "function": "rtdb_storage_encoding::proto_field::lemma_signed_read",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "parse_signed(signed_spec(key, n) + tail, key) == Some((n, tail)),",
+          "replace": "parse_signed(signed_spec(key, n) + tail, key) == Some((if n < 0 { 0i64 } else { n }, tail)),",
+          "defect": "Clamp negative signed fields to zero."
+        },
+        "storage_lemma_bytes_read_swaps_tail": {
+          "function": "rtdb_storage_encoding::proto_field::lemma_bytes_read",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "parse_bytes(bytes_spec(key, value) + tail, key) == Some((value, tail)),",
+          "replace": "parse_bytes(bytes_spec(key, value) + tail, key) == Some((tail, value)),",
+          "defect": "Exchange the decoded bytes with the remaining input."
+        },
+        "storage_lemma_fixed_read_wrong_width": {
+          "function": "rtdb_storage_encoding::proto_field::lemma_fixed_read",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "parse_fixed(bytes_spec(key, value) + tail, key, value.len()) == Some((value, tail)),",
+          "replace": "parse_fixed(bytes_spec(key, value) + tail, key, value.len() + 1) == Some((value, tail)),",
+          "defect": "Accept a fixed field one byte shorter than its requested width."
+        },
+        "storage_a_union_is_the_sketch_of_both_drops_rank": {
+          "function": "rtdb_storage_encoding::hll::register_step::a_union_is_the_sketch_of_both",
+          "file": "rust/crates/storage-encoding/src/hll/register_step.rs",
+          "find": "union(seen(left, place, rank), right) == seen(union(left, right), place, rank),",
+          "replace": "union(seen(left, place, rank), right) == union(left, right),",
+          "defect": "Lose a new maximum rank observed on the left before union."
+        },
+        "storage_unions_group_drops_middle": {
+          "function": "rtdb_storage_encoding::hll::register_step::unions_group",
+          "file": "rust/crates/storage-encoding/src/hll/register_step.rs",
+          "find": "ensures union(union(a, b), c) == union(a, union(b, c)),",
+          "replace": "ensures union(union(a, b), c) == union(a, c),",
+          "defect": "Omit the middle sketch when regrouping three unions."
+        },
+        "storage_one_size_excludes_twenty": {
+          "function": "rtdb_storage_encoding::hll::registers::one_size",
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a == b && a < 20,",
+          "defect": "Exclude equal register counts at the maximum precision of twenty bits."
+        },
+        "storage_beyond_u128_fits": {
+          "function": "rtdb_storage_encoding::percentile::beyond_u128",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
+          "find": "pow2(shift) > u128::MAX,",
+          "replace": "pow2(shift) <= u128::MAX,",
+          "defect": "Treat a power of two at shift 128 or greater as representable in u128."
+        },
+        "storage_within_u128_excludes_one": {
+          "function": "rtdb_storage_encoding::percentile::within_u128",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
+          "find": "1 <= pow2(shift) <= u128::MAX,",
+          "replace": "1 < pow2(shift) <= u128::MAX,",
+          "defect": "Exclude the unit denominator at shift zero."
+        },
+        "storage_a_cut_toward_zero_is_no_larger_moves_exact_ticks": {
+          "function": "rtdb_storage_encoding::day_carry::a_cut_toward_zero_is_no_larger",
+          "file": "rust/crates/storage-encoding/src/day_carry.rs",
+          "find": "nanos < 0 ==> cut_of(nanos, tick, Cut::TowardZero) >= nanos,",
+          "replace": "nanos < 0 ==> cut_of(nanos, tick, Cut::TowardZero) > nanos,",
+          "defect": "Move negative timestamps toward zero even on an exact tick."
+        },
+        "storage_rank_grows_strict": {
+          "function": "rtdb_storage_encoding::demand::rank_grows",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
+          "find": "ensures rank(asking, row) <= rank(asking, later),",
+          "replace": "ensures rank(asking, row) < rank(asking, later),",
+          "defect": "Require a rank increase even when no requested row intervenes."
+        },
+        "storage_a_spanned_key_is_held_excludes_inner": {
+          "function": "rtdb_storage_encoding::key_range::a_spanned_key_is_held",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
+          "find": "ensures outer.holds(key),",
+          "replace": "ensures !outer.holds(key),",
+          "defect": "Exclude a key held by a range wholly inside the outer range."
+        },
+        "storage_below_next_excludes_key": {
+          "function": "rtdb_storage_encoding::key_span::below_next",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
+          "find": "ensures lex::before(held, key.push(0u8)) == (held == key || lex::before(held, key)),",
+          "replace": "ensures lex::before(held, key.push(0u8)) == lex::before(held, key),",
+          "defect": "Exclude the key itself from the keys below its zero extension."
+        },
+        "storage_one_limit_requires_end": {
+          "function": "rtdb_storage_encoding::reach::one_limit",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
+          "find": "ensures one == other,",
+          "replace": "ensures one == other && one is Some,",
+          "defect": "Require an explicit endpoint even when the sender requests everything."
+        },
+        "storage_one_row_swaps_parts": {
+          "function": "rtdb_storage_encoding::row_key::key::one_row",
+          "file": "rust/crates/storage-encoding/src/row_key/key.rs",
+          "find": "ensures prefix == other, id == second,",
+          "replace": "ensures prefix == second, id == other,",
+          "defect": "Match the prefix against the row identifier when decomposing equal keys."
+        },
+        "storage_begins_empty_id_only": {
+          "function": "rtdb_storage_encoding::row_key::range::begins",
+          "file": "rust/crates/storage-encoding/src/row_key/range.rs",
+          "find": "ensures extends(key, row_key_spec(prefix, Seq::empty())) <==> is_at(key, prefix),",
+          "replace": "ensures (key == row_key_spec(prefix, Seq::empty())) <==> is_at(key, prefix),",
+          "defect": "Recognize only the empty identifier under a row prefix."
+        },
+        "storage_one_more_range_loses_prefix": {
+          "function": "rtdb_storage_encoding::row_key::range::one_more_range",
+          "file": "rust/crates/storage-encoding/src/row_key/range.rs",
+          "find": "ensures forall|name: Seq<u8>| #[trigger] selected(ranges, at + 1, name) == (selected(ranges, at, name) || name == prefix),",
+          "replace": "ensures forall|name: Seq<u8>| #[trigger] selected(ranges, at + 1, name) == selected(ranges, at, name),",
+          "defect": "Ignore the newly selected prefix when extending the range list."
+        },
+        "storage_exact_word_rejects_match": {
+          "function": "rtdb_storage_encoding::sequence::exact_word",
+          "file": "rust/crates/storage-encoding/src/sequence.rs",
+          "find": "ensures word::<N>(bytes) == value,",
+          "replace": "ensures word::<N>(bytes) != value,",
+          "defect": "Reject the fixed word whose bytes exactly match the input."
+        },
+        "storage_signed_words_orders_ties": {
+          "function": "rtdb_storage_encoding::signed_word::signed_words",
+          "file": "rust/crates/storage-encoding/src/signed_word.rs",
+          "find": "(signed_spec(a) < signed_spec(b)) == (a < b),",
+          "replace": "(signed_spec(a) < signed_spec(b)) == (a <= b),",
+          "defect": "Require a strict encoding order for equal signed values."
+        },
+        "storage_one_order_reverses_chain": {
+          "function": "rtdb_storage_encoding::time::row_rank::one_order",
+          "file": "rust/crates/storage-encoding/src/time/row_rank.rs",
+          "find": "no_later(a, b) && no_later(b, c) ==> no_later(a, c),",
+          "replace": "no_later(a, b) && no_later(b, c) ==> no_later(c, a),",
+          "defect": "Reverse the endpoints of a chronological row chain."
+        },
         "storage_order_coefficient_stays_negative": {
           "function": "rtdb_storage_encoding::order::coefficient::stays_negative",
           "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
