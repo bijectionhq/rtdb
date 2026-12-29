@@ -1103,8 +1103,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
-          "find": "    encoded == logged\n}",
-          "replace": "    logged.starts_with(encoded)\n}"
+          "find": "    same\n}",
+          "replace": "    same || logged.starts_with(encoded)\n}"
         }
       ],
       "expect": [
