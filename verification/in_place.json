@@ -147335,6 +147335,18 @@
         "rtdb_storage_encoding::keyed::oracle::repeated_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_displacement": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::overwrite_removed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::map_cross": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_cross": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::cross_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_targets": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_cut": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_tail": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::time_second": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::time_third": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::standard_predecessor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::alias_reinserted": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pair_reinserted": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::group_detached": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_isolation": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_reentered": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::reused_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -153268,6 +153280,90 @@
           "find": "pub(super) fn overwrite_removed(\n    taken: Option<u32>, repeated: Option<u32>, live: Option<u32>, saved: Option<u32>,\n) -> bool {\n    taken == Some(13) && repeated.is_none() && live.is_none() && saved == Some(10)\n}",
           "replace": "pub(super) fn overwrite_removed(\n    taken: Option<u32>, repeated: Option<u32>, live: Option<u32>, saved: Option<u32>,\n) -> bool {\n    taken == Some(13) && repeated.is_none() && live.is_none() && saved == Some(13)\n}",
           "defect": "Leaks the overwritten value into the saved map."
+        },
+        "keyed_oracle_map_cross": {
+          "function": "rtdb_storage_encoding::keyed::oracle::map_cross",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn map_cross(\n    rows: &[(u32, u32)], skip: usize, high: Option<(u32, u32)>, low: Option<(u32, u32)>,\n) -> bool {\n    if rows.len() - skip_used(rows.len(), skip) <= skip { return walk_exhausted(high, low); }\n    map_skip(rows, skip, low, high)\n}",
+          "replace": "pub(super) fn map_cross(\n    rows: &[(u32, u32)], skip: usize, high: Option<(u32, u32)>, low: Option<(u32, u32)>,\n) -> bool {\n    if rows.len() - skip_used(rows.len(), skip) <= skip { return walk_exhausted(high, low); }\n    map_skip(rows, skip, high, low)\n}",
+          "defect": "Swaps the map endpoints after reversing direction."
+        },
+        "keyed_oracle_set_cross": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_cross",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn set_cross(items: &[u32], skip: usize, high: Option<u32>, low: Option<u32>) -> bool {\n    if items.len() - skip_used(items.len(), skip) <= skip { return walk_exhausted(high, low); }\n    set_skip(items, skip, low, high)\n}",
+          "replace": "pub(super) fn set_cross(items: &[u32], skip: usize, high: Option<u32>, low: Option<u32>) -> bool {\n    if items.len() - skip_used(items.len(), skip) <= skip { return walk_exhausted(high, low); }\n    set_skip(items, skip, high, low)\n}",
+          "defect": "Swaps the set endpoints after reversing direction."
+        },
+        "keyed_oracle_cross_count": {
+          "function": "rtdb_storage_encoding::keyed::oracle::cross_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn cross_count(len: usize, skip: usize, left: usize, right: usize) -> bool {\n    let residual = len - skip_used(len, skip);\n    left == right && left == residual - skip_used(residual, skip)\n}",
+          "replace": "pub(super) fn cross_count(len: usize, skip: usize, left: usize, right: usize) -> bool {\n    let residual = len - skip_used(len, skip);\n    left == right && left == residual\n}",
+          "defect": "Counts only the first skip."
+        },
+        "keyed_oracle_scan_targets": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_targets",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_targets() -> core::ops::Range<i32> {\n    0..6\n}",
+          "replace": "pub(super) fn scan_targets() -> core::ops::Range<i32> {\n    0..5\n}",
+          "defect": "Omits the target above the largest fixture key."
+        },
+        "keyed_oracle_scan_cut": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_cut",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_cut(lo: i32, last: Option<i32>) -> i32 {\n    match last { Some(key) => key, None => lo }\n}",
+          "replace": "pub(super) fn scan_cut(lo: i32, last: Option<i32>) -> i32 {\n    match last { Some(key) => key, None => if lo > 0 { 0 } else { lo } }\n}",
+          "defect": "Restarts an empty scan at zero regardless of the lower cut."
+        },
+        "keyed_oracle_scan_tail": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_tail",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_tail(cut: i32, hi: i32, tail: Option<(&i32, &i32)>, remaining: usize) -> bool {\n    tail.is_none() && if cut < hi { remaining as i128 == hi as i128 - cut as i128 } else { remaining == 0 }\n}",
+          "replace": "pub(super) fn scan_tail(cut: i32, hi: i32, tail: Option<(&i32, &i32)>, remaining: usize) -> bool {\n    tail.is_none() && if cut < hi { remaining as i128 == hi as i128 - cut as i128 + 1 } else { remaining == 0 }\n}",
+          "defect": "Includes the last visited key in the resumed scan."
+        },
+        "keyed_oracle_time_second": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_second",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn time_second(\n    second: Option<i64>, left: Option<i64>, left_next: Option<i64>, right: Option<i64>,\n) -> bool {\n    if left.is_none() { return second.is_none(); }\n    second == if left_next.is_some() { left_next } else { right }\n}",
+          "replace": "pub(super) fn time_second(\n    second: Option<i64>, left: Option<i64>, left_next: Option<i64>, right: Option<i64>,\n) -> bool {\n    if left.is_none() { return second.is_none(); }\n    second == if left_next.is_some() { left } else { right }\n}",
+          "defect": "Repeats the first instant when both left instants are present."
+        },
+        "keyed_oracle_time_third": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_third",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn time_third(third: Option<i64>, left_next: Option<i64>, right: Option<i64>) -> bool {\n    match left_next { Some(t) => t == 0 && third == right, None => third.is_none() }\n}",
+          "replace": "pub(super) fn time_third(third: Option<i64>, left_next: Option<i64>, right: Option<i64>) -> bool {\n    match left_next { Some(t) => t == 0 && third == left_next && right.is_some(), None => third.is_none() }\n}",
+          "defect": "Repeats zero instead of taking the right instant."
+        },
+        "keyed_oracle_standard_predecessor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::standard_predecessor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn standard_predecessor(key: u32, hit: Option<(u32, u32)>) -> bool {\n    match hit {\n        Some((prev, value)) => key > 0 && prev == key - 1 && final_standard_value(prev, Some(value)),\n        None => key == 0,\n    }\n}",
+          "replace": "pub(super) fn standard_predecessor(key: u32, hit: Option<(u32, u32)>) -> bool {\n    match hit {\n        Some((prev, value)) => key > 0 && prev == key && final_standard_value(prev, Some(value)),\n        None => key == 0,\n    }\n}",
+          "defect": "Accepts the excluded upper key as its own predecessor."
+        },
+        "keyed_oracle_alias_reinserted": {
+          "function": "rtdb_storage_encoding::keyed::oracle::alias_reinserted",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn alias_reinserted(\n    inserted: bool, size: usize, original: Option<u32>, alias: Option<u32>, saved: Option<u32>,\n) -> bool {\n    inserted && size == 1 && original == Some(4) && alias == Some(4) && saved == Some(1)\n}",
+          "replace": "pub(super) fn alias_reinserted(\n    inserted: bool, size: usize, original: Option<u32>, alias: Option<u32>, saved: Option<u32>,\n) -> bool {\n    inserted && size == 1 && original == Some(4) && alias == Some(4) && saved == Some(4)\n}",
+          "defect": "Leaks the reinserted value into the snapshot."
+        },
+        "keyed_oracle_pair_reinserted": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_reinserted",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn pair_reinserted(\n    added: bool, size: usize, original: bool, alias: bool, other_tag: bool, other_name: bool,\n) -> bool {\n    added && size == 1 && original && alias && !other_tag && !other_name\n}",
+          "replace": "pub(super) fn pair_reinserted(\n    added: bool, size: usize, original: bool, alias: bool, other_tag: bool, other_name: bool,\n) -> bool {\n    added && size == 1 && original && alias && other_tag && !other_name\n}",
+          "defect": "Restores a different tag on reinsertion."
+        },
+        "keyed_oracle_group_detached": {
+          "function": "rtdb_storage_encoding::keyed::oracle::group_detached",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn group_detached(removed: bool, saved_size: usize, live_size: usize, saved: bool, live: bool) -> bool {\n    removed && saved_size == 0 && live_size == 1 && !saved && live\n}",
+          "replace": "pub(super) fn group_detached(removed: bool, saved_size: usize, live_size: usize, saved: bool, live: bool) -> bool {\n    removed && saved_size == 0 && live_size == 1 && !saved && !live\n}",
+          "defect": "Removes the live member along with the saved member."
         },
         "keyed_oracle_group_isolation": {
           "function": "rtdb_storage_encoding::keyed::oracle::group_isolation",

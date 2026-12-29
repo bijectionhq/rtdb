@@ -636,6 +636,14 @@ mod tests {
             let left = oracle::copy_hit(forward.nth(skip));
             let right = oracle::copy_hit(reverse.nth_back(skip));
             assert!(oracle::map_skip(&front, skip, left, right), "{skip} {front:?}");
+            let mut up = map.into_iter();
+            let mut down = map.into_iter();
+            let _ = up.nth(skip);
+            let _ = down.nth_back(skip);
+            assert!(oracle::map_cross(
+                &front, skip, oracle::copy_hit(up.nth_back(skip)), oracle::copy_hit(down.nth(skip)),
+            ), "{skip} {front:?}");
+            assert!(oracle::cross_count(front.len(), skip, up.count(), down.count()));
             let used = oracle::skip_used(front.len(), skip);
             assert!(oracle::walk_hints(front.len(), used, forward.size_hint(), reverse.size_hint()));
             assert!(oracle::map_after_skip(
@@ -771,6 +779,8 @@ mod tests {
         assert!(!oracle::map_model(&[(1, 2), (1, 3)], 2));
         let rows = [(1, 2), (3, 4)];
         let repeated = [(1, 2), (1, 2)];
+        assert!(!oracle::map_cross(&rows, 1, Some(rows[0]), None));
+        assert!(!oracle::cross_count(2, 0, 1, 1));
         assert!(!oracle::map_walk(&rows, &repeated, &repeated));
         assert!(!oracle::map_walk(&rows, &rows, &[(3, 5), (1, 2)]));
         assert!(!oracle::map_walk(&rows, &[(1, 2), (3, 5)], &[(3, 5), (1, 2)]));
@@ -870,7 +880,7 @@ mod tests {
                 false
             });
             assert!(oracle::reject_all_scan(lo, hi, miss, rejected.get()));
-            for target in 0..=5 {
+            for target in oracle::scan_targets() {
                 let probes = std::cell::Cell::new(0usize);
                 let last = std::cell::Cell::new(None);
                 let hit = map.first_where(Some(&lo), Some(&hi), |key, value| {
@@ -885,13 +895,15 @@ mod tests {
                 assert!(oracle::target_last(lo, hi, target, last.get()));
                 assert!(oracle::target_hit(lo, hi, target, hit));
                 assert!(oracle::scan_stop(probes.get(), last.get(), hit));
-                let cut = last.get().unwrap_or(lo);
+                let cut = oracle::scan_cut(lo, last.get());
                 let remaining = std::cell::Cell::new(0usize);
-                let tail = map.first_where(Some(&cut), Some(&hi), |_, _| {
+                let tail = map.first_where(Some(&cut), Some(&hi), |key, value| {
+                    assert!(oracle::trace_position(cut, hi, remaining.get(), *key));
+                    assert!(oracle::trace_payload(*key, *value));
                     remaining.set(remaining.get() + 1);
                     false
                 });
-                assert!(tail.is_none());
+                assert!(oracle::scan_tail(cut, hi, tail, remaining.get()));
                 assert!(oracle::scan_partition(rejected.get(), probes.get(), hit.is_some(), remaining.get()));
             }
             let mut opened = 0;
@@ -1038,6 +1050,9 @@ mod tests {
                 time, next, first(after, second_end), first(second_cut, second_end), first(third_cut, second_end),
             ), "{case}");
             let third = first(third_cut, through);
+            let left_next = first(oracle::resume_after(after, left), end);
+            assert!(oracle::time_second(next, left, left_next, right), "{case}");
+            assert!(oracle::time_third(third, left_next, right), "{case}");
             let fourth_cut = oracle::resume_after(third_cut, third);
             let third_end = oracle::time_clip(third, through);
             assert!(oracle::third_instant_clip(
@@ -1112,6 +1127,8 @@ mod tests {
         assert!(oracle::complete_map_history(oracle::standard_map_steps().end, before.len()));
         for key in oracle::map_probes() {
             assert!(oracle::final_standard_value(key, oracle::read_value(&map, key)), "{key}");
+            let prev = map.range(..key).next_back();
+            assert!(oracle::standard_predecessor(key, oracle::copy_hit(prev)), "{key}");
             let next = map.first_where(Some(&key), None, |_, _| true);
             assert!(oracle::standard_successor(key, oracle::copy_hit(next)), "{key}");
         }
@@ -1160,6 +1177,10 @@ mod tests {
         assert!(oracle::repeated_take(again, map.len(), map.get(&other).copied()));
         let last = Rows::take(&mut map, &other);
         assert!(oracle::alias_drained(last, map.len(), map.get(&one).copied(), map.get(&equal).copied()));
+        let inserted = change_one(&mut map, &equal, |held| oracle::try_insert(held, 4));
+        assert!(oracle::alias_reinserted(
+            inserted.is_ok(), map.len(), map.get(&one).copied(), map.get(&equal).copied(), snapshot.get(&one).copied(),
+        ));
         assert!(oracle::borrowed_alias(&snapshot, &&one, &&equal, &&other));
     }
 
@@ -1182,6 +1203,14 @@ mod tests {
                 let left = forward.nth(skip).copied();
                 let right = reverse.nth_back(skip).copied();
                 assert!(oracle::set_skip(&front, skip, left, right), "{skip} {front:?}");
+                let mut up = set.into_iter();
+                let mut down = set.into_iter();
+                let _ = up.nth(skip);
+                let _ = down.nth_back(skip);
+                assert!(oracle::set_cross(
+                    &front, skip, up.nth_back(skip).copied(), down.nth(skip).copied(),
+                ), "{skip} {front:?}");
+                assert!(oracle::cross_count(front.len(), skip, up.count(), down.count()));
                 let used = oracle::skip_used(front.len(), skip);
                 assert!(oracle::walk_hints(front.len(), used, forward.size_hint(), reverse.size_hint()));
                 assert!(oracle::set_after_skip(
@@ -1224,6 +1253,7 @@ mod tests {
         assert!(!oracle::sentinel_order(&[0, 11], &[0, 11]));
         assert!(!oracle::captured_set(1, 1, false, false, false));
         assert!(!oracle::mirror_set_turn(&[0, 11], 0, Some(0)));
+        assert!(!oracle::set_cross(&[0, 11], 0, Some(0), Some(11)));
         assert!(!oracle::set_skip(&[0, 11], 2, None, Some(0)));
         assert!(!oracle::set_walk(&[11, 0], &[0, 11], &[11]));
         assert!(!oracle::set_walk(&[11, 0], &[11, 0], &[0, 11]));
@@ -1368,6 +1398,11 @@ mod tests {
             removed, pair_size(&pairs), pair_holds(&pairs, 1, &one),
             pair_holds(&pairs, 1, &equal), pair_holds(&pairs, 2, &other),
         ));
+        let added = pairs.enter((2, &equal));
+        assert!(oracle::pair_reinserted(
+            added, pair_size(&pairs), pair_holds(&pairs, 2, &one), pair_holds(&pairs, 2, &equal),
+            pair_holds(&pairs, 1, &one), pair_holds(&pairs, 2, &other),
+        ));
     }
 
     #[test]
@@ -1398,7 +1433,7 @@ mod tests {
         let (mut single, states) = oracle::start_group::<&String, imbl::OrdSet<String>>(&one);
         assert!(oracle::first_group_member(states, single.contains(&one)));
         let first_size = single.len();
-        let saved = single.clone();
+        let mut saved = single.clone();
         let repeated = oracle::repeat_in_group(&mut single, &one);
         let repeated_size = single.len();
         assert!(oracle::repeated_member(repeated, single.contains(&one), EmptyGroup::<&String>::is_none(&single)));
@@ -1418,6 +1453,10 @@ mod tests {
         assert!(oracle::group_reentered(added, empty, single.len(), single.contains(&one), single.contains(&other)));
         assert!(oracle::group_fork(
             saved.len(), saved.contains(&one), saved.contains(&other), EmptyGroup::<&String>::is_none(&saved),
+        ));
+        let removed = oracle::check_removal(&mut saved, &&one);
+        assert!(oracle::group_detached(
+            removed, saved.len(), single.len(), saved.contains(&one), single.contains(&one),
         ));
         assert!(oracle::complete_cycle(oracle::fresh_group_cycle::<&String, BTreeSet<String>>(&one)));
         assert!(oracle::complete_cycle(oracle::fresh_group_cycle::<&String, BTreeSet<&String>>(&one)));
