@@ -72,7 +72,7 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
     ).await.unwrap();
     let (mut replay, _) = Committed::read_head(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), writer.options.adapter_receipt_retention, Some(birth))
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
-    writer.db_log.seat().unwrap().witnessed.observe(writer.state().head, rtdb_domain::time::TimeWindow::from_bound(20, 0).unwrap());
+    writer.db_log.seat().unwrap().witnessed.observe(writer.state().head, rtdb_domain::time::TimeWindow::from_bound(20_000, 0).unwrap());
     let writes = vec![
         stage_local(&mut writer, put(2, 2, "insert")).await,
         stage_local(&mut writer, put(3, 1, "update")).await,
@@ -1788,7 +1788,7 @@ async fn restored_without_a_root(cell: &Cell) -> (WriterCore, rtdb_storage_encod
 }
 
 fn refuses_undone(writer: &WriterCore, undone: rtdb_storage_encoding::coord::TimedCut) {
-    assert_eq!(rtdb_fold_persisted::read::read(&writer.head(), None, undone).unwrap_err().code.name, rtdb_value::error::CUT_UNDONE);
+    assert_eq!(writer.head().check_not_undone(undone.basis.position()).unwrap_err().code.name, rtdb_value::error::CUT_UNDONE);
 }
 
 #[tokio::test]

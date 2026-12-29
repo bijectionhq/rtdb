@@ -1064,7 +1064,9 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let first = cell.writer(DATABASE, 1).await;
+    let mut first = cell.writer(DATABASE, 1).await;
+    first.options.flush_max_age = std::time::Duration::from_secs(60);
+    first.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
     let epoch_a = first.authority().unwrap().epoch;
     let writer_a = crate::WriterHandle::new(first);
     let mut originals = Vec::new();

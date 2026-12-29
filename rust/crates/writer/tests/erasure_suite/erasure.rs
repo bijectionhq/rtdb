@@ -4129,12 +4129,11 @@ async fn dropped_with_an_owed_erase_above_a_root(forked: bool)
     cell.marks.failing.store(false, Ordering::SeqCst);
     drop(parent);
 
-    let last_masking = cell.logs.image_of(DATABASE).await.last_masking;
     cell.observer_log().admin().retire_log(DatabaseId::from_uuid(DATABASE)).await.unwrap();
     cell.logs.standings().end(DATABASE, rtdb_writer_retention::standing::End::Dropped);
     let state = cell.logs.state(DATABASE).await.unwrap();
     let rtdb_log::State::Closed { through } = state else { panic!("retired log is closed: {state:?}") };
-    let ended = EndedDatabase::checked(DATABASE, Some(&state), DisposalEnd::Dropped { end: through.0 }, last_masking, None).unwrap();
+    let ended = EndedDatabase::checked(DATABASE, Some(&state), DisposalEnd::Dropped { end: through.0 }, through, None).unwrap();
 
     (cell, ended, (at, root))
 }

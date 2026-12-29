@@ -493,6 +493,8 @@ pub(super) struct TrimPlan {
     source: ArchiveSource,
     feed: ArchiveFeed,
     published: Option<(Lsn, ObjectRef)>,
+    /// The head position to archive through, including controls such as `RootCovered` above `published`.
+    archive_through: Lsn,
     /// The newest root's `RootPublish`: the only root a trim rests on, once the register records it as published.
     covering: Option<RootPublish>,
 }
@@ -536,7 +538,7 @@ impl TrimPlan {
     /// verified end at `through`. `None` where the archive lacks a packet that this writer never held: the log is then the
     /// only place its proof is, and it stays.
     async fn archived_end(&self, through: Lsn) -> Result<Option<LogCursor>> {
-        let archive_through = self.published.map_or(through, |(at, _)| at.max(through));
+        let archive_through = self.published.map_or(through, |(at, _)| at.max(through)).max(self.archive_through);
         self.feed.archive(archive_through).await?;
         if let Some(at) = self.source.first_unarchived(self.log.as_ref(), through).await? {
             self.feed.report_gap(at);
@@ -2063,7 +2065,8 @@ impl FlushWriter<'_> {
         let state = self.database.require_prefix()?;
         Ok(TrimPlan {
             log: Arc::clone(self.database.log()), source: self.database.archive_source(), feed: self.database.archive_feed(writer_epoch),
-            published: state.newest_root().map(|root| (root.at, root.root)), covering: TrimPlan::covering(state),
+            published: state.newest_root().map(|root| (root.at, root.root)), archive_through: state.head,
+            covering: TrimPlan::covering(state),
         })
     }
 

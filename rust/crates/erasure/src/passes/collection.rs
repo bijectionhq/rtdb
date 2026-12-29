@@ -2311,6 +2311,9 @@ impl Reclamation<'_> {
             return Ok(Collected { deleted: 0, pending: 1, revisit: None });
         }
         let late = self.delete_late_roots(db).await?;
+        let records = collection.retirements(db).await?;
+        let mut family = Reachability::of(self, db).await?;
+        self.transfer_rooted_writers(&mut family, db).await?;
         // A superseded root object goes before the files only it reaches.
         let mut superseded = 0;
         if let Some(seen) = seen {
@@ -2321,8 +2324,6 @@ impl Reclamation<'_> {
                 None,
             ).await?;
         }
-        let records = collection.retirements(db).await?;
-        let mut family = Reachability::of(self, db).await?;
         let mut collected = self.settle_records(&mut family, db, records).await?;
         collected.deleted += superseded + late;
         let mut ended = family.disposed;
@@ -2409,6 +2410,18 @@ impl Reclamation<'_> {
         }
     }
 
+    async fn transfer_rooted_writers(&self, family: &mut Reachability<'_>, db: Uuid) -> Result<()> {
+        let collection = CollectionRecords::new(self.storage.store().as_ref());
+        let claims = collection.claims(db).await?;
+        if claims.is_empty() { return Ok(()); }
+        family.refresh(db).await?;
+        let rooted = self.rooted_writers(family, db, &claims).await?;
+        if !rooted.is_empty() {
+            self.transfer_writers(db, rooted, &claims).await?;
+        }
+        Ok(())
+    }
+
     /// Carries out `db`'s retirement records: for each, in root order, deletes every object it retires that no current
     /// root of the lineage reaches, then the record once none is left. Untags first what a root of `db` that was
     /// published adds, since reachability governs it from then on.
@@ -2423,7 +2436,9 @@ impl Reclamation<'_> {
         let claims = collection.claims(db).await?;
         family.refresh(db).await?;
         let rooted = self.rooted_writers(family, db, &claims).await?;
+        let transferred = !rooted.is_empty();
         self.transfer_writers(db, rooted, &claims).await?;
+        let claims = if transferred { collection.claims(db).await? } else { claims };
         self.settle_batches(family, db, records, &claims).await
     }
 
@@ -2433,6 +2448,7 @@ impl Reclamation<'_> {
         // A delta can already have drained before coverage lands. Start from outstanding
         // writer claims, then authenticate membership against this cut alone.
         let mut candidates = BTreeSet::new();
+        let mut archive_candidates = Vec::new();
         let mut rooted = Vec::new();
         for (key, owners) in claims {
             if !owners.iter().any(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. })) { continue; }
@@ -2440,8 +2456,21 @@ impl Reclamation<'_> {
                 if let RootCustody::Covered(held) = self.root_custody(family, db, key).await? {
                     rooted.push(held);
                 }
+            } else if rtdb_reclaim_ledger::receipt_seals::owns(self.storage.domain_name(), db, key) {
+                archive_candidates.push(key.clone());
             } else {
                 candidates.insert(key.clone());
+            }
+        }
+        if !archive_candidates.is_empty() {
+            let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
+                self.storage.store().as_ref(), self.storage.domain_name(), db, self.time.as_ref(),
+            );
+            let indexed = archive.indexed_keys().await?;
+            for key in archive_candidates {
+                if indexed.contains(&key) {
+                    rooted.push(Rooted::indexed_pack(key));
+                }
             }
         }
         rooted.extend(self.in_published_roots(family, db, candidates).await?);

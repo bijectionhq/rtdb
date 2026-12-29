@@ -174,6 +174,12 @@ impl<'a> Archive<'a> {
         Ok((manifest.retired_through, manifest.packs.iter().map(|pack| (pack.range.first, pack.range.last)).collect()))
     }
 
+    /// The object keys of every pack currently indexed by the archive manifest.
+    pub async fn indexed_keys(&self) -> Result<BTreeSet<ObjectKey>> {
+        let (manifest, _) = self.manifest().await?;
+        manifest.packs.iter().map(|pack| self.key(pack.range)).collect()
+    }
+
     async fn manifest(&self) -> Result<(Manifest, Option<Tag>)> {
         read_manifest(self.store, &self.manifest_key()?).await
     }

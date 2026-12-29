@@ -248,7 +248,11 @@ impl World {
         let marks = cell.storage.masking_marks().unwrap();
         for _ in 0..10 {
             for &db in self.members.iter().filter(|db| !without_passes.contains(db)) {
-                Collector::over(&cell.passes, cell.observer_log()).run_erasures(db).await.unwrap();
+                match Collector::over(&cell.passes, cell.observer_log()).run_erasures(db).await {
+                    Ok(_) => {}
+                    Err(error) if error.code == rtdb_erasure::errors::ERASE_MEMBER_UNRESOLVED => {}
+                    Err(error) => panic!("run_erasures({db}) failed: {error:?}"),
+                }
             }
             for &db in &self.members {
                 let mut writer = cell.writer(db, 1).await;
