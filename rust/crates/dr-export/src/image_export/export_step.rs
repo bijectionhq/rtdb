@@ -37,6 +37,36 @@ pub(super) fn scan_from(root: u64, cut: u64) -> u64 {
     if is_in_root(root, cut) { cut } else { root + 1 }
 }
 
+/// Poll only while the cursor still names a position in the inclusive scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match cursor {
+        Some(lsn) => if lsn <= through { Some(lsn) } else { None },
+        None => None,
+    },
+))]
+pub(super) fn expected_position(cursor: Option<u64>, through: u64) -> Option<u64> {
+    match cursor {
+        Some(lsn) if lsn <= through => Some(lsn),
+        _ => None,
+    }
+}
+
+/// A missing or out-of-order frame is a gap. Only an exact frame advances the cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match observed {
+        Some((at, frame)) => if at == expected {
+            Some((frame, if at == u64::MAX { None } else { Some((at + 1) as u64) }))
+        } else { None },
+        None => None,
+    },
+))]
+pub(super) fn accept_frame<T>(expected: u64, observed: Option<(u64, T)>) -> Option<(T, Option<u64>)> {
+    match observed {
+        Some((at, frame)) if at == expected => Some((frame, at.checked_add(1))),
+        _ => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match recorded { Some(time) => time, None => prior },
 ))]

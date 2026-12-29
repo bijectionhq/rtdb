@@ -371,15 +371,14 @@ struct Scan<R> {
 
 impl<R> Scan<R> {
     async fn next(&mut self) -> Result<Option<(Lsn, Frame)>> {
-        let Some(expected) = self.next.filter(|&next| next <= self.through) else { return Ok(None) };
-        match self.frames.next().await {
-            Some(Ok((at, frame))) if at == expected => {
-                self.next = at.0.checked_add(1).map(Lsn);
-                Ok(Some((at, frame)))
-            }
-            Some(Err(refusal)) => Err(unreadable_cut(refusal)),
-            Some(Ok(_)) | None => Err(unreached_cut()),
-        }
+        let Some(expected) = export_step::expected_position(self.next.map(|lsn| lsn.0), self.through.0) else {
+            return Ok(None);
+        };
+        let observed = self.frames.next().await.transpose().map_err(unreadable_cut)?
+            .map(|(at, frame)| (at.0, frame));
+        let (frame, next) = export_step::accept_frame(expected, observed).ok_or_else(unreached_cut)?;
+        self.next = next.map(Lsn);
+        Ok(Some((Lsn(expected), frame)))
     }
 }
 

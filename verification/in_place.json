@@ -40753,6 +40753,8 @@
         "rtdb_dr_export::image_export::export_step::is_in_root": "rust/crates/dr-export/src/image_export/export_step.rs",
         "rtdb_dr_export::image_export::export_step::reaches": "rust/crates/dr-export/src/image_export/export_step.rs",
         "rtdb_dr_export::image_export::export_step::receipt_status": "rust/crates/dr-export/src/image_export/export_step.rs",
+        "rtdb_dr_export::image_export::export_step::accept_frame": "rust/crates/dr-export/src/image_export/export_step.rs",
+        "rtdb_dr_export::image_export::export_step::expected_position": "rust/crates/dr-export/src/image_export/export_step.rs",
         "rtdb_dr_export::image_export::export_step::scan_from": "rust/crates/dr-export/src/image_export/export_step.rs",
         "rtdb_dr_export::image_export::export_step::tenure_of": "rust/crates/dr-export/src/image_export/export_step.rs",
         "rtdb_dr_export::image_export::export_step::time_after": "rust/crates/dr-export/src/image_export/export_step.rs"
@@ -40812,6 +40814,27 @@
           "file": "rust/crates/dr-export/src/image_export/cut_step.rs",
           "find": "suffix: record > root",
           "replace": "suffix: record >= root"
+        },
+        "image_export_skip_cut": {
+          "function": "rtdb_dr_export::image_export::export_step::expected_position",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "Some(lsn) if lsn <= through => Some(lsn),",
+          "replace": "Some(lsn) if lsn < through => Some(lsn),",
+          "defect": "Stop before polling the record at the cut."
+        },
+        "image_export_accept_gap": {
+          "function": "rtdb_dr_export::image_export::export_step::accept_frame",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "Some((at, frame)) if at == expected =>",
+          "replace": "Some((at, frame)) if at >= expected =>",
+          "defect": "Accept a later frame across a missing log position."
+        },
+        "image_export_wrap_cursor": {
+          "function": "rtdb_dr_export::image_export::export_step::accept_frame",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "Some((frame, at.checked_add(1)))",
+          "replace": "Some((frame, Some(at.wrapping_add(1))))",
+          "defect": "Restart the scan at zero after the largest log position."
         },
         "image_export_scan_from": {
           "function": "rtdb_dr_export::image_export::export_step::scan_from",

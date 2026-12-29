@@ -43,6 +43,8 @@
     "proof::cut_step::weighing_bytes": "rust/crates/flush-cut/src/cut_step.rs",
     "proof::cut_step::is_full": "rust/crates/flush-cut/src/cut_step.rs",
     "proof::cut_step::both_bytes": "rust/crates/flush-cut/src/cut_step.rs",
+    "proof::export_step::accept_frame": "rust/crates/dr-export/src/image_export/export_step.rs",
+    "proof::export_step::expected_position": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::export_step::scan_from": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::export_step::is_committed": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::export_step::is_in_root": "rust/crates/dr-export/src/image_export/export_step.rs",
@@ -207,6 +209,57 @@
         {
           "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "function": "time_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_export_skip_cut": {
+      "defect": "Stop before polling the record at the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "Some(lsn) if lsn <= through => Some(lsn),",
+          "replace": "Some(lsn) if lsn < through => Some(lsn),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "function": "expected_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_export_accept_gap": {
+      "defect": "Accept a later frame across a missing log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "Some((at, frame)) if at == expected =>",
+          "replace": "Some((at, frame)) if at >= expected =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "function": "accept_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_export_wrap_cursor": {
+      "defect": "Restart the scan at zero after the largest log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "Some((frame, at.checked_add(1)))",
+          "replace": "Some((frame, Some(at.wrapping_add(1))))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "function": "accept_frame",
           "category": "postcondition not satisfied"
         }
       ]

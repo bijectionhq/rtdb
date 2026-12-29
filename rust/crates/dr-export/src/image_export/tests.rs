@@ -44,3 +44,24 @@ fn the_last_possible_root_still_scans_its_tenure_record() {
     assert_eq!(scan_from(3, 7), 4);
     assert_eq!(scan_from(0, 0), 0);
 }
+
+#[test]
+fn a_scan_stops_after_the_cut_even_at_the_last_position() {
+    use export_step::{accept_frame, expected_position};
+
+    assert_eq!(expected_position(Some(7), 7), Some(7));
+    assert_eq!(accept_frame(7, Some((7, 42))), Some((42, Some(8))));
+    assert_eq!(expected_position(Some(8), 7), None);
+    assert_eq!(expected_position(Some(u64::MAX), u64::MAX), Some(u64::MAX));
+    assert_eq!(accept_frame(u64::MAX, Some((u64::MAX, 42))), Some((42, None)));
+    assert_eq!(expected_position(None, u64::MAX), None);
+}
+
+#[test]
+fn a_scan_refuses_duplicates_skips_and_early_eof() {
+    use export_step::accept_frame;
+
+    assert_eq!(accept_frame(7, Some((6, 42))), None);
+    assert_eq!(accept_frame(7, Some((8, 42))), None);
+    assert_eq!(accept_frame::<u8>(7, None), None);
+}
