@@ -443,13 +443,13 @@
         }
       ]
     },
-    "classify_head_step_ends_a_live_database": {
-      "defect": "The closed log of a database that lives is told as its end.",
+    "classify_head_step_reopens_a_closed_log": {
+      "defect": "A closed log with a live standing is reported as hot.",
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "(HeadShape::Closed, _) => return None,",
-          "replace": "(HeadShape::Closed, _) => return Some(ClassifiedChange::Ended),"
+          "find": "(HeadShape::Closed, _) => None,",
+          "replace": "(HeadShape::Closed, _) => Some(ClassifiedChange::Hot),"
         }
       ],
       "expect": [

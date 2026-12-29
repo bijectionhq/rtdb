@@ -95693,11 +95693,18 @@
           "find": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }\n}",
           "replace": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through { Some(true) } else { None }\n}"
         },
-        "feed_step_classify_ends_a_live_database": {
+        "feed_step_classify_loses_parked_position": {
           "function": "rtdb_pool_feed::feed_step::classify_head_step",
           "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "(HeadShape::Closed, _) => return None,",
-          "replace": "(HeadShape::Closed, _) => return Some(ClassifiedChange::Ended),"
+          "find": "(HeadShape::Cold(through), StandingTag::Serving) => Some(ClassifiedChange::Cold(through)),",
+          "replace": "(HeadShape::Cold(through), StandingTag::Serving) => Some(ClassifiedChange::Cold(0)),",
+          "defect": "A parked head loses the position of its committed cut."
+        },
+        "feed_step_classify_reopens_a_closed_log": {
+          "function": "rtdb_pool_feed::feed_step::classify_head_step",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "(HeadShape::Closed, _) => None,",
+          "replace": "(HeadShape::Closed, _) => Some(ClassifiedChange::Hot),"
         },
         "feed_step_time_window_starts_at_floor": {
           "function": "rtdb_pool_feed::feed_step::time_at_window",

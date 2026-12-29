@@ -85,33 +85,40 @@ pub enum FeedStanding {
     Ended(HeadEnd),
 }
 
-/// What the log and the standing of a database say together ([`feed_step::classify_head_step`]).
-pub fn classify_head(state: &State, standing: &FeedStanding) -> Result<FeedChangeKind> {
-    use feed_step::{HeadShape, StandingTag};
-
-    let shape = match state {
+fn head_shape(state: &State) -> feed_step::HeadShape {
+    use feed_step::HeadShape;
+    match state {
         State::Writing(_) => HeadShape::Hot,
-        State::Parked { .. } => HeadShape::Cold,
+        State::Parked { through, .. } => HeadShape::Cold(through.0),
         State::Closed { .. } => HeadShape::Closed,
         State::Lost { .. } => HeadShape::Lost,
-    };
-    let tag = match standing {
+    }
+}
+
+fn standing_tag(standing: &FeedStanding) -> feed_step::StandingTag<&HeadEnd> {
+    use feed_step::StandingTag;
+    match standing {
         FeedStanding::Serving => StandingTag::Serving,
         FeedStanding::Suspended => StandingTag::Suspended,
         FeedStanding::Resuming => StandingTag::Resuming,
         FeedStanding::Quarantined => StandingTag::Quarantined,
-        FeedStanding::Ended(HeadEnd::Lost { .. }) => StandingTag::Lost,
-        FeedStanding::Ended(HeadEnd::Dropped | HeadEnd::Decided { .. }) => StandingTag::Ended,
-    };
-    let invalid = || Anomaly::from_code(errors::POOL_FEED_CODEC, "The log and cell register disagree on the database end");
-    Ok(match (feed_step::classify_head_step(shape, tag).ok_or_else(invalid)?, state, standing) {
-        (feed_step::ClassifiedChange::Ended, _, FeedStanding::Ended(end)) => FeedChangeKind::Ended(end.clone()),
-        (feed_step::ClassifiedChange::Cold, State::Parked { through, .. }, _) => FeedChangeKind::Cold { through: through.0 },
-        (feed_step::ClassifiedChange::Hot, ..) => FeedChangeKind::Hot,
-        (feed_step::ClassifiedChange::Quarantined, ..) => FeedChangeKind::Quarantined,
-        (feed_step::ClassifiedChange::Suspended, ..) => FeedChangeKind::Suspended,
-        (feed_step::ClassifiedChange::Resuming, ..) => FeedChangeKind::Resuming,
-        (feed_step::ClassifiedChange::Ended | feed_step::ClassifiedChange::Cold, ..) => return Err(invalid()),
+        FeedStanding::Ended(end @ HeadEnd::Lost { .. }) => StandingTag::Lost(end),
+        FeedStanding::Ended(end @ (HeadEnd::Dropped | HeadEnd::Decided { .. })) => StandingTag::Ended(end),
+    }
+}
+
+/// What the log and the standing of a database say together ([`feed_step::classify_head_step`]).
+pub fn classify_head(state: &State, standing: &FeedStanding) -> Result<FeedChangeKind> {
+    use feed_step::ClassifiedChange;
+    let change = feed_step::classify_head_step(head_shape(state), standing_tag(standing))
+        .ok_or_else(|| Anomaly::from_code(errors::POOL_FEED_CODEC, "The log and cell register disagree on the database end"))?;
+    Ok(match change {
+        ClassifiedChange::Ended(end) => FeedChangeKind::Ended(end.clone()),
+        ClassifiedChange::Cold(through) => FeedChangeKind::Cold { through },
+        ClassifiedChange::Hot => FeedChangeKind::Hot,
+        ClassifiedChange::Quarantined => FeedChangeKind::Quarantined,
+        ClassifiedChange::Suspended => FeedChangeKind::Suspended,
+        ClassifiedChange::Resuming => FeedChangeKind::Resuming,
     })
 }
 
@@ -400,6 +407,13 @@ mod tests {
         assert!(classify_head(&loss, &FeedStanding::Serving).is_err());
         assert!(classify_head(&loss, &FeedStanding::Ended(HeadEnd::Dropped)).is_err());
         assert_eq!(classify_head(&loss, &lost).unwrap(), FeedChangeKind::Ended(HeadEnd::Lost { successor: None }));
+    }
+
+    #[test]
+    fn a_decided_end_keeps_the_successor_and_capture_digest() {
+        let parked = State::Parked { through: Lsn(9), digest: [1; 32] };
+        let end = HeadEnd::Decided { successor: DatabaseId([2; 16]), capture_digest: [3; 32] };
+        assert_eq!(classify_head(&parked, &FeedStanding::Ended(end.clone())).unwrap(), FeedChangeKind::Ended(end));
     }
 
     #[test]

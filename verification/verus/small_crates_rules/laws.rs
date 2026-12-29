@@ -53,14 +53,18 @@ fn pool_feed_classification_and_scan_windows_stay_bounded(
     refusals: u32, floor: u64, through: u64,
 ) {
     let dropped = feed_step::classify_head_step(
-        feed_step::HeadShape::Hot, feed_step::StandingTag::Ended,
+        feed_step::HeadShape::Hot, feed_step::StandingTag::Ended(through),
     );
     let unended_mismatch = feed_step::classify_head_step(
-        feed_step::HeadShape::Closed, feed_step::StandingTag::Serving,
+        feed_step::HeadShape::Closed, feed_step::StandingTag::<u64>::Serving,
     );
     let shift = feed_step::backoff_shift(refusals);
     let window = feed_step::time_at_window(floor, through);
-    assert(dropped == Some(feed_step::ClassifiedChange::Ended) && unended_mismatch is None);
+    let parked = feed_step::classify_head_step(
+        feed_step::HeadShape::Cold(through), feed_step::StandingTag::<u64>::Serving,
+    );
+    assert(dropped == Some(feed_step::ClassifiedChange::Ended(through)) && unended_mismatch is None);
+    assert(parked == Some(feed_step::ClassifiedChange::Cold(through)));
     assert(shift <= 16);
     match window {
         Some((from, count)) => {

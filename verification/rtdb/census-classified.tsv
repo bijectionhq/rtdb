@@ -23986,13 +23986,15 @@ rust/crates/pool-feed/src/commits.rs	worst	shell	Returns the first retryable ref
 rust/crates/pool-feed/src/following.rs	posture	shell	projects Following phase into ExclusiveCore Posture (checked by TLA+ Following)
 rust/crates/pool-feed/src/following.rs	rank	shell	projects Following cancellation rank for ExclusiveCore (checked by TLA+ Following)
 rust/crates/pool-feed/src/lib.rs	carry_out	shell	executes one FeedAct chosen by verified Following actor core
-rust/crates/pool-feed/src/lib.rs	classify_head	shell	classifies committed head transition via verified feed_step::classify_head_step
+rust/crates/pool-feed/src/lib.rs	classify_head	shell	Maps the change and its payload from classify_head_step or reports a log and standing mismatch.
 rust/crates/pool-feed/src/lib.rs	default	shell	constructs default bounded SubscriptionConfig
+rust/crates/pool-feed/src/lib.rs	head_shape	shell	Projects the log state and parked position into HeadShape.
 rust/crates/pool-feed/src/lib.rs	into_anomaly	shell	maps FeedEnd variants to canonical Anomaly codes
 rust/crates/pool-feed/src/lib.rs	refused	shell	maps FeedPollError into FeedNews::Refused or terminal FeedEnd
 rust/crates/pool-feed/src/lib.rs	run	shell	drives verified Following state machine via rtdb_effects::actor::drive_exclusive
 rust/crates/pool-feed/src/lib.rs	sleep_pause	shell	computes bounded backoff sleep via verified feed_step::backoff_shift
 rust/crates/pool-feed/src/lib.rs	sources	shell	wires CancellationToken future into ExclusiveCore actor driver
+rust/crates/pool-feed/src/lib.rs	standing_tag	shell	Projects the standing and borrows its terminal evidence for classify_head_step.
 rust/crates/pool-feed/src/lib.rs	take_in	shell	installs page position and delegates tells/caught_up to verified feed_step::page_disposition
 rust/crates/pool-feed/src/position.rs	decode	shell	Checks the position tag, decodes the body and asks cursor_step whether the entire input was consumed.
 rust/crates/pool-feed/src/position.rs	decode_body	shell	Reads the counted cursors, rejects repeated keeper identities and reads the trailing ring.
