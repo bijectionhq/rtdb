@@ -248,6 +248,43 @@ pub(super) enum Planned<T, H, F, W, J> {
     Join(J),
 }
 
+/// Keep the strategy of this physical shape, borrowing window and filter data in place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match (node, shape) {
+        (Node::Scan(scan), Shape::Scan(_)) => call_requires(source, (scan,)),
+        _ => true,
+    },
+    ensures match (node, shape) {
+        (Node::Scan(scan), Shape::Scan(path)) => out matches Planned::Scan(table, selected)
+            && selected == *path && call_ensures(source, (scan,), table),
+        (_, Shape::Filter { row_number_limit, .. }) => out == Planned::Filter(match row_number_limit {
+            Some(limit) => Some(limit),
+            None => None,
+        }),
+        (_, Shape::Window { input_order, .. }) => out == Planned::Window(match input_order {
+            Some(order) => Some(order),
+            None => None,
+        }),
+        (_, Shape::Join { evidence, .. }) => out == Planned::Join(*evidence),
+        _ => out is Plain,
+    },
+))]
+pub(super) fn planned_step<
+    'a, R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L,
+    C, Path: Copy, Limit, Order, Evidence: Copy, Source, Read: FnOnce(&S) -> Source,
+>(
+    node: &Node<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>,
+    shape: &'a Shape<C, Path, Limit, Order, Evidence>, source: Read,
+) -> Planned<Source, Path, Option<&'a Limit>, Option<&'a Order>, Option<Evidence>> {
+    match (node, shape) {
+        (Node::Scan(scan), Shape::Scan(path)) => Planned::Scan(source(scan), *path),
+        (_, Shape::Filter { row_number_limit, .. }) => Planned::Filter(row_number_limit.as_ref()),
+        (_, Shape::Window { input_order, .. }) => Planned::Window(input_order.as_ref()),
+        (_, Shape::Join { evidence, .. }) => Planned::Join(*evidence),
+        _ => Planned::Plain,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match (node, planned) {
         (Node::Scan(scan), Planned::Scan(source, path)) =>

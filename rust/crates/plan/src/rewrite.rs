@@ -34,17 +34,55 @@ pub struct Ids(u32);
 
 impl Ids {
     pub fn after(relation: &Relation) -> Result<Self> {
-        let mut highest = 0;
-        for relation in relation.nodes() {
-            let ids = relation.schema().fields().iter().map(|field| field.id.0)
-                .chain(relation.expressions().into_iter().flat_map(|expression| expression.referenced_columns()).map(|id| id.0));
-            highest = ids.fold(highest, highest_column);
-        }
+        let highest = highest_node_step(&relation.nodes(), |node| {
+            node.schema().fields().iter().map(|field| field.id.0)
+                .chain(node.expressions().into_iter().flat_map(|expression| expression.referenced_columns()).map(|id| id.0))
+                .fold(0, highest_column)
+        });
         Ok(Self(rtdb_storage_encoding::counter::next_u32(highest, exhausted)?))
     }
     pub fn next(&mut self) -> Result<ColumnId> {
         issue_column_step(&mut self.0, exhausted).map(ColumnId)
     }
+}
+
+/// The upper bound covers every node and comes from a node unless it is zero.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the node index.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((nodes@[i],)),
+    ensures
+        forall|i: int| 0 <= i < nodes@.len() ==> {
+            let node = #[trigger] nodes@[i];
+            exists|seen: u32| #[trigger] read.ensures((node,), seen) && seen <= out
+        },
+        out == 0 || exists|i: int| 0 <= i < nodes@.len() && #[trigger] read.ensures((nodes@[i],), out),
+))]
+fn highest_node_step<T: Copy, F: Fn(T) -> u32>(nodes: &[T], read: F) -> u32 {
+    let mut highest = 0u32;
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= nodes@.len(),
+            forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((nodes@[i],)),
+            forall|i: int| 0 <= i < at ==> {
+                let node = #[trigger] nodes@[i];
+                exists|seen: u32| #[trigger] read.ensures((node,), seen) && seen <= highest
+            },
+            highest == 0 || exists|i: int| 0 <= i < at && #[trigger] read.ensures((nodes@[i],), highest),
+        decreases nodes@.len() - at,
+    ))]
+    while at < nodes.len() {
+        let seen = read(nodes[at]);
+        highest = highest_column(highest, seen);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(read.ensures((nodes@[at as int],), seen));
+            assert(exists|n: u32| #[trigger] read.ensures((nodes@[at as int],), n) && n <= highest);
+        }
+        at += 1;
+    }
+    highest
 }
 
 /// Issue the current column only if its successor can be reserved.
@@ -129,7 +167,9 @@ mod tests {
 
     #[test]
     fn a_fresh_column_never_wraps_or_reuses_the_highest_seen_id() {
-        assert_eq!([7, 3, 5].into_iter().fold(0, highest_column), 7);
+        assert_eq!(highest_node_step(&[] as &[u32], |_| panic!()), 0);
+        assert_eq!(highest_node_step(&[7, 3, 5], |id| id), 7);
+        assert_eq!(highest_node_step(&[1, u32::MAX, 2], |id| id), u32::MAX);
         let mut ids = Ids(u32::MAX - 1);
         assert_eq!(ids.next().unwrap(), ColumnId(u32::MAX - 1));
         assert!(ids.next().is_err());

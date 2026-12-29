@@ -5,7 +5,7 @@ use rtdb_storage_encoding::{logical::LogicalType, value::Value};
 
 use crate::{
     AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
-    OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
+    OrdinalityScope, Relation, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
     WindowFunction, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit, number_bound::numbered_limit,
     physical_step::{self, Operand, OrderStep, Replay, ReplaySource}, sorted_prefix::{Key, sorted_by, window_columns_step, window_layouts_step},
 };
@@ -258,15 +258,8 @@ impl PhysicalNode {
 
     #[allow(clippy::expect_used, reason = "with_inputs assigns each node the strategy for that same operator.")]
     pub fn operator(&self) -> PhysicalOperator<'_> {
-        use projection_step::Planned;
         let node = self.relation.node();
-        let planned = match (node, &self.shape) {
-            (RelationNode::Scan(scan), Shape::Scan(path)) => Planned::Scan(scan.table.source(), *path),
-            (_, Shape::Filter { row_number_limit, .. }) => Planned::Filter(row_number_limit.as_ref()),
-            (_, Shape::Window { input_order, .. }) => Planned::Window(input_order.as_ref()),
-            (_, Shape::Join { evidence, .. }) => Planned::Join(*evidence),
-            _ => Planned::Plain,
-        };
+        let planned = projection_step::planned_step(node, &self.shape, |scan| scan.table.source());
         projection_step::operator_step(node, planned).expect("physical strategy matches the logical node")
     }
 }
@@ -289,7 +282,7 @@ impl PhysicalOperator<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BinaryOp, Field, QualifiedTable, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
+    use crate::{BinaryOp, Field, QualifiedTable, RelationNode, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
     use rtdb_storage_encoding::{id::TableRef, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
     #[test]
@@ -401,6 +394,9 @@ mod tests {
         let join = Relation::join(input.clone(), input, JoinKind::Cross, None).unwrap();
         assert!(matches!(shape_step(join.node()), Lowering::Join));
         assert_eq!(join.children().len(), 2);
+        let shape: Shape<_, (), (), (), u8> = Shape::Join { inputs: [1, 2], evidence: Some(7) };
+        let strategy = projection_step::planned_step(join.node(), &shape, |_| -> () { panic!() });
+        assert!(matches!(operator_step(join.node(), strategy), Some(physical_step::Operator::Join { evidence: Some(7), .. })));
         assert!(operator_step(join.node(), Planned::<(), (), (), (), ()>::Plain).is_none());
     }
 
