@@ -1,4 +1,4 @@
-use std::{borrow::Cow, ffi::{CStr, CString, c_char, c_void}, mem::size_of, sync::Arc};
+use std::{borrow::Cow, ffi::{CStr, CString, c_char, c_void}, mem::{MaybeUninit, size_of}, sync::Arc};
 use arrow_array::{
     Array, StructArray, cast::AsArray,
     ffi::{FFI_ArrowArray, from_ffi_and_data_type},
@@ -307,6 +307,37 @@ const _: () = {
     assert!(size_of::<SchemaHeader>() == size_of::<FFI_ArrowSchema>());
     assert!(align_of::<SchemaHeader>() == align_of::<FFI_ArrowSchema>());
 };
+
+/// # Safety
+/// The caller must initialize the ArrowArray release field, even for an otherwise empty output.
+#[allow(unsafe_code)]
+pub(super) unsafe fn array_owned(slot: &MaybeUninit<FFI_ArrowArray>) -> bool {
+    let header = slot.as_ptr().cast::<ArrayHeader>();
+    // SAFETY: the C layout places release here. Read only that initialized field without borrowing the header.
+    unsafe { (&raw const (*header).release).read().is_some() }
+}
+
+/// # Safety
+/// The caller must initialize the ArrowSchema release field, even for an otherwise empty output.
+#[allow(unsafe_code)]
+pub(super) unsafe fn schema_owned(slot: &MaybeUninit<FFI_ArrowSchema>) -> bool {
+    let header = slot.as_ptr().cast::<SchemaHeader>();
+    // SAFETY: the C layout places release here. Read only that initialized field without borrowing the header.
+    unsafe { (&raw const (*header).release).read().is_some() }
+}
+
+#[cfg(all(test, feature = "ephemeral"))]
+#[allow(unsafe_code)]
+pub(super) fn empty_outputs() -> (MaybeUninit<FFI_ArrowArray>, MaybeUninit<FFI_ArrowSchema>) {
+    let mut array = MaybeUninit::<FFI_ArrowArray>::uninit();
+    let mut schema = MaybeUninit::<FFI_ArrowSchema>::uninit();
+    // SAFETY: the slots have the C header layouts and only release needs initialization.
+    unsafe {
+        (&raw mut (*array.as_mut_ptr().cast::<ArrayHeader>()).release).write(None);
+        (&raw mut (*schema.as_mut_ptr().cast::<SchemaHeader>()).release).write(None);
+    }
+    (array, schema)
+}
 
 #[allow(unsafe_code)]
 pub(super) fn array_header(array: &FFI_ArrowArray) -> &ArrayHeader {

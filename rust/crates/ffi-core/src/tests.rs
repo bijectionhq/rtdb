@@ -279,6 +279,39 @@ fn embedded_c_abi_preserves_window_binding_and_public_result_fields() {
 }
 
 #[test]
+fn c_outputs_need_only_the_arrow_release_fields_initialized() {
+    let mut native = Native::open_ephemeral();
+    let operation = native.operation();
+    let statement = native.statement("SELECT 1");
+    let cursor = native.query(statement, operation);
+    let (mut array, mut schema) = arrow::empty_outputs();
+    let mut present = MaybeUninit::uninit();
+    let mut error = MaybeUninit::uninit();
+    let status = unsafe {
+        (abi().cursor_next)(cursor, array.as_mut_ptr(), schema.as_mut_ptr(), present.as_mut_ptr(), error.as_mut_ptr())
+    };
+    ok(status, unsafe { error.assume_init() });
+    assert_eq!(unsafe { present.assume_init() }, 1);
+    let mut array = unsafe { array.assume_init() };
+    let mut schema = unsafe { schema.assume_init() };
+    let status = unsafe { (abi().cursor_next)(cursor, &mut array, &mut schema, present.as_mut_ptr(), error.as_mut_ptr()) };
+    assert_ne!(status, 0);
+    diagnostic(status, unsafe { error.assume_init() });
+    assert_eq!(unsafe { present.assume_init() }, 0);
+    assert_eq!(StructArray::from(unsafe { from_ffi(array, &schema) }.unwrap()).len(), 1);
+}
+
+#[test]
+fn refused_retain_initializes_both_handle_slots() {
+    let mut out = MaybeUninit::uninit();
+    let mut error = MaybeUninit::uninit();
+    let status = unsafe { (abi().retain)(0, out.as_mut_ptr(), error.as_mut_ptr()) };
+    assert_ne!(status, 0);
+    assert_eq!(unsafe { out.assume_init() }, 0);
+    diagnostic(status, unsafe { error.assume_init() });
+}
+
+#[test]
 fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() {
     let anomaly = Anomaly::from_code(
         rtdb_value::error::Code::new(

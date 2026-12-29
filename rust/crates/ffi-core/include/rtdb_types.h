@@ -39,6 +39,10 @@ struct ArrowArray {
 typedef uint64_t RtdbHandle;               /* 0 invalid, 1 emergency error */
 typedef struct { const uint8_t *data; size_t length; } RtdbSlice;
 
+/* Output storage may be uninitialized except for ArrowArray.release and
+ * ArrowSchema.release, which the caller must set to NULL for an empty slot.
+ * Arrow inputs offered for transfer must be fully initialized. */
+
 /* What every slot returns. */
 enum {
   RTDB_DONE    = 0,

@@ -3,8 +3,9 @@
 //! # Safety
 //! This is the contract of every function of the table, and each trusts nothing else about its caller. Until the call
 //! returns, an input pointer is null or readable for the length beside it, and an output pointer is null or a
-//! writable, aligned value of its type that no other argument overlaps. An Arrow structure is one that the C Data
-//! Interface allows.
+//! writable, aligned slot of its type that no other argument overlaps.
+//! Only the release field of an Arrow output must be initialized.
+//! Arrow inputs, including the structures transferred by a retained bind, are initialized C Data Interface values.
 //! If `statement_bind_retained` takes the Arrow structures, the producer keeps their backing live until release.
 //! The host supplies the keystore and its callbacks under the contract of `include/rtdb_types.h`.
 //! A null pointer that the call needs is refused.
@@ -39,7 +40,7 @@ pub(crate) mod wire {
     include!(concat!(env!("OUT_DIR"), "/rtdb.embedded.v1.rs"));
 }
 
-use std::{panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
+use std::{mem::MaybeUninit, panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
 use prost::Message;
@@ -158,8 +159,7 @@ unsafe extern "C" fn directory_query(database: u64, source: RtdbSlice, out: *mut
     // SAFETY: the caller supplies the input span and output slots under the table contract.
     unsafe {
         call::<RtdbSqlAbi>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             let durable = handles.durable(database)?;
             let query = directory_sql::parse(text(source)?, durable.memory())?;
             let cursor = durable::TypedCursor::read(durable, query, None)?;
@@ -312,10 +312,10 @@ fn mul(left: usize, right: usize) -> Result<usize> {
 /// # Safety
 /// The pointer is null or an output of the table's contract, and the reference does not outlive the call.
 #[allow(unsafe_code)]
-unsafe fn output<'a, T>(pointer: *mut T) -> Result<&'a mut T> {
+unsafe fn output<'a, T>(pointer: *mut T) -> Result<&'a mut MaybeUninit<T>> {
     if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
-    // SAFETY: the caller's contract, and the pointer is aligned. Null gives no reference.
-    unsafe { pointer.as_mut() }.ok_or_else(|| invalid("Output pointer is null"))
+    // SAFETY: the caller lends exclusive storage for T. MaybeUninit has its layout and accepts unwritten bytes.
+    unsafe { pointer.cast::<MaybeUninit<T>>().as_mut() }.ok_or_else(|| invalid("Output pointer is null"))
 }
 /// # Safety
 /// The pointer is null or a structure that the caller lends for the call, and the reference does not outlive that.
@@ -355,8 +355,8 @@ unsafe fn call<L: Library>(error: *mut u64, work: impl FnOnce(&'static Handles) 
         keystore::refuse_reentry()?;
         work(L::HANDLES)
     })).unwrap_or_else(|_| Err(Fault::failed(errors::PANIC, "A native call panicked")));
-    // SAFETY: the caller's contract, and the pointer is aligned. Null gives no reference.
-    let error = if error.is_aligned() { unsafe { error.as_mut() } } else { None };
+    // SAFETY: a non-null aligned slot is exclusively writable, but may be uninitialized.
+    let error = if error.is_aligned() { unsafe { error.cast::<MaybeUninit<u64>>().as_mut() } } else { None };
     let (status, reason) = match answer {
         Ok(()) => (0, 0),
         Err(fault) => {
@@ -365,7 +365,7 @@ unsafe fn call<L: Library>(error: *mut u64, work: impl FnOnce(&'static Handles) 
             (status, kept.unwrap_or(0))
         }
     };
-    if let Some(error) = error { *error = reason; }
+    if let Some(error) = error { error.write(reason); }
     status
 }
 
@@ -376,17 +376,11 @@ fn message(handles: &'static Handles, value: &impl Message, memory: &Arc<MemoryB
     Ok(handles.insert(Handle::Bytes(Arc::new(value)))?)
 }
 
-fn vacant(schema: &FFI_ArrowSchema) -> Result<()> {
-    if schema.release().is_some() { return Err(invalid("Output Arrow schema is still owned")); }
-    Ok(())
-}
-
 #[allow(unsafe_code)]
 unsafe extern "C" fn retain<L: Library>(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             *out = if handle == 1 { 1 } else { handles.insert(handles.get(handle)?)? };
             Ok(())
         })
@@ -457,8 +451,7 @@ unsafe extern "C" fn cancel<L: Library>(handle: u64, error: *mut u64) -> i32 {
 unsafe extern "C" fn error_bytes<L: Library>(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let out = output(out)?;
-            *out = RtdbSlice { data: std::ptr::null(), length: 0 };
+            let out = output(out)?.write(RtdbSlice { data: std::ptr::null(), length: 0 });
             if handle == 1 {
                 let slice = handles::emergency_error_bytes();
                 *out = RtdbSlice { data: slice.as_ptr(), length: slice.len() };
@@ -478,8 +471,7 @@ unsafe extern "C" fn error_bytes<L: Library>(handle: u64, out: *mut RtdbSlice, e
 unsafe extern "C" fn read_bytes<L: Library>(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let out = output(out)?;
-            *out = RtdbSlice { data: std::ptr::null(), length: 0 };
+            let out = output(out)?.write(RtdbSlice { data: std::ptr::null(), length: 0 });
             let Handle::Bytes(bytes) = handles.get(handle)? else {
                 return Err(Fault::refused(errors::WRONG_HANDLE, "Expected a byte value handle"));
             };
@@ -498,8 +490,7 @@ unsafe extern "C" fn database_open<L: Library>(
         call::<L>(error, |handles| {
             // First, so that every later refusal releases the keystore.
             let keys = keystore::Bridge::adopt(keystore)?;
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             let config = wire::OpenConfig::decode(bytes(config)?).map_err(|cause| invalid(format!("Malformed OpenConfig: {cause}")))?;
             *out = durable::Durable::open(handles, &config, keys, memory_bytes)?;
             Ok(())
@@ -512,8 +503,7 @@ unsafe extern "C" fn database_open<L: Library>(
 unsafe extern "C" fn database_open_ephemeral(name: RtdbSlice, memory_bytes: usize, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<RtdbAbi>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             let region = region::EmbeddedRegion::open_ephemeral(text(name)?, memory_bytes)?;
             *out = handles.insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
             Ok(())
@@ -525,8 +515,7 @@ unsafe extern "C" fn database_open_ephemeral(name: RtdbSlice, memory_bytes: usiz
 unsafe extern "C" fn database_status<L: Library>(database: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             *out = match handles.get(database)? {
                 #[cfg(feature = "ephemeral")]
                 Handle::Database(value) => {
@@ -545,8 +534,7 @@ unsafe extern "C" fn database_status<L: Library>(database: u64, out: *mut u64, e
 unsafe extern "C" fn database_drive<L: Library>(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             let database = handles.durable(database)?;
             let request = wire::DriveRequest::decode(bytes(request)?).map_err(|cause| invalid(format!("Malformed DriveRequest: {cause}")))?;
             *out = database.drive(&request)?;
@@ -559,8 +547,7 @@ unsafe extern "C" fn database_drive<L: Library>(database: u64, request: RtdbSlic
 unsafe extern "C" fn write_open<L: Library>(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             *out = handles.insert(Handle::Write(durable::Write::open(handles.durable(database)?, bytes(request)?)?))?;
             Ok(())
         })
@@ -589,8 +576,7 @@ unsafe extern "C" fn write_rows<L: Library>(
 unsafe extern "C" fn write_commit<L: Library>(write: u64, receipt: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let receipt = output(receipt)?;
-            *receipt = 0;
+            let receipt = output(receipt)?.write(0);
             *receipt = handles.write(write)?.commit()?;
             Ok(())
         })
@@ -601,8 +587,7 @@ unsafe extern "C" fn write_commit<L: Library>(write: u64, receipt: *mut u64, err
 unsafe extern "C" fn commit_settle<L: Library>(write: u64, receipt: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let receipt = output(receipt)?;
-            *receipt = 0;
+            let receipt = output(receipt)?.write(0);
             *receipt = handles.write(write)?.settle()?;
             Ok(())
         })
@@ -613,8 +598,7 @@ unsafe extern "C" fn commit_settle<L: Library>(write: u64, receipt: *mut u64, er
 unsafe extern "C" fn database_query<L: Library>(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             *out = handles.insert(Handle::TypedCursor(durable::TypedCursor::open(handles.durable(database)?, bytes(request)?)?))?;
             Ok(())
         })
@@ -626,14 +610,14 @@ unsafe extern "C" fn cursor_schema<L: Library>(cursor: u64, out: *mut FFI_ArrowS
     unsafe {
         call::<L>(error, |handles| {
             let out = output(out)?;
-            vacant(out)?;
+            if arrow::schema_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
             match handles.any_cursor(cursor)? {
                 #[cfg(feature = "ephemeral")]
                 AnyCursor::Sql(cursor) => cursor.region.reads(|| {
-                    Ok(cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)?)
+                    Ok(cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| { out.write(schema); })?)
                 }),
                 AnyCursor::Typed(cursor) => {
-                    *out = arrow::export_schema(cursor.schema()?, cursor.durable().memory())?;
+                    out.write(arrow::export_schema(cursor.schema()?, cursor.durable().memory())?);
                     Ok(())
                 }
             }
@@ -647,16 +631,15 @@ unsafe extern "C" fn cursor_next<L: Library>(
 ) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let has_batch = output(has_batch)?;
-            *has_batch = 0;
+            let has_batch = output(has_batch)?.write(0);
             let out_array = output(array)?;
             let out_schema = output(schema)?;
-            if out_array.release().is_some() || out_schema.release().is_some() {
+            if arrow::array_owned(out_array) || arrow::schema_owned(out_schema) {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
             let mut accept = |(array, schema)| {
-                *out_array = array;
-                *out_schema = schema;
+                out_array.write(array);
+                out_schema.write(schema);
                 *has_batch = 1;
             };
             match handles.any_cursor(cursor)? {
@@ -678,14 +661,13 @@ unsafe extern "C" fn cursor_next<L: Library>(
 unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_ArrowArray, has_batch: *mut u32, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
-            let has_batch = output(has_batch)?;
-            *has_batch = 0;
+            let has_batch = output(has_batch)?.write(0);
             let out_array = output(array)?;
-            if out_array.release().is_some() {
+            if arrow::array_owned(out_array) {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
             let mut accept = |array| {
-                *out_array = array;
+                out_array.write(array);
                 *has_batch = 1;
             };
             match handles.any_cursor(cursor)? {

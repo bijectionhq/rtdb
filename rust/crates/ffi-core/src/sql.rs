@@ -12,7 +12,7 @@ use prost::Message as _;
 use rtdb_value::{ending::WriteState, error::Result};
 use crate::{
     RtdbSlice, add, arrow, bytes, call, cancelled, cancelled_at, closed, fault::Fault, handles::{self, Handle, Reply}, input, invalid,
-    message, output, statement, text, vacant, wire,
+    message, output, statement, text, wire,
 };
 
 /// The most that the result of a commit takes, with the reason of an abort.
@@ -50,8 +50,7 @@ pub(crate) unsafe extern "C" fn session_open(
 ) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             let database = handles.database(database)?;
             *out = database.0.reads(|| {
                 let db_name = text(name)?;
@@ -157,8 +156,7 @@ pub(crate) unsafe extern "C" fn session_configure(
 pub(crate) unsafe extern "C" fn session_driver_info(session: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             let session = handles.session(session)?;
             session.region.reads(|| {
                 session.ensure_open()?;
@@ -182,8 +180,7 @@ pub(crate) unsafe extern "C" fn session_driver_info(session: u64, out: *mut u64,
 pub(crate) unsafe extern "C" fn operation_new(session: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             let session = handles.session(session)?;
             session.region.reads(|| {
                 if session.cancellation.is_cancelled() {
@@ -267,8 +264,7 @@ pub(crate) unsafe extern "C" fn session_commit_result(
 
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             let mode = match asynchronous {
                 0 => CommitMode::Sync,
                 1 => CommitMode::Async,
@@ -304,8 +300,7 @@ pub(crate) unsafe extern "C" fn statement_new(
 ) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             if bulk > 1 {
                 return Err(invalid("Only CREATE_APPEND bulk ingest is supported").into());
             }
@@ -363,7 +358,10 @@ pub(crate) unsafe extern "C" fn statement_bind_retained(
         call::<crate::RtdbAbi>(error, |handles| {
             let statement = handles.statement(statement)?;
             statement.session.region.reads(|| {
-                let rows = arrow::import_retained_arguments(output(array)?, output(schema)?, statement.session.region.memory())?;
+                // Both are initialized inputs whose ownership the caller offers to transfer.
+                let array = output(array)?.assume_init_mut();
+                let schema = output(schema)?.assume_init_mut();
+                let rows = arrow::import_retained_arguments(array, schema, statement.session.region.memory())?;
                 Ok(statement.bind(rows)?)
             })
         })
@@ -377,12 +375,12 @@ pub(crate) unsafe extern "C" fn statement_schema(
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?;
-            vacant(out)?;
+            if arrow::schema_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
             let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
             statement.session.region.reads(|| {
                 let schema = statement.schema(parameters != 0, running.token())?;
-                *out = arrow::export_schema(&schema.schema, statement.session.region.memory())?;
+                out.write(arrow::export_schema(&schema.schema, statement.session.region.memory())?);
                 Ok(())
             })
         })
@@ -399,7 +397,7 @@ pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
                 return Err(invalid("Parameter and output schemas must be distinct").into());
             }
             let out = output(out)?;
-            vacant(out)?;
+            if arrow::schema_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
             let parameters = input(parameters)?;
             let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
@@ -407,7 +405,7 @@ pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
                 let memory = statement.session.region.memory();
                 let types = arrow::read_parameter_types(parameters, memory)?;
                 let schema = statement.schema_with_types(false, Some(types), running.token())?;
-                *out = arrow::export_schema(&schema.schema, memory)?;
+                out.write(arrow::export_schema(&schema.schema, memory)?);
                 Ok(())
             })
         })
@@ -418,8 +416,7 @@ pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
 pub(crate) unsafe extern "C" fn statement_query(statement: u64, operation: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?;
-            *out = 0;
+            let out = output(out)?.write(0);
             let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
             statement.session.region.reads(|| {
@@ -434,8 +431,7 @@ pub(crate) unsafe extern "C" fn statement_query(statement: u64, operation: u64, 
 pub(crate) unsafe extern "C" fn statement_update(statement: u64, operation: u64, affected: *mut i64, error: *mut u64) -> i32 {
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
-            let affected = output(affected)?;
-            *affected = -1;
+            let affected = output(affected)?.write(-1);
             let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
             *affected = statement.session.region.writes(|| statement.update(running.token()))?;

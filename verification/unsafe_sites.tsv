@@ -11,9 +11,9 @@ rust/crates/columnar/src/funded.rs	block=4	unsafe-memory	Exclusive byte views co
 rust/crates/effects/src/core_dumps.rs	block=2	unsafe-os	Turns core dumps off.
 rust/crates/guidance/src/lib.rs	block=3 fn=2 export=2	unsafe-caller	The two callbacks that LLVM calls for coverage in a `sancov` build. No release build has the feature.
 rust/crates/effects/src/system.rs	block=1	unsafe-os	Reads the CPU time of a thread.
-rust/crates/ffi-core/src/arrow.rs	block=37 fn=13	unsafe-caller	Producers supply live schema trees and metadata with readable length-prefixed entries. Borrowed buffers stay readable through the call and retained buffers until release under the C Data Interface.
+rust/crates/ffi-core/src/arrow.rs	block=39 fn=15	unsafe-caller	Only the initialized release field is read from Arrow output storage. Producers supply live schema trees and metadata with readable length-prefixed entries. Borrowed buffers stay readable through the call and retained buffers until release under the C Data Interface.
 rust/crates/ffi-core/src/keystore.rs	block=5 fn=1	unsafe-caller	The host supplies a readable keystore of the declared size and honors callback buffer bounds and context lifetime through release.
-rust/crates/ffi-core/src/lib.rs	block=26 fn=26	unsafe-caller	The entries of the directory, SQL and ephemeral C tables, with the contract at the head of the file and in `include/`.
+rust/crates/ffi-core/src/lib.rs	block=26 fn=26	unsafe-caller	Callers lend readable inputs and exclusive writable output slots to the directory, SQL and ephemeral tables. MaybeUninit permits writes without reading or dropping prior contents.
 rust/crates/ffi/src/lib.rs	export=1	unsafe-host-abi	The sole definition of rtdb_embedded_v1 returns the static directory table with the C signature in rtdb_embedded.h.
 rust/crates/ffi-sql/src/lib.rs	export=1	unsafe-host-abi	The sole definition of rtdb_sql_v1 returns the static SQL table with the C signature in rtdb_sql.h.
 rust/crates/ffi-ephemeral/src/lib.rs	export=1	unsafe-host-abi	The sole definition of rtdb_abi_v8 returns the static ephemeral table with the C signature in rtdb.h.

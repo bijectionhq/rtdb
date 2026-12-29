@@ -405,6 +405,8 @@ entity Transaction {
 -- CREATE TABLE refuses PRIMARY KEY on a column other than _id, and NOT NULL on any column, because no write would be held to it.
 -- A SQL delete or erase of a column-placed row names the row's locality value, also when a later statement of the transaction puts the row at the same place.
 -- The C ABI uses the shared session statement and write ports.
+-- The caller may leave output storage uninitialized except for the release pointer of an Arrow output.
+-- The library refuses to overwrite an Arrow output whose release pointer is not null.
 -- It refuses SQL begin, commit and rollback at statement admission and exposes those actions separately on the session.
 -- A bound SET takes one argument row and a prepared data modification can take an argument batch.
 -- A bind that carries more rows than the statement takes is refused on every surface, and none of its rows is dropped in silence.
