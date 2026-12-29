@@ -16744,6 +16744,7 @@
         "rtdb_cell::head_access::ended::ended_step::time_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
         "rtdb_cell::head_access::floors::floors_step::following": "rust/crates/cell/src/head_access/floors_step.rs",
         "rtdb_cell::head_access::floors::floors_w41_step::wrote_nothing": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
+        "rtdb_cell::head_access::head_access_step::destination_step": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::archive_floor_raises": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::archive_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::counter_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -16824,6 +16825,7 @@
         "rtdb_cell::lifecycle::acts::reads::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::refusal_recorded": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::reread_frontier": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+        "rtdb_cell::lifecycle::acts::resume_run::unwritten_step": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
         "rtdb_cell::lifecycle::acts::resume_run::ResumeRun::on": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
         "rtdb_cell::lifecycle::acts::resume_run::ResumeRun::step": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
         "rtdb_cell::lifecycle::acts::resume_run::begin": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
@@ -17958,6 +17960,13 @@
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
           "find": "rate.saturating_mul(units)",
           "replace": "rate"
+        },
+        "cell_destination_step": {
+          "function": "rtdb_cell::head_access::head_access_step::destination_step",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some((false, destination)) => Some(destination),\n        Some((true, _)) | None => None,",
+          "replace": "Some((_, destination)) => Some(destination),\n        None => None,",
+          "defect": "Discloses a destination when the published route returns to the source."
         },
         "cell_floor_accepts_foreign_head": {
           "function": "rtdb_cell::head_access::head_access_step::floor_action",
@@ -23665,6 +23674,13 @@
           "find": "        Some(end) => RestoreSource::Retired(end),",
           "replace": "        Some(_) => RestoreSource::Local,",
           "defect": "A database that ended is asked for its restore as if it lived."
+        },
+        "cell_unwritten_step": {
+          "function": "rtdb_cell::lifecycle::acts::resume_run::unwritten_step",
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "if definite { Told::NotDone(error) } else { Told::Failed(error) }",
+          "replace": "if definite { Told::Failed(error) } else { Told::NotDone(error) }",
+          "defect": "Reports an unanswered Resume write as definitely refused."
         },
         "resume_reports_mismatched_completion_as_quarantine": {
           "function": "rtdb_cell::lifecycle::acts::resume_run::ResumeRun::on",

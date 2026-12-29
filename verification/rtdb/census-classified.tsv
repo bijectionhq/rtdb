@@ -5441,7 +5441,8 @@ rust/crates/cell/src/head_access.rs	install_owner_time_seats	shell	thin orchestr
 rust/crates/cell/src/head_access.rs	install_pool_reads	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	judged	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	metadata_binding	shell	Passes access and key coverage to binding_for, then returns the admitted binding and its route generation after judged.
-rust/crates/cell/src/head_access.rs	moved_from	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
+rust/crates/cell/src/head_access.rs	confirmed_departure	shell	Reads the standing for an authorized destination and returns only the moved route confirmed by departure.
+rust/crates/cell/src/head_access.rs	moved_from	shell	Checks birth access and source history before destination_step, then checks the signed grant before confirmed_departure reads the standing.
 rust/crates/cell/src/head_access.rs	name_birth_generation	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	new	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	open_owner_archive	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
@@ -5655,7 +5656,7 @@ rust/crates/cell/src/lifecycle/acts/suspension.rs	give_up_signer	shell	parks the
 rust/crates/cell/src/lifecycle/acts/suspension.rs	refuse_beside_another	shell	refuses beside another suspension; suspension_step::is_outlived says which refusal
 rust/crates/cell/src/lifecycle/acts/suspension.rs	report_resume	shell	reports the due set of the resumed seat and runs the hygiene; open callees: sealed (cell/src/lifecycle/pool_heads.rs)
 rust/crates/cell/src/lifecycle/acts/suspension.rs	resume	shell	holds the turn through settlement, retry or selection and completion of the resume
-rust/crates/cell/src/lifecycle/acts/suspension.rs	resume_act	shell	carries out one act that resume_run chose; suspension_step::is_seated_at judges the head
+rust/crates/cell/src/lifecycle/acts/suspension.rs	resume_act	shell	Applies the requested seal through told_of and reads the completion only after a sealed seat. Carries out quarantine or readback when requested.
 rust/crates/cell/src/lifecycle/acts/suspension.rs	resume_outcome	shell	copies the selection into its receipt
 rust/crates/cell/src/lifecycle/acts/suspension.rs	resume_selection	shell	checks the admitted cut and builds the selected transition with the verified retirement fence
 rust/crates/cell/src/lifecycle/acts/suspension.rs	resume_unsettled	shell	names one error
@@ -5670,7 +5671,7 @@ rust/crates/cell/src/lifecycle/acts/suspension.rs	sign_birth	shell	seats an unop
 rust/crates/cell/src/lifecycle/acts/suspension.rs	suspend	shell	settles what is left, answers a repeat and drives suspend_run, which decides
 rust/crates/cell/src/lifecycle/acts/suspension.rs	suspend_act	shell	carries out one act that suspend_run chose
 rust/crates/cell/src/lifecycle/acts/suspension.rs	suspend_unfinished	shell	gives each end of suspend_run its error
-rust/crates/cell/src/lifecycle/acts/suspension.rs	told_of	shell	gives each answer of a seal its name in resume_run
+rust/crates/cell/src/lifecycle/acts/suspension.rs	told_of	shell	Projects sealed coordinates or equivocation and passes the certainty and error of a failed seal to unwritten_step.
 rust/crates/cell/src/lifecycle/acts/suspension.rs	withdraw_left_resume	shell	reads the pending Resume; pending_resume::left and withdrawal decide
 rust/crates/cell/src/lifecycle/acts/terminal.rs	awaiting_caller	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 8 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	birth_loss_successor	shell	Carries the predecessor version, custody and inherited audience into the successor birth.

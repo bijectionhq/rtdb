@@ -779,13 +779,18 @@ impl HeadAccess {
         if !records.has_move_from(&self.cell, &source, db).await? {
             return Ok(None);
         }
-        let Some(route) = records.read_route(&self.cell, db).await? else { return Ok(None); };
-        // The database came back, or its next move out of `source` is not published yet.
-        if route.value.pool == source { return Ok(None); }
+        let current = records.read_route(&self.cell, db).await?.map(|route| (route.value.pool == source, route));
+        let Some(route) = head_access_step::destination_step(current) else { return Ok(None) };
         if !covers(&route.value.pool, &rtdb_domain::feed_key::at_birth(&named.birth.feed_key, database))? { return Ok(None); }
+        self.confirmed_departure(&records, &source, db).await
+    }
+
+    async fn confirmed_departure(
+        &self, records: &ControlRecords, source: &Pool, db: Db,
+    ) -> Result<Option<rtdb_cell_registers::records::RouteRecord>> {
         let Some(record) = records.read_standing(&self.cell, db).await? else { return Ok(None) };
         let life = if record.value.standing()?.is_ended() { HeadLife::Ended } else { HeadLife::Live };
-        Ok(match records.departure(&self.cell, &source, db, life).await? {
+        Ok(match records.departure(&self.cell, source, db, life).await? {
             Departure::Moved(route) => Some(route),
             Departure::Gone => None,
         })

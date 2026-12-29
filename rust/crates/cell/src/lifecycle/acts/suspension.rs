@@ -349,22 +349,20 @@ impl LifecycleActs {
         Ok(match act {
             Act::Select { over } => {
                 let select = SealOp::BeginResume { expected_version: over, next_standing: resuming.clone() };
-                match self.heads.apply_seal(db, select).await {
-                    Ok(SealOutcome::Sealed { version, .. }) => Told::Selected { version },
-                    Ok(SealOutcome::Equivocated(incident)) => Told::Equivocated(incident),
-                    Err(unsealed) => unwritten(unsealed),
+                match told_of(self.heads.apply_seal(db, select).await) {
+                    Ok(seated) => Told::Selected { version: seated.version },
+                    Err(told) => told,
                 }
             }
             Act::Seat { over } => {
                 let finish = SealOp::FinishResume { expected_version: over, permit: Permit::Own };
-                match self.heads.apply_seal(db, finish).await {
-                    Ok(SealOutcome::Sealed { version, writer_epoch, .. }) => {
+                match told_of(self.heads.apply_seal(db, finish).await) {
+                    Ok(seated) => {
                         let record = self.completed_order(db, order).await.ok_or_else(resume_unsettled)?;
                         let shown = Seating { version: record.completion_version, writer_epoch: record.successor_epoch };
-                        Told::Completed { seated: Seating { version, writer_epoch }, shown, record }
+                        Told::Completed { seated, shown, record }
                     }
-                    Ok(SealOutcome::Equivocated(incident)) => Told::Equivocated(incident),
-                    Err(unsealed) => unwritten(unsealed),
+                    Err(told) => told,
                 }
             }
             Act::Quarantine(incident) => {
@@ -452,11 +450,15 @@ pub(super) fn confirms_resume(
     }
 }
 
-/// What a write of a Resume that did not land for certain tells its run.
-fn unwritten(unsealed: Unsealed) -> Told<QuarantineEvidenceRecord, Anomaly, Box<CompletedResume>> {
-    match unsealed {
-        Unsealed::NotWritten(error) => Told::NotDone(error),
-        Unsealed::Unknown(error) => Told::Failed(error),
+/// Only a sealed write supplies coordinates for selection or completion.
+fn told_of(
+    seal: std::result::Result<SealOutcome, Unsealed>,
+) -> std::result::Result<Seating, Told<QuarantineEvidenceRecord, Anomaly, Box<CompletedResume>>> {
+    match seal {
+        Ok(SealOutcome::Sealed { version, writer_epoch, .. }) => Ok(Seating { version, writer_epoch }),
+        Ok(SealOutcome::Equivocated(incident)) => Err(Told::Equivocated(incident)),
+        Err(Unsealed::NotWritten(error)) => Err(resume_run::unwritten_step(true, error)),
+        Err(Unsealed::Unknown(error)) => Err(resume_run::unwritten_step(false, error)),
     }
 }
 

@@ -443,3 +443,29 @@ pub fn route_confirmation_matches(
 pub fn pool_feed_matches_pool(has_feed: bool, same_pool: bool) -> bool {
     has_feed && same_pool
 }
+
+/// A missing route or a return to the source discloses no destination.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match route {
+        Some((false, destination)) => out == Some(destination),
+        Some((true, _)) | None => out is None,
+    },
+))]
+pub(super) fn destination_step<T>(route: Option<(bool, T)>) -> Option<T> {
+    match route {
+        Some((false, destination)) => Some(destination),
+        Some((true, _)) | None => None,
+    }
+}
+
+#[cfg(test)]
+mod departure_tests {
+    use super::destination_step;
+
+    #[test]
+    fn only_a_published_route_out_of_the_source_names_a_destination() {
+        assert_eq!(destination_step(None::<(bool, u64)>), None);
+        assert_eq!(destination_step(Some((true, 4))), None);
+        assert_eq!(destination_step(Some((false, 5))), Some(5));
+    }
+}

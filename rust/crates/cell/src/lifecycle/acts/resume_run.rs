@@ -276,3 +276,22 @@ impl<R, F, C> Plan<Act<R>, Told<R, F, C>, Result<C, Unfinished<F>>> for ResumeRu
         self.on(answer)
     }
 }
+
+/// A seal with a lost reply must stay uncertain when the caller rereads the standing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if definite { Told::<R, F, C>::NotDone(error) } else { Told::<R, F, C>::Failed(error) },
+))]
+pub(super) fn unwritten_step<R, F, C>(definite: bool, error: F) -> Told<R, F, C> {
+    if definite { Told::NotDone(error) } else { Told::Failed(error) }
+}
+
+#[cfg(test)]
+mod seal_tests {
+    use super::*;
+
+    #[test]
+    fn a_lost_reply_is_distinct_from_a_refusal() {
+        assert!(matches!(unwritten_step::<(), _, ()>(false, 5), Told::Failed(5)));
+        assert!(matches!(unwritten_step::<(), _, ()>(true, 6), Told::NotDone(6)));
+    }
+}
