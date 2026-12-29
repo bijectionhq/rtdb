@@ -68309,6 +68309,209 @@
           "replace": "ensures wide(word, at as int),",
           "defect": "Requires a set bit beyond the used width."
         },
+        "format_zone_close_on_bloom": {
+          "function": "rtdb_format::zone_map::compiled::CompiledZoneMapQuery::closes",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "&& names_one(self.closed_unit_tags.as_slice(), tag)",
+          "replace": "|| names_one(self.closed_unit_tags.as_slice(), tag)",
+          "defect": "Treat a bloom hit as proof that the common unit is closed."
+        },
+        "format_zone_reverse_window": {
+          "function": "rtdb_format::zone_map::compiled::CompiledZoneMapQuery::judge",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "Some(range) => Some((range.from, range.to))",
+          "replace": "Some(range) => Some((range.to, range.from))",
+          "defect": "Reverse the requested interval and skip a page containing a visible row."
+        },
+        "format_zone_miss_without_scope": {
+          "function": "rtdb_format::zone_map::compiled::CompiledZoneMapQuery::misses",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "match &self.scope { Some(held) => held, None => return false }",
+          "replace": "match &self.scope { Some(held) => held, None => return true }",
+          "defect": "Report a label miss for a query with no scope restriction."
+        },
+        "format_zone_skip_unknown_page": {
+          "function": "rtdb_format::zone_map::compiled::IndexedZoneMaps::judge",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "return ZoneMapDecision::MayMatch;",
+          "replace": "return ZoneMapDecision::SkipEmpty;",
+          "defect": "Declare a missing page or a page under another salt empty."
+        },
+        "format_zone_drop_epoch": {
+          "function": "rtdb_format::zone_map::compiled::compiled",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "erasure_epoch: query.erasure_epoch, closed_slots: None",
+          "replace": "erasure_epoch: None, closed_slots: None",
+          "defect": "Discard the requested erasure epoch when compiling the query."
+        },
+        "format_zone_close_on_absence": {
+          "function": "rtdb_format::zone_map::compiled::names_one",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "at += 1;\n    }\n    false\n}",
+          "replace": "at += 1;\n    }\n    tags.is_empty()\n}",
+          "defect": "Treat an empty closed unit list as matching every tag."
+        },
+        "format_zone_accept_mixed_salts": {
+          "function": "rtdb_format::zone_map::compiled::of_one_salt",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "return false;\n        }\n        at += 1;",
+          "replace": "return true;\n        }\n        at += 1;",
+          "defect": "Accept the first page whose salt differs from the directory salt."
+        },
+        "format_zone_lose_overflow_clause": {
+          "function": "rtdb_format::zone_map::lattice::CompiledLabelLattice::compile",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "ScopeClauseMask::Overflow(Stems::of(labels))",
+          "replace": "ScopeClauseMask::Overflow(Stems::new())",
+          "defect": "Drop every requested label from an overflow clause."
+        },
+        "format_zone_omit_width": {
+          "function": "rtdb_format::zone_map::lattice::CompiledLabelLattice::encoded_len",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "slots.checked_add(1 + tags.len() * 32)",
+          "replace": "slots.checked_add(tags.len() * 32)",
+          "defect": "Omit the compact dictionary width byte from the encoded length."
+        },
+        "format_zone_reject_foreign_slots": {
+          "function": "rtdb_format::zone_map::lattice::CompiledLabelLattice::intersects",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "if !same || page >= pages.len() { return true; }",
+          "replace": "if !same || page >= pages.len() { return false; }",
+          "defect": "Rule out a shared label when the slot dictionaries differ."
+        },
+        "format_zone_lose_overflow_pages": {
+          "function": "rtdb_format::zone_map::lattice::CompiledLabelLattice::new",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "None => return Self::Overflow(pages)",
+          "replace": "None => return Self::Overflow(Vec::new())",
+          "defect": "Discard page labels when the directory outgrows the compact dictionary."
+        },
+        "format_zone_clear_empty_flag": {
+          "function": "rtdb_format::zone_map::entry::PageZoneMap::empty",
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "flags: FLAG_EMPTY_PAGE,",
+          "replace": "flags: 0,",
+          "defect": "Build an empty page without its empty flag."
+        },
+        "format_zone_clear_conservative_units": {
+          "function": "rtdb_format::zone_map::entry::PageZoneMap::conservative_all",
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "erasure_unit_bloom: u64::MAX,",
+          "replace": "erasure_unit_bloom: 0,",
+          "defect": "Exclude every unit from a summary that must cover all unit marks."
+        },
+        "format_zone_collapse_time": {
+          "function": "rtdb_format::zone_map::entry::PageZoneMap::facts",
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "self.flags, self.min_valid_from, self.max_valid_to,",
+          "replace": "self.flags, self.min_valid_from, self.min_valid_from,",
+          "defect": "Use the lower time bound for both endpoints of the page facts."
+        },
+        "format_zone_invert_places": {
+          "function": "rtdb_format::zone_map::summary::summary_of",
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "flags: flags_of(&page, places),",
+          "replace": "flags: flags_of(&page, !places),",
+          "defect": "Record the opposite label domain for a nonempty page."
+        },
+        "format_zone_ignore_unknown_units": {
+          "function": "rtdb_format::zone_map::summary::with_units",
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "return u64::MAX;",
+          "replace": "return held;",
+          "defect": "Keep only previous marks when a row has unreadable units."
+        },
+        "format_zone_require_identical_marks": {
+          "function": "rtdb_format::zone_map::summary::may_hold",
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "meet(held, wanted)",
+          "replace": "meet(held, wanted) && held == wanted",
+          "defect": "Reject overlapping unit masks when they differ in another bit."
+        },
+        "format_zone_reject_equal_bounds": {
+          "function": "rtdb_format::zone_map::entry::check",
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "page.min_valid_from > page.max_valid_to { return Err(Unsound::Inverted); }",
+          "replace": "page.min_valid_from >= page.max_valid_to { return Err(Unsound::Inverted); }",
+          "defect": "Refuse equal validity bounds as inverted."
+        },
+        "format_zone_ignore_nonzero_tag": {
+          "function": "rtdb_format::zone_map::entry::is_blank",
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "if bytes[at] != 0 {",
+          "replace": "if bytes[at] > 1 {",
+          "defect": "Treat a byte of value one in the optional tag as blank padding."
+        },
+        "format_zone_reject_sound_entry": {
+          "function": "rtdb_format::zone_map::entry::read_entry",
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "Ok(()) => Ok(page),",
+          "replace": "Ok(()) => Err(Unsound::Flags),",
+          "defect": "Reject a decoded entry even after its fields pass validation."
+        },
+        "format_zone_repeat_label_marks": {
+          "function": "rtdb_format::zone_map::entry::write_entry",
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "field::put_u64(out, page.erasure_unit_bloom);",
+          "replace": "field::put_u64(out, page.label_bloom_or_bitset);",
+          "defect": "Write label marks into the unit bloom field."
+        },
+        "format_zone_allow_zero_marks": {
+          "function": "rtdb_format::zone_map::lattice::agrees",
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "fn agrees(summary: &PageZoneMap, marks: u64) -> bool {\n    summary.flags & EMPTY != 0 || summary.flags & UNLABELED != 0 || (marks != 0 && marks == summary.label_bloom_or_bitset)",
+          "replace": "fn agrees(summary: &PageZoneMap, marks: u64) -> bool {\n    summary.flags & EMPTY != 0 || summary.flags & UNLABELED != 0 || marks == summary.label_bloom_or_bitset",
+          "defect": "Accept zero marks for a nonempty fully labelled page with a zero bloom."
+        },
+        "format_zone_rewind_lattice": {
+          "function": "rtdb_format::zone_map::lattice::read_lattice",
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "*rest = input;\n    Ok(lattice)",
+          "replace": "Ok(lattice)",
+          "defect": "Return a decoded lattice without advancing the input cursor."
+        },
+        "format_zone_empty_list": {
+          "function": "rtdb_format::zone_map::lattice::read_list",
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "    Ok(stems)\n}",
+          "replace": "    Ok(Stems::new())\n}",
+          "defect": "Return an empty label list after consuming a nonempty list."
+        },
+        "format_zone_drop_high_slots": {
+          "function": "rtdb_format::zone_map::lattice::read_slots",
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "match stems.admit(bits) {",
+          "replace": "match stems.admit((bits as u64) as u128) {",
+          "defect": "Drop the high slot word before checking dictionary membership."
+        },
+        "format_zone_accept_unordered_tags": {
+          "function": "rtdb_format::zone_map::lattice::read_tags",
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "None => Err(Misread::Order)",
+          "replace": "None => Ok(Stems::new())",
+          "defect": "Replace a rejected sequence of tags with an empty dictionary despite its declared count."
+        },
+        "format_zone_repeat_first_tag": {
+          "function": "rtdb_format::zone_map::lattice::write_tags",
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "field::put(out, &tags[at]);",
+          "replace": "field::put(out, &tags[0]);",
+          "defect": "Write the first tag again at every later position."
+        },
+        "format_zone_discard_summaries": {
+          "function": "rtdb_format::zone_map::summaries::read_summaries",
+          "file": "rust/crates/format/src/zone_map/summaries.rs",
+          "find": "Ok(pages)\n}",
+          "replace": "Ok(Vec::new())\n}",
+          "defect": "Return no summaries after reading the requested entries."
+        },
+        "format_zone_erase_too_early": {
+          "function": "rtdb_format::zone_skip::decide",
+          "file": "rust/crates/format/src/zone_skip.rs",
+          "find": "if before <= epoch { return ZoneMapDecision::SkipAllErased; }",
+          "replace": "if before >= epoch { return ZoneMapDecision::SkipAllErased; }",
+          "defect": "Skip a page before the epoch at which all rows are erased."
+        },
         "format_zone_map_compiled_a_listed_tag_is_marked": {
           "function": "rtdb_format::zone_map::compiled::a_listed_tag_is_marked",
           "file": "rust/crates/format/src/zone_map/compiled.rs",
