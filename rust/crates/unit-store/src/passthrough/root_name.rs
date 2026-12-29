@@ -156,12 +156,12 @@ fn push_number(out: &mut String, value: u64) {
     while i < 20 {
         let byte = text[i];
         #[cfg(verus_keep_ghost)]
-        let before = verus_exec_expr!(Ghost(out@));
+        proof_decl! { let ghost before = out@; }
         out.push(byte as char);
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(48 <= text@[i as int] <= 57);
-            fixed::ascii_push(before@, byte);
+            fixed::ascii_push(before, byte);
             assert(encode_utf8(out@) =~= encode_utf8(old(out)@) + text@.take(i as int + 1));
         }
         i += 1;
@@ -180,11 +180,11 @@ fn write_place(first: u64, second: u64) -> String {
     }
     push_number(&mut out, first);
     #[cfg(verus_keep_ghost)]
-    let before = verus_exec_expr!(Ghost(out@));
+    proof_decl! { let ghost before = out@; }
     out.push('/');
     #[cfg(verus_keep_ghost)]
     proof! {
-        fixed::ascii_push(before@, 47u8);
+        fixed::ascii_push(before, 47u8);
         assert(encode_utf8(out@) =~= digits(first as int, 20).push(47u8));
     }
     push_number(&mut out, second);
@@ -199,16 +199,16 @@ pub fn write(name: &RootName) -> String {
         RootName::Own { position, publisher, catalog, digest } => {
             let mut out = write_place(*position, *publisher);
             #[cfg(verus_keep_ghost)]
-            let before = verus_exec_expr!(Ghost(out@));
+            proof_decl! { let ghost before = out@; }
             out.push('/');
             #[cfg(verus_keep_ghost)]
-            proof! { fixed::ascii_push(before@, 47u8); }
+            proof! { fixed::ascii_push(before, 47u8); }
             fixed::append(&mut out, catalog);
             #[cfg(verus_keep_ghost)]
-            let before = verus_exec_expr!(Ghost(out@));
+            proof_decl! { let ghost before = out@; }
             out.push('-');
             #[cfg(verus_keep_ghost)]
-            proof! { fixed::ascii_push(before@, 45u8); }
+            proof! { fixed::ascii_push(before, 45u8); }
             fixed::append(&mut out, digest);
             #[cfg(verus_keep_ghost)]
             proof! { assert(encode_utf8(out@) =~= text_of(*name)); }

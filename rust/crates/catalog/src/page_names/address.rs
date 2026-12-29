@@ -66,12 +66,12 @@ fn sequence(out: &mut String, seq: u64) {
     while i < 16 {
         let byte = digits[i];
         #[cfg(verus_keep_ghost)]
-        let before = verus_exec_expr!(Ghost(out@));
+        proof_decl! { let ghost before = out@; }
         out.push(byte as char);
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(fixed::valid(byte));
-            fixed::ascii_push(before@, byte);
+            fixed::ascii_push(before, byte);
             assert(encode_utf8(out@) =~= encode_utf8(old(out)@) + digits@.take(i as int + 1));
         }
         i += 1;
@@ -92,11 +92,11 @@ fn sequence(out: &mut String, seq: u64) {
 pub fn key(space: &[u8; 32], seq: u64, suffix: Option<&[u8; 32]>, mut out: String) -> String {
     start(space, &mut out);
     #[cfg(verus_keep_ghost)]
-    let dir = verus_exec_expr!(Ghost(out@));
+    proof_decl! { let ghost dir = out@; }
     out.push('/');
     #[cfg(verus_keep_ghost)]
     proof! {
-        fixed::ascii_push(dir@, 47u8);
+        fixed::ascii_push(dir, 47u8);
         fixed::spelling(seq, 16);
         assert(encode_utf8(out@) =~= directory(space@).push(47u8));
         fixed::width(space@);
@@ -104,11 +104,11 @@ pub fn key(space: &[u8; 32], seq: u64, suffix: Option<&[u8; 32]>, mut out: Strin
     sequence(&mut out, seq);
     if let Some(name) = suffix {
         #[cfg(verus_keep_ghost)]
-        let parent = verus_exec_expr!(Ghost(out@));
+        proof_decl! { let ghost parent = out@; }
         out.push('-');
         #[cfg(verus_keep_ghost)]
         proof! {
-            fixed::ascii_push(parent@, 45u8);
+            fixed::ascii_push(parent, 45u8);
             assert(encode_utf8(out@) =~= base(space@, seq).push(45u8));
             fixed::width(name@);
         }
@@ -125,13 +125,13 @@ pub fn key(space: &[u8; 32], seq: u64, suffix: Option<&[u8; 32]>, mut out: Strin
 pub fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {
     start(space, &mut out);
     #[cfg(verus_keep_ghost)]
-    let dir = verus_exec_expr!(Ghost(out@));
+    proof_decl! { let ghost dir = out@; }
     out.push_str("/census-");
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal_strlit("/census-");
         is_ascii_spec_bytes("/census-");
-        utf8::encode_utf8_concat(dir@, "/census-"@);
+        utf8::encode_utf8_concat(dir, "/census-"@);
         assert(encode_utf8("/census-"@) =~= seq![47u8, 99, 101, 110, 115, 117, 115, 45]);
         assert(encode_utf8(out@) =~= directory(space@) + seq![47u8, 99, 101, 110, 115, 117, 115, 45]);
         fixed::width(space@);
