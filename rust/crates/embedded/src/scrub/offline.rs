@@ -313,7 +313,9 @@ mod tests {
         assert_eq!(report.findings[0].issue, ScrubIssue::InterruptedCreation);
         assert_eq!(report.findings[0].severity(), ScrubSeverity::Recoverable);
         fs::write(path.join("ready.standalone"), [])?;
-        assert_eq!(inspect(&path)?.findings[0].issue, ScrubIssue::InvalidLayout);
+        let conflicting = inspect(&path)?;
+        assert_eq!(conflicting.findings[0].issue, ScrubIssue::InvalidLayout);
+        assert_eq!(conflicting.findings[0].severity(), ScrubSeverity::Error);
         Ok(())
     }
 

@@ -28,8 +28,9 @@ mod tests {
     fn only_a_present_kind_is_admitted() {
         let refused: Vec<_> = Capability::ALL.into_iter().filter(|capability| require(*capability).is_err()).collect();
         assert_eq!(refused, [Capability::MaintainedView, Capability::Restore]);
-        for capability in refused {
-            assert_eq!(require(capability), Err(Unsupported { capability, support: support(capability) }));
+        for (capability, expected) in [(Capability::MaintainedView, Support::Missing), (Capability::Restore, Support::OutOfScope)] {
+            assert_eq!(support(capability), expected);
+            assert_eq!(require(capability), Err(Unsupported { capability, support: expected }));
         }
     }
 }

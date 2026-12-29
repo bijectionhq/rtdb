@@ -8,8 +8,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialOrd, Ord, Hash))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub enum Capability {
     /// Rows by the order of a key.
     Ordered,
@@ -24,8 +26,10 @@ pub enum Capability {
     Restore,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub enum Support {
     Present,
     /// It belongs here and is not built yet.
@@ -35,8 +39,10 @@ pub enum Support {
 }
 
 /// A program needs what this engine does not have.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub struct Unsupported {
     pub capability: Capability,
     pub support: Support,

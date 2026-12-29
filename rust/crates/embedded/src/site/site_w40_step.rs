@@ -22,8 +22,9 @@ pub enum Kind {
     Attachment,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(PartialEq, Eq))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub(crate) enum Profile {
     Standalone,
     Family,

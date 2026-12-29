@@ -445,6 +445,24 @@ mod tests {
     }
 
     #[test]
+    fn only_the_owning_profile_can_resume_creation_or_open_a_published_site() {
+        let profiles = [Profile::Standalone, Profile::Family, Profile::Installation, Profile::Attachment];
+        for owner in profiles {
+            for caller in profiles {
+                let claim = site_w40_step::claiming(Layout::Creating(owner), caller);
+                let open = site_w40_step::opening(Layout::Ready(owner), caller);
+                if owner == caller {
+                    assert!(matches!(claim, Claiming::Resumes));
+                    assert!(matches!(open, Opening::Serves));
+                } else {
+                    assert!(matches!(claim, Claiming::Occupied));
+                    assert!(matches!(open, Opening::OtherKind));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn each_marker_identifies_its_profile_and_publication_state() {
         for profile in [Profile::Standalone, Profile::Family, Profile::Installation, Profile::Attachment] {
             let (creating, ready) = markers(profile);

@@ -6,8 +6,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[derive(Clone, Copy, Eq, PartialEq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub enum ScrubSeverity {
     Error,
     /// Unpublished work. Leave it for the owner to settle.
