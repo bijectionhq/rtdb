@@ -68169,6 +68169,202 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_linear_column_omits_overhead": {
+          "function": "rtdb_format::batch::batch_step::linear_column_bytes",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "Some(scaled + overhead)",
+          "replace": "Some(scaled)",
+          "defect": "Reserve only the per-row bytes for a column."
+        },
+        "format_batch_header_half_allowance": {
+          "function": "rtdb_format::batch::batch_step::put_batch_header_bound",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "Some(c + 4096)",
+          "replace": "Some(c + 2048)",
+          "defect": "Include only half the fixed header allowance."
+        },
+        "format_valid_to_uses_start": {
+          "function": "rtdb_format::batch::event_columns::places",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "let valid_to = required(heads, widths, EventColumn::ValidTo)?;",
+          "replace": "let valid_to = required(heads, widths, EventColumn::ValidFrom)?;",
+          "defect": "Use the start column for both ends of the validity interval."
+        },
+        "format_erase_uses_delete_tag": {
+          "function": "rtdb_format::batch::legs::Legs::place",
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "Leg::Erase => (1i8, self.erases),",
+          "replace": "Leg::Erase => (0i8, self.erases),",
+          "defect": "Mark an erase leg as a delete."
+        },
+        "format_prefix_repeats_high_byte": {
+          "function": "rtdb_format::batch_ipc::fragment::length_prefix",
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "(low & 255) as u8,",
+          "replace": "(high & 255) as u8,",
+          "defect": "Take the final length byte from the high word."
+        },
+        "format_frame_reverses_schema_kind": {
+          "function": "rtdb_format::batch_ipc::frames::write_head",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "let kind = if schema.is_some() { DEFINITION } else { REFERENCE };",
+          "replace": "let kind = if schema.is_none() { DEFINITION } else { REFERENCE };",
+          "defect": "Mark schema references as definitions and definitions as references."
+        },
+        "format_run_chooses_larger_limit": {
+          "function": "rtdb_format::batch_ipc::run_limit::most_rows",
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "find": "let out = if below < own { below } else { own };",
+          "replace": "let out = if below > own { below } else { own };",
+          "defect": "Allow nested runs to exceed the tighter row limit."
+        },
+        "format_schema_null_as_boolean": {
+          "function": "rtdb_format::batch_ipc::schema_text::number_of",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn number_of(kind: ColumnKind) -> u8 {\n    match kind {\n        ColumnKind::Null => 0,",
+          "replace": "fn number_of(kind: ColumnKind) -> u8 {\n    match kind {\n        ColumnKind::Null => 1,",
+          "defect": "Give null columns the boolean type number."
+        },
+        "format_schema_accepts_failed_child": {
+          "function": "rtdb_format::batch_ipc::schema_text::put_children",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "if !told { return false; }",
+          "replace": "if !told { return true; }",
+          "defect": "Report success when a child fails to encode."
+        },
+        "format_schema_inverts_map_order": {
+          "function": "rtdb_format::batch_ipc::schema_text::put_head",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "ColumnKind::Map { sorted } => text.push(flag_of(sorted)),",
+          "replace": "ColumnKind::Map { sorted } => text.push(flag_of(!sorted)),",
+          "defect": "Invert the map's sorted flag."
+        },
+        "format_schema_metadata_value_first": {
+          "function": "rtdb_format::batch_ipc::schema_text::put_metadata",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "put_named(text, key);\n        put_named(text, value);",
+          "replace": "put_named(text, value);\n        put_named(text, key);",
+          "defect": "Write each metadata value before its key."
+        },
+        "format_schema_zero_name_length": {
+          "function": "rtdb_format::batch_ipc::schema_text::put_named",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "put_count(text, part.len());",
+          "replace": "put_count(text, 0);",
+          "defect": "Prefix a nonempty name with a zero length."
+        },
+        "format_schema_swaps_width_bytes": {
+          "function": "rtdb_format::batch_ipc::schema_text::put_width",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "let encoded = [(n >> 24) as u8, (n >> 16) as u8,",
+          "replace": "let encoded = [(n >> 16) as u8, (n >> 24) as u8,",
+          "defect": "Transpose the two leading bytes of a fixed width."
+        },
+        "format_units_admit_empty": {
+          "function": "rtdb_format::event::unit_set::admits",
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "find": "if bytes.is_empty() { return false; }",
+          "replace": "if bytes.is_empty() { return true; }",
+          "defect": "Accept empty input as at least one unit."
+        },
+        "format_key_copy_appends_zero": {
+          "function": "rtdb_format::key_bound::copied",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "out.extend_from_slice(bytes);",
+          "replace": "out.extend_from_slice(bytes);\n    out.push(0);",
+          "defect": "Append a zero byte to the copied key bound."
+        },
+        "format_summary_reverses_bounds": {
+          "function": "rtdb_format::kind_summary::kind_held",
+          "file": "rust/crates/format/src/kind_summary.rs",
+          "find": "Some((low, high)) => Held::Within(low, high),\n            None => Held::Unbounded,",
+          "replace": "Some((low, high)) => Held::Within(high, low),\n            None => Held::Unbounded,",
+          "defect": "Return the greatest recorded value as the lower bound."
+        },
+        "format_dictionary_hides_tags": {
+          "function": "rtdb_format::label_slots::Dictionary::as_slice",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn as_slice(&self) -> &[Tag] { self.stems.as_slice() }",
+          "replace": "pub fn as_slice(&self) -> &[Tag] { &[] }",
+          "defect": "Expose an empty slice for a populated dictionary."
+        },
+        "format_stems_hide_tags": {
+          "function": "rtdb_format::label_slots::Stems::as_slice",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn as_slice(&self) -> &[Tag] { self.held.as_slice() }",
+          "replace": "pub fn as_slice(&self) -> &[Tag] { &[] }",
+          "defect": "Omit every held stem from the borrowed slice."
+        },
+        "format_magic_needs_fifth_byte": {
+          "function": "rtdb_format::magic::detect_format",
+          "file": "rust/crates/format/src/magic.rs",
+          "find": "if lead.len() >= 4 && lead[0] == 0x50",
+          "replace": "if lead.len() > 4 && lead[0] == 0x50",
+          "defect": "Miss Parquet when given exactly its four magic bytes."
+        },
+        "format_fold_drops_labels": {
+          "function": "rtdb_format::page_facts::PageFold::labels",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "let labels = Stems::of(self.labels.as_slice());",
+          "replace": "let labels = Stems::new();",
+          "defect": "Discard all labels collected from the page."
+        },
+        "format_fold_clears_marks": {
+          "function": "rtdb_format::page_facts::PageFold::marks",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "        self.marks\n    }",
+          "replace": "        0\n    }",
+          "defect": "Clear every label mark on a labelled page."
+        },
+        "format_path_duplicates_digit": {
+          "function": "rtdb_format::page_walk::below",
+          "file": "rust/crates/format/src/page_walk.rs",
+          "find": "if let Some(digit) = digit { out.push(digit); }",
+          "replace": "if let Some(digit) = digit { out.push(digit); out.push(digit); }",
+          "defect": "Append the child digit twice to the parent path."
+        },
+        "format_skip_without_points": {
+          "function": "rtdb_format::page_walk::leaves_out",
+          "file": "rust/crates/format/src/page_walk.rs",
+          "find": "let Some(few) = points else { return false };",
+          "replace": "let Some(few) = points else { return true };",
+          "defect": "Skip a possible match whenever no point list was supplied."
+        },
+        "format_parquet_rejects_adjacent_footer": {
+          "function": "rtdb_format::parquet::tail::footer_place",
+          "file": "rust/crates/format/src/parquet/tail.rs",
+          "find": "if start < 4 { return Err(TailFault::Overlaps); }",
+          "replace": "if start <= 4 { return Err(TailFault::Overlaps); }",
+          "defect": "Reject a footer that starts immediately after the magic bytes."
+        },
+        "format_topology_accepts_nonzero": {
+          "function": "rtdb_format::run_index::topology::is_zero",
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "if bytes[at] != 0 { return false; }",
+          "replace": "if bytes[at] != 0 { return true; }",
+          "defect": "Accept the first nonzero byte as evidence of zero padding."
+        },
+        "format_codes_fill_with_ones": {
+          "function": "rtdb_format::series_pack::code_frame::Packed::codes",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "let mut codes = [0u64; ROWS];",
+          "replace": "let mut codes = [1u64; ROWS];",
+          "defect": "Fill unused code slots and zero-width frames with ones."
+        },
+        "format_stream_halves_count": {
+          "function": "rtdb_format::series_pack::stream::begin",
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "field::put_u64(&mut out, count);",
+          "replace": "field::put_u64(&mut out, count / 2);",
+          "defect": "Declare only half the values in the stream header."
+        },
+        "format_deltas_hide_history": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::all",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "pub fn all(&self) -> &[(Version, T)] { self.held.as_slice() }",
+          "replace": "pub fn all(&self) -> &[(Version, T)] { &[] }",
+          "defect": "Return an empty history even when deltas are held."
+        },
         "format_second_reads_legacy": {
           "function": "rtdb_format::run_index::header::form",
           "file": "rust/crates/format/src/run_index/header.rs",
