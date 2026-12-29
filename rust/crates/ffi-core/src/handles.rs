@@ -203,6 +203,60 @@ impl Handles {
         if let Some(standing) = value.standing() { standing.check()?; }
         Ok(value)
     }
+    pub(crate) fn retain(&'static self, id: u64) -> Answer<u64> {
+        if id == 1 { return Ok(1); }
+        Ok(self.insert(self.get(id)?)?)
+    }
+    pub(crate) fn close(&self, id: u64) -> Answer<()> {
+        match self.any(id)? {
+            #[cfg(feature = "ephemeral")]
+            Handle::Database(value) => value.0.close()?,
+            Handle::Durable(value) => value.0.close(),
+            #[cfg(feature = "ephemeral")]
+            Handle::Session(value) => value.close(),
+            #[cfg(feature = "ephemeral")]
+            Handle::Statement(value) => value.close(),
+            #[cfg(feature = "ephemeral")]
+            Handle::Cursor(value) => value.close(),
+            Handle::TypedCursor(value) => value.close(),
+            Handle::Write(value) => value.close(),
+            #[cfg(feature = "ephemeral")]
+            Handle::Cancellation(value) => value.token.cancel(),
+            Handle::Error(_) | Handle::Bytes(_) => {
+                return Err(Fault::refused(errors::WRONG_HANDLE, "Immutable values are released, not closed"));
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn cancel(&self, id: u64) -> Answer<()> {
+        match self.get(id)? {
+            #[cfg(feature = "ephemeral")]
+            Handle::Database(value) => value.0.calls().cancel_all(),
+            #[cfg(feature = "ephemeral")]
+            Handle::Session(value) => value.region.calls().cancel_of_session(&value),
+            #[cfg(feature = "ephemeral")]
+            Handle::Statement(value) => value.session.region.calls().cancel_of_statement(&value),
+            #[cfg(feature = "ephemeral")]
+            Handle::Cancellation(value) => value.token.cancel(),
+            #[cfg(feature = "ephemeral")]
+            Handle::Cursor(value) => value.close(),
+            Handle::TypedCursor(value) => value.close(),
+            // Their calls wait for nothing but the disk, and an append that has left cannot be taken back.
+            Handle::Durable(_) | Handle::Write(_) => {}
+            Handle::Error(_) | Handle::Bytes(_) => {
+                return Err(Fault::refused(errors::WRONG_HANDLE, "No call waits on an immutable value"));
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn cursor_consumer_error(&self, id: u64) -> Answer<()> {
+        match self.any_cursor(id)? {
+            #[cfg(feature = "ephemeral")]
+            AnyCursor::Sql(cursor) => cursor.consumer_error(),
+            AnyCursor::Typed(cursor) => cursor.consumer_error(),
+        }
+        Ok(())
+    }
     pub(crate) fn release(&self, id: u64) -> Answer<()> {
         if id == 0 || id == 1 { return Ok(()); }
         let removed = self.registry.lock().take(id)?;
@@ -308,10 +362,30 @@ mod tests {
     }
 
     #[test]
+    fn retaining_the_emergency_diagnostic_needs_no_registry_slot() {
+        static HANDLES: Handles = Handles::new(0xDC);
+        assert_eq!(HANDLES.retain(1).unwrap(), 1);
+        HANDLES.release(1).unwrap();
+        assert!(HANDLES.registry.lock().slots.is_empty());
+    }
+
+    #[test]
+    fn refusing_handle_operations_leaves_the_diagnostic_live() {
+        static HANDLES: Handles = Handles::new(0xDC);
+        let id = HANDLES.diagnostic(crate::invalid("diagnostic").into());
+        assert_ne!(id, 1);
+        assert_eq!(HANDLES.close(id).unwrap_err().anomaly.code, errors::WRONG_HANDLE);
+        assert_eq!(HANDLES.cancel(id).unwrap_err().anomaly.code, errors::WRONG_HANDLE);
+        assert_eq!(HANDLES.cursor_consumer_error(id).unwrap_err().anomaly.code, errors::WRONG_HANDLE);
+        HANDLES.release(id).unwrap();
+        assert_eq!(HANDLES.retain(id).unwrap_err().anomaly.code, errors::STALE_HANDLE);
+    }
+
+    #[test]
     fn retaining_a_diagnostic_returns_the_reserved_live_slot() {
         static HANDLES: Handles = Handles::new(0xDC);
         let id = HANDLES.diagnostic(crate::invalid("diagnostic").into());
-        let retained = HANDLES.insert(HANDLES.get(id).unwrap()).unwrap();
+        let retained = HANDLES.retain(id).unwrap();
         HANDLES.release(id).unwrap();
         HANDLES.release(retained).unwrap();
         assert_eq!(HANDLES.registry.lock().live, 0);

@@ -387,7 +387,7 @@ unsafe extern "C" fn retain<L: Library>(handle: u64, out: *mut u64, error: *mut 
     unsafe {
         call::<L>(error, |handles| {
             let out = output(out)?.write(0);
-            *out = if handle == 1 { 1 } else { handles.insert(handles.get(handle)?)? };
+            *out = handles.retain(handle)?;
             Ok(())
         })
     }
@@ -400,56 +400,12 @@ unsafe extern "C" fn release<L: Library>(handle: u64, error: *mut u64) -> i32 {
 
 #[allow(unsafe_code)]
 unsafe extern "C" fn close<L: Library>(handle: u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<L>(error, |handles| {
-            match handles.any(handle)? {
-                #[cfg(feature = "ephemeral")]
-                Handle::Database(value) => value.0.close()?,
-                Handle::Durable(value) => value.0.close(),
-                #[cfg(feature = "ephemeral")]
-                Handle::Session(value) => value.close(),
-                #[cfg(feature = "ephemeral")]
-                Handle::Statement(value) => value.close(),
-                #[cfg(feature = "ephemeral")]
-                Handle::Cursor(value) => value.close(),
-                Handle::TypedCursor(value) => value.close(),
-                Handle::Write(value) => value.close(),
-                #[cfg(feature = "ephemeral")]
-                Handle::Cancellation(value) => value.token.cancel(),
-                Handle::Error(_) | Handle::Bytes(_) => {
-                    return Err(Fault::refused(errors::WRONG_HANDLE, "Immutable values are released, not closed"));
-                }
-            }
-            Ok(())
-        })
-    }
+    unsafe { call::<L>(error, |handles| handles.close(handle)) }
 }
 
 #[allow(unsafe_code)]
 unsafe extern "C" fn cancel<L: Library>(handle: u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<L>(error, |handles| {
-            match handles.get(handle)? {
-                #[cfg(feature = "ephemeral")]
-                Handle::Database(value) => value.0.calls().cancel_all(),
-                #[cfg(feature = "ephemeral")]
-                Handle::Session(value) => value.region.calls().cancel_of_session(&value),
-                #[cfg(feature = "ephemeral")]
-                Handle::Statement(value) => value.session.region.calls().cancel_of_statement(&value),
-                #[cfg(feature = "ephemeral")]
-                Handle::Cancellation(value) => value.token.cancel(),
-                #[cfg(feature = "ephemeral")]
-                Handle::Cursor(value) => value.close(),
-                Handle::TypedCursor(value) => value.close(),
-                // Their calls wait for nothing but the disk, and an append that has left cannot be taken back.
-                Handle::Durable(_) | Handle::Write(_) => {}
-                Handle::Error(_) | Handle::Bytes(_) => {
-                    return Err(Fault::refused(errors::WRONG_HANDLE, "No call waits on an immutable value"));
-                }
-            }
-            Ok(())
-        })
-    }
+    unsafe { call::<L>(error, |handles| handles.cancel(handle)) }
 }
 
 /// Lends the bytes of an error, which are an `rtdb.embedded.v1.Error`.
@@ -694,16 +650,7 @@ unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_
 
 #[allow(unsafe_code)]
 unsafe extern "C" fn cursor_consumer_error<L: Library>(cursor: u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<L>(error, |handles| {
-            match handles.any_cursor(cursor)? {
-                #[cfg(feature = "ephemeral")]
-                AnyCursor::Sql(cursor) => cursor.consumer_error(),
-                AnyCursor::Typed(cursor) => cursor.consumer_error(),
-            }
-            Ok(())
-        })
-    }
+    unsafe { call::<L>(error, |handles| handles.cursor_consumer_error(cursor)) }
 }
 
 #[cfg(test)]
