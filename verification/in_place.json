@@ -187058,6 +187058,8 @@
         "rtdb_writer::pipeline::seat::seat_step::missing_closing_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::terminal_complete": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::at_opening_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+        "rtdb_writer::pipeline::seat::seat_step::root_image": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+        "rtdb_writer::pipeline::seat::seat_step::recovered_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::birth_position": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::park::park_step::holds_tenure": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::packet_at_end": "rust/crates/writer/src/pipeline/park_step.rs",
@@ -193539,6 +193541,20 @@
           "find": "    through == root\n",
           "replace": "    through >= root\n",
           "defect": "Treats a log with later erases as fully covered by the opening root."
+        },
+        "writer_root_image": {
+          "function": "rtdb_writer::pipeline::seat::seat_step::root_image",
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "Err(error) => Err(RootFailure::Read(error)),",
+          "replace": "Err(_) => Err(RootFailure::Missing),",
+          "defect": "Misreports a storage read error as a missing root image."
+        },
+        "writer_recovered_root": {
+          "function": "rtdb_writer::pipeline::seat::seat_step::recovered_root",
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "Some(image) => Ok((installed, image, Some(damaged))),",
+          "replace": "Some(image) => Ok((installed, image, None)),",
+          "defect": "Suppresses the damage report after recovery from an older image."
         },
         "writer_birth_position": {
           "function": "rtdb_writer::pipeline::seat::seat_step::birth_position",

@@ -37405,7 +37405,9 @@ rust/crates/writer/src/pipeline/restore.rs	unwoken_fork_floor	shell	thin shell; 
 rust/crates/writer/src/pipeline/restore.rs	unwoken_version	shell	Projects the inherited version when unwoken_fork accepts the head.
 rust/crates/writer/src/pipeline/seat.rs	begin_parking	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	branch_prefix	shell	Uses take_reusable_prewarmed with matching masking and verifies the won branch for a prefix above the opening.
-rust/crates/writer/src/pipeline/seat.rs	installed_root	shell	Fetches the installed root and its parent image and translates missing log and image cases separately.
+rust/crates/writer/src/pipeline/seat.rs	installed_root	shell	Reads the log marker and translates root_image failures into typed anomalies, preserving unrelated storage errors.
+rust/crates/writer/src/pipeline/seat.rs	installed_root_for_writer	shell	On root damage, searches below the installed marker and delegates the replay result and damage report to recovered_root.
+rust/crates/writer/src/pipeline/seat.rs	root_damaged_error	shell	Formats ROOT_DAMAGED and copies the optional object key into the diagnostic detail and context.
 rust/crates/writer/src/pipeline/seat.rs	open_leased	shell	Installs the read head, checks the current seat and replay evidence, then starts the writer and reopens maintenance.
 rust/crates/writer/src/pipeline/seat.rs	read_head	shell	Joins the prefix, limits, time fence and ledgers, with preload_at_root governing ledger reads.
 rust/crates/writer/src/pipeline/seat.rs	restore_time_fence	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step

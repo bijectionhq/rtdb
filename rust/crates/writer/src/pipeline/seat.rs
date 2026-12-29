@@ -473,12 +473,14 @@ impl WriterCore {
         let installed = self.log().durable_root(self.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?
             .ok_or_else(|| Anomaly::gone("The database has no log"))?;
         let stored = rtdb_fold_persisted::durable_roots::StoredRoots(self.store.as_ref());
-        let image = match stored.image_of_root(self.options.database, &installed).await {
-            Ok(Some(image)) => image,
-            Ok(None) => return Err(Anomaly::from_code(crate::errors::ROOT_DAMAGED, "The log of the database names no root image")),
-            Err(error) if error.code == rtdb_fold_persisted::errors::ROOT_MALFORMED => return Err(Self::root_damaged_error(error)),
-            Err(error) => return Err(error),
-        };
+        let read = stored.image_of_root(self.options.database, &installed).await;
+        let image = seat_step::root_image(read).map_err(|failure| match failure {
+            seat_step::RootFailure::Missing =>
+                Anomaly::from_code(crate::errors::ROOT_DAMAGED, "The log of the database names no root image"),
+            seat_step::RootFailure::Read(error) if error.code == rtdb_fold_persisted::errors::ROOT_MALFORMED =>
+                Self::root_damaged_error(error),
+            seat_step::RootFailure::Read(error) => error,
+        })?;
         Ok((installed, image))
     }
 
@@ -493,10 +495,7 @@ impl WriterCore {
                 let (older, _) = rtdb_fold_persisted::durable_roots::newest_replay_base(
                     self.store.as_ref(), self.options.database, Some(installed.cursor().through()),
                 ).await?.or_older();
-                match older {
-                    Some(image) => Ok((installed, image, Some(damaged))),
-                    None => Err(damaged),
-                }
+                seat_step::recovered_root(installed, older, damaged)
             }
             Err(error) => Err(error),
         }

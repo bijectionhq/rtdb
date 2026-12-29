@@ -1,4 +1,4 @@
-//! Pure Verus-verified ledger-preload and fork-basis decisions for `writer/src/pipeline/seat.rs`.
+//! Pure Verus-verified root recovery, ledger preload and fork basis decisions for `writer/src/pipeline/seat.rs`.
 //!
 //! `verification/verus/w10_wte_steps` mounts this file and `rust/crates/writer` verifies it in place.
 
@@ -67,4 +67,54 @@ pub(super) fn at_opening_root(through: u64, root: u64) -> bool {
 ))]
 pub(super) fn birth_position(through: u64) -> u64 {
     through.saturating_add(1)
+}
+
+/// Only a successful read without an image establishes that the image is missing.
+pub(super) enum RootFailure<E> {
+    Missing,
+    Read(E),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    read matches Ok(Some(image)) ==> out == Ok::<I, RootFailure<E>>(image),
+    read matches Ok(None) ==> out == Err::<I, RootFailure<E>>(RootFailure::Missing),
+    read matches Err(error) ==> out == Err::<I, RootFailure<E>>(RootFailure::Read(error)),
+))]
+pub(super) fn root_image<I, E>(read: Result<Option<I>, E>) -> Result<I, RootFailure<E>> {
+    match read {
+        Ok(Some(image)) => Ok(image),
+        Ok(None) => Err(RootFailure::Missing),
+        Err(error) => Err(RootFailure::Read(error)),
+    }
+}
+
+/// Keep the installed marker even when replay starts from an older image.
+/// Damage remains visible on recovery and is fatal without a replay base.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    older matches Some(image) ==> out == Ok::<(R, I, Option<E>), E>((installed, image, Some(damaged))),
+    older is None ==> out == Err::<(R, I, Option<E>), E>(damaged),
+))]
+pub(super) fn recovered_root<R, I, E>(installed: R, older: Option<I>, damaged: E) -> Result<(R, I, Option<E>), E> {
+    match older {
+        Some(image) => Ok((installed, image, Some(damaged))),
+        None => Err(damaged),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_image_and_failed_read_are_distinct() {
+        assert!(matches!(root_image::<_, u8>(Ok(Some(7))), Ok(7)));
+        assert!(matches!(root_image::<u8, u8>(Ok(None)), Err(RootFailure::Missing)));
+        assert!(matches!(root_image::<u8, _>(Err(9)), Err(RootFailure::Read(9))));
+    }
+
+    #[test]
+    fn replay_keeps_the_installed_marker_and_reports_damage() {
+        assert_eq!(recovered_root(11, Some(7), 9), Ok((11, 7, Some(9))));
+        assert_eq!(recovered_root(11, None::<u8>, 9), Err(9));
+    }
 }
