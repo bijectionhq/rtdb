@@ -2126,7 +2126,7 @@ async fn erase_unit(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit
 async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, _database: Uuid, unit: &[u8], retry: u8) {
     let adapter = writer.adapter_writer().await.unwrap();
     let submit = rtdb_submit::submit::Submit {
-        database_id: adapter.db_log,
+        database_id: adapter.db_log.bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
         guards: vec![],
         ops: vec![rtdb_submit::submit::Mutation::Erase(rtdb_submit::submit::EraseScope { scope_keys: BTreeSet::from([unit.to_vec()]) })],
