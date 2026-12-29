@@ -896,7 +896,7 @@ rust/crates/cell/src/head_access/ended/ended_step.rs	rust/crates/cell	kernel	10	
 rust/crates/cell/src/head_access/floors.rs	rust/crates/cell	kernel+test	24	0	0	0	0	0	0	10	13	1	0	0	-
 rust/crates/cell/src/head_access/floors/floors_w41_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w41_c06_steps
 rust/crates/cell/src/head_access/floors_step.rs	rust/crates/cell	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w28_c20_steps
-rust/crates/cell/src/head_access/head_access_step.rs	rust/crates/cell	kernel+test	38	19	13	0	0	0	0	0	1	5	32	0	w12_csde_steps;w24_c03_steps;w24_c04_steps;w24_c06_steps
+rust/crates/cell/src/head_access/head_access_step.rs	rust/crates/cell	kernel+test	38	19	13	0	0	0	0	0	1	5	32	0	w12_csde_steps;w24_c03_steps;w24_c04_steps;w24_c06_steps;w41_c06_steps
 rust/crates/cell/src/head_access/head_access_w34_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w34_c10_steps
 rust/crates/cell/src/head_access/owner_archive.rs	rust/crates/cell	kernel+test	16	0	0	7	0	0	0	8	1	0	0	0	-
 rust/crates/cell/src/head_access/remote_idle_beacon.rs	rust/crates/cell	kernel+test	7	0	0	1	0	0	0	3	3	0	0	0	-

@@ -2,6 +2,8 @@
 
 #[path = "../../../rust/crates/cell/src/head_access/floors/floors_w41_step.rs"]
 mod floors_w41_step;
+#[path = "../../../rust/crates/cell/src/head_access/head_access_step.rs"]
+mod head_access_step;
 #[path = "../../../rust/crates/storage-encoding/src/column_type/column_type_w41_step.rs"]
 mod column_type_w41_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs"]

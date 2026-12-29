@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the interests that a group reads, parked forks, the latest time of an append, time zones, lifecycle reads of a caller that leaves, key homes, emptied rows and summary witnesses.",
+  "summary": "Parked fork floors preserve the selected cut and its time across restores and linked births. Other decisions cover column time zones, lifecycle read cancellation and summary witnesses.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/cell/src/head_access/floors.rs",
@@ -16,12 +16,63 @@
     "silent"
   ],
   "required_functions": {
+    "proof::head_access_step::needs_birth": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::starting_floor": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::floor_bound": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::incarnation_floor": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::laws::only_an_unwritten_parked_fork_can_use_the_cold_frontier": "verification/verus/w41_c06_steps/laws.rs",
+    "proof::laws::inherited_floors_keep_the_winning_witness": "verification/verus/w41_c06_steps/laws.rs",
     "proof::floors_w41_step::wrote_nothing": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
     "proof::column_type_w41_step::zone_or": "rust/crates/storage-encoding/src/column_type/column_type_w41_step.rs",
     "proof::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
     "proof::summary_witness_w41_step::outcome": "rust/crates/read/src/summary_witness/summary_witness_w41_step.rs"
   },
   "controls": {
+    "reopen_a_raised_floor": {
+      "defect": "A birth replaces the recorded floor after it has advanced.",
+      "mutate": [{"file": "verification/verus/w41_c06_steps/laws.rs", "find": "if needs_birth(recorded.position)", "replace": "if needs_birth(0)"}],
+      "expect": [{"file": "verification/verus/w41_c06_steps/laws.rs", "function": "only_an_unwritten_parked_fork_can_use_the_cold_frontier", "category": "assertion failed"}]
+    },
+    "read_an_unparked_image": {
+      "defect": "An unparked head is treated as parked at zero.",
+      "mutate": [{"file": "verification/verus/w41_c06_steps/laws.rs", "find": "wrote_nothing(parked)", "replace": "(parked.is_none() || wrote_nothing(parked))"}],
+      "expect": [{"file": "verification/verus/w41_c06_steps/laws.rs", "function": "only_an_unwritten_parked_fork_can_use_the_cold_frontier", "category": "assertion failed"}]
+    },
+    "discard_the_inherited_frontier": {
+      "defect": "A parked fork that never wrote loses its only birth frontier.",
+      "mutate": [{"file": "verification/verus/w41_c06_steps/laws.rs", "find": "recorded.time, birth, cold", "replace": "recorded.time, birth, None"}],
+      "expect": [{"file": "verification/verus/w41_c06_steps/laws.rs", "function": "only_an_unwritten_parked_fork_can_use_the_cold_frontier", "category": "assertion failed"}]
+    },
+    "treat_a_birth_without_a_cut_as_missing": {
+      "defect": "A known birth without a point falls through to the parked image.",
+      "mutate": [{"file": "verification/verus/w41_c06_steps/laws.rs", "find": "let cold = if birth.is_none()", "replace": "let birth = match birth { Some(None) => None, other => other };\n        let cold = if birth.is_none()"}],
+      "expect": [{"file": "verification/verus/w41_c06_steps/laws.rs", "function": "only_an_unwritten_parked_fork_can_use_the_cold_frontier", "category": "assertion failed"}]
+    },
+    "lose_the_recorded_time": {
+      "defect": "Reading the cold frontier discards the original time witness.",
+      "mutate": [{"file": "verification/verus/w41_c06_steps/laws.rs", "find": "starting_floor(time, None, Some(inherited))", "replace": "starting_floor(None, None, Some(inherited))"}],
+      "expect": [{"file": "verification/verus/w41_c06_steps/laws.rs", "function": "inherited_floors_keep_the_winning_witness", "category": "assertion failed"}]
+    },
+    "cap_the_live_incarnation": {
+      "defect": "A previous incarnation's restore cap lowers the live floor.",
+      "mutate": [{"file": "verification/verus/w41_c06_steps/laws.rs", "find": "incarnation_floor(database, None, Some(child))", "replace": "incarnation_floor(database, Some(cap), Some(child))"}],
+      "expect": [{"file": "verification/verus/w41_c06_steps/laws.rs", "function": "inherited_floors_keep_the_winning_witness", "category": "assertion failed"}]
+    },
+    "ignore_a_retired_cap": {
+      "defect": "A retired incarnation keeps cuts beyond the restore that retired it.",
+      "mutate": [{"file": "verification/verus/w41_c06_steps/laws.rs", "find": "incarnation_floor(database, Some(cap), Some(child))", "replace": "incarnation_floor(database, None, Some(child))"}],
+      "expect": [{"file": "verification/verus/w41_c06_steps/laws.rs", "function": "inherited_floors_keep_the_winning_witness", "category": "assertion failed"}]
+    },
+    "omit_a_linked_child": {
+      "defect": "A retired floor overlooks a lower linked birth.",
+      "mutate": [{"file": "verification/verus/w41_c06_steps/laws.rs", "find": "incarnation_floor(database, Some(cap), Some(child))", "replace": "incarnation_floor(database, Some(cap), None)"}],
+      "expect": [{"file": "verification/verus/w41_c06_steps/laws.rs", "function": "inherited_floors_keep_the_winning_witness", "category": "assertion failed"}]
+    },
+    "prefer_the_child_time_on_a_tie": {
+      "defect": "An equal child position replaces the restore cap's time.",
+      "mutate": [{"file": "verification/verus/w41_c06_steps/laws.rs", "find": "incarnation_floor(database, Some(cap), Some(child))", "replace": "incarnation_floor(database, Some(child), Some(cap))"}],
+      "expect": [{"file": "verification/verus/w41_c06_steps/laws.rs", "function": "inherited_floors_keep_the_winning_witness", "category": "assertion failed"}]
+    },
     "w41_c06_floors_wrote_nothing": {
       "defect": "Reads a birth root for a database that wrote.",
       "mutate": [
