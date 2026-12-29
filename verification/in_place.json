@@ -65008,6 +65008,7 @@
         "rtdb_format::ipc::pages::pages_step::prepared_page": "rust/crates/format/src/ipc/pages_step.rs",
         "rtdb_format::ipc::pages::pages_step::summed": "rust/crates/format/src/ipc/pages_step.rs",
         "rtdb_format::ipc::pages::pages_step::total_buffers": "rust/crates/format/src/ipc/pages_step.rs",
+        "rtdb_format::ipc::projection::layout_step::Position::default": "rust/crates/format/src/ipc/projection/layout_step.rs",
         "rtdb_format::ipc::projection::layout_step::arrow_projects": "rust/crates/format/src/ipc/projection/layout_step.rs",
         "rtdb_format::ipc::projection::layout_step::buffer_end": "rust/crates/format/src/ipc/projection/layout_step.rs",
         "rtdb_format::ipc::projection::layout_step::codec_room": "rust/crates/format/src/ipc/projection/layout_step.rs",
@@ -65324,6 +65325,7 @@
         "rtdb_format::segment_bitmap::chunks::Chunks::set_word": "rust/crates/format/src/segment_bitmap/chunks.rs",
         "rtdb_format::segment_bitmap::chunks::Chunks::started": "rust/crates/format/src/segment_bitmap/chunks.rs",
         "rtdb_format::segment_bitmap::chunks::Chunks::stretch": "rust/crates/format/src/segment_bitmap/chunks.rs",
+        "rtdb_format::segment_bitmap::chunks::Chunks::default": "rust/crates/format/src/segment_bitmap/chunks.rs",
         "rtdb_format::segment_bitmap::chunks::Chunks::with_capacity": "rust/crates/format/src/segment_bitmap/chunks.rs",
         "rtdb_format::segment_bitmap::chunks::Chunks::word_bits": "rust/crates/format/src/segment_bitmap/chunks.rs",
         "rtdb_format::segment_bitmap::chunks::a_prefix_is_canonical": "rust/crates/format/src/segment_bitmap/chunks.rs",
@@ -65680,6 +65682,7 @@
         "rtdb_format::zone_map::question::ValidTimeRange::around": "rust/crates/format/src/zone_map/question.rs",
         "rtdb_format::zone_map::question::ValidTimeRange::half_open": "rust/crates/format/src/zone_map/question.rs",
         "rtdb_format::zone_map::question::ZoneMapQuery::for_history_resolution": "rust/crates/format/src/zone_map/question.rs",
+        "rtdb_format::zone_map::question::ZoneMapQuery::default": "rust/crates/format/src/zone_map/question.rs",
         "rtdb_format::zone_map::question::ZoneMapQuery::is_unrestricted": "rust/crates/format/src/zone_map/question.rs",
         "rtdb_format::zone_map::question::ZoneMapQuery::union": "rust/crates/format/src/zone_map/question.rs",
         "rtdb_format::zone_map::question::copied": "rust/crates/format/src/zone_map/question.rs",
@@ -65709,6 +65712,27 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_layout_step_default": {
+          "function": "rtdb_format::ipc::projection::layout_step::Position::default",
+          "file": "rust/crates/format/src/ipc/projection/layout_step.rs",
+          "find": "fn default() -> Self { Self { node: 0, buffer: 0, variadic: 0 } }",
+          "replace": "fn default() -> Self { Self { node: 0, buffer: 1, variadic: 0 } }",
+          "defect": "Skip the first buffer before reading any descriptors."
+        },
+        "format_chunks_default": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::default",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "fn default() -> Self { Self::with_capacity(0) }",
+          "replace": "fn default() -> Self { let mut out = Self::with_capacity(1); out.held.push(Chunk::Word { word: 0, bits: 1 }); out }",
+          "defect": "Include identifier zero in the default bitmap."
+        },
+        "format_question_default": {
+          "function": "rtdb_format::zone_map::question::ZoneMapQuery::default",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "            erasure_epoch: None,",
+          "replace": "            erasure_epoch: Some(0),",
+          "defect": "Filter erased rows by epoch before any restriction is requested."
+        },
         "format_strict_valid_start": {
           "function": "rtdb_format::page_instants::LeafTimes::hold",
           "file": "rust/crates/format/src/page_instants.rs",

@@ -19,6 +19,7 @@
     "proof::chunks::follows": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::Chunk::start": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::Chunk::end": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::default": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::Chunks::with_capacity": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::Chunks::as_slice": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::Chunks::last": "rust/crates/format/src/segment_bitmap/chunks.rs",
@@ -50,6 +51,11 @@
     "proof::wire::Malformed::reason": "rust/crates/format/src/segment_bitmap/wire.rs"
   },
   "controls": {
+    "format_chunks_default": {
+      "defect": "Include identifier zero in the default bitmap.",
+      "mutate": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "find": "fn default() -> Self { Self::with_capacity(0) }", "replace": "fn default() -> Self { let mut out = Self::with_capacity(1); out.held.push(Chunk::Word { word: 0, bits: 1 }); out }"}],
+      "expect": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "new_chunks_hold_a_full_word": {
       "defect": "A new list of chunks holds a full word.",
       "mutate": [

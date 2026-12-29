@@ -72,6 +72,7 @@
     "proof::layout_step::projection_bound": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::tracks_lz4": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::versions_differ": "rust/crates/format/src/ipc/projection/layout_step.rs",
+    "proof::layout_step::Position::default": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::arrow_projects": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::keeps_schema": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::narrows": "rust/crates/format/src/ipc/projection/layout_step.rs",
@@ -100,6 +101,11 @@
     "proof::fork_step::published_here": "rust/crates/writer/src/pipeline/fork/fork_step.rs"
   },
   "controls": {
+    "format_layout_step_default": {
+      "defect": "Skip the first buffer before reading any descriptors.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "find": "fn default() -> Self { Self { node: 0, buffer: 0, variadic: 0 } }", "replace": "fn default() -> Self { Self { node: 0, buffer: 1, variadic: 0 } }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/projection/layout_step.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "second_view_restarts_at_first_offset": {
       "defect": "The second view overlaps the first instead of following it.",
       "mutate": [{"file":"verification/verus/w14_c03_steps/laws.rs","find":"placed(middle, right)","replace":"placed(start, right)"}],

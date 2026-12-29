@@ -19,6 +19,7 @@
     "proof::question::ValidTimeRange::around": "rust/crates/format/src/zone_map/question.rs",
     "proof::question::ScopeDomain::matches_flags": "rust/crates/format/src/zone_map/question.rs",
     "proof::question::ScopeDomain::same": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::ZoneMapQuery::default": "rust/crates/format/src/zone_map/question.rs",
     "proof::question::ZoneMapQuery::is_unrestricted": "rust/crates/format/src/zone_map/question.rs",
     "proof::question::ZoneMapQuery::for_history_resolution": "rust/crates/format/src/zone_map/question.rs",
     "proof::question::ZoneMapQuery::union": "rust/crates/format/src/zone_map/question.rs",
@@ -26,6 +27,11 @@
     "proof::laws::a_further_read_takes_no_row": "verification/verus/zone_question/laws.rs"
   },
   "controls": {
+    "format_question_default": {
+      "defect": "Filter erased rows by epoch before any restriction is requested.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/question.rs", "find": "            erasure_epoch: None,", "replace": "            erasure_epoch: Some(0),"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/question.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "an_empty_range_is_a_range": {
       "defect": "A range that ends where it starts is taken.",
       "mutate": [

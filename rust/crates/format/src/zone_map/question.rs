@@ -45,7 +45,7 @@ pub enum ScopeDomain {
 ///
 /// Materialized once per persisted directory against that directory's per-run `zone_map_salt`
 /// via [`ZoneMapQuery::compile`], so one query safely prunes across multiple independently salted runs.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ZoneMapQuery {
     /// Optional scope labels (`None` = unrestricted).
@@ -59,6 +59,25 @@ pub struct ZoneMapQuery {
     /// Whether closed-unit pruning is enabled for this phase (safe for nomination/direct scans;
     /// cleared by [`Self::for_history_resolution`] so redacted newer versions still cover older versions).
     pub prune_closed_units: bool,
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the unrestricted query.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ZoneMapQuery {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.labels.is_none(), out.valid_range.is_none(), out.erasure_epoch.is_none(),
+        out.closed_unit_digests@.len() == 0, !out.prune_closed_units,
+        forall|row: PlainRow, places: bool| #[trigger] keeps(out, places, row),
+    ))]
+    fn default() -> Self {
+        Self {
+            labels: None,
+            valid_range: None,
+            erasure_epoch: None,
+            closed_unit_digests: Vec::new(),
+            prune_closed_units: false,
+        }
+    }
 }
 
 #[cfg(verus_keep_ghost)]

@@ -26,10 +26,17 @@ pub enum Chunk {
     Fill { word: u64, words: u64 },
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Chunks {
     held: Vec<Chunk>,
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the empty bitmap.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Chunks {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.seq() == Seq::<Chunk>::empty()))]
+    fn default() -> Self { Self::with_capacity(0) }
 }
 
 #[cfg(verus_keep_ghost)]
@@ -736,6 +743,14 @@ impl Chunks {
 #[cfg(test)]
 mod tests {
     use super::{Chunk, Chunks, WORDS};
+
+    #[test]
+    fn the_default_bitmap_accepts_the_first_word() {
+        let mut chunks = Chunks::default();
+        assert!(chunks.as_slice().is_empty());
+        assert_eq!(chunks.end(), 0);
+        assert!(chunks.accept(Chunk::Word { word: 0, bits: 1 }));
+    }
 
     fn of(chunks: &[Chunk]) -> Chunks {
         let mut out = Chunks::default();

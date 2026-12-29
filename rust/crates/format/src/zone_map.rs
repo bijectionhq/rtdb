@@ -617,6 +617,14 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn an_unrestricted_query_starts_without_closed_unit_pruning() {
+        let query = ZoneMapQuery::unrestricted();
+        assert!(query.is_unrestricted());
+        assert!(!query.prune_closed_units);
+        assert!(query.closed_unit_digests.is_empty());
+    }
+
     fn put_event(
         id: u8,
         valid: (i64, i64),

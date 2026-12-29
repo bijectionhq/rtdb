@@ -691,6 +691,13 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn the_first_column_keeps_all_its_descriptors() {
+        let start = Position { node: 0, buffer: 0, variadic: 0 };
+        let end = Position { node: 1, buffer: 3, variadic: 1 };
+        assert_eq!(step::kept_with(Position::default(), start, end), end);
+    }
+
     fn metadata(nodes: &[FieldNode], buffers: &[rtdb_arrow_ipc::Buffer], compressed: bool) -> Vec<u8> {
         let mut builder = FlatBufferBuilder::new();
         let nodes = builder.create_vector(nodes);

@@ -8,12 +8,19 @@ use vstd::prelude::*;
 
 /// How many nodes, buffers and variadic counts the walk has passed.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Position {
     pub(crate) node: usize,
     pub(crate) buffer: usize,
     pub(crate) variadic: usize,
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the initial descriptor position.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Position {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.node == 0, out.buffer == 0, out.variadic == 0))]
+    fn default() -> Self { Self { node: 0, buffer: 0, variadic: 0 } }
 }
 
 #[cfg(verus_keep_ghost)]
