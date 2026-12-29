@@ -30,6 +30,125 @@
     "proof::laws::only_a_page_at_the_cut_ends_the_history": "verification/verus/directory_page/laws.rs"
   },
   "controls": {
+    "replacement_uses_current_binding": {
+      "defect": "Confirm a replaced database when pool and scope still match.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "find": "same_reader(false, pool, scope)",
+          "replace": "same_reader(true, pool, scope)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "function": "a_moved_or_rescoped_reader_never_confirms",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "second_owner_ignores_hint": {
+      "defect": "Drop the owner hint for the second home request.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "find": "may_advance_home(Some(hint), b)",
+          "replace": "may_advance_home(None, b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "function": "distinct_owners_cannot_both_request_home_time",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "seal_loses_instant": {
+      "defect": "Discard the instant of a refused seal request.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "find": "HistoryQuestion::Seals { through: position, time_micros }",
+          "replace": "HistoryQuestion::Seals { through: position, time_micros: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "function": "a_history_refusal_preserves_the_named_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "restore_swaps_marker_and_cap": {
+      "defect": "Use the restore marker as the preceding cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "find": "restored_cuts(marker, cap, time)",
+          "replace": "restored_cuts(cap, marker, time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "function": "the_restore_cap_precedes_the_marker",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "range_checks_only_start": {
+      "defect": "Admit a range whose end exceeds the terminal cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "find": "beyond_terminal(after, Some(through), terminal)",
+          "replace": "beyond_terminal(after, None, terminal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "function": "both_bounds_of_a_range_are_sealed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "retry_keeps_old_page_size": {
+      "defect": "Charge the previous page again when retrying the first item.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "find": "room(true, 0, alone, target, transport)",
+          "replace": "room(true, 0, grown, target, transport)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "function": "an_item_that_waits_opens_the_next_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "page_uses_its_last_item_as_cut": {
+      "defect": "End history even when the last item precedes the cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "find": "history_goes_on(last, through)",
+          "replace": "history_goes_on(last, last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_page/laws.rs",
+          "function": "only_a_page_at_the_cut_ends_the_history",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_different_database_releases_the_page": {
       "defect": "A different binding passes because its pool and reader scope agree.",
       "mutate": [

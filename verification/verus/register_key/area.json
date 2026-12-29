@@ -35,6 +35,57 @@
     "proof::laws::an_admitted_key_passed_its_check": "verification/verus/register_key/laws.rs"
   },
   "controls": {
+    "fit_checks_one_byte": {
+      "defect": "Test a one-byte key regardless of the actual length.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_key/laws.rs",
+          "find": "let fitting = fits(length);",
+          "replace": "let fitting = fits(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_key/laws.rs",
+          "function": "a_word_cannot_reach_another_family",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "cursor_forgets_previous_key": {
+      "defect": "Accept a repeated continuation by dropping the previous key.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_key/laws.rs",
+          "find": "continuation_advances(previous, next)",
+          "replace": "continuation_advances(None, next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_key/laws.rs",
+          "function": "key_guards_enforce_progress_and_root_boundaries",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "address_uses_component_verdict": {
+      "defect": "Admit an invalid address on the strength of a separate valid component.",
+      "mutate": [
+        {
+          "file": "verification/verus/register_key/laws.rs",
+          "find": "let gone_on = admitted(whole);",
+          "replace": "let gone_on = admitted(sound);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_key/laws.rs",
+          "function": "an_admitted_key_passed_its_check",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_word_holds_a_slash": {
       "defect": "A word of a key holds a slash and reaches into another family.",
       "mutate": [

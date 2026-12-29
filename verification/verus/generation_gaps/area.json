@@ -33,6 +33,142 @@
     "proof::laws::a_root_past_the_end_is_unknown_without_a_loss": "verification/verus/generation_gaps/laws.rs"
   },
   "controls": {
+    "gap_search_stops_at_zero": {
+      "defect": "Stop the gap search before the first uncertified generation.",
+      "mutate": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "find": "let named = gaps(certified, end);\n    assert(holds(named@, at));",
+          "replace": "let named = gaps(certified, 0);\n    assert(holds(named@, at));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "function": "an_uncertified_position_is_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_gap_counts_as_none": {
+      "defect": "Treat a single missing interval as complete coverage.",
+      "mutate": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "find": "if named.len() == 0 {",
+          "replace": "if named.len() <= 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "function": "no_gap_means_that_everything_is_certified",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "overlap_inverts_storage_verdict": {
+      "defect": "Report overlapping packs as valid stored evidence.",
+      "mutate": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "find": "let answers = (evidence.stored(),",
+          "replace": "let answers = (!evidence.stored(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "function": "overlapping_packs_are_never_known",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "initial_gap_uses_stored_range": {
+      "defect": "Check only the stored suffix and miss a gap before the first pack.",
+      "mutate": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "find": "let known = evidence.through_end(end);",
+          "replace": "let known = evidence.stored();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "function": "a_gap_at_the_beginning_is_unknown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "held_segment_starts_at_one": {
+      "defect": "Let the held segment cover generations before its actual start.",
+      "mutate": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "find": "let known = evidence.through_held_end(first, end);",
+          "replace": "let known = evidence.through_held_end(1, end);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "function": "a_held_end_owes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "loss_demands_full_end": {
+      "defect": "Require certification through the lost suffix.",
+      "mutate": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "find": "let loss = evidence.through_loss(durable, end);",
+          "replace": "let loss = evidence.through_loss(end, end);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "function": "a_loss_owes_nothing_above_its_durable_point",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "loss_absorbs_later_root": {
+      "defect": "Extend the declared loss to swallow the later root.",
+      "mutate": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "find": "let loss = evidence.through_loss(live_through, end);",
+          "replace": "let loss = evidence.through_loss(live_through, at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "function": "a_root_past_the_end_of_a_loss_is_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ordinary_end_follows_root": {
+      "defect": "Check through the root instead of rejecting evidence beyond the declared end.",
+      "mutate": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "find": "let checked = evidence.through_end(end);",
+          "replace": "let checked = evidence.through_end(at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/generation_gaps/laws.rs",
+          "function": "a_root_past_the_end_is_unknown_without_a_loss",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_rest_of_the_log_is_not_named": {
       "defect": "The last position of a log that nothing certifies is destroyed without a word.",
       "mutate": [

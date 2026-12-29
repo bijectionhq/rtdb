@@ -32,6 +32,91 @@
     "proof::window_step::window_verdict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs"
   },
   "controls": {
+    "successor_accepts_old_mark": {
+      "defect": "Accept an empty suffix from a different generation.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "find": "required_count(current == next, position, position)",
+          "replace": "required_count(current != next, position, position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "function": "old_marks_die_even_for_an_empty_suffix",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "rebase_ignores_pending_reads": {
+      "defect": "Rebase as if all pending reads were complete.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "find": "rebase_complete(pending, rebase)",
+          "replace": "rebase_complete(Ok(0usize), rebase)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "function": "a_rebase_returns_only_complete_evidence",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "probe_substitutes_written_id": {
+      "defect": "Probe the written identifier instead of the retained header.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "find": "receipt_probe(header, check)",
+          "replace": "receipt_probe(Some(Ok::<u64, u8>(written)), check)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "function": "receipt_index_preserves_the_exact_hit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "admission_discards_history": {
+      "defect": "Report a missing history even for a retained conflict-free read.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "find": "window_verdict(kept, drift, placement, reads, receipt)",
+          "replace": "window_verdict(None::<u64>, drift, placement, reads, receipt)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "function": "receipt_admission",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "suffix_starts_at_upper_bound": {
+      "defect": "Reduce a nonempty retained interval to an empty suffix.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "find": "required_count(same_generation, from, through)",
+          "replace": "required_count(same_generation, through, through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_run/laws.rs",
+          "function": "retained_span",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "index_hit_bypasses_the_retained_interval": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",

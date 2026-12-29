@@ -19,6 +19,91 @@
     "proof::laws::mixing_a_log_position_with_a_version_refuses_the_own_record": "verification/verus/catalog_publish/laws.rs"
   },
   "controls": {
+    "late_fold_moves_erase": {
+      "defect": "Move the erase to the later record being applied.",
+      "mutate": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "find": "accepts_erase_position(catalog, erase + 1, erase)",
+          "replace": "accepts_erase_position(catalog, erase + 1, erase + 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "function": "an_erase_folds_only_at_its_own_record",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "tail_supplies_its_own_frontier": {
+      "defect": "Treat the lower bound of the tail as already flushed.",
+      "mutate": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "find": "attaches_tail(flushed, lower, upper, at)",
+          "replace": "attaches_tail(lower, lower, upper, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "function": "a_tail_cannot_skip_unflushed_rows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "rewrite_claims_latest_erase": {
+      "defect": "Credit the rewrite with an erase beyond its recorded coverage.",
+      "mutate": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "find": "erase_standing(base, erase, at, Some(covered), &[])",
+          "replace": "erase_standing(base, erase, at, Some(erase), &[])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "function": "a_recorded_rewrite_can_cover_only_earlier_erases",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "publication_skips_inputs": {
+      "defect": "Judge a publication without checking the admitted inputs.",
+      "mutate": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "find": "erase_standing(base, erase, at, witness, admitted)",
+          "replace": "erase_standing(base, erase, at, witness, &[])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "function": "a_standing_publication_masked_every_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "removal_leaves_input_open": {
+      "defect": "Keep a removed input reachable at its removal cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "find": "covers_cut(open, Some(removed), removed)",
+          "replace": "covers_cut(open, None, removed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "function": "the_removal_cut_does_not_retain_the_input",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "split_form_accepts_an_earlier_erase_record": {
       "defect": "The split-stream form accepts an erase whose record precedes the applying record.",
       "mutate": [{
