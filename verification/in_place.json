@@ -152101,6 +152101,7 @@
         "rtdb_storage_encoding::algebra::cut::boundary_cuts": "rust/crates/storage-encoding/src/algebra/cut.rs",
         "rtdb_storage_encoding::algebra::cut::cuts_rise": "rust/crates/storage-encoding/src/algebra/cut.rs",
         "rtdb_storage_encoding::algebra::cut::one_cut": "rust/crates/storage-encoding/src/algebra/cut.rs",
+        "rtdb_storage_encoding::algebra::cut::pages_filter": "rust/crates/storage-encoding/src/algebra/cut.rs",
         "rtdb_storage_encoding::algebra::cut::pages_join": "rust/crates/storage-encoding/src/algebra/cut.rs",
         "rtdb_storage_encoding::algebra::cut::partition_places": "rust/crates/storage-encoding/src/algebra/cut.rs",
         "rtdb_storage_encoding::algebra::cut::partition_point": "rust/crates/storage-encoding/src/algebra/cut.rs",
@@ -156619,6 +156620,13 @@
           "find": "ensures descends(items, passes, from, to),",
           "replace": "ensures descends(items, passes, 0, items.len() as int),",
           "defect": "Extends the ordering guarantee beyond the slice that was cut."
+        },
+        "storage_filter_keeps_the_suffix": {
+          "function": "rtdb_storage_encoding::algebra::cut::pages_filter",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "ensures items.filter(passes) == items.take(at),",
+          "replace": "ensures items.filter(passes) == items.skip(at),",
+          "defect": "Filtering returns the rejected suffix instead of the passing prefix."
         },
         "storage_pages_reversed": {
           "function": "rtdb_storage_encoding::algebra::cut::pages_join",
