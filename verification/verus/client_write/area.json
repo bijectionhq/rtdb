@@ -1,5 +1,5 @@
 {
-  "summary": "What a client's write may touch: no client writes the engine's tables, the typed registry, an index table, a bound table or the rows of a binding; a typed caller only puts and removes a hold's copies; an untyped write reaches no typed storage; no client runs the maintenance of the writer; no client attaches a bound unit or names an entry of a receipt; the units of each row that a typed submission writes are posted, and an untyped write reaches no table that posts units.",
+  "summary": "What a client's write may touch: no client writes the engine's tables, the typed registry, an index table or a bound table; an untyped write reaches no typed storage; no client runs the maintenance of the writer; no client names an entry of a receipt; the units of each row that a typed submission writes are posted, and an untyped write reaches no table that posts units.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -18,11 +18,8 @@
     "proof::laws::no_client_writes_the_registry": "verification/verus/client_write/laws.rs",
     "proof::laws::no_client_writes_an_index_table": "verification/verus/client_write/laws.rs",
     "proof::laws::no_client_writes_a_bound_table": "verification/verus/client_write/laws.rs",
-    "proof::laws::no_client_writes_a_binding": "verification/verus/client_write/laws.rs",
-    "proof::laws::a_hold_is_only_put_and_removed": "verification/verus/client_write/laws.rs",
     "proof::laws::an_untyped_write_reaches_no_typed_storage": "verification/verus/client_write/laws.rs",
     "proof::laws::a_typed_write_reaches_only_typed_storage": "verification/verus/client_write/laws.rs",
-    "proof::laws::no_client_attaches_a_bound_unit": "verification/verus/client_write/laws.rs",
     "proof::laws::no_client_names_an_entry_of_a_receipt": "verification/verus/client_write/laws.rs",
     "proof::gate::owner_of": "rust/crates/bounds/src/gate.rs",
     "proof::laws::an_untyped_write_reaches_no_reserved_name": "verification/verus/client_write/laws.rs",
@@ -31,6 +28,142 @@
     "proof::laws::an_untyped_write_reaches_no_posted_unit": "verification/verus/client_write/laws.rs"
   },
   "controls": {
+    "reserved_name_ignored": {
+      "defect": "An untyped write treats a reserved name as an ordinary table.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "find": "may_touch(Caller::Untyped, owner_of(named), act)",
+          "replace": "may_touch(Caller::Untyped, Owner::Untyped, act)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "function": "an_untyped_write_reaches_no_reserved_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "registry_taken_for_typed_table": {
+      "defect": "The registry is presented to the gate as a typed table of the application.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "find": "may_touch(caller, Owner::Registry, act)",
+          "replace": "may_touch(caller, Owner::Typed, act)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "function": "no_client_writes_the_registry",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "index_taken_for_typed_table": {
+      "defect": "An index table is presented to the gate as a typed table of the application.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "find": "may_touch(caller, Owner::Index, act)",
+          "replace": "may_touch(caller, Owner::Typed, act)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "function": "no_client_writes_an_index_table",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "bound_taken_for_typed_table": {
+      "defect": "The ledger of a bound is presented to the gate as a typed table of the application.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "find": "may_touch(caller, Owner::Bounds, act)",
+          "replace": "may_touch(caller, Owner::Typed, act)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "function": "no_client_writes_a_bound_table",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "untyped_write_claims_typed_storage": {
+      "defect": "An untyped write is judged as a typed submission and reaches typed rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "find": "may_touch(Caller::Untyped, owner, act);\n    assert(",
+          "replace": "may_touch(Caller::Typed, owner, act);\n    assert("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "function": "an_untyped_write_reaches_no_typed_storage",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "untyped_write_claims_posted_units": {
+      "defect": "An untyped write is judged as a typed submission and reaches a table with a unit index.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "find": "may_touch(Caller::Untyped, owner, act);\n    let posted",
+          "replace": "may_touch(Caller::Typed, owner, act);\n    let posted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "function": "an_untyped_write_reaches_no_posted_unit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "client_taken_for_writer": {
+      "defect": "A client's maintenance page is judged as one of the writer.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "find": "may_maintain(false, page)",
+          "replace": "may_maintain(true, page)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "function": "no_client_runs_the_writer_s_maintenance",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "receipt_entry_taken_for_free_unit": {
+      "defect": "An entry of a receipt is presented to the gate as a free unit.",
+      "mutate": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "find": "may_name(UnitName::Receipt)",
+          "replace": "may_name(UnitName::Free)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "function": "no_client_names_an_entry_of_a_receipt",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "engine_table_written": {
       "defect": "A client writes a receipt, a batch time, a count, a unit marker or the catalog.",
       "mutate": [
@@ -139,7 +272,7 @@
         {
           "file": "rust/crates/bounds/src/gate.rs",
           "find": "        UnitName::Receipt => false,",
-          "replace": "        UnitName::Receipt => match used { UnitUse::Erase => true, UnitUse::Attach => false },"
+          "replace": "        UnitName::Receipt => true,"
         }
       ],
       "expect": [

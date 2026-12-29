@@ -896,7 +896,7 @@ The table says what is registered. A run record says what passed.
 | [`claim_step`](../verus/claim_step/area.json) | 17 | 13 | `rust/crates/domain/src/liveness.rs`, `rust/crates/tx-derive/src/claim_step.rs` |
 | [`clear_run`](../verus/clear_run/area.json) | 8 | 10 | `rust/crates/cell/src/lifecycle/acts/clear_run.rs` |
 | [`client_watch`](../verus/client_watch/area.json) | 22 | 19 | `rust/crates/client/src/watch.rs` |
-| [`client_write`](../verus/client_write/area.json) | 19 | 12 | `rust/crates/bounds/src/gate.rs` |
+| [`client_write`](../verus/client_write/area.json) | 16 | 20 | `rust/crates/bounds/src/gate.rs` |
 | [`clock_policy`](../verus/clock_policy/area.json) | 60 | 54 | `rust/crates/domain/src/lapse/clock_bounds.rs`, `rust/crates/domain/src/lapse/deadline.rs`, `rust/crates/domain/src/lapse/stamp.rs`, `rust/crates/domain/src/lapse/witnessed.rs`, `rust/crates/domain/src/time/window.rs` |
 | [`closed_bounds`](../verus/closed_bounds/area.json) | 9 | 15 | `rust/crates/fold-core/src/erasure/closed_bounds.rs` |
 | [`closed_mark_gate`](../verus/closed_mark_gate/area.json) | 20 | 18 | `rust/crates/erase-ledger/src/masking_mark/register_step.rs`, `rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs` |
@@ -1468,7 +1468,7 @@ The table says what is registered. A run record says what passed.
 | [`record_operation`](../verus/record_operation/area.json) | 6 | 4 | `rust/crates/format-keys/src/log_record/operation.rs` |
 | [`record_replace`](../verus/record_replace/area.json) | 14 | 13 | `rust/crates/cell-registers/src/records/replace_step.rs` |
 | [`record_shape`](../verus/record_shape/area.json) | 13 | 16 | `rust/crates/tx-derive/src/erased_units/posting.rs`, `rust/crates/tx/src/transact/record_shape.rs` |
-| [`record_witness`](../verus/record_witness/area.json) | 16 | 13 | `rust/crates/cell-registers/src/standing/witness_step.rs` |
+| [`record_witness`](../verus/record_witness/area.json) | 16 | 19 | `rust/crates/cell-registers/src/standing/witness_step.rs` |
 | [`recordable`](../verus/recordable/area.json) | 1 | 4 | `rust/crates/read/src/query_witness/recordable.rs` |
 | [`recovery_bucket`](../verus/recovery_bucket/area.json) | 12 | 10 | `rust/crates/recovery-proof/src/bucket_step.rs` |
 | [`recovery_fence`](../verus/recovery_fence/area.json) | 5 | 11 | `rust/crates/recovery-proof/src/fence_step.rs` |
@@ -1478,7 +1478,7 @@ The table says what is registered. A run record says what passed.
 | [`refusal_told`](../verus/refusal_told/area.json) | 5 | 5 | `rust/crates/cell/src/peer/refusal_step.rs` |
 | [`refused_files`](../verus/refused_files/area.json) | 11 | 16 | `rust/crates/maintenance/src/jobs/refusal_step.rs` |
 | [`regex_work`](../verus/regex_work/area.json) | 19 | 24 | `rust/crates/lang/src/regex_work.rs` |
-| [`region_answer`](../verus/region_answer/area.json) | 9 | 5 | `rust/crates/domain/src/region_answer.rs` |
+| [`region_answer`](../verus/region_answer/area.json) | 9 | 11 | `rust/crates/domain/src/region_answer.rs` |
 | [`region_end`](../verus/region_end/area.json) | 2 | 5 | `rust/crates/query/src/sections/query/region_end.rs` |
 | [`region_pass`](../verus/region_pass/area.json) | 23 | 23 | `rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs` |
 | [`regional_succession`](../verus/regional_succession/area.json) | 2 | 2 | `rust/crates/recovery-proof/src/succession_step.rs` |
@@ -5176,13 +5176,10 @@ All of this was read, and the tests that go with it were not run.
 | `rtdb._tables` | Refused: `Owner::Registry` | Refused, and `declared_identifier` refuses a name that starts with `_` |
 | Index tables of a typed table (`app.docs$units` and the others) | Refused: `Owner::Index` | Refused, and `declared_identifier` refuses `$` |
 | `rtdb.bounds` and the four other bound tables | Refused: `Owner::Bounds` | Refused for every operation, a condition's add included |
-| `rtdb.unit_bindings`, `rtdb.unit_lineage_attachments` | Refused: `Owner::Bindings` | Refused except a definition, which must be the built-in one. |
 | Rows of typed tables, with their index entries | Refused: `Owner::Typed` | The judge writes both. This is what the typed interface is for. |
-| `rtdb.held` | Refused: `Owner::Hold` | **Open to a typed put and a typed removal, by the specification.** A put must carry the hold's unit and an image, and a delete is admitted. No proof may say that only an erase writes this table. |
 | `_iid`, system times and event columns of any table | `validate_column`, and the resolver's list of the columns that a statement may set | `declared_identifier` |
 | The pages of the writer's own maintenance: sweeps, bound ledgers, index stages | No untyped write is one | Refused unless the writer submits the page itself, alone: `gate::may_maintain` |
-| Bound units (`BoundUnit`) in `_units` | Refused, as every unit is: `ClearedArm::of` refuses the column, since an untyped table has no unit index | Refused wherever it is attached. An erase may name one. |
-| Entries of a receipt (`rtdb.receipt-dependency.v1`) in `_units` | Refused in the same way | Refused for every operation. |
+| Entries of a receipt (`rtdb.receipt-dependency.v1`) in `_units` | Refused, as every unit is: `ClearedArm::of` refuses the column, since an untyped table has no unit index | Refused for every operation. |
 
 An entry of a receipt was reachable.
 A closed unit stays closed, and `closes_dependency` asks that first, whatever the entry means.

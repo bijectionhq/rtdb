@@ -334,12 +334,12 @@
       ]
     },
     "owntable_owner_confuses_parents_blocks_times_ends": {
-      "defect": "`owner` answers `Owner::Bindings` where it must answer `Owner::Bounds` for `Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds`.",
+      "defect": "`owner` answers `Owner::Typed` where it must answer `Owner::Bounds` for `Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds`.",
       "mutate": [
         {
           "file": "rust/crates/bounds/src/bound/own_write.rs",
           "find": "Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds => Owner::Bounds,",
-          "replace": "Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds => Owner::Bindings,"
+          "replace": "Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds => Owner::Typed,"
         }
       ],
       "expect": [

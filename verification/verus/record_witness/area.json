@@ -31,6 +31,108 @@
     "proof::laws::fencing_excludes_retiring_and_importing": "verification/verus/record_witness/laws.rs"
   },
   "controls": {
+    "another_principal_taken_for_the_same": {
+      "defect": "A caller of another principal is presented as the one that reserved the birth.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "find": "owns_birth(false, held, false)",
+          "replace": "owns_birth(false, held, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "function": "another_principal_owns_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "hold_time_not_subtracted": {
+      "defect": "The time of a birth is read back without subtracting how long it is held.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "find": "asked_at(until, kept)",
+          "replace": "asked_at(until, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "function": "the_time_of_a_birth_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unread_members_not_counted": {
+      "defect": "The listing leaves out the members that it could not read.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "find": "proves_absence(exhaustive, names, unread)",
+          "replace": "proves_absence(exhaustive, names, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "function": "an_unread_member_proves_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "revocation_filed_as_grant": {
+      "defect": "A revocation is disposed of as a grant, which may be retired.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "find": "else { Family::Revocations }",
+          "replace": "else { Family::Grants }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "function": "a_revocation_is_carried_on",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "carrying_on_judged_as_retiring": {
+      "defect": "A record that is carried on is judged by the rule for retiring.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "find": "let carried = disposes(Disposed::CarriedOn, family, proved);\n    assert((fenced",
+          "replace": "let carried = disposes(Disposed::Retired, family, proved);\n    assert((fenced"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "function": "fencing_excludes_retiring_and_importing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "foreign_fence_taken_for_own": {
+      "defect": "The fence of another database is presented as the head's own.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "find": "fence_covers(false, a, b)",
+          "replace": "fence_covers(true, a, b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_witness/laws.rs",
+          "function": "another_database_covers_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "any_caller_owns_a_held_birth": {
       "defect": "Any caller goes on with a birth whose id another chose.",
       "mutate": [

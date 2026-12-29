@@ -21,6 +21,108 @@
     "proof::laws::a_cell_without_recovery_answers": "verification/verus/region_answer/laws.rs"
   },
   "controls": {
+    "observed_replacement_dropped": {
+      "defect": "A node drops the replacement that it observed.",
+      "mutate": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "find": "region_answer(true, witnessed, age_us, lives_us)",
+          "replace": "region_answer(false, witnessed, age_us, lives_us)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "function": "a_replaced_cell_never_answers",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "observation_never_ages": {
+      "defect": "A node judges every observation as if it had just begun.",
+      "mutate": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "find": "let out = region_answer(replaced, witnessed, age_us, lives_us);",
+          "replace": "let out = region_answer(replaced, witnessed, 0, lives_us);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "function": "an_observation_ends",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "witness_assumed_reached": {
+      "defect": "A node that never reached the witness claims an observation.",
+      "mutate": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "find": "region_answer(replaced, false, age_us, lives_us)",
+          "replace": "region_answer(replaced, true, age_us, lives_us)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "function": "an_unwitnessed_node_answers_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "healthy_observation_lost": {
+      "defect": "A node loses its young observation of a serving region.",
+      "mutate": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "find": "region_answer(false, true, age_us, lives_us)",
+          "replace": "region_answer(false, false, age_us, lives_us)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "function": "a_healthy_region_answers",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "enrolled_cell_taken_for_unenrolled": {
+      "defect": "A cell with regional recovery is admitted as one without it.",
+      "mutate": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "find": "admit_region(Some(region_answer(replaced, witnessed, age_us, lives_us)))",
+          "replace": "admit_region(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "function": "no_evidence_without_a_serving_region",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unenrolled_cell_asked_for_witness": {
+      "defect": "A cell without regional recovery is refused for want of a witness.",
+      "mutate": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "find": "admit_region(None)",
+          "replace": "admit_region(Some(RegionAnswer::Unwitnessed))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_answer/laws.rs",
+          "function": "a_cell_without_recovery_answers",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_open_erase_is_recoverable": {
       "defect": "Brings a region back to a version that an open erase may not have reached.",
       "mutate": [

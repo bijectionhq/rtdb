@@ -14112,3 +14112,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `python3 -B verification/heal_controls_selftest.py`.
   - [ ] Run `python3 verification/heal_controls.py --check` and confirm that it reports no `datum/` drift and no `upstream edits not read`.
   - [ ] Copy `heal_controls.py` and `heal_controls_selftest.py` to Logkeeper, whose copies must stay identical.
+
+- [ ] test(bindings): follow the shipped client write gate and challenge 20 laws (implementation only, unverified, 2026-12-30).
+  The laws of `client_write` still named the owners, act and unit kinds that `fc67ca8a07e` and `1792720c188` removed, so the area could not compile.
+  Three laws about removed kinds are gone with their kinds, and two controls no longer plant code that names them.
+  - [ ] Run the Verus areas `client_write`, `write_licence`, `region_answer` and `record_witness` with their controls.
