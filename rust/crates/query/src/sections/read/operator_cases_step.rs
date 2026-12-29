@@ -73,3 +73,10 @@ pub(super) fn count_predicate() -> (Field, i64) {
 pub(super) fn selection<T, E>(selected: Result<T, E>) -> Option<T> {
     match selected { Ok(operator) => Some(operator), Err(_) => None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (has_spatial == Some(true)),
+))]
+pub(super) fn spatial_filter(has_spatial: Option<bool>) -> bool {
+    match has_spatial { Some(spatial) => spatial, None => false }
+}

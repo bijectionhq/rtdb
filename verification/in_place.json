@@ -99697,6 +99697,7 @@
         "rtdb_query::sections::read::operator_cases::operator_cases_step::page_limit": "rust/crates/query/src/sections/read/operator_cases_step.rs",
         "rtdb_query::sections::read::operator_cases::operator_cases_step::scalar_group": "rust/crates/query/src/sections/read/operator_cases_step.rs",
         "rtdb_query::sections::read::operator_cases::operator_cases_step::selection": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+        "rtdb_query::sections::read::operator_cases::operator_cases_step::spatial_filter": "rust/crates/query/src/sections/read/operator_cases_step.rs",
         "rtdb_query::sections::read::operator_cases::operator_cases_step::table_modes": "rust/crates/query/src/sections/read/operator_cases_step.rs",
         "rtdb_query::sections::read::page_policy::aggregate_stops": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::batch_has_room": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -102896,6 +102897,12 @@
           "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "find": "    match selected { Ok(operator) => Some(operator), Err(_) => None }\n",
           "replace": "    match selected { Ok(_) => None, Err(_) => None }\n"
+        },
+        "w27_c15_operator_cases_spatial_filter": {
+          "function": "rtdb_query::sections::read::operator_cases::operator_cases_step::spatial_filter",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+          "find": "    match has_spatial { Some(spatial) => spatial, None => false }\n",
+          "replace": "    match has_spatial { Some(spatial) => spatial, None => true }\n"
         },
         "w27_c15_operator_cases_table_modes": {
           "function": "rtdb_query::sections::read::operator_cases::operator_cases_step::table_modes",

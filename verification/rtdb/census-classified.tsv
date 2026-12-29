@@ -33750,6 +33750,7 @@ rust/crates/query/src/sections/read/held.rs	open	shell	opens the sections of eac
 rust/crates/query/src/sections/read/held.rs	open_owners	shell	opens the owner sections of each window in order
 rust/crates/query/src/sections/read/held.rs	reads	shell	pairs each held window with its read
 rust/crates/query/src/sections/read/held.rs	windows	shell	sorts the ranges and names their places for held_windows::windows_of
+rust/crates/query/src/sections/read/operator_cases.rs	cases	shell	Builds each fixture query, delegates spatial routing and selection to the operator steps, and records the lowered operator name.
 rust/crates/query/src/sections/read/operator_cases.rs	column	shell	Builds the required fixture column from the selected type.
 rust/crates/query/src/sections/read/operator_cases.rs	column_name	shell	Spells the fixture field chosen by the operator case.
 rust/crates/query/src/sections/read/operator_cases.rs	definition	shell	test support: one fixed table definition

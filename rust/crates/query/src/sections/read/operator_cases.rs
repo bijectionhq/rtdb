@@ -125,7 +125,7 @@ pub fn cases(def: &TableDef) -> Vec<Case> {
             shape, staged: Default::default(), section_after: None,
         };
         let unit = query_posting(&query);
-        let spatial = query.predicate.row_filter().is_some_and(Filter::has_spatial);
+        let spatial = step::spatial_filter(query.predicate.row_filter().map(Filter::has_spatial));
         let choice = PageOperator::lower(&query, unit.as_ref(), spatial, || OrderedQuery::plan(&query, def, RowAccess::All, unit.as_ref()));
         let selected = step::selection(choice).map(|operator| name(&operator));
         Case { operator, selected, query }

@@ -45,6 +45,7 @@
     "proof::operator_cases_step::page_limit": "rust/crates/query/src/sections/read/operator_cases_step.rs",
     "proof::operator_cases_step::count_predicate": "rust/crates/query/src/sections/read/operator_cases_step.rs",
     "proof::operator_cases_step::selection": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+    "proof::operator_cases_step::spatial_filter": "rust/crates/query/src/sections/read/operator_cases_step.rs",
     "proof::laws::the_ordered_count_uses_a_numeric_index": "verification/verus/w27_c15_steps/laws.rs",
     "proof::laws::buckets_check_the_interval_used_by_holders": "verification/verus/w27_c15_steps/laws.rs",
     "proof::laws::the_completing_cut_counts_exactly_the_previous_waits": "verification/verus/w27_c15_steps/laws.rs",
@@ -574,6 +575,23 @@
         {
           "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "function": "selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_operator_cases_spatial_filter": {
+      "defect": "Routes a missing row filter as spatial.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+          "find": "    match has_spatial { Some(spatial) => spatial, None => false }\n",
+          "replace": "    match has_spatial { Some(spatial) => spatial, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+          "function": "spatial_filter",
           "category": "postcondition not satisfied"
         }
       ]

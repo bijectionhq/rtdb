@@ -1495,10 +1495,6 @@
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/query/src/sections/read.rs::typed_page_plan_captures_each_fusion_component_and_its_registry"
     },
-    "rust/crates/query/src/sections/read/operator_cases.rs::cases": {
-      "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/query/src/sections/read/held.rs::a_read_answers_only_for_ranges_its_window_contains"
-    },
     "rust/crates/read/src/read/series.rs::resident": {
       "test": "rust/crates/read/src/read/series.rs::a_resident_scan_polls_once_even_if_the_next_poll_would_succeed"
     },
