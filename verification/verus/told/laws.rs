@@ -7,8 +7,8 @@ use crate::carried::{
 use crate::cold_summary_fields;
 use crate::cut::{named_form, named_of, one_cut, said, Named, NamedForm};
 
-use crate::contract::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, TableRef};
 use crate::edits_step;
+use crate::family::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, TableRef};
 use crate::proto::scoped_hold_edit::Command;
 use crate::folded_fields;
 use crate::hold_and_mask_fields;

@@ -9,8 +9,6 @@
 #[cfg(all(verus_keep_ghost, told_messages))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::contract as rtdb_tx_contract;
 use rtdb_tx_contract::fold::{group_width::Width, key_bound::Bound, valid_at::At, EmptyType, GroupWidth, KeyBound, ValidAt};
 
 /// What a count is limited to. A bound that is not there is `None`, and so is the time of the transaction.

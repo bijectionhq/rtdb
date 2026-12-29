@@ -10,8 +10,6 @@
 #[cfg(all(verus_keep_ghost, told_messages))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::contract as rtdb_tx_contract;
 use rtdb_tx_contract::fold::instant_series_edit::{span, Span};
 use crate::proto::{
     erasure_snapshot::SettledEvent,

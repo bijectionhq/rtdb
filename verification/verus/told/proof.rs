@@ -6,6 +6,7 @@ extern crate self as rtdb_catalog;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_read;
 extern crate self as rtdb_submit;
+extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_value;
 extern crate self as rtdb_wire;
 extern crate self as rtdb_adapter_api;
@@ -32,12 +33,11 @@ pub mod table;
 
 pub mod messages;
 pub use messages::{admin, submit, v1};
-/// `rtdb.tx` as `kept_fields.rs` names it, and `rtdb.fold` as `folded_fields.rs` does.
-pub mod contract {
-    pub use crate::messages::kept as proto;
-    pub use crate::messages::folded as fold;
+/// The transaction family imports its own schema alongside the persisted schema at the crate root.
+mod family {
+    pub(crate) use crate::messages::kept as proto;
 }
-pub use messages::folded as proto;
+pub use messages::{folded as fold, folded as proto};
 /// `bytes::Bytes`.
 pub type Bytes = Vec<u8>;
 pub mod trie { pub use crate::messages::trie as proto; }
