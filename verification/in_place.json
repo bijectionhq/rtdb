@@ -54868,6 +54868,34 @@
           "replace": "(Some(_), None) => IidLookup::Absent,",
           "defect": "Treats a leaf without a prepaid budget as missing."
         },
+        "history_drops_negative_answer": {
+          "function": "rtdb_fold_persisted::live::state::time_step::known",
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "Some(match time { Some(time) => Some((start, time)), None => None })",
+          "replace": "match time { Some(time) => Some(Some((start, time))), None => None }",
+          "defect": "Confuses a cached absence with an unknown predecessor."
+        },
+        "history_loses_inclusive_end": {
+          "function": "rtdb_fold_persisted::live::state::time_step::known",
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "if at <= end {\n            Some(match time",
+          "replace": "if at < end {\n            Some(match time",
+          "defect": "Drops the last position proved by a remembered range."
+        },
+        "history_loses_crossing_start": {
+          "function": "rtdb_fold_persisted::live::state::time_step::guards",
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "start <= at && (at == 0",
+          "replace": "start < at && (at == 0",
+          "defect": "Evicts a range beginning exactly at the crossing."
+        },
+        "iid_span_invents_header": {
+          "function": "rtdb_fold_persisted::live::state::table_step::iid_span_step",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "counts else { return Some((0, 0)) };",
+          "replace": "counts else { return Some((0, 1)) };",
+          "defect": "Yields a header index when no leaf exists."
+        },
         "iid_span_loses_empty_range": {
           "function": "rtdb_fold_persisted::live::state::table_step::iid_span_step",
           "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",

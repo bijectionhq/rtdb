@@ -84,6 +84,7 @@ pub(super) fn iid_lookup_step<L, M>(leaf: Option<L>, prepaid: Option<M>) -> IidL
 /// A leaf with no matching rows still gives the insertion point.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     counts is None ==> out == Some((0usize, 0usize)),
+    out matches Some((lo, hi)) ==> lo <= hi && (lo < hi ==> counts is Some && hi <= (counts->0).0),
     counts matches Some((total, first, equal)) ==> {
         &&& (out is Some <==> first + equal <= total)
         &&& (out matches Some((lo, hi)) ==> lo == first && hi == first + equal)

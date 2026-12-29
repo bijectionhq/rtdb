@@ -696,6 +696,9 @@ fn indexed_floor_eviction_does_not_extend_a_predecessor_into_a_hole() {
     assert_eq!(history.ranges.len(), BatchHistory::LIMIT);
     assert_eq!(history.lookup(14), Some(Some((10, Timestamp(10)))));
     assert_eq!(history.lookup(15), None);
+    assert_eq!(history.lookup(16), None);
+    assert_eq!(history.lookup(17), None);
+    assert_eq!(history.lookup(18), None);
     assert_eq!(history.lookup(19), None);
     history.remember(17, Some((15, Timestamp(20))));
     assert_eq!(history.lookup(17), Some(Some((15, Timestamp(20)))));
@@ -718,5 +721,6 @@ fn indexed_floor_keeps_both_crossing_probes_through_large_flushes() {
     assert_eq!(history.ranges.len(), BatchHistory::LIMIT);
     assert_eq!(history.lookup(14), Some(Some((10, Timestamp(10)))));
     assert_eq!(history.lookup(15), Some(Some((15, Timestamp(20)))));
+    assert_eq!(history.lookup(16), Some(Some((15, Timestamp(20)))));
     assert_eq!(history.lookup(17), None);
 }

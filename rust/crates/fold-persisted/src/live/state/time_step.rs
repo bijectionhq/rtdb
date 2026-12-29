@@ -85,13 +85,14 @@ pub(super) fn reached(version: u64, erase: u64) -> bool { version <= erase }
 pub(super) fn reaches(end: u64, through: u64) -> u64 { if end < through { through } else { end } }
 
 /// What the last range that starts at or below `at` says of `at`. None says that it proves nothing there.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    Some(row) => {
-        &&& range is Some && at <= (range->0).1
-        &&& row == match (range->0).2 { Some(time) => Some(((range->0).0, time)), None => None }
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) <==> (range is Some && at <= (range->0).1),
+    (out == Some(None)) <==> (range is Some && at <= (range->0).1 && (range->0).2 is None),
+    out matches Some(row) ==> row == match (range->0).2 {
+        Some(time) => Some(((range->0).0, time)),
+        None => None,
     },
-    None => range is None || (range->0).1 < at,
-}))]
+))]
 pub(super) fn known<T>(range: Option<(u64, u64, Option<T>)>, at: u64) -> Option<Option<(u64, T)>> {
     match range {
         Some((start, end, time)) => if at <= end {
@@ -107,6 +108,8 @@ pub(super) fn known<T>(range: Option<(u64, u64, Option<T>)>, at: u64) -> Option<
 /// search of the time line asks first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (crossing is Some && start <= crossing->0 && crossing->0 <= end + 1),
+    crossing matches Some(at) ==> (start <= end ==> (out <==>
+        (start <= at <= end || (at > 0 && start <= at - 1 <= end)))),
 ))]
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the difference in range.")]
 pub(super) fn guards(start: u64, end: u64, crossing: Option<u64>) -> bool {
