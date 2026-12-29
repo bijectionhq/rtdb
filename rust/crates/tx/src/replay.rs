@@ -1382,14 +1382,26 @@ impl Committed {
         let mut next = replay_step::first_unread(verify.map(|at| at.0), self.head.0)
             .map(Lsn).ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
         let mut fenced_retries = 0u32;
+        let yield_once = || {
+            let mut yielded = false;
+            std::future::poll_fn(move |cx| {
+                if yielded {
+                    std::task::Poll::Ready(())
+                } else {
+                    yielded = true;
+                    cx.waker().wake_by_ref();
+                    std::task::Poll::Pending
+                }
+            })
+        };
         'scan: loop {
             let mut frames = match log.read(database, next, end) {
                 Ok(frames) => frames,
-                Err(StorageRefusal::Fenced) if fenced_retries < 16 => {
+                Err(StorageRefusal::Fenced) if fenced_retries < 32 => {
                     let stop = stopped(log, database, next, StorageRefusal::Fenced.anomaly()).await;
                     if matches!(stop, WarmStop::Trimmed(_)) { return Err(stop); }
                     fenced_retries += 1;
-                    tokio::time::sleep(std::time::Duration::from_millis(u64::from(fenced_retries))).await;
+                    yield_once().await;
                     continue 'scan;
                 }
                 Err(refusal) => return Err(stopped(log, database, next, refusal.anomaly()).await),
@@ -1397,11 +1409,11 @@ impl Committed {
             while next <= end {
                 let frame = match next_frame(&mut frames, next, StorageRefusal::Transient).await {
                     Ok(frame) => frame,
-                    Err(StorageRefusal::Fenced) if fenced_retries < 16 => {
+                    Err(StorageRefusal::Fenced) if fenced_retries < 32 => {
                         let stop = stopped(log, database, next, StorageRefusal::Fenced.anomaly()).await;
                         if matches!(stop, WarmStop::Trimmed(_)) { return Err(stop); }
                         fenced_retries += 1;
-                        tokio::time::sleep(std::time::Duration::from_millis(u64::from(fenced_retries))).await;
+                        yield_once().await;
                         continue 'scan;
                     }
                     Err(refusal) => return Err(stopped(log, database, next, refusal.anomaly()).await),
