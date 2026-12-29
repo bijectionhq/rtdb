@@ -111,9 +111,13 @@ pub fn within_micros(age_us: u128, hold_us: u128) -> bool {
     still_held(age, hold)
 }
 
+/// The published bound in seconds, shared with the proof of expiry after the erase window.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures LONGEST_HOLD_SECONDS == 900))]
+pub(super) const LONGEST_HOLD_SECONDS: u64 = longest_hold_seconds(PlaintextPlace::WriterRows);
+
 /// After the in-flight deadline of an erase and this long, no process has the value or a key that opens it.
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub const LONGEST_PLAINTEXT_HOLD: Duration = Duration::from_secs(longest_hold_seconds(PlaintextPlace::WriterRows));
+pub const LONGEST_PLAINTEXT_HOLD: Duration = Duration::from_secs(LONGEST_HOLD_SECONDS);
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == period_fits_spec(period_ns as nat, place),
@@ -136,4 +140,20 @@ pub fn owner_fits(hold_ns: u128, look_ns: u128, place: PlaintextPlace) -> bool {
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub const fn fits(period: Duration, place: PlaintextPlace) -> bool {
     fits_nanos(period.as_nanos(), place)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, LONGEST_PLAINTEXT_HOLD, PlaintextPlace, fits, longest_hold_seconds};
+
+    #[test]
+    fn the_published_hold_is_the_exact_maximum() {
+        use PlaintextPlace::*;
+        let places = [LeasedUnit, SegmentKey, HeldRead, CatalogPage, Follower, WriterRows];
+        let longest = places.into_iter().map(longest_hold_seconds).max();
+        assert_eq!(longest.map(Duration::from_secs), Some(LONGEST_PLAINTEXT_HOLD));
+        assert_eq!(LONGEST_PLAINTEXT_HOLD, Duration::from_secs(900));
+        assert!(fits(LONGEST_PLAINTEXT_HOLD, WriterRows));
+        assert!(!fits(LONGEST_PLAINTEXT_HOLD + Duration::from_nanos(1), WriterRows));
+    }
 }

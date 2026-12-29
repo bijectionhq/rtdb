@@ -92,8 +92,8 @@
       "mutate": [
         {
           "file": "verification/verus/plaintext_hold/laws.rs",
-          "find": "fn no_place_holds_past_the_published_number(place: PlaintextPlace) -> bool {\n    longest_hold_seconds(place) <= 900",
-          "replace": "fn no_place_holds_past_the_published_number(place: PlaintextPlace) -> bool {\n    longest_hold_seconds(place) > 900"
+          "find": "fn no_place_holds_past_the_published_number(place: PlaintextPlace) -> bool {\n    longest_hold_seconds(place) <= LONGEST_HOLD_SECONDS",
+          "replace": "fn no_place_holds_past_the_published_number(place: PlaintextPlace) -> bool {\n    longest_hold_seconds(place) > LONGEST_HOLD_SECONDS"
         }
       ],
       "expect": [

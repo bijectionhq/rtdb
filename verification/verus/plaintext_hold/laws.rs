@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::plaintext_hold::{PlaintextPlace, hold_seconds, longest_hold_seconds};
+use crate::plaintext_hold::{LONGEST_HOLD_SECONDS, PlaintextPlace, hold_seconds, longest_hold_seconds};
 
 verus! {
 
@@ -13,17 +13,17 @@ pub proof fn a_copy_is_gone_after_the_window_and_its_hold(
     requires
         made <= erased + window,
         limit <= made + hold_seconds(place),
-        erased + window + 900 < now,
+        erased + window + (LONGEST_HOLD_SECONDS as nat) < now,
     ensures limit < now,
 {
 }
 
 } // verus!
 
-/// The shipped number is at most the one published for every place.
+/// Every place releases its copy within the published hold.
 #[verus_spec(out =>
     ensures out,
 )]
 fn no_place_holds_past_the_published_number(place: PlaintextPlace) -> bool {
-    longest_hold_seconds(place) <= 900
+    longest_hold_seconds(place) <= LONGEST_HOLD_SECONDS
 }
