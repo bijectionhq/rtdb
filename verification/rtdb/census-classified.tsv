@@ -6011,9 +6011,11 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	settle	shell	Maps application, conf
 rust/crates/cell/src/lifecycle/pool_heads.rs	take_over	shell	Takes the log and reads its tip.
 rust/crates/cell/src/lifecycle/pool_heads.rs	terminal_evidence	shell	Reads the predecessor evidence and checks terminal_binding and terminal_retention_consistent.
 rust/crates/cell/src/lifecycle/pool_heads.rs	unborn	shell	Formats the unknown database refusal.
+rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	observed	shell	Resolves the route, reads its observation and reports a missing database when the routed standing is absent.
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	first_record	shell	Checks birth_reachable before reading and decoding the first frame and maps missing evidence to recovery unavailability.
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	require_birth	shell	Projects the recorded fork and opening for partner_step::opens_import.
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	require_enrolled	shell	Checks writer enrollment with the fence and translates the refusal to the recovery error.
+rust/crates/cell/src/lifecycle/region_recovery/source.rs	serving	shell	Reads the writing generation and passes its epoch comparison, database identity and live standing to serving_cut.
 rust/crates/cell/src/lifecycle/seats.rs	decision_now	shell	Passes the observed epoch and standing to standing_decision.
 rust/crates/cell/src/lifecycle/seats.rs	incident_of	shell	Projects the writer failure for wake::fault_of.
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	holds	shell	Reads standing and, only without a home, the route. Passes the named pool comparison and terminal status to pool_holds.

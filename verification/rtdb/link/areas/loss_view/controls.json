@@ -152,5 +152,12 @@
     "find": "if cell && before <= now { Recheck::Stable }",
     "replace": "if cell { Recheck::Stable }",
     "theorem": "link_recheck_spec"
+  },
+  {
+    "name": "capture_after_end",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "find": "    recorded && own_database && live",
+    "replace": "    recorded && own_database",
+    "theorem": "link_serving_cut_spec"
   }
 ]

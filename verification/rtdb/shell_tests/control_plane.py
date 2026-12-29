@@ -4050,9 +4050,13 @@ class ControlPlaneShellTests(ShellCase):
             ("a captured birth binds the source realm and its own statement",
              "step::birth_statement(local, binding.birth.statement)", "step::birth_statement(true, binding.birth.statement)"),
             ("a serving capture checks the recorded segment and its key then confirms the same tenure after assembly",
-             "self.confirm_capture(at, &segment).await?;", ""),
+             "self.confirm_capture(at, &serving).await?;", ""),
             ("a serving capture checks the recorded segment and its key then confirms the same tenure after assembly",
-             "if !generation.is_of(segment.id) {", "if false {"),
+             "if generation != serving {", "if false {"),
+            ("a serving capture checks the recorded segment and its key then confirms the same tenure after assembly",
+             "step::serving_cut(live,", "step::serving_cut(true,"),
+            ("only the same occupied writer seat can lend its signer after tenure recording",
+             "if stated != epoch { return Err(not_held()); }", ""),
             ("a serving barrier supplies the bucket time and only a park reads the keeper floor",
              "Some(time) => time,", "Some(_) => Timestamp(0),"),
             ("only the same occupied writer seat can lend its signer after tenure recording",
@@ -4559,12 +4563,12 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("terminal-successor", law, original, mutants)
 
     def test_an_end_needs_the_seal_and_the_frame_of_its_cut_and_an_unopened_database_signs_one_first(self):
-        kept = "a terminal cut above zero needs its exact seal and the frame that states its version"
+        kept = "a positive terminal cut excludes inherited versions and requires the packet of its exact parked end"
         opened = "a recorded End is read at the position of the frame that states its version"
         for shell, law, original, mutants in (
-            ("terminal-split", kept, "if cut == Version(0) { return Ok(None); }", ("return Ok(None);",)),
-            ("terminal-split", kept, "inherited.filter(|through| cut <= *through)", ("None",)),
-            ("terminal-split", kept, "if frame.checked_home_version(DatabaseId::from(db.0), at, log.facts())? != cut {", ("if false {",)),
+            ("terminal-split", kept, "if terminal_step::head_matches(cut.0, 0) { return Ok(None); }", ("return Ok(None);",)),
+            ("terminal-split", kept, "terminal_w50_step::inherited_prefix(cut.0, inherited.map(|version| version.0))", ("None",)),
+            ("terminal-split", kept, "if !terminal_step::head_matches(recorded.0, cut.0) {", ("if false {",)),
             ("terminal-split", opened, "if evidence.cut_version == Version(0) { Ok(Lsn(0)) } else { Err(terminal_unsettled()) }", ("Ok(Lsn(0))",)),
             ("terminal-split", opened, "log.facts())? != evidence.cut_version {", ("log.facts())? == Version(0) {",)),
             ("terminal-split", opened, "position: kept_cut(log, db, &evidence)?.0", ("position: evidence.cut_version.0",)),

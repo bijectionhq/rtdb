@@ -20,8 +20,8 @@ pub open spec fn birth_statement_spec(local_realm: bool, present: bool) -> bool 
 }
 
 // lean-link: loss_view = RTDB.System.RegionLoss.servingCut
-pub open spec fn serving_cut_spec(own_database: bool, recorded: bool) -> bool {
-    recorded && own_database
+pub open spec fn serving_cut_spec(live: bool, own_database: bool, recorded: bool) -> bool {
+    recorded && own_database && live
 }
 
 // lean-link: loss_view = RTDB.System.RegionLoss.keepsSeat
@@ -97,11 +97,10 @@ pub(crate) fn has_class(length: usize) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> serving_cut_spec(own_database, recorded),
-        out <==> (own_database && recorded),
+        out <==> serving_cut_spec(live, own_database, recorded),
 ))]
-pub(crate) fn serving_cut(own_database: bool, recorded: bool) -> bool {
-    own_database && recorded
+pub(crate) fn serving_cut(live: bool, own_database: bool, recorded: bool) -> bool {
+    live && own_database && recorded
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

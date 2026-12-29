@@ -337,7 +337,7 @@ async fn serving(records: &ControlRecords, cell: &Cell, logs: &ScopedLog, at: &B
     let observed = Observed::read(records, cell, logs, Db(at.database)).await?.ok_or_else(superseded)?;
     let LogPlace::Writing(generation) = observed.log else { return Err(superseded()) };
     let live = !observed.standing.is_ended();
-    if !live || !step::serving_cut(observed.db == Db(at.database), generation.epoch().0 == at.writer_epoch.get()) {
+    if !step::serving_cut(live, observed.db == Db(at.database), generation.epoch().0 == at.writer_epoch.get()) {
         return Err(superseded());
     }
     Ok(generation)
@@ -377,9 +377,10 @@ mod tests {
 
     #[test]
     fn a_capture_needs_its_own_database_and_the_same_serving_seat_after_recording() {
-        assert!(step::serving_cut(true, true));
-        assert!(!step::serving_cut(false, true));
-        assert!(!step::serving_cut(true, false));
+        assert!(step::serving_cut(true, true, true));
+        assert!(!step::serving_cut(false, true, true));
+        assert!(!step::serving_cut(true, false, true));
+        assert!(!step::serving_cut(true, true, false));
         assert!(step::still_seated(true, 5, 5, false));
         assert!(!step::still_seated(false, 5, 5, false));
         assert!(!step::still_seated(true, 6, 5, false));

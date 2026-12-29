@@ -21457,8 +21457,8 @@
         "w21_c12_source_serving_cut": {
           "function": "rtdb_cell::lifecycle::region_recovery::source::source_step::serving_cut",
           "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
-          "find": "    own_database && recorded\n",
-          "replace": "    recorded\n"
+          "find": "    live && own_database && recorded\n",
+          "replace": "    live && recorded\n"
         },
         "w21_c12_source_still_seated": {
           "function": "rtdb_cell::lifecycle::region_recovery::source::source_step::still_seated",

@@ -488,8 +488,25 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
-          "find": "    own_database && recorded\n",
-          "replace": "    recorded\n"
+          "find": "    live && own_database && recorded\n",
+          "replace": "    live && recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "serving_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ended_serving_cut": {
+      "defect": "Accepts an ended standing as a serving generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "    live && own_database && recorded\n",
+          "replace": "    own_database && recorded\n"
         }
       ],
       "expect": [
