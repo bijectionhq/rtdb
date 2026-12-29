@@ -1,7 +1,49 @@
-//! Operations selected by the ABI table for calls with one handle and no other input.
+//! Safe operations selected by the ABI table for handle calls and database requests.
 #![forbid(unsafe_code)]
 
-use crate::{errors, fault::{Answer, Fault}, handles::{Handle, Handles}, message};
+use std::sync::Arc;
+use prost::Message;
+use crate::{durable, errors, fault::{Answer, Fault}, handles::{Handle, Handles}, invalid, message, wire};
+
+pub(super) type Request = fn(&'static Handles, Arc<durable::Durable>, &[u8]) -> Answer<u64>;
+
+pub(super) trait DatabaseRequest {
+    const RUN: Request;
+}
+
+pub(super) enum Drive {}
+impl DatabaseRequest for Drive {
+    const RUN: Request = |_, database, bytes| {
+        let request = wire::DriveRequest::decode(bytes)
+            .map_err(|cause| invalid(format!("Malformed DriveRequest: {cause}")))?;
+        database.drive(&request)
+    };
+}
+
+pub(super) enum OpenWrite {}
+impl DatabaseRequest for OpenWrite {
+    const RUN: Request = |handles, database, bytes| {
+        Ok(handles.insert(Handle::Write(durable::Write::open(database, bytes)?))?)
+    };
+}
+
+pub(super) enum Query {}
+impl DatabaseRequest for Query {
+    const RUN: Request = |handles, database, bytes| {
+        Ok(handles.insert(Handle::TypedCursor(durable::TypedCursor::open(database, bytes)?))?)
+    };
+}
+
+#[cfg(feature = "sql")]
+pub(super) enum SqlQuery {}
+#[cfg(feature = "sql")]
+impl DatabaseRequest for SqlQuery {
+    const RUN: Request = |handles, database, bytes| {
+        let query = crate::directory_sql::parse(crate::text(bytes)?, database.memory())?;
+        let cursor = durable::TypedCursor::read(database, query, None)?;
+        Ok(handles.insert(Handle::TypedCursor(cursor))?)
+    };
+}
 
 pub(super) type Operation<R> = fn(&'static Handles, u64) -> Answer<R>;
 

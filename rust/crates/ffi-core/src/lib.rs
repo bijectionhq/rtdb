@@ -114,13 +114,13 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
         error_bytes: error_bytes::<L>,
         database_open: database_open::<L>,
         database_status: handle_result::<L, slots::DatabaseStatus>,
-        database_drive: database_drive::<L>,
-        write_open: write_open::<L>,
+        database_drive: database_request::<L, slots::Drive>,
+        write_open: database_request::<L, slots::OpenWrite>,
         write_change: write_change::<L>,
         write_rows: write_rows::<L>,
         write_commit: handle_result::<L, slots::WriteCommit>,
         commit_settle: handle_result::<L, slots::CommitSettle>,
-        database_query: database_query::<L>,
+        database_query: database_request::<L, slots::Query>,
         cursor_schema: cursor_schema::<L>,
         cursor_next: cursor_next::<L>,
         cursor_next_array: cursor_next_array::<L>,
@@ -149,25 +149,9 @@ pub fn sql_abi() -> &'static RtdbSqlAbi {
         major: 1,
         size: std::mem::size_of::<RtdbSqlAbi>(),
         directory: &DIRECTORY,
-        query: directory_query,
+        query: database_request::<RtdbSqlAbi, slots::SqlQuery>,
     };
     &TABLE
-}
-
-#[cfg(feature = "sql")]
-#[allow(unsafe_code)]
-unsafe extern "C" fn directory_query(database: u64, source: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
-    // SAFETY: the caller supplies the input span and output slots under the table contract.
-    unsafe {
-        call::<RtdbSqlAbi>(error, |handles| {
-            let out = output(out)?.write(0);
-            let durable = handles.durable(database)?;
-            let query = directory_sql::parse(bytes(source).and_then(text)?, durable.memory())?;
-            let cursor = durable::TypedCursor::read(durable, query, None)?;
-            *out = handles.insert(Handle::TypedCursor(cursor))?;
-            Ok(())
-        })
-    }
 }
 
 /// The function table of major 8, in the order of `include/rtdb.h`. Every entry is there, and any change is a new major.
@@ -252,13 +236,13 @@ static ABI: RtdbAbi = RtdbAbi {
     database_open: database_open::<RtdbAbi>,
     database_open_ephemeral,
     database_status: handle_result::<RtdbAbi, slots::DatabaseStatus>,
-    database_drive: database_drive::<RtdbAbi>,
-    write_open: write_open::<RtdbAbi>,
+    database_drive: database_request::<RtdbAbi, slots::Drive>,
+    write_open: database_request::<RtdbAbi, slots::OpenWrite>,
     write_change: write_change::<RtdbAbi>,
     write_rows: write_rows::<RtdbAbi>,
     write_commit: handle_result::<RtdbAbi, slots::WriteCommit>,
     commit_settle: handle_result::<RtdbAbi, slots::CommitSettle>,
-    database_query: database_query::<RtdbAbi>,
+    database_query: database_request::<RtdbAbi, slots::Query>,
     cursor_schema: cursor_schema::<RtdbAbi>,
     cursor_next: cursor_next::<RtdbAbi>,
     cursor_next_array: cursor_next_array::<RtdbAbi>,
@@ -467,24 +451,16 @@ unsafe extern "C" fn database_open_ephemeral(name: RtdbSlice, memory_bytes: usiz
 }
 
 #[allow(unsafe_code)]
-unsafe extern "C" fn database_drive<L: Library>(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
+unsafe extern "C" fn database_request<L: Library, A: slots::DatabaseRequest>(
+    database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64,
+) -> i32 {
+    // SAFETY: the caller lends distinct writable slots and an immutable request for this call.
+    // The safe operation can return only a handle, never a borrow of the request.
     unsafe {
         call::<L>(error, |handles| {
             let out = output(out)?.write(0);
             let database = handles.durable(database)?;
-            let request = wire::DriveRequest::decode(bytes(request)?).map_err(|cause| invalid(format!("Malformed DriveRequest: {cause}")))?;
-            *out = database.drive(&request)?;
-            Ok(())
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn write_open<L: Library>(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<L>(error, |handles| {
-            let out = output(out)?.write(0);
-            *out = handles.insert(Handle::Write(durable::Write::open(handles.durable(database)?, bytes(request)?)?))?;
+            *out = (A::RUN)(handles, database, bytes(request)?)?;
             Ok(())
         })
     }
@@ -504,17 +480,6 @@ unsafe extern "C" fn write_rows<L: Library>(
             let write = handles.write(write)?;
             let rows = arrow::import_rows(input(array)?, input(schema)?, write.durable().memory())?;
             rows.write_to(&write, bytes(table).and_then(text)?)
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn database_query<L: Library>(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<L>(error, |handles| {
-            let out = output(out)?.write(0);
-            *out = handles.insert(Handle::TypedCursor(durable::TypedCursor::open(handles.durable(database)?, bytes(request)?)?))?;
-            Ok(())
         })
     }
 }

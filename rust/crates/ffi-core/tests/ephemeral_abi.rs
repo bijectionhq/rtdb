@@ -19,10 +19,17 @@ fn an_ephemeral_database_runs_sql_and_closes() {
     assert_eq!((rows.len(), schema.field(0).name().as_str()), (1, "one"));
     assert!(next(cursor).is_none());
 
-    let mut out = 0;
-    let status = unsafe { (abi().write_open)(database, NOTHING, &mut out, &mut error) };
-    refused(status, error, "wrong_handle");
+    let malformed = rtdb_ffi_core::RtdbSlice { data: std::ptr::null(), length: 1 };
+    for request in [abi().database_drive, abi().write_open, abi().database_query] {
+        for input in [NOTHING, malformed] {
+            let mut out = 7;
+            let status = unsafe { request(database, input, &mut out, &mut error) };
+            assert_eq!(out, 0);
+            refused(status, error, "wrong_handle");
+        }
+    }
     close(database);
+    let mut out = 0;
     let status = unsafe { (abi().operation_new)(session, &mut out, &mut error) };
     refused(status, error, "rtdb.ffi/closed");
     for handle in [cursor, operation, statement, session, database] { release(handle); }
