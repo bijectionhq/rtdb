@@ -12,7 +12,7 @@ require datum from git "https://github.com/bijectionhq/datum.git" @
   "a58cd60a9528a352156ae52ee5a255d1a18782de" / "verification/lean"
 
 require logkeeper from git "https://github.com/bijectionhq/logkeeper" @
-  "cae11d0a9ddf388de114b97bb4601950370e0915" / "verification/lean"
+  "5d531a940516777bd4fd1f7e6f0a4e227c0747a3" / "verification/lean"
 
 @[default_target]
 lean_lib RTDB
