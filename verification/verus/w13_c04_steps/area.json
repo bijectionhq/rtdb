@@ -100,6 +100,61 @@
     "proof::laws::undefined_event_has_no_readable_cell": "verification/verus/w13_c04_steps/laws.rs"
   },
   "controls": {
+    "prefix_allows_shrinking": {
+      "defect": "A shorter destination is assumed to retain every row of the source.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "requires short <= long", "replace": "requires short >= long"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "held_prefix", "category": "postcondition not satisfied"}]
+    },
+    "complete_field_forces_widening": {
+      "defect": "A field present in every row must also become nullable.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "requires present < rows", "replace": "requires present <= rows"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "absent_field_widens", "category": "postcondition not satisfied"}]
+    },
+    "gap_requires_spare_row": {
+      "defect": "A gap ending exactly at the source length is rejected.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "gap(start, end) <= length", "replace": "gap(start, end) < length"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "gap_fits_source", "category": "postcondition not satisfied"}]
+    },
+    "padding_loses_exemption": {
+      "defect": "A padding row must remain writable after its padding flag is cleared.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "allows_missing(true, false, false)", "replace": "allows_missing(false, false, false)"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "routed_null_is_writable", "category": "postcondition not satisfied"}]
+    },
+    "validity_overrides_bottom": {
+      "defect": "A set validity bit makes bottom storage readable.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "ensures !read_check_step::visible(null_type, valid),\n{}", "replace": "ensures read_check_step::visible(null_type, valid) <==> valid,\n{}"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "bottom_never_present", "category": "postcondition not satisfied"}]
+    },
+    "conversion_drops_event": {
+      "defect": "The empty-only conversion decision ignores the event flag.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "empty_only(bottom, target_bottom, event)", "replace": "empty_only(bottom, target_bottom, false)"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "event_padding_excludes_empty_only", "category": "postcondition not satisfied"}]
+    },
+    "slice_includes_end": {
+      "defect": "The exclusive slice end counts as a held row.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "requires kernel_step::held(row as int, end)", "replace": "requires row <= end"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "held_in_slice", "category": "postcondition not satisfied"}]
+    },
+    "document_skips_widening": {
+      "defect": "A missing document field uses its original nullability when writing a null.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "shape_step::widen(nullable, shape_step::optional(present, rows)))", "replace": "nullable)"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "missing_document_null_is_writable", "category": "postcondition not satisfied"}]
+    },
+    "undefined_event_routes_to_null": {
+      "defect": "An undefined event is routed to a writable null target.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "!float_vector_step::null_target(null_type, nullable)", "replace": "float_vector_step::null_target(null_type, nullable)"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "undefined_event_has_no_readable_cell", "category": "postcondition not satisfied"}]
+    },
+    "distinct_positions_require_distinct_batches": {
+      "defect": "Two ordered rows cannot belong to the same batch.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "ensures rows[i] != rows[j]", "replace": "ensures rows[i].0 != rows[j].0"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "ordered_positions_are_distinct", "category": "postcondition not satisfied"}]
+    },
+    "descending_pair_counts_as_duplicate": {
+      "defect": "Failure of the forward ordering alone implies equality.",
+      "mutate": [{"file": "verification/verus/w13_c04_steps/laws.rs", "find": "!kernel_step::before(left, right), !kernel_step::before(right, left)", "replace": "!kernel_step::before(left, right)"}],
+      "expect": [{"file": "verification/verus/w13_c04_steps/laws.rs", "function": "an_unordered_pair_repeats_a_position", "category": "postcondition not satisfied"}]
+    },
     "w13_c04_kernel_strictly_ordered": {
       "defect": "Admits a repeated position.",
       "mutate": [
