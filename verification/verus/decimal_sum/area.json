@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::decimal_sum::DecimalGroup::clone": "rust/crates/read/src/query/group_total/decimal_sum.rs",
     "proof::decimal_sum::one_changes": "rust/crates/read/src/query/group_total/decimal_sum.rs",
     "proof::decimal_sum::nothing_together_is_nothing_apart": "rust/crates/read/src/query/group_total/decimal_sum.rs",
     "proof::decimal_sum::nothing_above": "rust/crates/read/src/query/group_total/decimal_sum.rs",
@@ -39,6 +40,23 @@
     "proof::exact_sum::DecimalSum::is_empty": "rust/crates/storage-encoding/src/exact_sum.rs"
   },
   "controls": {
+    "read_decimal_group_clone": {
+      "defect": "Cloning discards the accumulated sum and scale counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "Self { scale: self.scale, total: self.total, rows: self.rows.clone() }",
+          "replace": "Self::new(self.scale)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "function": "clone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_sum_forgets_its_rows": {
       "defect": "A group with rows reports no contributors.",
       "mutate": [

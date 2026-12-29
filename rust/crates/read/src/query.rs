@@ -578,7 +578,9 @@ impl Query {
     /// Checks that this query selects one complete ascending series over `plan`'s support.
     pub fn check_series_reduction(&self, plan: &rtdb_series::series_query::Reduction) -> rtdb_value::error::Result<(i64, i64)> {
         let ids_len = match &self.shape {
-            Shape::InstantSeries { ids, prefix: None, direction: SeriesDirection::Ascending, limit: 0, after: None, .. } => Some(ids.len()),
+            Shape::InstantSeries { ids, prefix, direction, limit, after, .. } => query_step::complete_series_ids(
+                ids.len(), prefix.is_some(), matches!(direction, SeriesDirection::Ascending), *limit, after.is_some(),
+            ),
             _ => None,
         };
         let overlap = match self.predicate.valid {

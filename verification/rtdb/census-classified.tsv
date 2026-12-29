@@ -34327,6 +34327,7 @@ rust/crates/erase-ledger/src/purge.rs	source	shell	projects each discharge into 
 rust/crates/erase-ledger/src/purge.rs	standing	shell	names the report by the time of its record and the kind of its log
 rust/crates/erase-ledger/src/purge.rs	valid_total	shell	combines kept_total_valid with typed table and index name admission
 rust/crates/erase-ledger/src/purge.rs	well_formed	shell	indexes receipt lines and dispatches inventory, volatile and durable shape checks
+rust/crates/read/src/query.rs	check_series_reduction	shell	Projects the query shape and overlap for complete_series_ids and Reduction::check_selection.
 rust/crates/read/src/query.rs	admit_group	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/read/src/query.rs	admits_expired	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/read/src/query.rs	admits_section	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
@@ -34635,6 +34636,39 @@ rust/crates/read/src/read/arrow_rows.rs	system_fields	shell	converts typed cells
 rust/crates/read/src/read/arrow_rows.rs	timestamp_values	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/read/src/read/arrow_rows.rs	timestamps	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/read/src/read/arrow_rows.rs	valid_from	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/read/src/read/arrow_value.rs	arrow_value_at	shell	Checks the Arrow index and null bitmap before live_value_at.
+rust/crates/read/src/read/arrow_value.rs	binary_at	shell	Wraps the selected bytes in the declared binary value variant.
+rust/crates/read/src/read/arrow_value.rs	binary_type	shell	Translates the Arrow binary metadata tag into the corresponding ColumnType.
+rust/crates/read/src/read/arrow_value.rs	bytes_at	shell	Reads the live byte slice bounded by row_span.
+rust/crates/read/src/read/arrow_value.rs	cell	shell	Reads a valid primitive slot from the Arrow values buffer.
+rust/crates/read/src/read/arrow_value.rs	column_type_from_field	shell	Applies ColumnRules validation to the inferred declaration.
+rust/crates/read/src/read/arrow_value.rs	decimal_at	shell	Reads one coefficient and delegates decimal admission to the declared type.
+rust/crates/read/src/read/arrow_value.rs	decimal_type	shell	Converts the scale with decimal_scale and delegates digit bounds to ColumnType::decimal.
+rust/crates/read/src/read/arrow_value.rs	decimals	shell	Checks the declared precision and scale before downcasting the Arrow array.
+rust/crates/read/src/read/arrow_value.rs	infer_type	shell	Dispatches Arrow declarations and metadata to their type decoders.
+rust/crates/read/src/read/arrow_value.rs	is_point	shell	Matches the two coordinate field names and checks both with plain_component.
+rust/crates/read/src/read/arrow_value.rs	list_at	shell	Projects each live list item through arrow_value_at.
+rust/crates/read/src/read/arrow_value.rs	list_items	shell	Slices the visible children with row_span and checks the Arrow null count.
+rust/crates/read/src/read/arrow_value.rs	live_value_at	shell	Dispatches a live Arrow slot to the declared type decoder.
+rust/crates/read/src/read/arrow_value.rs	member_type	shell	Copies the Arrow name and nullability around the inferred child type.
+rust/crates/read/src/read/arrow_value.rs	plain_type	shell	Maps primitive Arrow types and zoned microsecond timestamps to column types.
+rust/crates/read/src/read/arrow_value.rs	point_at	shell	Reads both named coordinate arrays through cell.
+rust/crates/read/src/read/arrow_value.rs	scalar_at	shell	Downcasts the declared scalar array and wraps the selected cell.
+rust/crates/read/src/read/arrow_value.rs	struct_at	shell	Reads named children and delegates omission to member_present.
+rust/crates/read/src/read/arrow_value.rs	struct_type	shell	Maps marked points or collects uniquely named Arrow members.
+rust/crates/read/src/read/arrow_value.rs	typed	shell	Downcasts the Arrow array and reports a type mismatch.
+rust/crates/read/src/read/arrow_value.rs	validate_column_array	shell	Skips all-null arrays and dispatches live columns to their validators.
+rust/crates/read/src/read/arrow_value.rs	validate_decimals	shell	Applies the declared decimal admission rule to each live coefficient.
+rust/crates/read/src/read/arrow_value.rs	validate_element_at	shell	Consults the Arrow validity bitmap before validating a live slot.
+rust/crates/read/src/read/arrow_value.rs	validate_geometries	shell	Applies canonical_geometry to each live byte slice.
+rust/crates/read/src/read/arrow_value.rs	validate_geometry_at	shell	Delegates one geometry slice to canonical_geometry.
+rust/crates/read/src/read/arrow_value.rs	validate_lists	shell	Validates the visible child array of each live list.
+rust/crates/read/src/read/arrow_value.rs	validate_live_element	shell	Dispatches a live Arrow slot to the matching physical validator.
+rust/crates/read/src/read/arrow_value.rs	validate_member_at	shell	Uses member_present before validating a live child.
+rust/crates/read/src/read/arrow_value.rs	validate_members	shell	Projects named children under the parent validity mask and checks required members through member_present.
+rust/crates/read/src/read/arrow_value.rs	validate_plain	shell	Downcasts each plain column to its declared physical array.
+rust/crates/read/src/read/arrow_value.rs	vector_items	shell	Checks vector_matches and reads the non-null components in fixed_span.
+rust/crates/read/src/read/arrow_value.rs	vector_type	shell	Uses plain_component and vector_dimensions to decode the vector declaration.
 rust/crates/read/src/read/page_cuts.rs	disagrees	shell	Constructs the typed invalid-predicate refusal for a contradictory cut.
 rust/crates/read/src/read/page_cuts.rs	include	shell	Replaces the held cut only after joined accepts the requested database and the cursor.
 rust/crates/read/src/read/page_cuts.rs	require_exact	shell	Maps stands_at to the exact success, stale-page and predicate outcomes pinned by answer-guard.
@@ -35032,6 +35066,7 @@ rust/crates/submit/src/submit/recorded.rs	note	shell	adds the effect of one oper
 rust/crates/submit/src/submit/recorded.rs	of	shell	gathers the effects of an arm; recorded_step::named_place refuses a receipt without an edit
 rust/crates/submit/src/submit/recorded.rs	of_part	shell	hashes the value of the requester with the tag of the part
 rust/crates/submit/src/submit/recorded.rs	tag	shell	gives each part its own text
+rust/crates/read/src/summary_witness.rs	total	shell	Wraps the positional sum encoding from TotalWitness::new with its contributor digest.
 rust/crates/read/src/summary_witness.rs	commit	shell	dispatches to each witness fold and refuses a group patch when contributors differ
 rust/crates/read/src/summary_witness.rs	count_changed	shell	folds covered entries with net_count, accumulates contributor digests and returns count_moved
 rust/crates/read/src/summary_witness.rs	deserialize	shell	reads the fields and refuses those that tuple names no bytes for

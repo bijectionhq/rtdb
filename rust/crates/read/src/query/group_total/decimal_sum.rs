@@ -31,6 +31,13 @@ pub struct DecimalGroup {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Clone for DecimalGroup {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.at_scale() == self.at_scale(),
+        out.held() == self.held(),
+        out.sum() == self.sum(),
+        out.extra() == self.extra(),
+        forall|at: int| #[trigger] out.rows_at(at) == self.rows_at(at),
+    ))]
     fn clone(&self) -> Self {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(self); }

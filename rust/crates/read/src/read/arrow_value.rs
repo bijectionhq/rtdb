@@ -3,7 +3,13 @@
 //! Shared by typed read answers, adapter feeds, wire codecs and columnar submit admission.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Range;
+
+#[path = "arrow_value_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod arrow_value_step;
+use arrow_value_step::{
+    decimal_scale, fixed_span, member_present, plain_component, row_span, vector_dimensions, vector_matches,
+};
 
 use arrow_array::{
     Array, ArrowPrimitiveType, BinaryArray, BooleanArray, Decimal128Array, FixedSizeListArray, Float32Array,
@@ -21,18 +27,6 @@ const MISMATCH: &str = "a typed column does not have its declared Arrow type";
 pub const NO_INSTANT: &str = "a typed time needs an instant: send Timestamp(Microsecond, \"UTC\"), not another unit or a timestamp without a time zone";
 
 const UNMAPPED: &str = "a typed column has an Arrow type no typed type maps to";
-
-fn row_span(offsets: &[i32], row: usize, held: usize) -> Option<Range<usize>> {
-    let start = usize::try_from(*offsets.get(row)?).ok()?;
-    let end = usize::try_from(*offsets.get(row.checked_add(1)?)?).ok()?;
-    (start <= end && end <= held).then_some(start..end)
-}
-
-fn fixed_span(row: usize, width: usize, held: usize) -> Option<Range<usize>> {
-    let start = row.checked_mul(width)?;
-    let end = start.checked_add(width)?;
-    (end <= held).then_some(start..end)
-}
 
 /// The Arrow array of this type that a column is.
 fn typed<T: 'static>(array: &dyn Array) -> Result<&T, &'static str> {
@@ -83,7 +77,7 @@ fn decimals(precision: u8, scale: u8, array: &dyn Array) -> Result<&Decimal128Ar
 fn vector_items(array: &dyn Array, index: usize, dims: u16) -> Result<&[f32], &'static str> {
     let mismatch = "invalid typed vector";
     let list = array.as_any().downcast_ref::<FixedSizeListArray>().ok_or(mismatch)?;
-    if list.value_length() != i32::from(dims) {
+    if !vector_matches(list.value_length(), dims) {
         return Err(mismatch);
     }
     let items = list.values().as_any().downcast_ref::<Float32Array>().ok_or(mismatch)?;
@@ -170,7 +164,7 @@ fn validate_members(fields: &[FieldType], members: &StructArray) -> Result<(), &
     for field_type in fields {
         let col: &dyn Array = members.column_by_name(&field_type.name).ok_or(MISMATCH)?.as_ref();
         if members.null_count() == 0 {
-            if !field_type.nullable && col.null_count() != 0 {
+            if member_present(field_type.nullable, col.null_count() != 0).is_none() {
                 return Err(MISMATCH);
             }
             validate_column_array(&field_type.ty, col)?;
@@ -186,16 +180,20 @@ fn validate_members(fields: &[FieldType], members: &StructArray) -> Result<(), &
 
 /// Checks a member of the struct at `index`, which is there.
 fn validate_member_at(member: &FieldType, column: &dyn Array, index: usize) -> Result<(), &'static str> {
-    if !member.nullable && column.is_null(index) {
-        return Err(MISMATCH);
+    if member_present(member.nullable, column.is_null(index)).ok_or(MISMATCH)? {
+        validate_live_element(&member.ty, column, index)?;
     }
-    validate_element_at(&member.ty, column, index)
+    Ok(())
 }
 
 fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<(), &'static str> {
     if array.is_null(index) {
         return Ok(());
     }
+    validate_live_element(ty, array, index)
+}
+
+fn validate_live_element(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<(), &'static str> {
     match ty {
         ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Utf8 | ColumnType::Binary
         | ColumnType::Id | ColumnType::Timestamp => validate_plain(ty, array),
@@ -242,6 +240,10 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
     if array.is_null(index) {
         return Ok(Value::Null);
     }
+    live_value_at(ty, array, index)
+}
+
+fn live_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, &'static str> {
     match ty {
         ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp | ColumnType::Utf8
         | ColumnType::Point => scalar_at(ty, array, index),
@@ -299,10 +301,7 @@ fn struct_at(fields: &[FieldType], members: &StructArray, index: usize) -> Resul
     for field_type in fields {
         let column = members.column_by_name(&field_type.name).ok_or(MISMATCH)?;
         let value = arrow_value_at(&field_type.ty, column.as_ref(), index)?;
-        if !field_type.nullable && value.is_null() {
-            return Err(MISMATCH);
-        }
-        if !value.is_null() {
+        if member_present(field_type.nullable, value.is_null()).ok_or(MISMATCH)? {
             values.insert(field_type.name.clone(), value);
         }
     }
@@ -351,16 +350,16 @@ fn binary_type(marked: Option<&str>) -> Result<ColumnType, &'static str> {
 }
 
 fn decimal_type(precision: u8, scale: i8) -> Result<ColumnType, &'static str> {
-    let scale = u32::try_from(scale).map_err(|_| "a decimal scale cannot be negative")?;
+    let scale = decimal_scale(scale).ok_or("a decimal scale cannot be negative")?;
     ColumnType::decimal(u32::from(precision), scale)
         .ok_or("a decimal column requires 1 to 38 digits and scale at most precision")
 }
 
 fn vector_type(item: &Field, width: i32) -> Result<ColumnType, &'static str> {
-    if *item.data_type() != DataType::Float32 || item.metadata().contains_key(TYPED_KEY) {
+    if !plain_component(*item.data_type() == DataType::Float32, item.metadata().contains_key(TYPED_KEY)) {
         return Err(UNMAPPED);
     }
-    let dims = u16::try_from(width).map_err(|_| "a vector column is too wide")?;
+    let dims = vector_dimensions(width).ok_or("a vector column is too wide")?;
     Ok(ColumnType::Vector { dims })
 }
 
@@ -381,7 +380,7 @@ fn struct_type(fields: &Fields, marked: Option<&str>) -> Result<ColumnType, &'st
 
 fn is_point(fields: &Fields) -> bool {
     matches!(&**fields, [lon, lat] if lon.name() == "lon" && lat.name() == "lat")
-        && fields.iter().all(|child| child.data_type() == &DataType::Float64 && !child.metadata().contains_key(TYPED_KEY))
+        && fields.iter().all(|child| plain_component(child.data_type() == &DataType::Float64, child.metadata().contains_key(TYPED_KEY)))
 }
 
 fn member_type(field: &Field) -> Result<FieldType, &'static str> {

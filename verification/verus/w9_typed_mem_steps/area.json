@@ -11,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::query_step::complete_series_ids": "rust/crates/read/src/query/query_step.rs",
     "proof::laws::receipt_admission_respects_limits_and_domain": "verification/verus/w9_typed_mem_steps/laws.rs",
     "proof::seek_step::place_label_count_verdict": "rust/crates/query/src/sections/index_seek/seek_step.rs",
     "proof::seek_step::sought_column_role": "rust/crates/query/src/sections/index_seek/seek_step.rs",
@@ -74,6 +75,23 @@
     "proof::query_witness_step::needs_table_erasure": "rust/crates/read/src/query_witness/query_witness_step.rs"
   },
   "controls": {
+    "read_complete_series_ids": {
+      "defect": "A capped range without a continuation passes as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/query_step.rs",
+          "find": "limit != 0 || resumed { None }",
+          "replace": "limit != 0 && resumed { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/query_step.rs",
+          "function": "complete_series_ids",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fused_staged_overlay": {
       "defect": "Check dependencies against the local overlay instead of the shared fusion overlay.",
       "mutate": [

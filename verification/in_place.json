@@ -107255,6 +107255,15 @@
         "arrow"
       ],
       "required": {
+        "rtdb_read::read::arrow_value::arrow_value_step::row_span": "rust/crates/read/src/read/arrow_value_step.rs",
+        "rtdb_read::read::arrow_value::arrow_value_step::fixed_span": "rust/crates/read/src/read/arrow_value_step.rs",
+        "rtdb_read::read::arrow_value::arrow_value_step::member_present": "rust/crates/read/src/read/arrow_value_step.rs",
+        "rtdb_read::read::arrow_value::arrow_value_step::vector_matches": "rust/crates/read/src/read/arrow_value_step.rs",
+        "rtdb_read::read::arrow_value::arrow_value_step::vector_dimensions": "rust/crates/read/src/read/arrow_value_step.rs",
+        "rtdb_read::read::arrow_value::arrow_value_step::decimal_scale": "rust/crates/read/src/read/arrow_value_step.rs",
+        "rtdb_read::read::arrow_value::arrow_value_step::plain_component": "rust/crates/read/src/read/arrow_value_step.rs",
+        "rtdb_read::query::query_step::complete_series_ids": "rust/crates/read/src/query/query_step.rs",
+        "rtdb_read::query::group_total::decimal_sum::DecimalGroup::clone": "rust/crates/read/src/query/group_total/decimal_sum.rs",
         "rtdb_read::count_contributors::ascent::Ascent::new": "rust/crates/read/src/count_contributors/ascent.rs",
         "rtdb_read::count_contributors::ascent::Ascent::next": "rust/crates/read/src/count_contributors/ascent.rs",
         "rtdb_read::count_contributors::ascent::listed": "rust/crates/read/src/count_contributors/ascent.rs",
@@ -107744,6 +107753,60 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "read_row_span": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::row_span",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "end as usize > held",
+          "replace": "end as usize >= held"
+        },
+        "read_fixed_span": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::fixed_span",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "width <= held - start",
+          "replace": "width < held - start"
+        },
+        "read_member_present": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::member_present",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "else if nullable { Some(false) }",
+          "replace": "else if nullable { Some(true) }"
+        },
+        "read_vector_matches": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::vector_matches",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "width == dims as i32",
+          "replace": "width >= dims as i32"
+        },
+        "read_vector_dimensions": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::vector_dimensions",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "width > u16::MAX as i32",
+          "replace": "width >= u16::MAX as i32"
+        },
+        "read_decimal_scale": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::decimal_scale",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "if scale < 0 { None }",
+          "replace": "if scale <= 0 { None }"
+        },
+        "read_plain_component": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::plain_component",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "    expected_float && !marked\n}",
+          "replace": "    expected_float || !marked\n}"
+        },
+        "read_complete_series_ids": {
+          "function": "rtdb_read::query::query_step::complete_series_ids",
+          "file": "rust/crates/read/src/query/query_step.rs",
+          "find": "limit != 0 || resumed { None }",
+          "replace": "limit != 0 && resumed { None }"
+        },
+        "read_decimal_group_clone": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::clone",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "Self { scale: self.scale, total: self.total, rows: self.rows.clone() }",
+          "replace": "Self::new(self.scale)"
+        },
         "read_filter_requires_both_lifetime_sources": {
           "function": "rtdb_read::filter::filter_step::column_check_verdict",
           "file": "rust/crates/read/src/filter/filter_step.rs",

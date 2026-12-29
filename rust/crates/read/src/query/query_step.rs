@@ -69,6 +69,14 @@ pub fn live_rows_positive(rows: i64) -> bool {
     rows > 0
 }
 
+/// A prefix, reversed order, row cap or continuation cannot describe the complete reduction input.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !prefix && ascending && limit == 0 && !resumed { Some(ids) } else { None },
+))]
+pub(crate) fn complete_series_ids(ids: usize, prefix: bool, ascending: bool, limit: u32, resumed: bool) -> Option<usize> {
+    if prefix || !ascending || limit != 0 || resumed { None } else { Some(ids) }
+}
+
 /// Validates the shape constraints of `Shape::InstantSeries` during `Query::check`.
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -201,4 +209,14 @@ pub fn admits_section_resume(
 ))]
 pub fn is_all_place_series_query(is_instant_series: bool, every_place: bool) -> bool {
     is_instant_series && every_place
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn reduction_requires_the_complete_ascending_input() {
+    assert_eq!(complete_series_ids(2, false, true, 0, false), Some(2));
+    assert_eq!(complete_series_ids(2, true, true, 0, false), None);
+    assert_eq!(complete_series_ids(2, false, false, 0, false), None);
+    assert_eq!(complete_series_ids(2, false, true, 1, false), None);
+    assert_eq!(complete_series_ids(2, false, true, 0, true), None);
 }
