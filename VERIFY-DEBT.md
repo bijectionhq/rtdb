@@ -13888,3 +13888,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Check the locked operator-client, adapter-services, deploy, gRPC and gRPC transport targets, including the transport without its client feature.
   - [ ] Exercise the one-stream client, operator command round trips, failover, host mTLS and refused requests.
   - [ ] Replay w20_c05_steps, w21_c16_steps and w24_c08_steps, the affected shell checks and the moved clock, index-section and operator in-place controls.
+
+- [ ] fix(storage-encoding): allow manual_map and manual_range_contains on the verified keyed oracle (unverified)
+  - [ ] Run `cargo clippy --locked -p rtdb-storage-encoding --all-targets -- -D warnings`.
