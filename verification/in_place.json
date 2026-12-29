@@ -151443,6 +151443,188 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "encoding_slice_cut_rejects_passing_middle": {
+          "function": "rtdb_storage_encoding::algebra::cut::partition_within",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "if test(&items[middle]) { low = middle + 1; }",
+          "replace": "if !test(&items[middle]) { low = middle + 1; }",
+          "defect": "Search the lower half when the middle item passes."
+        },
+        "encoding_place_cut_skips_failure": {
+          "function": "rtdb_storage_encoding::algebra::cut::partition_places",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "if test(place) { low = place + 1; }",
+          "replace": "if !test(place) { low = place + 1; }",
+          "defect": "Advance past a place that fails the predicate."
+        },
+        "encoding_fallible_place_cut_reverses_answer": {
+          "function": "rtdb_storage_encoding::algebra::cut::try_partition_places",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "if below { low = place + 1; }",
+          "replace": "if !below { low = place + 1; }",
+          "defect": "Treat a successful below-bound reply as an upper bound."
+        },
+        "encoding_fallible_slice_cut_includes_rejected_item": {
+          "function": "rtdb_storage_encoding::algebra::cut::try_partition_point",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "if held { low = middle + 1; }",
+          "replace": "if !held { low = middle + 1; }",
+          "defect": "Count a rejected item in the passing prefix after a successful probe."
+        },
+        "encoding_heap_reuses_retired_head": {
+          "function": "rtdb_storage_encoding::algebra::heap::replace_least",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "heads[0] = follower;",
+          "replace": "heads[0] = head;",
+          "defect": "Keep the removed minimum in the heap in place of its follower."
+        },
+        "encoding_age_borrows_clock_without_day": {
+          "function": "rtdb_storage_encoding::calendar::age::age",
+          "file": "rust/crates/storage-encoding/src/calendar/age.rs",
+          "find": "Age { months: whole, days: days - 1, nanos: clock + DAY }",
+          "replace": "Age { months: whole, days, nanos: clock + DAY }",
+          "defect": "Add a day to the negative clock without deducting it from the forward day count."
+        },
+        "encoding_index_retains_old_mark": {
+          "function": "rtdb_storage_encoding::keyed_index::renote",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
+          "find": "if now.marked { marks.enter(key); }",
+          "replace": "if was.marked { marks.enter(key); }",
+          "defect": "Use the previous mark when updating membership."
+        },
+        "encoding_index_retains_empty_group": {
+          "function": "rtdb_storage_encoding::keyed_index::list_under",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
+          "find": "if !list.is_none() { map.set(group, list); }",
+          "replace": "map.set(group, list);",
+          "defect": "Reinsert an empty group after its last item leaves."
+        },
+        "encoding_index_requests_latest_time": {
+          "function": "rtdb_storage_encoding::keyed_index::least_times",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
+          "find": "map_replace(&mut starts, key, if time < from { time } else { from })",
+          "replace": "map_replace(&mut starts, key, if time > from { time } else { from })",
+          "defect": "Keep the later request time and miss earlier rows for the key."
+        },
+        "encoding_near_join_discards_distinct_neighbor": {
+          "function": "rtdb_storage_encoding::near_list::join",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "if twin { let _ = other.pop(); }",
+          "replace": "if !twin { let _ = other.pop(); }",
+          "defect": "Discard a distinct item from the other list as though it tied."
+        },
+        "encoding_near_arrange_loses_singleton": {
+          "function": "rtdb_storage_encoding::near_list::arrange",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "return items;",
+          "replace": "return Vec::new();",
+          "defect": "Drop the sole item in a singleton input."
+        },
+        "encoding_near_take_exceeds_count": {
+          "function": "rtdb_storage_encoding::near_list::take",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "while out.len() < count {",
+          "replace": "while out.len() <= count {",
+          "defect": "Take another available item after satisfying the requested count."
+        },
+        "encoding_near_cut_discards_keep_count": {
+          "function": "rtdb_storage_encoding::near_list::cut_to",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "let gone = if keep < list.len() { list.len() - keep } else { 0 };",
+          "replace": "let gone = if keep < list.len() { keep } else { 0 };",
+          "defect": "Discard the requested number of retained items when cutting a longer list."
+        },
+        "encoding_keyset_shorter_prefix_wins": {
+          "function": "rtdb_storage_encoding::ordered_merge::keyset::compare",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+          "find": "            if left < right {\n                Ordering::Less",
+          "replace": "            if left < right {\n                Ordering::Greater",
+          "defect": "Rank a proper prefix after the longer position."
+        },
+        "encoding_components_reverse_lengths": {
+          "function": "rtdb_storage_encoding::ordered_merge::keyset::componentwise",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+          "find": "let out = compare(many, more, step);",
+          "replace": "let out = compare(more, many, step);",
+          "defect": "Swap the lengths used to break a tie across all shared components."
+        },
+        "encoding_position_reverses_direction": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::settle",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "let reached = refine(Ordering::Equal, next, descending);",
+          "replace": "let reached = refine(Ordering::Equal, next, !descending);",
+          "defect": "Apply the opposite sort direction at the first differing key."
+        },
+        "encoding_fraction_loses_hidden_bit": {
+          "function": "rtdb_storage_encoding::percentile::fraction",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
+          "find": "    (significand, shift)\n",
+          "replace": "    (fraction, shift)\n",
+          "defect": "Return only the stored fraction bits for a normal binary64 value."
+        },
+        "encoding_percentile_drops_remainder": {
+          "function": "rtdb_storage_encoding::percentile::continuous",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
+          "find": "(low as u64, high as u64, rest)",
+          "replace": "(low as u64, high as u64, 0)",
+          "defect": "Zero the interpolation remainder for a position between two rows."
+        },
+        "encoding_percentile_misplaces_exponent": {
+          "function": "rtdb_storage_encoding::percentile::power_below_one",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
+          "find": "        field << 52\n",
+          "replace": "        field << 51\n",
+          "defect": "Place the normal exponent one bit too low in the interpolation weight."
+        },
+        "encoding_row_key_repeats_prefix": {
+          "function": "rtdb_storage_encoding::row_key::key::row_key_into",
+          "file": "rust/crates/storage-encoding/src/row_key/key.rs",
+          "find": "key.extend_from_slice(id);",
+          "replace": "key.extend_from_slice(prefix);",
+          "defect": "Append the raw prefix in place of the row identifier."
+        },
+        "encoding_first_match_returns_origin": {
+          "function": "rtdb_storage_encoding::rows::first",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
+          "find": "if holds(at) { return Some(at); }",
+          "replace": "if holds(at) { return Some(0); }",
+          "defect": "Report the first slot even when the first match occurs later."
+        },
+        "encoding_gather_skips_initial_selection": {
+          "function": "rtdb_storage_encoding::rows::gather",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
+          "find": "if let Some(row) = selected { out.push(row); }",
+          "replace": "if let Some(row) = selected { if at > 0 { out.push(row); } }",
+          "defect": "Omit a row selected at slot zero."
+        },
+        "encoding_matching_extends_to_end": {
+          "function": "rtdb_storage_encoding::rows::matching",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
+          "find": "    start..end\n",
+          "replace": "    start..count\n",
+          "defect": "Include every greater row after the equal range."
+        },
+        "encoding_existing_group_ignores_row": {
+          "function": "rtdb_storage_encoding::rows::push_under",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
+          "find": "Some(rows) => rows.push(row),",
+          "replace": "Some(_) => (),",
+          "defect": "Skip the append when the key already has rows."
+        },
+        "encoding_walk_swallows_refusal": {
+          "function": "rtdb_storage_encoding::walks::each",
+          "file": "rust/crates/storage-encoding/src/walks.rs",
+          "find": "if told.is_err() { return told; }",
+          "replace": "if told.is_err() { return Ok(()); }",
+          "defect": "Report successful completion when a callback refuses an item."
+        },
+        "encoding_sift_discards_kept_rows": {
+          "function": "rtdb_storage_encoding::walks::sift",
+          "file": "rust/crates/storage-encoding/src/walks.rs",
+          "find": "return Ok(rows);",
+          "replace": "return Ok(Vec::new());",
+          "defect": "Return an empty result after successfully collecting accepted rows."
+        },
         "encoding_i8_limit_is_unsigned": {
           "function": "rtdb_storage_encoding::coercion::greatest",
           "file": "rust/crates/storage-encoding/src/coercion.rs",
