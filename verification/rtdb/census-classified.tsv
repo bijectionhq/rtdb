@@ -15604,7 +15604,7 @@ rust/crates/fold-persisted/src/persisted/read_set/charge.rs	feed_event_bytes	she
 rust/crates/fold-persisted/src/persisted/read_set/charge.rs	hold	shell	holds the bytes and counts them
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	addressed	shell	the rule addressed decides over each row
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	changed	shell	visits each merged route and charges each id before it is kept
-rust/crates/fold-persisted/src/persisted/read_set/feed.rs	confirm	shell	compares the key of each put, and the number of puts, with those of the first pass
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	confirm	shell	Projects ordered key, IID and redaction comparisons for confirms_name and passes the two version counts to confirms_count.
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	count	shell	one_more counts the puts of a row; charges its first one before it is kept
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	discard	shell	gives back the bytes of the row
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	drop	shell	gives back the bytes that are still charged

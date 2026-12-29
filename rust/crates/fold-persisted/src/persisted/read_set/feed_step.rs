@@ -57,6 +57,30 @@ pub(super) fn resolved_name<K>(source: RowName<Option<K>, K>) -> Result<Option<K
     }
 }
 
+/// The second pass compares a put by its ordered key, or by its IID if the key has no order.
+/// An unnamed version supplies no contradictory evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match evidence {
+        RowName::Put(Some(same)) => out == same,
+        RowName::Put(None) => out == same_iid,
+        RowName::Redacted(key) => out <==> key != Some(false),
+        RowName::Unnamed => out,
+    },
+))]
+pub(super) fn confirms_name(evidence: RowName<Option<bool>, bool>, same_iid: bool) -> bool {
+    match evidence {
+        RowName::Put(Some(same)) => same,
+        RowName::Put(None) => same_iid,
+        RowName::Redacted(Some(same)) => same,
+        RowName::Redacted(None) | RowName::Unnamed => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> observed == nominated))]
+pub(super) fn confirms_count(observed: usize, nominated: usize) -> bool {
+    observed == nominated
+}
+
 /// The position that a version records: that of its written basis, or else that of its transaction.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures basis is Some ==> out == basis, basis is None ==> out == transaction,

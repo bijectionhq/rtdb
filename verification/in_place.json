@@ -50741,6 +50741,8 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::persisted::read_set::feed::feed_step::confirms_count": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::feed::feed_step::confirms_name": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
         "rtdb_fold_persisted::live::section_mark::section_source": "rust/crates/fold-persisted/src/live/section_mark.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::feed_step::resolved_name": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::feed_step::names_version": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
@@ -52642,6 +52644,18 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "The second pass may lose a named version.": {
+          "function": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::confirms_count",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
+          "find": "    observed == nominated",
+          "replace": "    observed <= nominated"
+        },
+        "A conflicting redaction confirms the nominated key.": {
+          "function": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::confirms_name",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
+          "find": "RowName::Redacted(Some(same)) => same,",
+          "replace": "RowName::Redacted(Some(same)) => true,"
+        },
         "A segment with a complete section rebuilds it or loses its slot.": {
           "function": "rtdb_fold_persisted::live::section_mark::section_source",
           "file": "rust/crates/fold-persisted/src/live/section_mark.rs",

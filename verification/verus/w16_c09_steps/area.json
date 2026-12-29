@@ -17,6 +17,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::feed_step::confirms_count": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
+    "proof::feed_step::confirms_name": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
     "proof::feed_step::resolved_name": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
     "proof::feed_step::names_version": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
     "proof::transaction_option::option_name": "rust/crates/sql-syntax/src/transaction_option.rs",
@@ -107,6 +109,40 @@
     "proof::disposal_evidence_step::may_owe_erase": "rust/crates/gc/src/disposal_evidence_step.rs"
   },
   "controls": {
+    "fold_confirms_count": {
+      "defect": "The second pass may lose a named version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
+          "find": "    observed == nominated",
+          "replace": "    observed <= nominated"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
+          "function": "confirms_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_confirms_name": {
+      "defect": "A conflicting redaction confirms the nominated key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
+          "find": "RowName::Redacted(Some(same)) => same,",
+          "replace": "RowName::Redacted(Some(same)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
+          "function": "confirms_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fold_resolved_name": {
       "defect": "A put without a binary key passes as an unnamed deletion.",
       "mutate": [

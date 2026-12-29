@@ -702,15 +702,20 @@ impl Nomination {
     /// named put here could otherwise turn an update into an apparent insertion. `puts` counts those that the pass gave,
     /// also the ones that a window left out.
     fn confirm(&self, iid: Iid, events: &[StoredEvent], puts: usize) -> Result<()> {
+        let expected = self.key.as_slice();
+        let same_iid = iid.0.as_slice() == expected;
         for event in events {
-            if let StoredOperation::Put(cells) = &event.operation {
-                let id = cells.get("_id").ok_or_else(inconsistent_key)?;
-                if index_key(id).unwrap_or(&iid.0) != self.key.as_slice() { return Err(inconsistent_key()); }
-            } else if named_key(event)?.is_some_and(|key| key != self.key.as_slice()) {
-                return Err(inconsistent_key());
-            }
+            let evidence = match &event.operation {
+                StoredOperation::Put(cells) => {
+                    let id = cells.get("_id").ok_or_else(inconsistent_key)?;
+                    step::RowName::Put(index_key(id).map(|key| key == expected))
+                }
+                StoredOperation::Redacted => step::RowName::Redacted(event.entity_key.as_deref().map(|key| key == expected)),
+                StoredOperation::Delete(_) | StoredOperation::Erase => step::RowName::Unnamed,
+            };
+            if !step::confirms_name(evidence, same_iid) { return Err(inconsistent_key()); }
         }
-        if puts != self.puts { return Err(inconsistent_key()); }
+        if !step::confirms_count(puts, self.puts) { return Err(inconsistent_key()); }
         Ok(())
     }
 }
@@ -758,6 +763,22 @@ mod tests {
     use {rtdb_storage_encoding::calendar::CivilDate, rtdb_value::time::Interval};
 
     fn is_put(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperation::Put(_)) }
+
+    #[test]
+    fn only_an_unordered_put_confirms_by_iid_and_no_version_can_go_missing() {
+        use step::{RowName, confirms_count, confirms_name};
+
+        for same in [false, true] {
+            assert_eq!(confirms_name(RowName::Put(None), same), same);
+            assert_eq!(confirms_name(RowName::Put(Some(same)), !same), same);
+            assert_eq!(confirms_name(RowName::Redacted(Some(same)), !same), same);
+            assert!(confirms_name(RowName::Redacted(None), same));
+            assert!(confirms_name(RowName::Unnamed, same));
+        }
+        assert!(confirms_count(3, 3));
+        assert!(!confirms_count(2, 3));
+        assert!(!confirms_count(4, 3));
+    }
 
     #[test]
     fn only_a_put_requires_a_key_and_only_a_named_redaction_counts() {
