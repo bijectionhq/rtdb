@@ -65347,6 +65347,188 @@
           "replace": "total(count, after) + after(at) == total(count, before) + before(at),",
           "defect": "Takes from the total what the changed part added."
         },
+        "fold_catalog_pages_census_shape_late_split": {
+          "function": "rtdb_fold_persisted::catalog::pages::census_shape::splits",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "find": "{ rows > 64 }",
+          "replace": "{ rows > 65 }",
+          "defect": "Leave a 65-row census page unsplit."
+        },
+        "fold_catalog_pages_census_shape_reject_singleton": {
+          "function": "rtdb_fold_persisted::catalog::pages::census_shape::is_leaf",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "find": "rows > 0 && !splits(rows)",
+          "replace": "rows > 1 && !splits(rows)",
+          "defect": "Reject a one-row census leaf."
+        },
+        "fold_catalog_pages_census_shape_reject_single_child": {
+          "function": "rtdb_fold_persisted::catalog::pages::census_shape::is_branch",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "find": "children > 0 && depth < KEY_BYTES as usize",
+          "replace": "children > 1 && depth < KEY_BYTES as usize",
+          "defect": "Reject a branch with exactly one child."
+        },
+        "fold_catalog_pages_census_shape_repeat_table_byte": {
+          "function": "rtdb_fold_persisted::catalog::pages::census_shape::byte_at",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "find": "else { table[depth - 16] }",
+          "replace": "else { table[0] }",
+          "defect": "Use the first table byte at every depth in the table half of the key."
+        },
+        "fold_catalog_pages_census_shape_reject_full_path": {
+          "function": "rtdb_fold_persisted::catalog::pages::census_shape::is_under",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "find": "if path.len() > KEY_BYTES as usize",
+          "replace": "if path.len() >= KEY_BYTES as usize",
+          "defect": "Reject a path matching every byte of the key."
+        },
+        "fold_catalog_pages_floor_step_skip_recorded_floor": {
+          "function": "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::at",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => at,\n            None => match self.recorded { Some(at) => at, None => i64::MIN },",
+          "replace": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => at,\n            None => i64::MIN,",
+          "defect": "Forget the recorded floor when no raise is pending."
+        },
+        "fold_catalog_pages_floor_step_stale_image_complete": {
+          "function": "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::is_recorded",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "{ self.raised.is_none() }",
+          "replace": "{ self.recorded.is_some() }",
+          "defect": "Treat an older recorded floor as complete despite a pending raise."
+        },
+        "fold_catalog_pages_floor_step_dirty_equal_floor": {
+          "function": "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::raise",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "if time > self.at()",
+          "replace": "if time >= self.at()",
+          "defect": "Mark an unchanged recorded floor as pending."
+        },
+        "fold_catalog_pages_floor_step_keep_pending_floor": {
+          "function": "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::record",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "self.raised = None;",
+          "replace": "self.raised = self.recorded;",
+          "defect": "Leave a recorded floor pending after the image is written."
+        },
+        "fold_catalog_pages_floor_step_unpin_to_origin": {
+          "function": "rtdb_fold_persisted::catalog::pages::floor_step::trailing",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "None => start,",
+          "replace": "None => i64::MIN,",
+          "defect": "Move an unpinned floor back to the earliest time instead of the window start."
+        },
+        "fold_catalog_pages_head_extra_full_page": {
+          "function": "rtdb_fold_persisted::catalog::pages::head::count",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "find": "1 + (size - 1) / WIDTH",
+          "replace": "1 + size / WIDTH",
+          "defect": "Allocate an extra slot for an exact multiple of the page width."
+        },
+        "fold_catalog_pages_head_truncate_length": {
+          "function": "rtdb_fold_persisted::catalog::pages::head::length",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "find": "let n = size as u64;",
+          "replace": "let n = (size as u16) as u64;",
+          "defect": "Truncate the page length to sixteen bits before encoding it."
+        },
+        "fold_catalog_pages_head_omit_first_slot": {
+          "function": "rtdb_fold_persisted::catalog::pages::head::page",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "find": "if slot >= count(bytes.len())",
+          "replace": "if slot == 0 || slot >= count(bytes.len())",
+          "defect": "Omit the first page of a non-inline head."
+        },
+        "fold_catalog_pages_head_reject_full_page": {
+          "function": "rtdb_fold_persisted::catalog::pages::head::decode",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "find": "input.len() > 8 + WIDTH",
+          "replace": "input.len() >= 8 + WIDTH",
+          "defect": "Reject a correctly framed full-width page."
+        },
+        "fold_catalog_pages_head_accept_bad_frame": {
+          "function": "rtdb_fold_persisted::catalog::pages::head::append",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "find": "decode(input, slot, total) else { return false; }",
+          "replace": "decode(input, slot, total) else { return true; }",
+          "defect": "Report a successful append when the page fails to decode."
+        },
+        "fold_catalog_pages_kept_page_invert_reuse": {
+          "function": "rtdb_fold_persisted::catalog::pages::kept_page::kept_or_named",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/kept_page.rs",
+          "find": "Some(page) if same => Ok(page),",
+          "replace": "Some(page) if !same => Ok(page),",
+          "defect": "Reuse the stored page only when the contents changed."
+        },
+        "fold_catalog_pages_page_age_evict_current_turn": {
+          "function": "rtdb_fold_persisted::catalog::pages::page_age::leaves",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+          "find": "(read_in: u64, turn: u64) -> bool { read_in < turn }",
+          "replace": "(read_in: u64, turn: u64) -> bool { read_in <= turn }",
+          "defect": "Evict a page read during the current turn."
+        },
+        "fold_catalog_pages_publication_step_reject_restore_base": {
+          "function": "rtdb_fold_persisted::catalog::pages::publication_step::bounds",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "find": "rewrites && base < at",
+          "replace": "rewrites && base <= at",
+          "defect": "Reject a rewrite based exactly at the restore position."
+        },
+        "fold_census_counted_skip_first_generation": {
+          "function": "rtdb_fold_persisted::census::counted::predates_generation",
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "pub fn predates_generation(generation: u64, written: Option<u64>) -> bool {\n    generation > 0",
+          "replace": "pub fn predates_generation(generation: u64, written: Option<u64>) -> bool {\n    generation > 1",
+          "defect": "Treat writes preceding generation one as current."
+        },
+        "fold_census_counted_count_stale_put": {
+          "function": "rtdb_fold_persisted::census::counted::census_counts",
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "!(event.put && stale)",
+          "replace": "!(event.put && !stale)",
+          "defect": "Count stale puts and exclude current puts before the cut."
+        },
+        "fold_census_hidden_invent_commit_zero": {
+          "function": "rtdb_fold_persisted::census::hidden::commit_version",
+          "file": "rust/crates/fold-persisted/src/census/hidden.rs",
+          "find": "Some(position.transaction.0 as u64) } else { None }",
+          "replace": "Some(position.transaction.0 as u64) } else { Some(0) }",
+          "defect": "Assign commit zero to a negative transaction position."
+        },
+        "fold_census_hidden_hide_current_put": {
+          "function": "rtdb_fold_persisted::census::hidden::hidden_by_drop",
+          "file": "rust/crates/fold-persisted/src/census/hidden.rs",
+          "find": "EventOp::Put => predates_generation(shown_from, written),",
+          "replace": "EventOp::Put => !predates_generation(shown_from, written),",
+          "defect": "Hide current puts and expose puts from dropped generations."
+        },
+        "fold_census_overwrite_empty_window": {
+          "function": "rtdb_fold_persisted::census::overwrite::window",
+          "file": "rust/crates/fold-persisted/src/census/overwrite.rs",
+          "find": "if lower < to { Some((lower, to)) }",
+          "replace": "if lower <= to { Some((lower, to)) }",
+          "defect": "Return a zero-length overwrite window at the upper bound."
+        },
+        "fold_census_overwrite_redundant_resume": {
+          "function": "rtdb_fold_persisted::census::overwrite::edges",
+          "file": "rust/crates/fold-persisted/src/census/overwrite.rs",
+          "find": "resumes: upper != i64::MAX && differs_after",
+          "replace": "resumes: upper != i64::MAX || differs_after",
+          "defect": "Resume after a finite overwrite even when the following version is unchanged."
+        },
+        "fold_head_cold_input_local_file_end": {
+          "function": "rtdb_fold_persisted::head::cold_input::judged_at",
+          "file": "rust/crates/fold-persisted/src/head/cold_input.rs",
+          "find": "if inherited { through } else { admitted }",
+          "replace": "if inherited { admitted } else { through }",
+          "defect": "Swap the admission and end versions used to judge local and inherited files."
+        },
+        "fold_head_cold_input_reject_first_admission": {
+          "function": "rtdb_fold_persisted::head::cold_input::enters",
+          "file": "rust/crates/fold-persisted/src/head/cold_input.rs",
+          "find": "!(forked && admitted == 0)",
+          "replace": "!(forked && admitted <= 1)",
+          "defect": "Exclude an uncapped fork input admitted at version one."
+        },
         "section_fields_two_fields_decide_three": {
           "function": "rtdb_fold_persisted::sections::fields::one_form",
           "file": "rust/crates/fold-persisted/src/sections/fields.rs",
