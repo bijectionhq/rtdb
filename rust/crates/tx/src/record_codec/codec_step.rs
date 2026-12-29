@@ -78,8 +78,14 @@ pub(super) fn released(at: u64, through: u64) -> bool {
     at != 0 && at <= through
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: record_charge = RTDB.Writer.RecordCharge.retained
+pub open spec fn retained(len: nat) -> nat { if len == 0 { 1 } else { len } }
+}
+
 /// The keeper charges at least one byte even for an empty payload.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if len == 0 { 1 } else { len as u64 }))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out > 0, out == retained(len as nat)))]
 pub(super) fn retained_charge(len: usize) -> u64 {
     if len == 0 { 1 } else { len as u64 }
 }

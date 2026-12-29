@@ -1,8 +1,8 @@
 import RTDB.Link.Generated
 import RTDB.Writer.RecordCharge
 
-/-! `log/src/segment_log/charge.rs` `retained`, the contract of `retained_charge` in Verus area `codec`, is Lean
-`RTDB.Writer.RecordCharge.retained`. -/
+/-! The writer and replay charge the length of a stored frame through
+`tx/src/record_codec/codec_step.rs` `retained_charge` in Verus area `codec`. -/
 
 namespace RTDB.Link.record_charge
 
