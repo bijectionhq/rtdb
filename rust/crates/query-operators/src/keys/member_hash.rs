@@ -24,6 +24,7 @@ pub open spec fn folded(hash: nat, member: nat) -> nat { (hash * 31 + member) % 
 pub open spec fn added(sum: nat, member: nat) -> nat { (sum + member) % 4294967296 }
 
 /// Lean `RTDB.Query.KeyHash.total`.
+#[verifier::opaque]
 pub open spec fn total(members: Seq<nat>) -> nat
     decreases members.len(),
 {
@@ -31,6 +32,7 @@ pub open spec fn total(members: Seq<nat>) -> nat
 }
 
 /// The hash that production holds after it added every member, from an empty sum.
+#[verifier::opaque]
 pub open spec fn summed(members: Seq<nat>) -> nat
     decreases members.len(),
 {
@@ -42,6 +44,8 @@ pub proof fn sum_is_total(members: Seq<nat>)
     ensures summed(members) == total(members) % 4294967296,
     decreases members.len(),
 {
+    reveal(total);
+    reveal(summed);
     if members.len() > 0 {
         let rest = members.drop_last();
         sum_is_total(rest);

@@ -49,6 +49,7 @@ pub open spec fn row_cell(hash: u32, cell: i32) -> u32 {
 pub(crate) open spec fn fnv(state: u32, byte: u8) -> u32 { (state ^ (byte as u32)).wrapping_mul(0x0100_0193u32) }
 
 /// FNV-1a over the first `count` bytes.
+#[verifier::opaque]
 pub(crate) open spec fn fnv_of(state: u32, bytes: Seq<u8>, count: int) -> u32
     decreases count,
 {
@@ -93,6 +94,8 @@ pub(crate) fn with_byte(state: u32, byte: u8) -> u32 {
 pub(crate) fn with_bytes(state: u32, bytes: &[u8]) -> u32 {
     let mut held = state;
     let mut at = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(fnv_of(state, bytes@, 0) == state) by { reveal(fnv_of); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= bytes@.len(), held == fnv_of(state, bytes@, at as int),
@@ -102,7 +105,11 @@ pub(crate) fn with_bytes(state: u32, bytes: &[u8]) -> u32 {
         held = with_byte(held, bytes[at]);
         at += 1;
         #[cfg(verus_keep_ghost)]
-        proof! { assert(fnv_of(state, bytes@, at as int) == fnv(fnv_of(state, bytes@, at - 1), bytes@[at - 1])); }
+        proof! {
+            assert(fnv_of(state, bytes@, at as int) == fnv(fnv_of(state, bytes@, at - 1), bytes@[at - 1])) by {
+                reveal(fnv_of);
+            }
+        }
     }
     held
 }

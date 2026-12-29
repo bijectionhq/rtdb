@@ -94,5 +94,6 @@ proof fn a_hash_goes_on_from_its_beginning(state: u32, bytes: Seq<u8>, count: in
         equality_step::fnv_of(state, bytes, count)
             == equality_step::fnv(equality_step::fnv_of(state, bytes, count - 1), bytes[count - 1]),
 {
+    reveal(equality_step::fnv_of);
 }
 }
