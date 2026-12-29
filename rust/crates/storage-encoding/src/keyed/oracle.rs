@@ -4358,3 +4358,123 @@ pub(super) fn pair_retag(added: bool, removed: bool, size: usize, first: bool, s
 pub(super) fn group_refilled(added: bool, empty: bool, saved: bool, live: bool, leaked: bool) -> bool {
     added && !empty && saved && live && !leaked
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < len,
+    ensures out == (left is Some && right is Some
+        && ((left == right) == (len % 2 == 1 && turn == len - 1))),
+))]
+pub(super) fn map_meeting(
+    len: usize, turn: usize, left: Option<(u32, u32)>, right: Option<(u32, u32)>,
+) -> bool {
+    left.is_some() && right.is_some() && meet_in_middle(len, turn, left == right)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < len,
+    ensures out == (left is Some && right is Some
+        && ((left == right) == (len % 2 == 1 && turn == len - 1))),
+))]
+pub(super) fn set_meeting(len: usize, turn: usize, left: Option<u32>, right: Option<u32>) -> bool {
+    left.is_some() && right.is_some() && meet_in_middle(len, turn, left == right)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (value % 2 == 0),
+))]
+pub(super) fn accepts_even(value: u32) -> bool {
+    !accepts_value(value, true)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((odd is None || even is None)
+        && all == (if odd is Some { odd } else { even })),
+))]
+pub(super) fn singleton_partition(
+    all: Option<(u32, u32)>, odd: Option<(u32, u32)>, even: Option<(u32, u32)>,
+) -> bool {
+    match odd {
+        Some(_) => even.is_none() && all == odd,
+        None => all == even,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first is Some && least is Some && minimum is Some
+        && minimum->Some_0.0 == least->Some_0.0 && updated == Some(minimum->Some_0.1)
+        && minimum->Some_0.1 < least->Some_0.1 < first->Some_0),
+))]
+pub(super) fn duplicate_update(
+    first: Option<u32>, least: Option<(u32, u32)>, updated: Option<u32>, minimum: Option<(u32, u32)>,
+) -> bool {
+    match (first, least, minimum) {
+        (Some(prior), Some((key, low)), Some((new_key, value))) => {
+            key == new_key && updated == Some(value) && value < low && low < prior
+        }
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) == (count < 4),
+        out is Some ==> out->Some_0 == count + 1,
+))]
+pub(super) fn next_trace_count(count: usize) -> Option<usize> {
+    if count < 4 { Some(count + 1) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed == Some(10u32) && repeated is None && live is None && saved is None),
+))]
+pub(super) fn fork_sibling_removed(
+    removed: Option<u32>, repeated: Option<u32>, live: Option<u32>, saved: Option<u32>,
+) -> bool {
+    removed == Some(10) && repeated.is_none() && live.is_none() && saved.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous == (if third is Some { second } else if second is Some { first } else { None })),
+))]
+pub(super) fn time_penultimate(
+    first: Option<i64>, second: Option<i64>, third: Option<i64>, previous: Option<i64>,
+) -> bool {
+    match third {
+        Some(_) => previous == second,
+        None => previous == if second.is_some() { first } else { None },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (floor is Some && floor->Some_0.0 == key && floor == ceiling),
+))]
+pub(super) fn standard_bracket(
+    key: u32, floor: Option<(u32, u32)>, ceiling: Option<(u32, u32)>,
+) -> bool {
+    match floor {
+        Some((k, _)) => k == key && ceiling == floor,
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed == Some(4u32) && size == 0 && alias is None && saved is None),
+))]
+pub(super) fn alias_final_take(removed: Option<u32>, size: usize, alias: Option<u32>, saved: Option<u32>) -> bool {
+    removed == Some(4) && size == 0 && alias.is_none() && saved.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!removed && size == 1 && original && alias && !other),
+))]
+pub(super) fn retired_tag(removed: bool, size: usize, original: bool, alias: bool, other: bool) -> bool {
+    !removed && size == 1 && original && alias && !other
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!removed && saved_size == 1 && live_size == 1 && saved && live),
+))]
+pub(super) fn group_missed_removal(
+    removed: bool, saved_size: usize, live_size: usize, saved: bool, live: bool,
+) -> bool {
+    !removed && saved_size == 1 && live_size == 1 && saved && live
+}

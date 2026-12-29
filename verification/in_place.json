@@ -147888,6 +147888,18 @@
         "rtdb_storage_encoding::keyed::oracle::standard_ceiling": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::alias_fork": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::pair_retag": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::map_meeting": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_meeting": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::accepts_even": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::singleton_partition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::duplicate_update": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::next_trace_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_sibling_removed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::time_penultimate": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::standard_bracket": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::alias_final_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::retired_tag": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::group_missed_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_refilled": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_detached": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_isolation": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -154208,6 +154220,90 @@
           "find": "pub(super) fn pair_retag(added: bool, removed: bool, size: usize, first: bool, second: bool) -> bool {\n    added && removed && size == 1 && first && !second\n}",
           "replace": "pub(super) fn pair_retag(added: bool, removed: bool, size: usize, first: bool, second: bool) -> bool {\n    added && removed && size == 1 && !first && second\n}",
           "defect": "Preserves the old tag instead of the newly inserted one."
+        },
+        "keyed_oracle_map_meeting": {
+          "function": "rtdb_storage_encoding::keyed::oracle::map_meeting",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn map_meeting(\n    len: usize, turn: usize, left: Option<(u32, u32)>, right: Option<(u32, u32)>,\n) -> bool {\n    left.is_some() && right.is_some() && meet_in_middle(len, turn, left == right)\n}",
+          "replace": "pub(super) fn map_meeting(\n    len: usize, turn: usize, left: Option<(u32, u32)>, right: Option<(u32, u32)>,\n) -> bool {\n    left.is_some() && right.is_some() && meet_in_middle(len, turn, left != right)\n}",
+          "defect": "Reverses equality for the two map cursors."
+        },
+        "keyed_oracle_set_meeting": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_meeting",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn set_meeting(len: usize, turn: usize, left: Option<u32>, right: Option<u32>) -> bool {\n    left.is_some() && right.is_some() && meet_in_middle(len, turn, left == right)\n}",
+          "replace": "pub(super) fn set_meeting(len: usize, turn: usize, left: Option<u32>, right: Option<u32>) -> bool {\n    meet_in_middle(len, turn, left == right)\n}",
+          "defect": "Allows exhausted set cursors to count as a meeting."
+        },
+        "keyed_oracle_accepts_even": {
+          "function": "rtdb_storage_encoding::keyed::oracle::accepts_even",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn accepts_even(value: u32) -> bool {\n    !accepts_value(value, true)\n}",
+          "replace": "pub(super) fn accepts_even(value: u32) -> bool {\n    accepts_value(value, true)\n}",
+          "defect": "Selects odd values in the even scan."
+        },
+        "keyed_oracle_singleton_partition": {
+          "function": "rtdb_storage_encoding::keyed::oracle::singleton_partition",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn singleton_partition(\n    all: Option<(u32, u32)>, odd: Option<(u32, u32)>, even: Option<(u32, u32)>,\n) -> bool {\n    match odd {\n        Some(_) => even.is_none() && all == odd,\n        None => all == even,\n    }\n}",
+          "replace": "pub(super) fn singleton_partition(\n    all: Option<(u32, u32)>, odd: Option<(u32, u32)>, even: Option<(u32, u32)>,\n) -> bool {\n    match odd {\n        Some(_) => all == odd,\n        None => all == even,\n    }\n}",
+          "defect": "Accepts a singleton returned by both filters."
+        },
+        "keyed_oracle_duplicate_update": {
+          "function": "rtdb_storage_encoding::keyed::oracle::duplicate_update",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn duplicate_update(\n    first: Option<u32>, least: Option<(u32, u32)>, updated: Option<u32>, minimum: Option<(u32, u32)>,\n) -> bool {\n    match (first, least, minimum) {\n        (Some(prior), Some((key, low)), Some((new_key, value))) => {\n            key == new_key && updated == Some(value) && value < low && low < prior\n        }\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn duplicate_update(\n    first: Option<u32>, least: Option<(u32, u32)>, updated: Option<u32>, minimum: Option<(u32, u32)>,\n) -> bool {\n    match (first, least, minimum) {\n        (Some(prior), Some((key, low)), Some((new_key, value))) => {\n            key == new_key && updated == Some(value) && value < low && low == prior\n        }\n        _ => false,\n    }\n}",
+          "defect": "Uses the first duplicate instead of the least pair."
+        },
+        "keyed_oracle_next_trace_count": {
+          "function": "rtdb_storage_encoding::keyed::oracle::next_trace_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn next_trace_count(count: usize) -> Option<usize> {\n    if count < 4 { Some(count + 1) } else { None }\n}",
+          "replace": "pub(super) fn next_trace_count(count: usize) -> Option<usize> {\n    if count <= 4 { Some(count + 1) } else { None }\n}",
+          "defect": "Permits a fifth visit to the four-row fixture."
+        },
+        "keyed_oracle_fork_sibling_removed": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_sibling_removed",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_sibling_removed(\n    removed: Option<u32>, repeated: Option<u32>, live: Option<u32>, saved: Option<u32>,\n) -> bool {\n    removed == Some(10) && repeated.is_none() && live.is_none() && saved.is_none()\n}",
+          "replace": "pub(super) fn fork_sibling_removed(\n    removed: Option<u32>, repeated: Option<u32>, live: Option<u32>, saved: Option<u32>,\n) -> bool {\n    removed == Some(10) && repeated.is_some() && live.is_none() && saved.is_none()\n}",
+          "defect": "Requires the second removal to find the sibling again."
+        },
+        "keyed_oracle_time_penultimate": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_penultimate",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn time_penultimate(\n    first: Option<i64>, second: Option<i64>, third: Option<i64>, previous: Option<i64>,\n) -> bool {\n    match third {\n        Some(_) => previous == second,\n        None => previous == if second.is_some() { first } else { None },\n    }\n}",
+          "replace": "pub(super) fn time_penultimate(\n    first: Option<i64>, second: Option<i64>, third: Option<i64>, previous: Option<i64>,\n) -> bool {\n    match third {\n        Some(_) => previous == first,\n        None => previous == if second.is_some() { first } else { None },\n    }\n}",
+          "defect": "Returns the earliest of three timestamps as the penultimate one."
+        },
+        "keyed_oracle_standard_bracket": {
+          "function": "rtdb_storage_encoding::keyed::oracle::standard_bracket",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn standard_bracket(\n    key: u32, floor: Option<(u32, u32)>, ceiling: Option<(u32, u32)>,\n) -> bool {\n    match floor {\n        Some((k, _)) => k == key && ceiling == floor,\n        None => false,\n    }\n}",
+          "replace": "pub(super) fn standard_bracket(\n    key: u32, floor: Option<(u32, u32)>, ceiling: Option<(u32, u32)>,\n) -> bool {\n    match floor {\n        Some((k, _)) => k <= key && ceiling == floor,\n        None => false,\n    }\n}",
+          "defect": "Allows both inclusive searches to agree on a predecessor."
+        },
+        "keyed_oracle_alias_final_take": {
+          "function": "rtdb_storage_encoding::keyed::oracle::alias_final_take",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn alias_final_take(removed: Option<u32>, size: usize, alias: Option<u32>, saved: Option<u32>) -> bool {\n    removed == Some(4) && size == 0 && alias.is_none() && saved.is_none()\n}",
+          "replace": "pub(super) fn alias_final_take(removed: Option<u32>, size: usize, alias: Option<u32>, saved: Option<u32>) -> bool {\n    removed == Some(4) && size == 0 && alias.is_some() && saved.is_none()\n}",
+          "defect": "Leaves the equal key visible after removal."
+        },
+        "keyed_oracle_retired_tag": {
+          "function": "rtdb_storage_encoding::keyed::oracle::retired_tag",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn retired_tag(removed: bool, size: usize, original: bool, alias: bool, other: bool) -> bool {\n    !removed && size == 1 && original && alias && !other\n}",
+          "replace": "pub(super) fn retired_tag(removed: bool, size: usize, original: bool, alias: bool, other: bool) -> bool {\n    removed && size == 1 && original && alias && !other\n}",
+          "defect": "Treats the retired tag as present on a second removal."
+        },
+        "keyed_oracle_group_missed_removal": {
+          "function": "rtdb_storage_encoding::keyed::oracle::group_missed_removal",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn group_missed_removal(\n    removed: bool, saved_size: usize, live_size: usize, saved: bool, live: bool,\n) -> bool {\n    !removed && saved_size == 1 && live_size == 1 && saved && live\n}",
+          "replace": "pub(super) fn group_missed_removal(\n    removed: bool, saved_size: usize, live_size: usize, saved: bool, live: bool,\n) -> bool {\n    !removed && saved_size == 1 && live_size == 0 && saved && live\n}",
+          "defect": "Empties the live group after a miss in its fork."
         },
         "keyed_oracle_group_refilled": {
           "function": "rtdb_storage_encoding::keyed::oracle::group_refilled",
