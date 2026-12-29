@@ -1324,9 +1324,6 @@ class WriterShellTests(ShellCase):
              "struct ExactFork {\n    version: Version,", "struct ExactFork {\n    version: u64,"),
             ('replay takes the parent cut only from a signed fork genesis that matches the registered birth edge',
              'edge.predecessor == rtdb_catalog::page_names::database_id(Uuid::from(cut.database)),', 'true,'),
-            ("SealsAfter checks undone intervals in the signed endpoint version",
-             "observed.undone_restore(&log.db, version)",
-             "observed.undone_restore(&log.db, Version(boundary.0))"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (replacement,))
 

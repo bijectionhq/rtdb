@@ -438,6 +438,19 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## History boundaries and restore predecessors
+
+`restorable-floor`, `floor-evidence`, `hold-undone-everywhere` and `restore-scales` require `history-boundaries`.
+The shared shell follows the archive cut through the selected packet, its database and its append proof.
+The history reader checks retention before reading and again before returning packets.
+It checks each requested boundary for undo using the frame's cut version.
+If the archive lacks a boundary, a scoped read of that single position can decide refusal.
+Only the archive supplies packets for the page.
+
+The newest restore opens by record position.
+Earlier restores resolve by marker version through the retained index, which checks the resulting opening against its position and version.
+The floor reader compares predecessor and current marker positions for strict descent.
+
 ## Birth records in committed packets
 
 `reverse-birth` follows a database's birth at log position one through the writer's retained packets and the archive.

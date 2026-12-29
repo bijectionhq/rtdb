@@ -142,9 +142,10 @@ class LogShellTests(ShellCase):
         producer = "a restore's predecessor is the Restored opening the retained restore index resolves, and nothing else is (A9)"
         floors = "a restore's predecessor marker lies strictly below the marker that names it (A9)"
         for shell, law, original, replacement in (
-            ("restore-scales", producer, "            .ok_or(HistoryError::Unsealable)", "            .ok_or(HistoryError::Discontinuous)"),
-            ("restore-scales", floors, "!head_access_step::predecessor_descends(previous.0, entry.marker_position().0)",
-             "!head_access_step::predecessor_descends(previous.0, entry.marker_version().0)"),
+            ("restore-scales", producer, "history.restore_of(&self.log, self.db, version).await",
+             "history.restore_at(&self.log, self.db, Lsn(version.0)).await"),
+            ("restore-scales", floors, "!head_access_step::predecessor_descends(previous.0, fields.marker_position.0)",
+             "!head_access_step::predecessor_descends(previous.0, fields.marker_version.0)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

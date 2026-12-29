@@ -1,0 +1,66 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/seal_history.rs"
+      ],
+      "require": {
+        "history pages check retention before reading and again before returning packets": "pub async fn page\\(&self, history: &StoredSealHistory, after: Lsn, through: Lsn, max: usize\\) -> Result<Vec<CommittedPacket>> \\{\\s+if !page_step::anchor\\(after\\.0, through\\.0\\) \\{ return Err\\(HistoryError::Discontinuous\\); \\}\\s+self\\.check_kept\\(history, after, through\\)\\.await\\?;\\s+let packets = history\\.archive\\(&self\\.log, self\\.db\\)\\.packets_after\\(after, through, max\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)?self\\.check_kept\\(history, after, through\\)\\.await\\?;\\s+let start = page_step::page_start_step\\(after\\.0, through\\.0, max, packets\\.len\\(\\)\\)\\.ok_or\\(HistoryError::Unsealable\\)\\?;\\s+packets\\.iter\\(\\)\\.try_fold\\(start, \\|at, packet\\| \\{\\s+page_step::packet_cursor_step\\(at, packet\\.first\\(\\)\\.0, packet\\.last\\(\\)\\.0\\)\\s+\\}\\)\\.ok_or\\(HistoryError::Discontinuous\\)\\?;\\s+Ok\\(packets\\)\\s+\\}",
+        "both requested boundaries are checked against the latest committed restore": "async fn check_kept\\(&self, history: &StoredSealHistory, after: Lsn, through: Lsn\\) -> Result<\\(\\)> \\{\\s+let observed = self\\.observe\\(\\)\\.await\\?;\\s+let floor = raised_floor\\(&self\\.log, &observed, Some\\(history\\)\\)\\.await\\?\\.map\\(\\|\\(at, _\\)\\| at\\.0\\);\\s+let restore = observed\\.record\\.value\\.last_restore\\(\\)\\.committed\\.map\\(\\|last\\| last\\.frame\\);\\s+let Some\\(\\(frame, asked\\)\\) = page_step::page_bounds_step\\(after\\.0, through\\.0, floor, restore\\)\\s+\\.map_err\\(HistoryError::Retired\\)\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s+let last = history\\.restore_at\\(&self\\.log, self\\.db, Lsn\\(frame\\)\\)\\.await\\?;\\s+for boundary in asked\\.first\\.into_iter\\(\\)\\.chain\\(asked\\.last\\)\\.map\\(Lsn\\) \\{\\s+let version = self\\.version_at\\(history, boundary\\)\\.await\\?;\\s+if let Some\\(mark\\) = self\\.undone\\(history, last\\.clone\\(\\), version\\)\\.await\\? \\{ return Err\\(HistoryError::Undone\\(mark\\)\\); \\}\\s+\\}\\s+Ok\\(\\(\\)\\)\\s+\\}",
+        "undo uses the frame version at the requested position in the archive or the scoped log": "async fn version_at\\(&self, history: &StoredSealHistory, at: Lsn\\) -> Result<Version> \\{\\s+if let Some\\(packet\\) = history\\.packet_at\\(&self\\.log, self\\.db, at\\)\\.await\\? \\{\\s+return packet\\.frame\\(at\\)\\.map\\(\\|frame\\| frame\\.cut\\.version\\(\\)\\)\\.ok_or\\(HistoryError::Discontinuous\\);\\s+\\}\\s+let mut frames = self\\.log\\.log\\.read\\(DatabaseId::from\\(self\\.db\\.0\\), at, at\\)\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s+let \\(_, frame\\) = frames\\.try_next\\(\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?\\.ok_or\\(HistoryError::Unsealable\\)\\?;\\s+Ok\\(frame\\.cut\\.version\\(\\)\\)\\s+\\}",
+        "undo follows previous markers until a covering interval or a lower marker": "async fn undone\\(&self, history: &StoredSealHistory, mut restore: KeptRestore, version: Version\\) -> Result<Option<RestoreMark>> \\{\\s+loop \\{\\s+let fields = &restore\\.opening\\.fields;\\s+if !page_step::marker_can_undo\\(fields\\.marker_version\\.0, version\\.0\\) \\{ return Ok\\(None\\); \\}\\s+if \\(UndoneSpan \\{ cap: fields\\.cap_position\\.0, marker: fields\\.marker_version\\.0 \\}\\)\\.contains\\(version\\.0\\) \\{\\s+return Ok\\(Some\\(fields\\.link\\(\\)\\.mark\\(\\)\\)\\);\\s+\\}\\s+let Some\\(previous\\) = fields\\.previous_marker else \\{ return Ok\\(None\\) \\};\\s+restore = history\\.restore_of\\(&self\\.log, self\\.db, previous\\)\\.await\\?;\\s+\\}\\s+\\}",
+        "the archive cut uses the requested database and position": "pub async fn packet_at\\(&self, log: &ScopedLog, db: Db, at: Lsn\\) -> rtdb_value::error::Result<Option<CommittedPacket>> \\{\\s+self\\.archive\\(log, db\\)\\.cut\\(at\\)\\.await\\s+\\}",
+        "the latest restore opens by position or refuses missing evidence": "async fn restore_at\\(&self, log: &ScopedLog, db: Db, at: Lsn\\) -> Result<KeptRestore> \\{\\s+receipt_seals::restore_opening\\(&self\\.store, &self\\.domain, db\\.0, at, log\\.log\\.as_ref\\(\\)\\)\\.await\\?\\.ok_or\\(HistoryError::Unsealable\\)\\s+\\}",
+        "older restores open by marker version or refuse missing evidence": "async fn restore_of\\(&self, log: &ScopedLog, db: Db, version: Version\\) -> Result<KeptRestore> \\{\\s+receipt_seals::restore_marker\\(&self\\.store, &self\\.domain, db\\.0, version, log\\.log\\.as_ref\\(\\)\\)\\.await\\?\\.ok_or\\(HistoryError::Unsealable\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/stored_seal_history.rs"
+      ],
+      "require": {
+        "the archive uses the database and scoped log supplied by the history reader": "pub fn archive<'a>\\(&'a self, log: &'a ScopedLog, db: Db\\) -> Archive<'a> \\{\\s+Archive::new\\(self\\.store\\.as_ref\\(\\), &self\\.domain, db\\.0, log\\.log\\.as_ref\\(\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/seal_archive.rs"
+      ],
+      "require": {
+        "the archive selects the pack containing the requested position": "pub async fn cut\\(&self, at: Lsn\\) -> Result<Option<CommittedPacket>> \\{\\s+let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s+let Some\\(pack\\) = index_step::cut_pack_step\\(&manifest\\.packs, manifest\\.retired_through, at\\) else \\{\\s+return Ok\\(None\\);\\s+\\};\\s+self\\.cut_in\\(pack\\.range, &self\\.key\\(pack\\.range\\)\\?, at\\)\\.await\\s+\\}",
+        "a cut reads one packet at the exact position": "async fn cut_in\\(&self, range: PackRange, key: &ObjectKey, at: Lsn\\) -> Result<Option<CommittedPacket>> \\{\\s+let Some\\(mut page\\) = self\\.page\\(range, key, at, at, 1\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s+page\\.pop\\(\\)\\.ok_or_else\\(malformed\\)\\.map\\(Some\\)\\s+\\}",
+        "only missing objects can leave a page absent": "async fn page\\(&self, range: PackRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize\\) -> Result<Option<Vec<CommittedPacket>>> \\{\\s+let read = self\\.read_page\\(range, key, at, through, max\\)\\.await;\\s+step::archive_page_step\\(read\\.map_err\\(\\|error\\| \\(error\\.code\\.is\\(&rtdb_blob::error::MISSING_OBJECT\\), error\\)\\)\\)\\s+\\}",
+        "the archive reads the indexed range containing the requested endpoints": "async fn read_page\\(&self, range: PackRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize\\) -> Result<Vec<CommittedPacket>> \\{\\s+let reader = self\\.store\\.unit_reader\\(key\\)\\.await\\?;\\s+let prefix = reader\\.read\\(0\\.\\.pack::HEADER_BYTES as u64\\)\\.await\\?;\\s+let header = pack::Header::decode\\(&prefix, reader\\.plaintext_length\\(\\), range\\)\\?;\\s+let slots = header\\.slots\\(&reader\\.read\\(header\\.index\\(\\)\\)\\.await\\?, range\\)\\?;\\s+let from = step::page_start\\(slots\\.partition_point\\(\\|slot\\| slot\\.first <= at\\)\\);\\s+let past = slots\\.partition_point\\(\\|slot\\| slot\\.first <= through\\);\\s+let end = step::page_end\\(from, past, max\\);\\s+let wanted = slots\\.get\\(from\\.\\.end\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let \\(Some\\(first\\), Some\\(last\\)\\) = \\(wanted\\.first\\(\\), wanted\\.last\\(\\)\\) else \\{ return Ok\\(Vec::new\\(\\)\\); \\};\\s+let start = first\\.bytes\\.start;\\s+let bytes = reader\\.read\\(start\\.\\.last\\.bytes\\.end\\)\\.await\\?;\\s+self\\.page_packets\\(range, wanted, start, &bytes\\)\\s+\\}",
+        "every decoded packet matches its slot and passes verification before release": "fn page_packets\\(&self, range: PackRange, wanted: &\\[pack::Slot\\], start: u64, bytes: &Bytes\\) -> Result<Vec<CommittedPacket>> \\{\\s+let mut next = None;\\s+wanted\\.iter\\(\\)\\.map\\(\\|slot\\| \\{\\s+let \\(from, to\\) = step::page_slice\\(start, slot\\.bytes\\.start, slot\\.bytes\\.end, bytes\\.len\\(\\)\\)\\s+\\.ok_or_else\\(malformed\\)\\?;\\s+let packet = CommittedPacket::decode\\(bytes\\.slice\\(from\\.\\.to\\)\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;\\s+if !step::page_packet\\(next, slot\\.first\\.0, packet\\.first\\(\\)\\.0, packet\\.last\\(\\)\\.0, range\\.last\\.0\\) \\{\\s+return Err\\(malformed\\(\\)\\);\\s+\\}\\s+next = Some\\(packet\\.last\\(\\)\\.next\\(\\)\\.map\\(\\|at\\| at\\.0\\)\\);\\s+self\\.verified\\(&packet\\)\\?;\\s+Ok\\(packet\\)\\s+\\}\\)\\.collect\\(\\)\\s+\\}",
+        "the archive checks packet ownership and the commit proof against its log": "fn verified\\(&self, packet: &CommittedPacket\\) -> Result<\\(\\)> \\{\\s+if !step::packet_owner\\(packet\\.database\\(\\)\\.uuid\\(\\)\\.as_u128\\(\\), self\\.database\\.as_u128\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s+packet\\.verify\\(self\\.log\\)\\.map\\(drop\\)\\.map_err\\(StorageRefusal::anomaly\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/packet.rs"
+      ],
+      "require": {
+        "frame lookup indexes from the first position of the packet": "pub fn frame\\(&self, at: Lsn\\) -> Option<&Frame> \\{\\s+let offset = adapter_step::packet_offset\\(self\\.first\\.0, self\\.last\\.0, at\\.0\\)\\?;\\s+self\\.frames\\.get\\(usize::try_from\\(offset\\)\\.ok\\(\\)\\?\\)\\s+\\}",
+        "the proof covers all payloads and returns the packet database and end": "pub fn verify\\(&self, log: &dyn RtdbLog\\) -> Result<LogCursor, StorageRefusal> \\{\\s+let batch = AppendBatch::new\\(self\\.first, &self\\.frames\\)\\?;\\s+let cursor = log\\.verify_payloads\\(&batch, &self\\.proof\\)\\?;\\s+if !adapter_step::packet_cursor\\(self\\.last\\.0, cursor\\.through\\(\\)\\.0, self\\.database == cursor\\.database\\(\\)\\) \\{\\s+return Err\\(StorageRefusal::IntegrityFault\\);\\s+\\}\\s+Ok\\(cursor\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/proof.rs"
+      ],
+      "require": {
+        "the append proof names the batch database and first position": "pub\\(crate\\) fn verify_payloads\\(\\s+log: &dyn LogBackend, batch: &AppendBatch, proof: &CommitProof,\\s+\\) -> Result<LogCursor, StorageRefusal> \\{\\s+let proof = evidence\\(proof, ProofKind::Append\\)\\?;\\s+let id = log_address::log_id\\(batch\\.database\\.uuid\\(\\)\\);\\s+log\\.verify_payloads\\(id, logkeeper::Lsn\\(batch\\.at\\.0\\), &batch\\.payloads, &proof\\)\\.map\\(LogCursor\\)\\.map_err\\(Into::into\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/receipt_seals.rs"
+      ],
+      "require": {
+        "the committed marker binds the restore digest and version": "pub fn verify\\(&self, log: &dyn RtdbLog, database: Uuid\\) -> Result<\\(\\)> \\{\\s+let at = address::publication_slot\\(database\\.as_u128\\(\\), self\\.packet\\.database\\(\\)\\.uuid\\(\\)\\.as_u128\\(\\), &self\\.opening\\.fields\\)\\s+\\.map\\(Lsn\\)\\.ok_or_else\\(malformed\\)\\?;\\s+self\\.packet\\.verify\\(log\\)\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s+let marker = self\\.packet\\.frame\\(at\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let digest = StoredFrame::decode\\(&marker\\.body\\)\\?\\.opening\\.header\\.restore_digest\\(\\)\\?\\.ok_or_else\\(malformed\\)\\?;\\s+if !address::at_version\\(marker\\.cut\\.version\\(\\), &self\\.opening\\.fields\\) \\|\\| !self\\.opening\\.verifies_digest\\(digest\\)\\? \\{ return Err\\(malformed\\(\\)\\); \\}\\s+Ok\\(\\(\\)\\)\\s+\\}",
+        "the retained index resolves the requested marker version": "pub async fn restore_marker\\(\\s+store: &UnitStore, domain: &str, database: Uuid, version: Version, log: &dyn RtdbLog,\\s+\\) -> Result<Option<KeptRestore>> \\{\\s+let Some\\(pointer\\) = read\\(store, &restore_version_key\\(domain, database, version\\)\\?\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s+let pointer = format_tag::body\\(RESTORE_VERSION, &pointer\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let stored::RestorePointer \\{ at \\} = read_image\\(pointer\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;\\s+let restore = restore_opening\\(store, domain, database, Lsn\\(at\\), log\\)\\.await\\?\\.ok_or_else\\(malformed\\)\\?;\\s+if !address::at_version\\(version, &restore\\.opening\\.fields\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s+Ok\\(Some\\(restore\\)\\)\\s+\\}",
+        "the indexed opening verifies at its stored position": "pub async fn restore_opening\\(\\s+store: &UnitStore, domain: &str, database: Uuid, at: Lsn, log: &dyn RtdbLog,\\s+\\) -> Result<Option<KeptRestore>> \\{\\s+let Some\\(bytes\\) = read\\(store, &restore_opening_key\\(domain, database, at\\)\\?\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s+let restore = KeptRestore::decode\\(&bytes\\)\\?;\\s+restore\\.verify\\(log, database\\)\\?;\\s+if !address::at_position\\(true, at, &restore\\.opening\\.fields\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s+Ok\\(Some\\(restore\\)\\)\\s+\\}"
+      }
+    }
+  ]
+}

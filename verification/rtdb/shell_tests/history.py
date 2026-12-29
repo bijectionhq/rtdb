@@ -2672,18 +2672,72 @@ class HistoryShellTests(ShellCase):
             "frame-facts", "an adapter turns a wire cut into a log position only where the wire names one",
             "    let version = Version(cut.told().map_err(|_| invalid())?.position);", ("    let version = Version(Lsn(cut.position).0);",),
         )
-        for shell in ("restorable-floor", "floor-evidence", "hold-undone-everywhere"):
-            self.check_rejected_replacements(
-                shell, "the signed version of every history boundary is checked for undo",
-                "if let Some(mark) = observed.undone_restore(&log.db, version)?",
-                ("if let Some(mark) = observed.undone_restore(&log.db, version)?.filter(|_| false)",),
-            )
         for shell in ("restore-receipt-coordinates",):
             self.check_rejected_replacements(
                 shell, "restore source admission propagates log and frame refusals before comparing the opening",
                 "Err(refusal) => Err(refusal.anomaly()),",
                 ("Err(_) => Ok(None),",),
             )
+
+    def test_history_boundaries_are_required_by_every_floor_and_undo_reader(self):
+        for shell in ("restorable-floor", "floor-evidence", "hold-undone-everywhere", "restore-scales"):
+            with self.subTest(shell=shell):
+                self.assertIn("history-boundaries", json.loads((RULES / f"{shell}.json").read_text())["requires"])
+
+    def test_history_boundaries_use_verified_packets_and_walk_the_restore_chain_by_version(self):
+        for law, original, mutant in (
+            ("history pages check retention before reading and again before returning packets",
+             "self.check_kept(history, after, through).await?;\n        let start =", "let start ="),
+            ("history pages check retention before reading and again before returning packets",
+             "page_step::packet_cursor_step(at, packet.first().0, packet.last().0)", "Some(packet.last().0)"),
+            ("both requested boundaries are checked against the latest committed restore",
+             "asked.first.into_iter().chain(asked.last)", "asked.first.into_iter()"),
+            ("both requested boundaries are checked against the latest committed restore",
+             "self.undone(history, last.clone(), version).await?", "self.undone(history, last.clone(), Version(boundary.0)).await?"),
+            ("both requested boundaries are checked against the latest committed restore",
+             "return Err(HistoryError::Undone(mark));", "return Ok(());"),
+            ("undo uses the frame version at the requested position in the archive or the scoped log",
+             "packet.frame(at).map(|frame| frame.cut.version())", "packet.frames().first().map(|frame| frame.cut.version())"),
+            ("undo uses the frame version at the requested position in the archive or the scoped log",
+             "Ok(frame.cut.version())", "Ok(Version(at.0))"),
+            ("undo follows previous markers until a covering interval or a lower marker",
+             "fields.previous_marker else", "None else"),
+            ("undo follows previous markers until a covering interval or a lower marker",
+             "marker: fields.marker_version.0", "marker: fields.marker_position.0"),
+            ("the archive cut uses the requested database and position",
+             "self.archive(log, db).cut(at)", "self.archive(log, db).cut(Lsn(1))"),
+            ("the latest restore opens by position or refuses missing evidence",
+             "at, log.log.as_ref()).await?.ok_or(HistoryError::Unsealable)", "at, log.log.as_ref()).await?.ok_or(HistoryError::Discontinuous)"),
+            ("older restores open by marker version or refuse missing evidence",
+             "version, log.log.as_ref()).await?.ok_or(HistoryError::Unsealable)", "version, log.log.as_ref()).await?.ok_or(HistoryError::Discontinuous)"),
+            ("the archive uses the database and scoped log supplied by the history reader",
+             "&self.domain, db.0, log.log.as_ref()", "&self.domain, Default::default(), log.log.as_ref()"),
+            ("the archive selects the pack containing the requested position",
+             "index_step::cut_pack_step(&manifest.packs, manifest.retired_through, at)", "manifest.packs.first()"),
+            ("a cut reads one packet at the exact position",
+             "self.page(range, key, at, at, 1)", "self.page(range, key, range.first, at, 1)"),
+            ("only missing objects can leave a page absent",
+             "error.code.is(&rtdb_blob::error::MISSING_OBJECT), error", "true, error"),
+            ("the archive reads the indexed range containing the requested endpoints",
+             "slot.first <= through", "slot.first <= range.last"),
+            ("every decoded packet matches its slot and passes verification before release",
+             "self.verified(&packet)?;", ""),
+            ("the archive checks packet ownership and the commit proof against its log",
+             "packet.database().uuid().as_u128(), self.database.as_u128()", "self.database.as_u128(), self.database.as_u128()"),
+            ("frame lookup indexes from the first position of the packet",
+             "self.frames.get(usize::try_from(offset).ok()?)", "self.frames.first()"),
+            ("the proof covers all payloads and returns the packet database and end",
+             "log.verify_payloads(&batch, &self.proof)", "log.verify_commit_proof(self.database, &self.proof)"),
+            ("the append proof names the batch database and first position",
+             "logkeeper::Lsn(batch.at.0)", "logkeeper::Lsn(1)"),
+            ("the committed marker binds the restore digest and version",
+             "!self.opening.verifies_digest(digest)?", "false"),
+            ("the retained index resolves the requested marker version",
+             "!address::at_version(version, &restore.opening.fields)", "false"),
+            ("the indexed opening verifies at its stored position",
+             "if !address::at_position(true, at, &restore.opening.fields)", "if false"),
+        ):
+            self.check_rejected_replacements("history-boundaries", law, original, (mutant,))
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
         for original, replacement in (
