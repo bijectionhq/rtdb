@@ -38470,7 +38470,6 @@ rust/crates/writer/src/pipeline/writer/submission.rs	withdraw_failed_tail	shell	
 rust/crates/writer/src/pipeline/writer/submission.rs	withdraw_held	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	withdraw_unclaimed	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	withdrawn	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
-rust/crates/writer/src/pipeline/writer/submission.rs	without_witness	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	yield_due	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission_time.rs	dequeue	shell	traces the wait that queued_at starts and stores the stage that dequeued answers
 rust/crates/writer/src/pipeline/writer/submission_time.rs	micros	shell	hands the microseconds of a duration to told_micros

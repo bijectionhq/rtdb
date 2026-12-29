@@ -1603,7 +1603,7 @@
     },
     "rust/crates/writer/src/pipeline/writer/submission.rs::drive": {
       "model": "Handover",
-      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::a_batch_that_waits_for_room_behind_its_first_group_hears_that_the_writer_leaves"
+      "test": "rust/crates/writer/src/pipeline/writer/submission.rs::burst_pipelines_small_groups_up_to_pipeline_depth_and_coalesces_at_cap"
     },
     "rust/crates/writer/src/pipeline/writer/submission.rs::start_pending": {
       "model": "Handover",
