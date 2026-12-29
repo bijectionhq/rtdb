@@ -6,9 +6,9 @@ use arrow_array::{
     types::{Int32Type, Int64Type},
 };
 use arrow_schema::{DataType, Field, Fields, Schema, UnionFields};
-use rtdb_budget::{credit::Credit, memory::MemoryBudget};
+use rtdb_budget::{credit::{Credit, try_funded_vec_with_capacity, try_push}, memory::MemoryBudget};
 use rtdb_columnar::{
-    FundedAllocation, FundedBatch, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder,
+    AlignedBlock64, FundedAllocation, FundedBatch, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder,
     FundedFixedSizeBinaryBuilder, FundedInt64Builder, FundedList32Builder, FundedMapBuilder,
     FundedNullBuilder, FundedRunBuilder, FundedStringBuilder, FundedStringDictionaryBuilder,
     FundedUnionBuilder,
@@ -271,6 +271,52 @@ fn funded_primitive_builder_supports_non_default_data_types_and_64bit_run_ends()
     let run_col = run_builder.finish().unwrap();
     assert_eq!(run_col.len(), 4);
     drop(run_col);
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[test]
+fn frozen_native_buffer_borrows_initialized_values_and_charges_spare_capacity() {
+    let budget = MemoryBudget::new(1 << 20);
+    let credit = Credit::with_chunk(&budget, 0);
+    let mut values = try_funded_vec_with_capacity(8, credit.allocator()).unwrap();
+    let value = 0x0102_0304_u32;
+    try_push(&mut values, value).unwrap();
+    let ptr = values.as_ptr().cast::<u8>();
+    let charge = values.capacity() * size_of::<u32>();
+
+    let (buffer, owner) = FundedAllocation::from_vec(values);
+    let owner = owner.unwrap();
+    assert_eq!(buffer.as_ptr(), ptr);
+    assert_eq!(buffer.as_slice(), &value.to_ne_bytes());
+    assert_eq!(owner.charged_bytes(), charge);
+    drop(buffer);
+    assert_eq!(budget.used_bytes(), charge);
+    drop(owner);
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[test]
+fn frozen_aligned_slice_retains_custody_and_charge_through_the_last_byte() {
+    let budget = MemoryBudget::new(1 << 20);
+    let credit = Credit::with_chunk(&budget, 0);
+    let dropped = Arc::new(AtomicBool::new(false));
+    let custody = Arc::new(DropPermit(Arc::clone(&dropped)));
+    let mut blocks = try_funded_vec_with_capacity(3, credit.allocator()).unwrap();
+    try_push(&mut blocks, AlignedBlock64([1; 64])).unwrap();
+    try_push(&mut blocks, AlignedBlock64([2; 64])).unwrap();
+    let ptr = blocks.as_ptr().cast::<u8>();
+    let charge = blocks.capacity() * size_of::<AlignedBlock64>();
+
+    let (buffer, owner) = FundedAllocation::from_aligned_blocks(blocks, 65, Some(custody));
+    assert_eq!(buffer.as_ptr(), ptr);
+    assert_eq!(buffer.len(), 65);
+    let tail = buffer.slice(64);
+    drop((owner, buffer));
+    assert_eq!(tail.as_slice(), &[2]);
+    assert!(!dropped.load(Ordering::SeqCst));
+    assert_eq!(budget.used_bytes(), charge);
+    drop(tail);
+    assert!(dropped.load(Ordering::SeqCst));
     assert_eq!(budget.used_bytes(), 0);
 }
 

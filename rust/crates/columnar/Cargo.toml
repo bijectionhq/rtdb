@@ -31,6 +31,7 @@ half.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 stacker.workspace = true
+zerocopy = { version = "=0.8.63", default-features = false, features = ["derive"] }
 
 [dev-dependencies]
 rtdb-arrow-ipc = { workspace = true, features = ["lz4", "zstd"] }

@@ -1,6 +1,5 @@
 use std::fmt::{self, Debug, Formatter};
 use std::panic::RefUnwindSafe;
-use std::ptr::NonNull;
 use std::sync::Arc;
 
 use arrow_array::{
@@ -9,7 +8,7 @@ use arrow_array::{
 };
 use arrow_buffer::{
     ArrowNativeType, BooleanBuffer, Buffer, MutableBuffer, NullBuffer, OffsetBuffer, ScalarBuffer,
-    alloc::Allocation,
+    ToByteSlice,
 };
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, FieldRef, Fields, Schema, SchemaRef, UnionFields};
@@ -18,25 +17,22 @@ use rtdb_budget::{
     memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_value::error::{Anomaly, Result};
+use zerocopy::IntoBytes;
 
 use crate::{charge_step, funded_step, raw_cell::Raw};
 
 /// 64-byte aligned storage unit for funded Arrow buffers whose alignment requirements exceed `u8`
 /// (such as IPC decompression and alignment copies).
 #[repr(C, align(64))]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, zerocopy::FromBytes, zerocopy::Immutable, zerocopy::IntoBytes)]
 pub struct AlignedBlock64(pub [u8; 64]);
 
 impl AlignedBlock64 {
     #[allow(clippy::expect_used, reason = "Callers must borrow enough initialized blocks for the requested prefix.")]
-    #[allow(unsafe_code)]
     pub(crate) fn prefix_mut(blocks: &mut [Self], len: usize) -> &mut [u8] {
-        const _: () = assert!(size_of::<AlignedBlock64>() == 64);
         let bytes = funded_step::aligned_prefix_len(blocks.len(), len)
             .expect("prefix length exceeds initialized aligned block bytes");
-        // SAFETY: Each repr(C) block consists of 64 initialized bytes without padding.
-        // The checked prefix fits the exclusive slice in one allocation and every byte pattern is valid.
-        unsafe { std::slice::from_raw_parts_mut(blocks.as_mut_ptr().cast::<u8>(), bytes) }
+        blocks.as_mut_bytes().split_at_mut(bytes).0
     }
 }
 
@@ -55,7 +51,7 @@ impl<T: Send + Sync + RefUnwindSafe + 'static> FundedBufferBacking for FrozenVec
 }
 
 enum AllocationBacking {
-    Frozen(Box<dyn FundedBufferBacking>),
+    Frozen(Arc<dyn FundedBufferBacking>),
     Adopted {
         _buffers: Vec<Buffer>,
         reservation: Arc<MemoryReservation>,
@@ -92,8 +88,6 @@ impl FundedAllocation {
     }
 
     /// As [`Self::from_vec`], attaching typed custody to the frozen allocation.
-    #[allow(clippy::expect_used, reason = "The allocation of a vector is never null, and this one holds elements.")]
-    #[allow(unsafe_code)]
     pub fn from_vec_with_custody<T>(
         vec: FundedVec<T>,
         custody: Option<Arc<dyn FundedCustody>>,
@@ -103,56 +97,62 @@ impl FundedAllocation {
     {
         let elem_size = std::mem::size_of::<T>();
         let byte_len = funded_step::allocation_bytes(vec.len(), elem_size);
-        let charged_bytes = funded_step::allocation_bytes(vec.capacity(), elem_size);
-        if funded_step::allocation_is_empty(byte_len, charged_bytes) {
-            drop(vec);
-            return (Buffer::from(MutableBuffer::new(0)), None);
-        }
-        let ptr = NonNull::new(vec.as_ptr() as *mut u8)
-            .expect("non-empty funded vector has non-null allocation pointer");
-        let owner = Arc::new(Self {
-            _backing: AllocationBacking::Frozen(Box::new(freeze_funded_vec(vec))),
-            custody,
-            charged_bytes,
-        });
-        let allocation: Arc<dyn Allocation> = owner.clone();
-        // SAFETY: `owner` keeps the heap backing of `vec` alive and immutable at `ptr` for `byte_len`
-        // bytes until the last `Arc<FundedAllocation>` drops; moving `vec` into `Box` does not move its heap buffer.
-        let buffer = unsafe { Buffer::from_custom_allocation(ptr, byte_len, allocation) };
-        (buffer, Some(owner))
+        Self::freeze(vec, byte_len, custody, |values| values.to_byte_slice())
     }
 
     /// Freezes a 64-byte aligned `BudgetAlloc`-backed vector of [`AlignedBlock64`] blocks into one
     /// Arrow [`Buffer`] of `byte_len` bytes and its sole [`FundedAllocation`] owner without copying.
     /// Empty lengths release the vector immediately and return an aligned empty buffer with no owner.
-    #[allow(clippy::expect_used, reason = "The allocation of a vector is never null, and this one holds elements.")]
-    #[allow(unsafe_code)]
     pub fn from_aligned_blocks(
         blocks: FundedVec<AlignedBlock64>,
         byte_len: usize,
         custody: Option<Arc<dyn FundedCustody>>,
     ) -> (Buffer, Option<Arc<Self>>) {
-        let capacity_bytes = funded_step::allocation_bytes(blocks.capacity(), std::mem::size_of::<AlignedBlock64>());
         let allocated_bytes = funded_step::allocation_bytes(blocks.len(), std::mem::size_of::<AlignedBlock64>());
         assert!(
             funded_step::aligned_block_bytes_valid(byte_len, allocated_bytes),
             "byte_len ({byte_len}) exceeds initialized aligned block bytes ({allocated_bytes})"
         );
-        if funded_step::allocation_is_empty(byte_len, capacity_bytes) {
-            drop(blocks);
+        Self::freeze(blocks, byte_len, custody, |blocks| blocks.as_bytes())
+    }
+
+    fn freeze<T: Send + Sync + RefUnwindSafe + 'static>(
+        values: FundedVec<T>,
+        byte_len: usize,
+        custody: Option<Arc<dyn FundedCustody>>,
+        bytes: fn(&[T]) -> &[u8],
+    ) -> (Buffer, Option<Arc<Self>>) {
+        let charged_bytes = funded_step::allocation_bytes(values.capacity(), size_of::<T>());
+        if funded_step::allocation_is_empty(byte_len, charged_bytes) {
             return (Buffer::from(MutableBuffer::new(0)), None);
         }
-        let ptr = NonNull::new(blocks.as_ptr() as *mut u8)
-            .expect("non-empty aligned block vector has non-null allocation pointer");
+
+        // The typed handle lends bytes to Arrow. The public owner keeps the same
+        // allocation alive independently and retains custody for every Arrow slice.
+        struct FrozenSlice<T> {
+            values: Arc<FrozenVec<T>>,
+            bytes: fn(&[T]) -> &[u8],
+            len: usize,
+            _owner: Arc<FundedAllocation>,
+        }
+        impl<T> AsRef<[u8]> for FrozenSlice<T> {
+            fn as_ref(&self) -> &[u8] {
+                (self.bytes)(self.values.as_slice()).split_at(self.len).0
+            }
+        }
+
+        let values = Arc::new(freeze_funded_vec(values));
         let owner = Arc::new(Self {
-            _backing: AllocationBacking::Frozen(Box::new(freeze_funded_vec(blocks))),
+            _backing: AllocationBacking::Frozen(values.clone()),
             custody,
-            charged_bytes: capacity_bytes,
+            charged_bytes,
         });
-        let allocation: Arc<dyn Allocation> = owner.clone();
-        // SAFETY: `owner` keeps `blocks` alive and immutable at `ptr` for `byte_len <= allocated_bytes`
-        // bytes until the last `Arc<FundedAllocation>` drops; moving `blocks` into `Box` does not move its heap buffer.
-        let buffer = unsafe { Buffer::from_custom_allocation(ptr, byte_len, allocation) };
+        let buffer = Buffer::from(bytes::Bytes::from_owner(FrozenSlice {
+            values,
+            bytes,
+            len: byte_len,
+            _owner: Arc::clone(&owner),
+        }));
         (buffer, Some(owner))
     }
 

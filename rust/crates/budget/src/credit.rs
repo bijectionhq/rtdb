@@ -20,11 +20,16 @@ use credit_step as step;
 
 /// An immutable buffer whose original allocation has an independent byte reservation.
 pub struct FrozenVec<T> {
-    _values: allocator_api2::vec::Vec<T, Global>,
+    values: allocator_api2::vec::Vec<T, Global>,
     reservation: Arc<MemoryReservation>,
 }
 
 impl<T> FrozenVec<T> {
+    /// Borrows only the initialized elements while the frozen allocation retains its charge.
+    pub fn as_slice(&self) -> &[T] {
+        self.values.as_slice()
+    }
+
     pub fn reservation(&self) -> &Arc<MemoryReservation> {
         &self.reservation
     }
@@ -42,7 +47,7 @@ pub fn freeze_funded_vec<T>(values: FundedVec<T>) -> FrozenVec<T> {
     // transfers its allocation and initialized elements, and the reservation now owns its charge.
     let values = unsafe { allocator_api2::vec::Vec::from_raw_parts_in(ptr, len, capacity, Global) };
     drop(allocator);
-    FrozenVec { _values: values, reservation }
+    FrozenVec { values, reservation }
 }
 
 /// Default chunk refill size for a [`Credit`] slice (64 KiB).
