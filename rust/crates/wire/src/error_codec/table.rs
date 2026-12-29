@@ -256,8 +256,8 @@ pub fn overload_of(number: i32) -> Option<Overload> {
 
 
 /// The fields of an error that say its kind.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KindForm {
     pub limit: Option<i32>,
     pub overload: Option<i32>,
@@ -277,9 +277,8 @@ impl Default for KindForm {
 }
 
 /// The fields of a remedy.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RemedyForm {
     pub repeat: i32,
     pub cause: i32,

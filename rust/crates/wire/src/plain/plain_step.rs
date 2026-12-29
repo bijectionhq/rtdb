@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// The codes of gRPC. Their order gives each its number, from zero.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Code {
     Ok,
     Cancelled,

@@ -19,9 +19,8 @@ pub const TEXT_BYTES: usize = 64;
 pub const RECURSION_LIMIT: usize = 100;
 
 /// Protobuf field category for allocation estimation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WireFieldKind {
     Map,
     Message,
@@ -36,9 +35,8 @@ pub enum WireFieldKind {
 }
 
 /// What Prost may allocate for one occurrence of a field, beside what the messages in it take themselves.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldMemory {
     pub each: usize,
     /// For each byte of a body that is no message: the copy of a string, or the numbers of a packed list.
@@ -209,9 +207,8 @@ pub fn charge_bytes(memory: usize, per_byte: usize, consumed: usize) -> usize {
 }
 
 /// What the walk through a message found.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Walked {
     /// At least what Prost allocates for the message, beside its own size and its bytes.
     pub memory: usize,
@@ -256,9 +253,8 @@ pub fn count_step(prior: usize, most: usize) -> (usize, bool) {
     (next, next > most)
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameFault {
     TooLarge,
     Truncated,
@@ -305,9 +301,8 @@ pub(crate) fn admission_input<T>(admits: bool, rule: Option<T>, bytes: &[u8]) ->
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FieldRoute {
     Skip,
     TooDeep,

@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Which authority arm a recorded admission carries.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: wire_permit
 pub enum AuthorityArm {
     ConfiguredGrant,
@@ -177,9 +176,8 @@ pub open spec fn ordinary_bound(kind: LimitClass, coordinate: bool) -> bool {
 }
 
 /// Only a positive page byte ceiling can explain why a feed item did not fit.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeliveryLimit<T> {
     UnknownClass,
     Ordinary,
@@ -258,17 +256,15 @@ pub fn permits_footprint(unwitnessed: bool, dependency: Option<FootprintEvidence
 }
 
 /// The complete coordinate of the indivisible item that exceeded the transport ceiling.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Delivery {
     Row { database: [u8; 16], position: u64, time_micros: i64, event_key: [u8; 32], interest: u64 },
     Cell { database: [u8; 16], head_version: u64, source_id: u64, source_sequence: u64 },
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Malformed {
     UnknownClass,
     NonPage,
