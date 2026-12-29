@@ -338,7 +338,7 @@ impl ControlDispatcher {
             Err(error) if control_step::dial_retry_changed_address(
                 error.code == rtdb_net::errors::DIAL_FAILED,
                 error.prior_use_unknown(),
-            ) && error.code == rtdb_net::errors::DIAL_FAILED && !error.prior_use_unknown() => {
+            ) => {
                 // The exchange has not started. A running member can have republished its address
                 // since the ranked view was read, so try its new authenticated address once.
                 match self.edge.changed_dispatch_address(target, budget).await? {

@@ -5186,7 +5186,7 @@ rust/crates/cell/src/control.rs	created_reply	shell	thin control wrapper delegat
 rust/crates/cell/src/control.rs	declared_bound	shell	reads the birth record and the genesis declaration; control_w34_step judges both answers
 rust/crates/cell/src/control.rs	dispatch	shell	asks the ranked nodes of the pool, after commission for a create; an append goes to the leader that is_own names
 rust/crates/cell/src/control.rs	dispatch_placed_create	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	dispatch_to_targets	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	dispatch_to_targets	shell	Dials ranked candidates until ActSends returns an outcome or refusal, using the same budget for the dial and wait_act_delay.
 rust/crates/cell/src/control.rs	dispose_registers	shell	Supplies the certified peer’s pool and node, current time and local membership to fire_register_disposal.
 rust/crates/cell/src/control.rs	ended_unborn	shell	Builds the typed refusal or reports the fenced result of the cell-wide slot read.
 rust/crates/cell/src/control.rs	execute_admin	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5230,7 +5230,7 @@ rust/crates/cell/src/control.rs	receipt_key	shell	thin control wrapper delegatin
 rust/crates/cell/src/control.rs	reclaim_receipt_births	shell	Checks the peer and authority, uses control_step for the sweep limit and leadership decision under the reclamation turn, and returns the recorded progress.
 rust/crates/cell/src/control.rs	record_configured_policy	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	register_receipt_policy	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	request_target	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	request_target	shell	Passes the failed dial and prior use status to dial_retry_changed_address before a single retry at the republished address under the original budget.
 rust/crates/cell/src/control.rs	require_founder_id	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	require_live_node	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	require_operator	shell	passes the permit to advance_operator, which decides
