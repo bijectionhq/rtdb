@@ -92,8 +92,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
-          "find": "    kind matches Kind::Conflict(conflict) && ((conflict is Conflict && detail == Some(public::KEY_CONFLICT))",
-          "replace": "    ||| kind is Unavailable\n    ||| kind matches Kind::Conflict(conflict) && ((conflict is Conflict && detail == Some(public::KEY_CONFLICT))"
+          "find": "    kind matches Kind::Conflict(conflict) && ((conflict is Conflict",
+          "replace": "    ||| kind is Unavailable\n    ||| kind matches Kind::Conflict(conflict) && ((conflict is Conflict"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",

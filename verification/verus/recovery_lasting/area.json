@@ -389,8 +389,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "detail == Some(public::FLUSH_PRESSURE)",
-          "replace": "detail == Some(public::STAGING_EXHAUSTED)"
+          "find": "detail == Some(public::Detail::of_wire(83))",
+          "replace": "detail == Some(public::Detail::of_wire(134))"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
