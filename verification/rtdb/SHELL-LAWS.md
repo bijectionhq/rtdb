@@ -447,6 +447,10 @@ Direct certification selects the matching cut's cursor or the cursor at the appl
 After `c0431bbd85` a loss successor opens the parent's installed root by database, position and digest.
 It checks the returned bytes and the decoded parent cut before inheriting the image.
 
+`durable-writes` follows the settled writer through complete coverage, certification, retirement registration and storage.
+The former writerless boundary has no exemption to put a published root.
+The loss path must open the published parent from the register, pin that image, register the child basis and store the birth root with the parent's witnessed time window.
+
 ## Archive and trim positions after `3a59ad7b00`
 
 `registered-retained-roots` and `restorable-floor` require the writer to archive through the later of the cut and the root publication.

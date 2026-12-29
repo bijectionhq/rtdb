@@ -104,16 +104,23 @@ class HistoryShellTests(ShellCase):
 
     def test_the_writes_that_recovery_reads_are_the_listed_ones(self):
         shell = "durable-writes"
+        checkpoint = "a root is prepared at a cut of a settled writer"
+        placed = "a root is put by a settled writer, on a checkpoint of the records that it consumed"
+        loss = "a loss successor registers its fork over the installed parent before storing its birth root"
         for law, original, mutant in (
             ("one place moves the applied head, to what the state was shown",
              "self.head = Lsn(shown.head());", "self.head = Lsn(shown.head() + 1);"),
             ("a settled writer has applied exactly what the log acknowledged",
              "in_flight == 0 && acknowledged.0 == head.0 && head.0.checked_add(1) == Some(next.0)",
              "in_flight == 0 && head.0.checked_add(1) == Some(next.0)"),
-            ("a root is put by a settled writer, on a checkpoint of the records that it consumed",
-             "CertifiedRoot::of(root, checkpoint, consumed)?", "CertifiedRoot::of(root, checkpoint, ImageEnd::Opened)?"),
-            ("a root is put by a settled writer, on a checkpoint of the records that it consumed",
-             "self.read.require_settled_root(self.epoch)?;\n                let Unplaced", "let Unplaced"),
+            (checkpoint, "self.open_for_checkpoint(writer_epoch).await?;", ""),
+            (checkpoint, "head.coverage(through)?.root", "head.coverage(Version(0))?.root"),
+            (placed, "self.read.require_settled_root(self.epoch)?;\n                let Unplaced", "let Unplaced"),
+            (placed, "self.read.register_pending(self.epoch, &root.root().root_publish, pages.retirement)",
+             "self.read.register_pending(self.epoch, &root.root().root_publish, None)"),
+            (placed, "history: self.root_checkpoint(through)?", "history: self.root_checkpoint(state.head)?"),
+            (placed, "CertifiedRoot::of(root, &end)", "CertifiedRoot::of(root, &other)"),
+            (placed, "writer.pipeline.in_flight()).then_some(epoch)", "0).then_some(epoch)"),
             ("a park settles and archives through the applied head before cutting its root",
              "if !self.database.flush_read().settled_for_flush(writer_epoch)? {", "if false {"),
             ("a park settles and archives through the applied head before cutting its root",
@@ -134,8 +141,10 @@ class HistoryShellTests(ShellCase):
              "cut_root(writer_epoch, end, chain,", "cut_root(writer_epoch, opened, chain,"),
             ("a restore folds its record first and cuts a root only once the fence holds that record",
              "show_step::closed_at(at.0, end.0, verified.closes(&fence))", "show_step::closed_at(at.0, end.0, true)"),
-            ("the boundary without a writer is the sealed end that its reader consumed",
-             "if self.require_prefix()?.head != end {", "if self.require_prefix()?.head > end {"),
+            (loss, "parent.through, root.root_publish.root,", "Lsn(0), root.root_publish.root,"),
+            (loss, "self.fork_over(registered, &image, child, ForkFrom::Head)", "self.fork_over(other, &image, child, ForkFrom::Head)"),
+            (loss, "basis.registered(self.database.store.as_ref(), child).await?;", ""),
+            (loss, "child, &cold, Some(witnessed)", "child, &cold, None"),
             ("a derived record is folded as every reader folds it before it is appended",
              "            resident.step_opening(at, &prepared_publication(sections)?)?;\n", ""),
             ("a derived record is folded as every reader folds it before it is appended",
