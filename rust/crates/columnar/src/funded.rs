@@ -973,7 +973,6 @@ fn data_has_nonempty_buffer(data: &ArrayData) -> bool {
         || data.child_data().iter().any(data_has_nonempty_buffer)
 }
 
-#[allow(unsafe_code)]
 pub(crate) fn rewrap_array_data<'a>(
     data: ArrayData,
     owner_for: &mut impl FnMut(&Buffer) -> Option<&'a Arc<FundedAllocation>>,
@@ -1006,16 +1005,12 @@ pub(crate) fn rewrap_array_data<'a>(
             })
             .collect::<Result<Vec<_>>>()?
     };
-    // SAFETY: The callback can only select a charge owner. Each value and validity buffer is
-    // cloned or retained as the exact same immutable slice, preserving its address, alignment,
-    // length and contents. Children preserve the same layout recursively.
-    Ok(unsafe {
-        data.into_builder()
-            .buffers(buffers)
-            .child_data(children)
-            .nulls(nulls)
-            .build_unchecked()
-    })
+    data.into_builder()
+        .buffers(buffers)
+        .child_data(children)
+        .nulls(nulls)
+        .build()
+        .map_err(super::arrow_error)
 }
 
 /// Refuses a slice of `length` rows from `offset` that does not lie inside `total` rows
@@ -1036,6 +1031,32 @@ pub(crate) fn builder_overflow() -> Anomaly {
 mod adopted_slice_tests {
     use super::*;
     use arrow_array::Int32Array;
+
+    #[test]
+    fn rewrapping_a_sliced_list_preserves_offsets_and_nullable_children() {
+        let input = ListArray::from_iter_primitive::<arrow_array::types::Int32Type, _, _>([
+            Some(vec![Some(1)]),
+            None,
+            Some(vec![None, Some(3)]),
+        ]);
+        let data = input.to_data().slice(1, 2);
+        let budget = MemoryBudget::new(1024);
+        let owner = FundedAllocation::adopt_group(
+            data.buffers().to_vec(), budget.reserve(1024).unwrap(), None,
+        );
+        let wrapped = rewrap_array_data(data.clone(), &mut |_| Some(&owner)).unwrap();
+        assert_eq!(wrapped.offset(), data.offset());
+        assert_eq!(wrapped, data);
+        assert!(wrapped.buffers()[0].ptr_eq(&data.buffers()[0]));
+        let child = &wrapped.child_data()[0];
+        assert!(child.buffers()[0].ptr_eq(&data.child_data()[0].buffers()[0]));
+        let validity = child.nulls().unwrap().clone();
+        drop((wrapped, data, input, owner));
+        assert!(validity.is_null(1));
+        assert_eq!(budget.used_bytes(), 1024);
+        drop(validity);
+        assert_eq!(budget.used_bytes(), 0);
+    }
 
     #[test]
     fn a_slice_retains_its_bytes_even_when_the_charge_owner_holds_another_view() {

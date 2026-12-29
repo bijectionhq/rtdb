@@ -5,7 +5,7 @@ rust/crates/arrow-ipc/src/gen/Message.rs	fn=1	unsafe-memory	Push copies the init
 rust/crates/arrow-ipc/src/gen/Schema.rs	fn=1	unsafe-memory	Push copies the initialized 16-byte Buffer into a builder slot aligned to eight bytes.
 rust/crates/budget/src/arena.rs	block=6 fn=1	unsafe-memory	Aligned bumps reserve disjoint storage. Exclusive reset runs each recorded destructor once before freeing chunks with their original allocator and layout.
 rust/crates/budget/src/credit.rs	block=5 fn=4 impl=1	unsafe-memory	The allocator that charges a budget, and the frozen vector that keeps its allocation.
-rust/crates/columnar/src/funded.rs	block=4	unsafe-memory	Exclusive byte views cover initialized padding-free blocks. Frozen vectors retain their allocations. Rewrapping selects only charge owners and preserves each validated slice.
+rust/crates/columnar/src/funded.rs	block=3	unsafe-memory	Exclusive byte views cover initialized padding-free blocks. Frozen vectors retain their immutable allocations and expose only initialized bytes within their charged capacity.
 rust/crates/effects/src/core_dumps.rs	block=2	unsafe-os	Turns core dumps off.
 rust/crates/guidance/src/lib.rs	block=3 fn=2 export=2	unsafe-caller	The two callbacks that LLVM calls for coverage in a `sancov` build. No release build has the feature.
 rust/crates/effects/src/system.rs	block=1	unsafe-os	Reads the CPU time of a thread.
