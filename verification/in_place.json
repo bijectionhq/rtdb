@@ -167484,6 +167484,251 @@
         "rtdb_value::valid_time::overlaps": "rust/crates/value/src/valid_time.rs"
       },
       "controls": {
+        "value_canonical_decodes_to": {
+          "function": "rtdb_value::canonical::decodes_to",
+          "file": "rust/crates/value/src/canonical.rs",
+          "find": "None => false,",
+          "replace": "None => true,",
+          "defect": "Accepts bytes that fail to decode."
+        },
+        "value_codec_image": {
+          "function": "rtdb_value::codec::image",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "out.into_bytes()",
+          "replace": "Vec::new()",
+          "defect": "Discards every byte of a nonempty committed image."
+        },
+        "value_database_identity_database_id_same": {
+          "function": "rtdb_value::database::identity::DatabaseId::same",
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "        same\n    }",
+          "replace": "        !same\n    }",
+          "defect": "Reports distinct database identifiers as equal."
+        },
+        "value_database_identity_version_next_or_last": {
+          "function": "rtdb_value::database::identity::Version::next_or_last",
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "if self.0 == u64::MAX { self }",
+          "replace": "if self.0 == u64::MAX { Self(0) }",
+          "defect": "Wraps the last version to zero."
+        },
+        "value_database_identity_version_previous_or_first": {
+          "function": "rtdb_value::database::identity::Version::previous_or_first",
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "Self(self.0.saturating_sub(1))",
+          "replace": "Self(self.0.saturating_sub(2))",
+          "defect": "Skips the preceding version when stepping back from version two."
+        },
+        "value_error_code_code_is": {
+          "function": "rtdb_value::error::code::Code::is",
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "same_detail(self.detail, other.detail)",
+          "replace": "same_detail(self.detail, self.detail)",
+          "defect": "Treats codes with different details as equal when name and kind agree."
+        },
+        "value_error_code_code_is_one_of": {
+          "function": "rtdb_value::error::code::Code::is_one_of",
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "if self.is(&codes[at]) { return true; }",
+          "replace": "if self.is(&codes[at]) { return false; }",
+          "defect": "Rejects a code found in the candidate list."
+        },
+        "value_error_cure_remedy_repeat": {
+          "function": "rtdb_value::error::cure::Remedy::repeat",
+          "file": "rust/crates/value/src/error/cure.rs",
+          "find": "Self::PinSettled | Self::CutPastHead { .. } | Self::KeyFromFuture | Self::PredecessorMoved => Repeat::AsItIs,",
+          "replace": "Self::PinSettled | Self::CutPastHead { .. } | Self::KeyFromFuture => Repeat::AsItIs,\n            Self::PredecessorMoved => Repeat::WithOtherValues,",
+          "defect": "Requires changed values even after the predecessor moves."
+        },
+        "value_error_diagnostics_diagnostics_mark_prior_use_unknown": {
+          "function": "rtdb_value::error::diagnostics::Diagnostics::mark_prior_use_unknown",
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "self.prior_use_unknown = true;",
+          "replace": "self.prior_use_unknown = false;",
+          "defect": "Clears the uncertainty marker when asked to set it."
+        },
+        "value_error_diagnostics_diagnostics_prior_use_unknown": {
+          "function": "rtdb_value::error::diagnostics::Diagnostics::prior_use_unknown",
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "        self.prior_use_unknown\n    }",
+          "replace": "        !self.prior_use_unknown\n    }",
+          "defect": "Reports known prior use when diagnostics record uncertainty."
+        },
+        "value_error_kind_anomaly_category_leaves_unjudged": {
+          "function": "rtdb_value::error::kind::AnomalyCategory::leaves_unjudged",
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "Self::Interrupted | Self::Fault => true,",
+          "replace": "Self::Interrupted | Self::Fault => false,",
+          "defect": "Treats interrupted requests as judged."
+        },
+        "value_error_kind_kind_category": {
+          "function": "rtdb_value::error::kind::Kind::category",
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "Self::Forbidden(_) => AnomalyCategory::Forbidden,",
+          "replace": "Self::Forbidden(_) => AnomalyCategory::NotFound,",
+          "defect": "Classifies a forbidden operation as a missing object."
+        },
+        "value_error_kind_kind_code": {
+          "function": "rtdb_value::error::kind::Kind::code",
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "Code { name: self.name(), kind, detail: None }",
+          "replace": "Code { name: \"\", kind, detail: None }",
+          "defect": "Drops the canonical wire name from the code."
+        },
+        "value_error_kind_kind_effect": {
+          "function": "rtdb_value::error::kind::Kind::effect",
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "ConflictKind::BirthPoolUncovered,\n            ) => OutcomeEffect::MayHaveApplied,",
+          "replace": "ConflictKind::BirthPoolUncovered,\n            ) => OutcomeEffect::NotApplied,",
+          "defect": "Claims an attempt did not apply when its retry history was lost."
+        },
+        "value_error_kind_kind_is_memory_exhausted": {
+          "function": "rtdb_value::error::kind::Kind::is_memory_exhausted",
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "matches!(self, Self::Busy(BusyKind::ResourceExhausted))",
+          "replace": "matches!(self, Self::Busy(BusyKind::Busy))",
+          "defect": "Mistakes ordinary contention for memory exhaustion."
+        },
+        "value_error_kind_kind_limit": {
+          "function": "rtdb_value::error::kind::Kind::limit",
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "Self::Incorrect(IncorrectKind::LimitExceeded(limit)) => Some(*limit),",
+          "replace": "Self::Incorrect(IncorrectKind::LimitExceeded(_)) => Some(LimitKind::MemoryBudget),",
+          "defect": "Reports every exceeded limit as a memory budget."
+        },
+        "value_error_kind_kind_retry": {
+          "function": "rtdb_value::error::kind::Kind::retry",
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "Self::Incorrect(_) | Self::Unsupported(_) | Self::NotFound(_) | Self::Forbidden(_) | Self::Fault(_) => Retry::Never,",
+          "replace": "Self::Incorrect(_) | Self::Unsupported(_) | Self::NotFound(_) | Self::Forbidden(_) => Retry::Never,\n            Self::Fault(_) => Retry::Later,",
+          "defect": "Recommends retrying a fault later."
+        },
+        "value_error_same_kind_same_conflict": {
+          "function": "rtdb_value::error::same_kind::same_conflict",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ConflictKind::ReadExpired => matches!(right, ConflictKind::ReadExpired),",
+          "replace": "ConflictKind::ReadExpired => matches!(right, ConflictKind::Fenced),",
+          "defect": "Equates an expired read with a fenced writer."
+        },
+        "value_error_same_kind_same_kind": {
+          "function": "rtdb_value::error::same_kind::same_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Kind::Busy(a), Kind::Busy(b)) => *a == *b,",
+          "replace": "(Kind::Busy(a), Kind::Busy(b)) => *a != *b,",
+          "defect": "Rejects identical busy refusals."
+        },
+        "value_error_same_kind_same_route": {
+          "function": "rtdb_value::error::same_kind::same_route",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "*a == *b && *m == *n,",
+          "replace": "*a == *b || *m == *n,",
+          "defect": "Equates moves to different pools when generations agree."
+        },
+        "value_model_decimal_type_decimal_digits": {
+          "function": "rtdb_value::model::decimal_type::decimal_digits",
+          "file": "rust/crates/value/src/model/decimal_type.rs",
+          "find": "|| scale > precision {",
+          "replace": "|| scale >= precision {",
+          "defect": "Rejects decimals whose scale equals their precision."
+        },
+        "value_model_decimal_type_decimal_scale": {
+          "function": "rtdb_value::model::decimal_type::decimal_scale",
+          "file": "rust/crates/value/src/model/decimal_type.rs",
+          "find": "unscaled >= DECIMAL_END {",
+          "replace": "unscaled > DECIMAL_END {",
+          "defect": "Admits the excluded positive decimal endpoint."
+        },
+        "value_outcome_standing_settle": {
+          "function": "rtdb_value::outcome::Standing::settle",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::InDoubt => mark(error),",
+          "replace": "Self::InDoubt => error,",
+          "defect": "Returns an unmarked error when the outcome is in doubt."
+        },
+        "value_record_field_ascends": {
+          "function": "rtdb_value::record_field::ascends",
+          "file": "rust/crates/value/src/record_field.rs",
+          "find": "if !before(&items[at - 1], &items[at]) {",
+          "replace": "if !before(&items[at], &items[at - 1]) {",
+          "defect": "Checks adjacent fields in reverse order."
+        },
+        "value_time_interval_interval_ascending": {
+          "function": "rtdb_value::time::interval::Interval::ascending",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "if lower.0 <= upper.0 { Some(Self { lower, upper }) }",
+          "replace": "if lower.0 < upper.0 { Some(Self { lower, upper }) }",
+          "defect": "Rejects equal bounds instead of constructing an empty interval."
+        },
+        "value_time_interval_interval_contains": {
+          "function": "rtdb_value::time::interval::Interval::contains",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "self.lower.0 <= time.0 && time.0 < self.upper.0",
+          "replace": "self.lower.0 <= time.0 && time.0 <= self.upper.0",
+          "defect": "Includes the exclusive upper endpoint."
+        },
+        "value_time_interval_interval_intersection": {
+          "function": "rtdb_value::time::interval::Interval::intersection",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "Some(Self { lower: Timestamp(lower), upper: Timestamp(upper) })",
+          "replace": "Some(Self { lower: Timestamp(upper), upper: Timestamp(lower) })",
+          "defect": "Reverses the endpoints of a nonempty overlap."
+        },
+        "value_time_interval_interval_intersects": {
+          "function": "rtdb_value::time::interval::Interval::intersects",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "self.intersection(other).is_some()",
+          "replace": "self.intersection(other).is_none()",
+          "defect": "Reports disjoint intervals as intersecting."
+        },
+        "value_time_interval_interval_is_empty": {
+          "function": "rtdb_value::time::interval::Interval::is_empty",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "{ self.lower.0 == self.upper.0 }",
+          "replace": "{ self.lower.0 <= self.upper.0 }",
+          "defect": "Classifies every ascending interval as empty."
+        },
+        "value_time_interval_interval_is_point": {
+          "function": "rtdb_value::time::interval::Interval::is_point",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "self.lower.0 + 1 == self.upper.0",
+          "replace": "self.lower.0 + 1 <= self.upper.0",
+          "defect": "Treats a two-microsecond span as a point."
+        },
+        "value_time_interval_interval_ordered": {
+          "function": "rtdb_value::time::interval::Interval::ordered",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "if lower.0 > upper.0 { return Err(refuse()); }",
+          "replace": "if lower.0 < upper.0 { return Err(refuse()); }",
+          "defect": "Refuses strictly ascending bounds and accepts reversed bounds."
+        },
+        "value_time_interval_temporal_bounds_admit_fragment": {
+          "function": "rtdb_value::time::interval::TemporalBounds::admit_fragment",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "system_time: fragment.system_time })",
+          "replace": "system_time: self.system_time })",
+          "defect": "Returns the requested system time in place of the fragment's system time."
+        },
+        "value_time_interval_temporal_bounds_intersects": {
+          "function": "rtdb_value::time::interval::TemporalBounds::intersects",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "self.valid_time.intersects(other.valid_time) && self.system_time.intersects(other.system_time)",
+          "replace": "self.valid_time.intersects(other.valid_time) || self.system_time.intersects(other.system_time)",
+          "defect": "Accepts overlap on only one time axis."
+        },
+        "value_timestamp_timestamp_cmp": {
+          "function": "rtdb_value::timestamp::Timestamp::cmp",
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "find": "if self.0 < other.0 { Ordering::Less }",
+          "replace": "if self.0 <= other.0 { Ordering::Less }",
+          "defect": "Orders an equal timestamp before itself."
+        },
+        "value_timestamp_timestamp_partial_cmp": {
+          "function": "rtdb_value::timestamp::Timestamp::partial_cmp",
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "Some(other.cmp(self))",
+          "defect": "Reverses the partial order of distinct timestamps."
+        },
         "count_word_encodes_zero": {
           "function": "rtdb_value::framing::count_word",
           "file": "rust/crates/value/src/framing.rs",
