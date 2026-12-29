@@ -321,6 +321,23 @@
     "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "answer_header_drops_its_tag": {
+      "defect": "Write the length of an answer field without its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "    out.push(tag);\n    varint::append(out, len as u64);\n    #[cfg(all(verus_keep_ghost, tx_area))]\n    proof! { assert(out@ =~= old(out)@ + (seq![tag]",
+          "replace": "    varint::append(out, len as u64);\n    #[cfg(all(verus_keep_ghost, tx_area))]\n    proof! { assert(out@ =~= old(out)@ + (seq![tag]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "header",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "restore_width_excludes_one_word": {
       "defect": "A canonical restore opening is claimed to omit one of its eight-byte words.",
       "mutate": [

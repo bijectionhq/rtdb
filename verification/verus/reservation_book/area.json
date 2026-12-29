@@ -54,6 +54,23 @@
     "proof::laws::a_restored_book_admits_no_earlier_turn": "verification/verus/reservation_book/laws.rs"
   },
   "controls": {
+    "default_book_starts_after_a_turn": {
+      "defect": "The default book counts a turn that nobody was granted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/reservation/book.rs",
+          "find": "fn default() -> Self { Self::empty() }",
+          "replace": "fn default() -> Self { Self { sequence: 1, entries: BTreeMap::new(), fence: None, succession: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/reservation/book.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "default_book_may_have_issued_turns": {
       "defect": "Replay can start above the journal's issued floor.",
       "mutate": [
@@ -68,6 +85,23 @@
           "file": "verification/verus/reservation_book/laws.rs",
           "function": "replay_starts_at_the_issued_floor_without_live_turns",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "default_check_holds_a_turn": {
+      "defect": "A default check claims a turn that no attempt holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/reservation/book.rs",
+          "find": "Self { turn: None, lapse: None, rivals: Vec::new() }",
+          "replace": "Self { turn: Some(0), lapse: None, rivals: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/reservation/book.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
         }
       ]
     },

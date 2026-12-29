@@ -483,6 +483,23 @@
         }
       ]
     },
+    "basis_version_of_a_record": {
+      "defect": "Report the first version for a head whose cut is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
+          "find": "Self::Applied(version) | Self::Recorded { version, .. } => version,",
+          "replace": "Self::Applied(version) => version,\n            Self::Recorded { .. } => Version(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/basis_head.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "basis_older": {
       "defect": "Attach the journal time to an already newer head.",
       "mutate": [

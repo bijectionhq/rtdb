@@ -72906,6 +72906,13 @@
           "replace": "out.has(low) != marked(bits@, low)",
           "defect": "Invert membership for each bit in the stored bitmap."
         },
+        "default_deltas_record_a_change": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::default",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { let mut out = Self::new(); out.push(Version(0), T::default()); out }",
+          "defect": "Start the default delta list with a recorded change."
+        },
         "default_deltas_have_entry": {
           "function": "rtdb_format::timeseries::retraction_cut::Deltas::default",
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
@@ -87435,6 +87442,13 @@
           "replace": "out matches Ok(entry) ==> entry.frames() != sections@",
           "defect": "Change the supplied frame sequence on successful validation."
         },
+        "default_entry_stores_a_frame": {
+          "function": "rtdb_history::entry::placement::Entry::default",
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "fn default() -> Self { Self { sections: Vec::new() } }",
+          "replace": "fn default() -> Self {\n        let mut sections = Vec::new();\n        sections.push(Framed::from_parts(\"\".to_owned(), rtdb_storage_encoding::schema::SchemaId([0; 32]), Vec::new()));\n        Self { sections }\n    }",
+          "defect": "Store a nameless frame in the default history entry."
+        },
         "default_entry_has_frame": {
           "function": "rtdb_history::entry::placement::Entry::default",
           "file": "rust/crates/history/src/entry/placement.rs",
@@ -88433,6 +88447,13 @@
           "find": "ensures out == self.signs().statement",
           "replace": "ensures out != self.signs().statement"
         },
+        "a_forked_birth_hides_its_audience": {
+          "function": "rtdb_history::lineage::birth::Birth::terms",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "Self::Forked(fork) => fork.terms(),",
+          "replace": "Self::Forked(fork) => BirthTerms { audience: AudienceDigest::new([0; 32]), ..fork.terms() },",
+          "defect": "Report an empty audience digest for a birth that is a fork."
+        },
         "a_birth_signs_other_terms": {
           "function": "rtdb_history::lineage::birth::Birth::terms",
           "file": "rust/crates/history/src/identity/birth.rs",
@@ -88534,6 +88555,13 @@
           "file": "rust/crates/history/src/identity/birth.rs",
           "find": "self.import_cut().is_some() || position != 1",
           "replace": "self.import_cut().is_some() || position != 2"
+        },
+        "a_fork_loses_its_audience": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::terms",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "pub fn terms(self) -> BirthTerms { self.terms }",
+          "replace": "pub fn terms(self) -> BirthTerms { BirthTerms { audience: AudienceDigest::new([0; 32]), ..self.terms } }",
+          "defect": "Drop the audience digest that a fork signed."
         },
         "a_fork_signs_other_terms": {
           "function": "rtdb_history::lineage::birth::ForkedBirth::terms",
@@ -175131,6 +175159,13 @@
           "find": "extra.len() == bytes(f).len() + 2 && parse(extra).is_none()",
           "replace": "extra.len() == bytes(f).len() + 1 && parse(extra).is_none()",
           "defect": "Count the marker byte but omit its field tag."
+        },
+        "batch_forgets_its_rows_are_current": {
+          "function": "rtdb_tx::replay::batch::StagedBatch::new",
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "        Self { judged, binding }\n",
+          "replace": "        let mut judged = judged;\n        let record = Arc::clone(judged.record());\n        judged.settle(record, false);\n        Self { judged, binding }\n",
+          "defect": "Mark freshly staged rows as stale when forming a batch."
         },
         "batch_reverses_freshness": {
           "function": "rtdb_tx::replay::batch::StagedBatch::new",
