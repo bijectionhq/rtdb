@@ -852,7 +852,7 @@ The table says what is registered. A run record says what passed.
 | [`byte_difference`](../verus/byte_difference/area.json) | 1 | 3 | `rust/crates/scalar/src/byte_difference.rs` |
 | [`byte_fields`](../verus/byte_fields/area.json) | 24 | 17 | `rust/crates/domain/src/publication/header.rs`, `rust/crates/domain/src/rendezvous/prefix.rs`, `rust/crates/storage-encoding/src/field.rs` |
 | [`byte_keys`](../verus/byte_keys/area.json) | 10 | 3 | `rust/crates/scalar/src/byte_order_keys.rs`, `rust/crates/scalar/src/lex_native.rs` |
-| [`byte_reader`](../verus/byte_reader/area.json) | 30 | 19 | `rust/crates/storage-encoding/src/byte_reader.rs` |
+| [`byte_reader`](../verus/byte_reader/area.json) | 30 | 31 | `rust/crates/storage-encoding/src/byte_reader.rs` |
 | [`byte_sum`](../verus/byte_sum/area.json) | 15 | 15 | `rust/crates/fold-persisted/src/head/sketches/read_bound.rs`, `rust/crates/fold-persisted/src/live/state/layout_step.rs`, `rust/crates/session/src/sql_preparation/charge_step.rs`, `rust/crates/storage-encoding/src/byte_sum.rs` |
 | [`cache_step`](../verus/cache_step/area.json) | 10 | 10 | `rust/crates/read-tiers/src/cache_step.rs` |
 | [`cadence`](../verus/cadence/area.json) | 8 | 6 | `rust/crates/cell-registers/src/passes/cadence.rs` |

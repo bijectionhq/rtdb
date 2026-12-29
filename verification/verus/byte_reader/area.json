@@ -39,6 +39,92 @@
     "proof::laws::a_peek_shows_the_next_byte": "verification/verus/byte_reader/laws.rs"
   },
   "controls": {
+    "short_big_endian_u16": {
+      "defect": "Count only the high byte of a big-endian 16-bit prefix.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/byte_reader.rs", "find": "bytes16_be(n).len() == 2,", "replace": "bytes16_be(n).len() == 1,"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/byte_reader.rs", "function": "begins16_be", "category": "postcondition not satisfied"}]
+    },
+    "padded_little_endian_u16": {
+      "defect": "Include a padding byte after a little-endian 16-bit prefix.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/byte_reader.rs", "find": "bytes16(n).len() == 2,", "replace": "bytes16(n).len() == 3,"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/byte_reader.rs", "function": "begins16", "category": "postcondition not satisfied"}]
+    },
+    "short_little_endian_u32": {
+      "defect": "Omit the high byte from the width of a little-endian 32-bit prefix.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/byte_reader.rs", "find": "number32(bytes32(n) + tail) == n, bytes32(n).len() == 4,", "replace": "number32(bytes32(n) + tail) == n, bytes32(n).len() == 3,"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/byte_reader.rs", "function": "begins32", "category": "postcondition not satisfied"}]
+    },
+    "wide_big_endian_u32": {
+      "defect": "Charge a big-endian 32-bit prefix the width of a 64-bit number.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/byte_reader.rs", "find": "big_endian::bytes32(n).len() == 4,", "replace": "big_endian::bytes32(n).len() == 8,"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/byte_reader.rs", "function": "begins32_be", "category": "postcondition not satisfied"}]
+    },
+    "short_big_endian_u64": {
+      "defect": "Advance seven bytes past a big-endian 64-bit prefix.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/byte_reader.rs", "find": "big_endian::bytes(n).len() == 8,", "replace": "big_endian::bytes(n).len() == 7,"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/byte_reader.rs", "function": "begins64_be", "category": "postcondition not satisfied"}]
+    },
+    "reconstruct_in_little_endian": {
+      "defect": "Reconstruct the original big-endian field with the little-endian encoder.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/byte_reader.rs", "find": "assert(bytes16_be(n) =~= field);", "replace": "assert(bytes16(n) =~= field);"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/byte_reader.rs", "function": "one_form16_be", "category": "assertion failed"}]
+    },
+    "ignore_requested_length": {
+      "defect": "Take an empty field even when the caller requests a nonempty one.",
+      "mutate": [
+        {"file": "verification/verus/byte_reader/laws.rs", "find": "match input.take(length) {", "replace": "match input.take(0) {"}
+      ],
+      "expect": [{"file": "verification/verus/byte_reader/laws.rs", "function": "what_is_taken_and_what_is_left_are_the_input", "category": "assertion failed"}]
+    },
+    "peek_reports_zero": {
+      "defect": "The reader and its contract report zero for every nonempty input.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/byte_reader.rs", "find": "Some(self.rest()[0])", "replace": "Some(0)"},
+        {"file": "rust/crates/storage-encoding/src/byte_reader.rs", "find": "Some(self.left[0])", "replace": "Some(0)"}
+      ],
+      "expect": [{"file": "verification/verus/byte_reader/laws.rs", "function": "a_peek_shows_the_next_byte", "category": "assertion failed"}]
+    },
+    "skip_after_short_numbers": {
+      "defect": "Consume an extra byte after reading the final 32-bit field.",
+      "mutate": [
+        {"file": "verification/verus/byte_reader/laws.rs", "find": "assert(read == Ok::<u32, Misread>(e@));", "replace": "assert(read == Ok::<u32, Misread>(e@));\n    let _ = input.u8();"}
+      ],
+      "expect": [{"file": "verification/verus/byte_reader/laws.rs", "function": "written_numbers_are_read", "category": "assertion failed"}]
+    },
+    "skip_after_long_numbers": {
+      "defect": "Consume an extra byte after reading the final 64-bit field.",
+      "mutate": [
+        {"file": "verification/verus/byte_reader/laws.rs", "find": "assert(read == Ok::<u64, Misread>(b@));", "replace": "assert(read == Ok::<u64, Misread>(b@));\n    let _ = input.u8();"}
+      ],
+      "expect": [{"file": "verification/verus/byte_reader/laws.rs", "function": "written_long_numbers_are_read", "category": "assertion failed"}]
+    },
+    "bypass_part_limit": {
+      "defect": "Read a length-prefixed part with an unlimited budget regardless of the caller’s limit.",
+      "mutate": [
+        {"file": "verification/verus/byte_reader/laws.rs", "find": "match input.prefixed16_be(limit) {", "replace": "match input.prefixed16_be(usize::MAX) {"}
+      ],
+      "expect": [{"file": "verification/verus/byte_reader/laws.rs", "function": "a_written_part_is_read_within_its_limit", "category": "assertion failed"}]
+    },
+    "accept_one_trailing_byte": {
+      "defect": "The reader and its contract permit one trailing byte after a complete record.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/byte_reader.rs", "find": "out is Ok <==> self.rest().len() == 0,", "replace": "out is Ok <==> self.rest().len() <= 1,"},
+        {"file": "rust/crates/storage-encoding/src/byte_reader.rs", "find": "if self.left.is_empty() { Ok(()) }", "replace": "if self.left.len() <= 1 { Ok(()) }"}
+      ],
+      "expect": [{"file": "verification/verus/byte_reader/laws.rs", "function": "accepted_bytes_are_the_encodings_of_what_was_read", "category": "assertion failed"}]
+    },
     "the_byte_of_u8_is_lost": {
       "defect": "The byte is taken from the reader and told as 0.",
       "mutate": [
