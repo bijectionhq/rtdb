@@ -37,6 +37,7 @@
   "time": ["identity"],
   "url": ["auth", "identity-aws"],
   "uuid": "*",
+  "zerocopy": ["arrow-ipc"],
   "zstd": ["arrow-ipc", "format", "tx"]
  },
  "L-token": {

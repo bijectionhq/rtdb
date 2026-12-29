@@ -924,7 +924,7 @@ impl flatbuffers::SimpleToVerifyInSlice for Endianness {}
 /// A Buffer represents a single contiguous memory segment
 // struct Buffer, aligned to 8
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, zerocopy::FromBytes, zerocopy::KnownLayout, zerocopy::Immutable, zerocopy::Unaligned)]
 pub struct Buffer(pub [u8; 16]);
 impl Default for Buffer {
     fn default() -> Self {
@@ -948,7 +948,7 @@ impl<'a> flatbuffers::Follow<'a> for Buffer {
     #[inline]
     #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Buffer::from_bytes(&buf[loc..])
+        super::fixed_struct(&buf[loc..])
     }
 }
 impl<'b> flatbuffers::Push for Buffer {
@@ -979,20 +979,11 @@ impl<'a> flatbuffers::Verifiable for Buffer {
 
 impl<'a> Buffer {
     #[inline]
-    #[allow(unsafe_code)]
-    fn from_bytes(bytes: &[u8]) -> &Self {
-        let wire = bytes.first_chunk::<16>().expect("complete Buffer");
-        // SAFETY: Buffer is transparent over [u8; 16]. The chunk has exactly
-        // that extent, alignment one, and every bit pattern is valid.
-        unsafe { flatbuffers::follow_cast_ref::<Self>(wire, 0) }
-    }
-
-    #[inline]
     pub(super) fn from_slot(
         table: &flatbuffers::Table<'a>,
         slot: flatbuffers::VOffsetT,
     ) -> &'a Self {
-        Self::from_bytes(super::slot_tail(table, slot).expect("required Buffer slot"))
+        super::fixed_struct(super::slot_tail(table, slot).expect("required Buffer slot"))
     }
 
     #[allow(clippy::too_many_arguments)]

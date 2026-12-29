@@ -60,6 +60,7 @@ Union verifiers read a `u8` discriminant and wrap it in the schema tag before se
 Schema builders and verifiers use wire integers for feature vectors, and readers wrap each decoded value in `Feature`.
 Fixed structs use safe little-endian byte conversions and bounded slice copies.
 Only the fixed struct types implement `Follow` for their layouts, returning references into the verified bytes.
-Inline tensor buffers and vector elements share a checked 16-byte slice conversion to a borrowed `Buffer`.
+Inline tensor buffers and fixed vector elements borrow the checked prefix through `zerocopy::FromBytes`.
+The derived traits check that the wire structs admit every byte pattern, permit shared reads and have alignment one.
 The reader checks column counts, types and row counts against the projected schema.
-The crate denies unsafe code except in individual FlatBuffers trait methods and checked table and fixed struct accessors.
+The crate denies unsafe code except in individual FlatBuffers trait methods and the checked raw table constructor.

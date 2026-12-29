@@ -3895,6 +3895,7 @@ dependencies = [
  "flatbuffers 25.12.19",
  "lz4_flex 0.13.1",
  "tempfile",
+ "zerocopy",
  "zstd 0.13.6",
 ]
 

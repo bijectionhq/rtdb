@@ -57,11 +57,19 @@ fn fixed_struct_vectors_borrow_each_verified_element_at_its_wire_stride() {
         let vector = builder.create_vector(&items);
         builder.finish(vector, None);
         let bytes = builder.finished_data();
-        let decoded = flatbuffers::root::<flatbuffers::Vector<'_, T>>(bytes).unwrap();
-        assert_eq!(decoded.get(0), &items[0]);
-        assert_eq!(decoded.get(1), &items[1]);
-        assert_eq!(std::ptr::from_ref(decoded.get(1)).cast::<u8>(), decoded.bytes()[size_of::<T>()..].as_ptr());
-        assert!(flatbuffers::root::<flatbuffers::Vector<'_, T>>(&bytes[..bytes.len() - 1]).is_err());
+        let mut storage = vec![0u8; bytes.len() + 1];
+        let start = 1 - (storage.as_ptr().addr() & 1);
+        let shifted = &mut storage[start..start + bytes.len()];
+        shifted.copy_from_slice(bytes);
+        assert_eq!(shifted.as_ptr().addr() & 1, 1);
+        for bytes in [bytes, &*shifted] {
+            let decoded = flatbuffers::root::<flatbuffers::Vector<'_, T>>(bytes).unwrap();
+            assert_eq!(decoded.get(0), &items[0]);
+            assert_eq!(decoded.get(1), &items[1]);
+            assert_eq!(std::ptr::from_ref(decoded.get(0)).cast::<u8>(), decoded.bytes().as_ptr());
+            assert_eq!(std::ptr::from_ref(decoded.get(1)).cast::<u8>(), decoded.bytes()[size_of::<T>()..].as_ptr());
+            assert!(flatbuffers::root::<flatbuffers::Vector<'_, T>>(&bytes[..bytes.len() - 1]).is_err());
+        }
     }
 
     check([crate::Block::new(0, 8, 24), crate::Block::new(32, 16, 48)]);

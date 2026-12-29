@@ -208,6 +208,16 @@ impl<T: Copy + core::fmt::Debug> core::fmt::Debug for TableVector<'_, T> {
     }
 }
 
+/// The parent verifier checked the full extent. The derived traits ensure
+/// every bit pattern is valid and the borrowed bytes need no alignment.
+#[inline]
+fn fixed_struct<T>(bytes: &[u8]) -> &T
+where
+    T: zerocopy::FromBytes + zerocopy::KnownLayout + zerocopy::Immutable + zerocopy::Unaligned,
+{
+    T::ref_from_prefix(bytes).expect("verified fixed struct").0
+}
+
 /// A vector slot starts with the same forward offset as a FlatBuffers root.
 /// Rebasing at that four-byte aligned word preserves alignment for these elements.
 /// SimpleToVerifyInSlice checks the whole range without walking the elements.

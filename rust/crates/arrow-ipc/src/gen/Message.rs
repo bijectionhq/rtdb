@@ -296,7 +296,7 @@ pub struct MessageHeaderUnionTableOffset {}
 /// null_count: 0} for its Int16 node, as separate FieldNode structs
 // struct FieldNode, aligned to 8
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, zerocopy::FromBytes, zerocopy::KnownLayout, zerocopy::Immutable, zerocopy::Unaligned)]
 pub struct FieldNode(pub [u8; 16]);
 impl Default for FieldNode {
     fn default() -> Self {
@@ -320,8 +320,7 @@ impl<'a> flatbuffers::Follow<'a> for FieldNode {
     #[inline]
     #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        // SAFETY: Follow supplies the full extent and the transparent byte array has alignment one.
-        unsafe { flatbuffers::follow_cast_ref::<FieldNode>(buf, loc) }
+        super::fixed_struct(&buf[loc..])
     }
 }
 impl<'b> flatbuffers::Push for FieldNode {

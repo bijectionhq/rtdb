@@ -27,7 +27,7 @@ use std::{cmp::Ordering, mem};
 
 // struct Block, aligned to 8
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, zerocopy::FromBytes, zerocopy::KnownLayout, zerocopy::Immutable, zerocopy::Unaligned)]
 pub struct Block(pub [u8; 24]);
 impl Default for Block {
     fn default() -> Self {
@@ -52,8 +52,7 @@ impl<'a> flatbuffers::Follow<'a> for Block {
     #[inline]
     #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        // SAFETY: Follow supplies the full extent and the transparent byte array has alignment one.
-        unsafe { flatbuffers::follow_cast_ref::<Block>(buf, loc) }
+        super::fixed_struct(&buf[loc..])
     }
 }
 impl<'b> flatbuffers::Push for Block {
