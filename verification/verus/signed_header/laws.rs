@@ -76,23 +76,31 @@ fn a_child_is_not_its_own_parent(child: DatabaseId, origin: ForkOrigin, terms: B
 }
 
 // LAW: the root of an import is read back as it was signed, and its first frame opens it on the line of the surviving cut alone.
-// The version after that cut is the first of the newborn.
+// The cut must fit a signed offset. The version after that cut is the first of the newborn.
 fn an_import_goes_on_after_the_surviving_cut(
     child: DatabaseId, lost: DatabaseId, point: ForkPoint, root: [u8; 32], terms: BirthTerms,
+    at: Lsn, candidate: FrameCoordinates,
 )
-    requires point.cut.basis.version.0 < i64::MAX,
 {
     if let Ok(fork) = ForkedBirth::imported(child, lost, point, root, terms) {
         let kept = fork.imported_root();
         assert(kept matches Some(own) && own@ == root@);
+        let offered = fork.open_import(at.0, candidate.place());
+        assert((offered is Some) == (at.0 == 1 && candidate.one_line()
+            && candidate.offset as int == point.cut.basis.version.0 as int));
         let line = FrameCoordinates::aligned_at(Lsn(0), point.cut.basis.version);
         if let Ok(line) = line {
             let opened = fork.open_import(1, line.place());
             assert(opened is Some);
+            if let Some(cut) = opened {
+                let agrees = cut.agrees(root, child.0, lost.0, point.cut.basis.version.0, point.cut.system_time.0);
+                let reversed = cut.agrees(root, lost.0, child.0, point.cut.basis.version.0, point.cut.system_time.0);
+                assert(agrees && !reversed);
+            }
             let first = line.version(Lsn(1));
             assert(first matches Ok(version) && version.0 == point.cut.basis.version.0 + 1);
         }
-        assert(line is Ok);
+        assert((line is Ok) == (point.cut.basis.version.0 <= i64::MAX));
         let from = fork.origin();
         proof {
             fork.comes_from_one(from, ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) });

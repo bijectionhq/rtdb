@@ -18,6 +18,19 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::version_line::version": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+    "proof::version_line::position": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+    "proof::version_line::alignment": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+    "proof::version_line::earlier_cut": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+    "proof::imported::checked": "rust/crates/history/src/identity/imported.rs",
+    "proof::imported::Imported::fields": "rust/crates/history/src/identity/imported.rs",
+    "proof::imported::Imported::placed": "rust/crates/history/src/identity/imported.rs",
+    "proof::imported::Imported::agrees": "rust/crates/history/src/identity/imported.rs",
+    "proof::birth::one_import": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::bears_one": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::comes_from_one": "rust/crates/history/src/identity/birth.rs",
+    "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
+    "proof::cut::Cut::database_id": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::coordinates::streams_have_their_numbers": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameStream::default": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameStream::ordinal": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
@@ -99,6 +112,56 @@
     "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
+    "offset_ignored": {
+      "defect": "The header uses the physical position as its version.",
+      "mutate": [{"file":"rust/crates/frame-evidence/src/frame_header/version_line.rs","find":"at.checked_add_signed(offset)","replace":"Some(at)"}],
+      "expect": [{"file":"rust/crates/frame-evidence/src/frame_header/version_line.rs","function":"version","category":"postcondition not satisfied"}]
+    },
+    "offset_added_twice": {
+      "defect": "The inverse translation adds the offset a second time.",
+      "mutate": [{"file":"rust/crates/frame-evidence/src/frame_header/version_line.rs","find":"(version as i128) - (offset as i128)","replace":"(version as i128) + (offset as i128)"}],
+      "expect": [{"file":"rust/crates/frame-evidence/src/frame_header/version_line.rs","function":"position","category":"postcondition not satisfied"}]
+    },
+    "largest_import_offset_refused": {
+      "defect": "The highest representable predecessor version cannot open an import.",
+      "mutate": [{"file":"rust/crates/frame-evidence/src/frame_header/version_line.rs","find":"if offset > i64::MAX as u64","replace":"if offset >= i64::MAX as u64"}],
+      "expect": [{"file":"rust/crates/frame-evidence/src/frame_header/version_line.rs","function":"alignment","category":"postcondition not satisfied"}]
+    },
+    "publication_covers_itself": {
+      "defect": "A publication accepts its own position as an earlier cut.",
+      "mutate": [{"file":"rust/crates/frame-evidence/src/frame_header/version_line.rs","find":"if through >= publication {","replace":"if through > publication {"}],
+      "expect": [{"file":"rust/crates/frame-evidence/src/frame_header/version_line.rs","function":"earlier_cut","category":"postcondition not satisfied"}]
+    },
+    "import_accepts_foreign_source": {
+      "defect": "The import accepts a cut from a different source database.",
+      "mutate": [{"file":"rust/crates/history/src/identity/imported.rs","find":"if missing || !same || version == 0","replace":"if missing || version == 0"}],
+      "expect": [{"file":"rust/crates/history/src/identity/imported.rs","function":"checked","category":"postcondition not satisfied"}]
+    },
+    "import_reverses_lineage": {
+      "defect": "The reconstructed birth exchanges the child and its predecessor.",
+      "mutate": [{"file":"rust/crates/history/src/identity/imported.rs","find":"(self.digest, self.child, self.lost, self.version, self.time)","replace":"(self.digest, self.lost, self.child, self.version, self.time)"}],
+      "expect": [{"file":"rust/crates/history/src/identity/imported.rs","function":"fields","category":"postcondition not satisfied"}]
+    },
+    "import_opens_again": {
+      "defect": "A later Home frame can reopen the imported predecessor.",
+      "mutate": [{"file":"rust/crates/history/src/identity/imported.rs","find":"if position != 1 || !home || ordinal != 0","replace":"if position == 0 || !home || ordinal != 0"}],
+      "expect": [{"file":"rust/crates/history/src/identity/imported.rs","function":"placed","category":"postcondition not satisfied"}]
+    },
+    "import_accepts_later_time": {
+      "defect": "Replay accepts a later time at the same version.",
+      "mutate": [{"file":"rust/crates/history/src/identity/imported.rs","find":"self.version == version && self.time == time","replace":"self.version == version && self.time <= time"}],
+      "expect": [{"file":"rust/crates/history/src/identity/imported.rs","function":"agrees","category":"postcondition not satisfied"}]
+    },
+    "distinct_databases_are_the_same": {
+      "defect": "The fork check reverses database equality.",
+      "mutate": [{"file":"rust/crates/value/src/database/identity.rs","find":"        same\n    }","replace":"        !same\n    }"}],
+      "expect": [{"file":"rust/crates/value/src/database/identity.rs","function":"same","category":"postcondition not satisfied"}]
+    },
+    "cut_loses_source": {
+      "defect": "The cut supplies an empty source identifier to the import check.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/coord/cut.rs","find":"        self.database.0\n    }","replace":"        [0; 16]\n    }"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/coord/cut.rs","function":"database_id","category":"postcondition not satisfied"}]
+    },
     "default_stream_is_control": {
       "defect": "An ordinary frame defaults to the placement-control stream.",
       "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs", "find": "fn default() -> Self { Self::Home }", "replace": "fn default() -> Self { Self::Control }"}],
