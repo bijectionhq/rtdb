@@ -50,6 +50,7 @@ pub(crate) open spec fn events_at(preceding: Seq<usize>, batches: int) -> int {
 }
 
 /// What was written up to the end of the first `batches` batches, in order.
+#[verifier::opaque]
 pub(crate) open spec fn through_batch(preceding: Seq<usize>, batches: int) -> Seq<Wrote>
     decreases batches,
 {
@@ -71,6 +72,7 @@ pub(crate) open spec fn piece_rows(piece: Piece) -> Seq<Wrote> {
     }
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn copied(pieces: Seq<Piece>) -> Seq<Wrote>
     decreases pieces.len(),
 {
@@ -105,7 +107,7 @@ pub(crate) proof fn a_batch_follows(preceding: Seq<usize>, next: usize, at: usiz
     assert(events_in(from, upto) =~= events_in(from, next as int) + events_in(next as int, upto));
     assert(events_at(preceding, at + 1) == upto);
     assert(through_batch(preceding, at + 1)
-        == through_batch(preceding, at as int) + events_in(from, upto).push(Wrote::Batch(at as int)));
+        == through_batch(preceding, at as int) + events_in(from, upto).push(Wrote::Batch(at as int))) by { reveal(through_batch); }
     assert(before(preceding, WritePosition { events: preceding[at as int], batches: (at + 1) as usize })
         =~= before(preceding, WritePosition { events: next, batches: at })
             + events_in(next as int, upto) + seq![Wrote::Batch(at as int)]);
@@ -114,6 +116,7 @@ pub(crate) proof fn a_batch_follows(preceding: Seq<usize>, next: usize, at: usiz
 pub(crate) proof fn copied_pushes(pieces: Seq<Piece>, piece: Piece)
     ensures copied(pieces.push(piece)) == copied(pieces) + piece_rows(piece),
 {
+    reveal(copied);
     assert(pieces.push(piece).drop_last() =~= pieces);
 }
 
@@ -143,7 +146,10 @@ pub(crate) fn since(preceding: &[usize], events: usize, written: WritePosition) 
     if at > preceding.len() || (at > 0 && preceding[at - 1] > next) { return None; }
     let mut pieces: Vec<Piece> = Vec::new();
     #[cfg(verus_keep_ghost)]
-    proof! { assert(before(preceding@, written) + copied(pieces@) =~= before(preceding@, written)); }
+    proof! {
+        assert(copied(pieces@) == Seq::empty()) by { reveal(copied); }
+        assert(before(preceding@, written) + copied(pieces@) =~= before(preceding@, written));
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             written.batches <= at <= preceding@.len(),

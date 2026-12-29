@@ -18,6 +18,7 @@ proof fn a_later_batch_moves_no_earlier_row(earlier: Seq<usize>, now: Seq<usize>
     ensures through_batch(earlier, batches) == through_batch(now, batches), events_at(earlier, batches) == events_at(now, batches),
     decreases batches,
 {
+    reveal(through_batch);
     if batches > 0 {
         assert(earlier[batches - 1] == now[batches - 1]);
         a_later_batch_moves_no_earlier_row(earlier, now, batches - 1);
@@ -43,8 +44,8 @@ fn parts_are_the_whole(earlier: &[usize], now: &[usize], middle: usize, events: 
     let whole = since(now, events, start);
     proof {
         a_later_batch_moves_no_earlier_row(earlier@, now@, earlier@.len() as int);
-        assert(before(earlier@, start) =~= Seq::empty());
-        assert(before(now@, start) =~= Seq::empty());
+        assert(before(earlier@, start) =~= Seq::empty()) by { reveal(through_batch); }
+        assert(before(now@, start) =~= Seq::empty()) by { reveal(through_batch); }
         assert(before(earlier@, read) == before(now@, read));
         let first = copied(first->0@);
         let then = copied(then->0@);
@@ -93,7 +94,7 @@ proof fn batches_follow(preceding: Seq<usize>, events: usize, written: WritePosi
         assert(preceding[at] == events);
         assert(events_at(preceding, upto as int) == events);
         assert(through_batch(preceding, upto as int) == through_batch(preceding, at)
-            + events_in(events_at(preceding, at), events as int).push(Wrote::Batch(at)));
+            + events_in(events_at(preceding, at), events as int).push(Wrote::Batch(at))) by { reveal(through_batch); }
         assert(before(preceding, WritePosition { events, batches: upto })
             =~= before(preceding, WritePosition { events, batches: at as usize }).push(Wrote::Batch(at)));
         assert(all =~= (before(preceding, written) + batches_in(written.batches as int, at)).push(Wrote::Batch(at)));
@@ -149,7 +150,7 @@ fn the_last_write_is_told(preceding: &[usize], events: usize) -> (out: bool)
         no_event_after(preceding@, events, WritePosition { events: 0, batches: 0 }, count - 1);
         assert(events_at(preceding@, count) == last);
         let ending = events_in(events_at(preceding@, count - 1), last as int).push(Wrote::Batch(count - 1));
-        assert(earlier == through_batch(preceding@, count - 1) + ending);
+        assert(earlier == through_batch(preceding@, count - 1) + ending) by { reveal(through_batch); }
         assert(earlier.last() == ending.last());
         if out {
             assert(earlier + later =~= earlier);
