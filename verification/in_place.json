@@ -62611,6 +62611,7 @@
         "rtdb_format::batch_ipc::fragment::frame_end": "rust/crates/format/src/batch_ipc/fragment.rs",
         "rtdb_format::batch_ipc::fragment::frame_size": "rust/crates/format/src/batch_ipc/fragment.rs",
         "rtdb_format::batch_ipc::fragment::length_prefix": "rust/crates/format/src/batch_ipc/fragment.rs",
+        "rtdb_format::batch_ipc::frames::Misread::reason": "rust/crates/format/src/batch_ipc/frames.rs",
         "rtdb_format::batch_ipc::frames::begins_with": "rust/crates/format/src/batch_ipc/frames.rs",
         "rtdb_format::batch_ipc::frames::frame_length": "rust/crates/format/src/batch_ipc/frames.rs",
         "rtdb_format::batch_ipc::frames::gap": "rust/crates/format/src/batch_ipc/frames.rs",
@@ -62743,6 +62744,7 @@
         "rtdb_format::entity_history::directory::HistoryRoot::encode": "rust/crates/format/src/entity_history/directory.rs",
         "rtdb_format::entity_history::directory::HistoryRoot::range": "rust/crates/format/src/entity_history/directory.rs",
         "rtdb_format::entity_history::directory::HistoryRoot::read": "rust/crates/format/src/entity_history/directory.rs",
+        "rtdb_format::entity_history::directory::Unsound::reason": "rust/crates/format/src/entity_history/directory.rs",
         "rtdb_format::entity_history::directory::a_laid_range_stands": "rust/crates/format/src/entity_history/directory.rs",
         "rtdb_format::entity_history::directory::a_laid_root_stands": "rust/crates/format/src/entity_history/directory.rs",
         "rtdb_format::entity_history::directory::an_entry_moves": "rust/crates/format/src/entity_history/directory.rs",
@@ -63074,6 +63076,7 @@
         "rtdb_format::page_directory::page_directory_step::salted_section": "rust/crates/format/src/page_directory/page_directory_step.rs",
         "rtdb_format::page_directory::page_directory_step::section_flags": "rust/crates/format/src/page_directory/page_directory_step.rs",
         "rtdb_format::page_directory::page_directory_step::serialization_bytes": "rust/crates/format/src/page_directory/page_directory_step.rs",
+        "rtdb_format::page_directory::parts::Misread::reason": "rust/crates/format/src/page_directory/parts.rs",
         "rtdb_format::page_directory::parts::read_head": "rust/crates/format/src/page_directory/parts.rs",
         "rtdb_format::page_directory::parts::read_parts": "rust/crates/format/src/page_directory/parts.rs",
         "rtdb_format::page_directory::parts::read_salted": "rust/crates/format/src/page_directory/parts.rs",
@@ -63193,6 +63196,7 @@
         "rtdb_format::parquet::write::write_step::valid_group_size": "rust/crates/format/src/parquet/write_step.rs",
         "rtdb_format::parquet::write::write_step::write_whole": "rust/crates/format/src/parquet/write_step.rs",
         "rtdb_format::probe::probe_step::positions": "rust/crates/format/src/probe/probe_step.rs",
+        "rtdb_format::run_index::header::Misread::reason": "rust/crates/format/src/run_index/header.rs",
         "rtdb_format::run_index::header::begins": "rust/crates/format/src/run_index/header.rs",
         "rtdb_format::run_index::header::form": "rust/crates/format/src/run_index/header.rs",
         "rtdb_format::run_index::header::length": "rust/crates/format/src/run_index/header.rs",
@@ -63220,6 +63224,7 @@
         "rtdb_format::run_index::run_index_step::rows_fill": "rust/crates/format/src/run_index/run_index_step.rs",
         "rtdb_format::run_index::run_index_step::statistics_place": "rust/crates/format/src/run_index/run_index_step.rs",
         "rtdb_format::run_index::run_index_step::whole_block": "rust/crates/format/src/run_index/run_index_step.rs",
+        "rtdb_format::run_index::topology::Misread::reason": "rust/crates/format/src/run_index/topology.rs",
         "rtdb_format::run_index::topology::adopt": "rust/crates/format/src/run_index/topology.rs",
         "rtdb_format::run_index::topology::is_zero": "rust/crates/format/src/run_index/topology.rs",
         "rtdb_format::run_index::topology::one_more_edge": "rust/crates/format/src/run_index/topology.rs",
@@ -63256,6 +63261,7 @@
         "rtdb_format::segment_bitmap::chunks::joined_bits": "rust/crates/format/src/segment_bitmap/chunks.rs",
         "rtdb_format::segment_bitmap::chunks::merge_word": "rust/crates/format/src/segment_bitmap/chunks.rs",
         "rtdb_format::segment_bitmap::chunks::sound": "rust/crates/format/src/segment_bitmap/chunks.rs",
+        "rtdb_format::segment_bitmap::wire::Malformed::reason": "rust/crates/format/src/segment_bitmap/wire.rs",
         "rtdb_format::segment_bitmap::wire::read_chunk": "rust/crates/format/src/segment_bitmap/wire.rs",
         "rtdb_format::segment_bitmap::wire::read_number": "rust/crates/format/src/segment_bitmap/wire.rs",
         "rtdb_format::segment_bitmap::wire::read_set": "rust/crates/format/src/segment_bitmap/wire.rs",
@@ -63361,6 +63367,7 @@
         "rtdb_format::timeseries::block_frame::read_block": "rust/crates/format/src/timeseries/block_frame.rs",
         "rtdb_format::timeseries::block_frame::read_header": "rust/crates/format/src/timeseries/block_frame.rs",
         "rtdb_format::timeseries::block_frame::write_header": "rust/crates/format/src/timeseries/block_frame.rs",
+        "rtdb_format::timeseries::block_shape::Unfit::reason": "rust/crates/format/src/timeseries/block_shape.rs",
         "rtdb_format::timeseries::block_shape::ascends": "rust/crates/format/src/timeseries/block_shape.rs",
         "rtdb_format::timeseries::block_shape::column_fits": "rust/crates/format/src/timeseries/block_shape.rs",
         "rtdb_format::timeseries::block_shape::fits": "rust/crates/format/src/timeseries/block_shape.rs",
@@ -63570,6 +63577,7 @@
         "rtdb_format::zone_map::entry::PageZoneMap::conservative_all": "rust/crates/format/src/zone_map/summary.rs",
         "rtdb_format::zone_map::entry::PageZoneMap::empty": "rust/crates/format/src/zone_map/summary.rs",
         "rtdb_format::zone_map::entry::PageZoneMap::facts": "rust/crates/format/src/zone_map/summary.rs",
+        "rtdb_format::zone_map::entry::Unsound::reason": "rust/crates/format/src/zone_map/entry.rs",
         "rtdb_format::zone_map::entry::an_instant_keeps_its_bits": "rust/crates/format/src/zone_map/entry.rs",
         "rtdb_format::zone_map::entry::check": "rust/crates/format/src/zone_map/entry.rs",
         "rtdb_format::zone_map::entry::is_blank": "rust/crates/format/src/zone_map/entry.rs",
@@ -63624,6 +63632,12 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "excess_run_nodes_are_reported_as_truncated_topology": {
+          "function": "rtdb_format::run_index::topology::Misread::reason",
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "Self::Nodes => \"Run index node count exceeds the topology\",",
+          "replace": "Self::Nodes => \"Run index topology is truncated\","
+        },
         "format_trie_insert_step_a_held_row_follows_the_path": {
           "function": "rtdb_format::trie::insert_step::a_held_row_follows_the_path",
           "file": "rust/crates/format/src/trie/insert_step.rs",
@@ -65525,6 +65539,12 @@
           "find": "Some(rest) => rest.is_empty(), None => false",
           "replace": "Some(rest) => rest.is_empty(), None => true"
         },
+        "missing_timeseries_columns_are_reported_as_too_many_columns": {
+          "function": "rtdb_format::timeseries::block_shape::Unfit::reason",
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "Self::NoColumns => \"TimeSeriesBlock must contain at least one value column\",",
+          "replace": "Self::NoColumns => \"TimeSeriesBlock column count exceeds u16\","
+        },
         "page_overflow_hidden": {
           "function": "rtdb_format::page_limit::footprint::combined",
           "file": "rust/crates/format/src/page_limit/footprint.rs",
@@ -65591,11 +65611,41 @@
           "find": "offset: data.len() as u64",
           "replace": "offset: 0"
         },
+        "truncated_bitmap_number_is_reported_as_overflow": {
+          "function": "rtdb_format::segment_bitmap::wire::Malformed::reason",
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "find": "Self::Truncated => \"it ends inside a number\",",
+          "replace": "Self::Truncated => \"a number exceeds its width\","
+        },
+        "truncated_fragment_header_is_reported_as_an_unsupported_version": {
+          "function": "rtdb_format::batch_ipc::frames::Misread::reason",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "Self::Header => \"A compact fragment frame header is truncated\",",
+          "replace": "Self::Header => \"Unsupported compact fragment frame version\","
+        },
+        "truncated_run_header_is_reported_as_a_bad_prefix_length": {
+          "function": "rtdb_format::run_index::header::Misread::reason",
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "Self::Truncated => \"Run index header is truncated\",",
+          "replace": "Self::Truncated => \"Run index prefix has an invalid length\","
+        },
         "two_timestamps_always_ascend": {
           "function": "rtdb_format::timeseries::block_shape::ascends",
           "file": "rust/crates/format/src/timeseries/block_shape.rs",
           "find": "    let mut at = 1usize;\n",
           "replace": "    if timestamps.len() == 2 { return true; }\n    let mut at = 1usize;\n"
+        },
+        "unknown_page_directory_is_reported_as_truncated": {
+          "function": "rtdb_format::page_directory::parts::Misread::reason",
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "find": "Self::Unknown => \"Unknown page directory format\",",
+          "replace": "Self::Unknown => \"Run directory is truncated\","
+        },
+        "unknown_zone_map_flag_is_reported_as_a_field_mismatch": {
+          "function": "rtdb_format::zone_map::entry::Unsound::reason",
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "Self::UnknownFlag => \"Unknown PageZoneMap flags\",",
+          "replace": "Self::UnknownFlag => \"PageZoneMap flags differ from its fields\","
         },
         "unordered_bounded_stream": {
           "function": "rtdb_format::dod::directory::accepts_order",
@@ -67505,6 +67555,12 @@
           "replace": "    if last < i64::MAX {\n        last",
           "defect": "Returns last instead of last + 1."
         },
+        "wrong_history_root_length_is_reported_as_out_of_bounds": {
+          "function": "rtdb_format::entity_history::directory::Unsound::reason",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "Self::RootLength => \"Entity history root has the wrong length\",",
+          "replace": "Self::RootLength => \"Entity history root lies outside its object\","
+        },
         "wrong_timestamp_lower_bound": {
           "function": "rtdb_format::dod::directory::covers_extent",
           "file": "rust/crates/format/src/dod/directory.rs",
@@ -68336,6 +68392,7 @@
         "rtdb_format_keys::key_number::read_numeral": "rust/crates/format-keys/src/key_number.rs",
         "rtdb_format_keys::key_number::read_padded": "rust/crates/format-keys/src/key_number.rs",
         "rtdb_format_keys::key_number::small_powers": "rust/crates/format-keys/src/key_number.rs",
+        "rtdb_format_keys::log_record::operation::Misread::reason": "rust/crates/format-keys/src/log_record/operation.rs",
         "rtdb_format_keys::log_record::operation::framed": "rust/crates/format-keys/src/log_record/operation.rs",
         "rtdb_format_keys::log_record::operation::is_placed": "rust/crates/format-keys/src/log_record/operation.rs",
         "rtdb_format_keys::log_record::operation::tag_of": "rust/crates/format-keys/src/log_record/operation.rs",
@@ -68383,6 +68440,7 @@
         "rtdb_format_keys::ordered_index_key::step::read_family": "rust/crates/format-keys/src/ordered_index_key_step.rs",
         "rtdb_format_keys::ordered_index_key::step::scale_in_order": "rust/crates/format-keys/src/ordered_index_key_step.rs",
         "rtdb_format_keys::ordered_index_key::step::valid_precision": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+        "rtdb_format_keys::spatial_index_spec::frame::Misread::reason": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
         "rtdb_format_keys::spatial_index_spec::frame::partition_column": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
         "rtdb_format_keys::spatial_index_spec::frame::partition_width": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
         "rtdb_format_keys::spatial_index_spec::frame::read": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
@@ -68513,6 +68571,18 @@
           "find": "{ marks.len() as u32 }",
           "replace": "{ (marks.len() / 64) as u32 }",
           "defect": "Reports the number of complete words as the number of bits."
+        },
+        "malformed_operation_key_is_reported_as_a_retired_reservation": {
+          "function": "rtdb_format_keys::log_record::operation::Misread::reason",
+          "file": "rust/crates/format-keys/src/log_record/operation.rs",
+          "find": "Self::Key => \"The key of the log record's operation is cut or not canonical\",",
+          "replace": "Self::Key => \"The log record carries a retired reservation event\","
+        },
+        "malformed_spatial_spec_is_reported_as_truncated": {
+          "function": "rtdb_format_keys::spatial_index_spec::frame::Misread::reason",
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
+          "find": "Self::Shape => \"Malformed spatial index specification\",",
+          "replace": "Self::Shape => \"Truncated spatial encoding specification\","
         },
         "ordered_atom_accepts_narrow_integer": {
           "function": "rtdb_format_keys::ordered_index_key::atom::read_shared",
