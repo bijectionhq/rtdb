@@ -324,22 +324,28 @@ pub(crate) fn resolve_projection(extends: bool, carried: bool) -> bool {
 
 /// Tracing stops when a projected key has no direct source column.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires !(extends && carried) ==> call_requires(source, (key,)),
+    requires
+        extends ==> call_requires(present, (key,)),
+        (!extends || call_ensures(present, (key,), false)) ==> call_requires(source, (key,)),
     ensures
-        extends && carried ==> out == Some(key),
-        !(extends && carried) ==> call_ensures(source, (key,), out),
+        !extends ==> call_ensures(source, (key,), out),
+        extends ==> (call_ensures(present, (key,), true) && out == Some(key))
+            || (call_ensures(present, (key,), false) && call_ensures(source, (key,), out)),
 ))]
-pub(crate) fn trace_key_step<T, F: FnOnce(T) -> Option<T>>(key: T, extends: bool, carried: bool, source: F) -> Option<T> {
+pub(crate) fn trace_key_step<T: Copy, P: FnOnce(T) -> bool, F: FnOnce(T) -> Option<T>>(
+    key: T, extends: bool, present: P, source: F,
+) -> Option<T> {
+    let carried = extends && present(key);
     if resolve_projection(extends, carried) { source(key) } else { Some(key) }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn only_carried_extension_keys_bypass_projection_lookup() {
-    assert_eq!(trace_key_step(7, true, true, |_| panic!()), Some(7));
-    assert_eq!(trace_key_step(7, true, false, |id| Some(id + 1)), Some(8));
-    assert_eq!(trace_key_step(7, false, true, |id| Some(id + 2)), Some(9));
-    assert_eq!(trace_key_step(7, false, false, |_| None), None);
+    assert_eq!(trace_key_step(7, true, |id| id == 7, |_| panic!()), Some(7));
+    assert_eq!(trace_key_step(7, true, |id| id == 8, |id| Some(id + 1)), Some(8));
+    assert_eq!(trace_key_step(7, false, |_| panic!(), |id| Some(id + 2)), Some(9));
+    assert_eq!(trace_key_step(7, false, |_| panic!(), |_| None), None);
 }
 
 /// Planned numeric column specification for a top-k `ROW_NUMBER()` window.
@@ -457,6 +463,32 @@ pub open spec fn repeatable(valid_literal: bool, system_literal: bool) -> bool {
 ))]
 pub(crate) fn scan_candidate(stored: bool, plain: bool, predicates: usize) -> bool {
     stored && plain && predicates == 0
+}
+
+/// Only an eligible scan exposes its valid-time and system-time literal flags.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires can_reopen(stored, plain, predicates) ==> call_requires(valid, ()) && call_requires(system, ()),
+    ensures match out {
+        None => !can_reopen(stored, plain, predicates),
+        Some((v, s)) => can_reopen(stored, plain, predicates)
+            && call_ensures(valid, (), v) && call_ensures(system, (), s),
+    },
+))]
+pub(crate) fn scan_bounds_step<V: FnOnce() -> bool, S: FnOnce() -> bool>(
+    stored: bool, plain: bool, predicates: usize, valid: V, system: S,
+) -> Option<(bool, bool)> {
+    if !scan_candidate(stored, plain, predicates) { return None; }
+    Some((valid(), system()))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn replay_inspects_both_time_axes_only_for_eligible_scans() {
+    assert_eq!(scan_bounds_step(false, true, 0, || panic!(), || panic!()), None);
+    assert_eq!(scan_bounds_step(true, false, 0, || panic!(), || panic!()), None);
+    assert_eq!(scan_bounds_step(true, true, 1, || panic!(), || panic!()), None);
+    assert_eq!(scan_bounds_step(true, true, 0, || false, || true), Some((false, true)));
+    assert_eq!(scan_bounds_step(true, true, 0, || true, || false), Some((true, false)));
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

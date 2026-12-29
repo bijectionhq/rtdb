@@ -96762,6 +96762,7 @@
         "rtdb_plan::physical_step::reread": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::row_number_key": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::scan_bounds_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::scan_candidate": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::scan_replay": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::schema_step": "rust/crates/plan/src/physical_step.rs",
@@ -99202,6 +99203,18 @@
           "file": "rust/crates/plan/src/physical_step.rs",
           "find": "position, float, descending, nulls_first })",
           "replace": "position, float, descending, nulls_first: false })"
+        },
+        "window_swaps_scan_time_axes": {
+          "function": "rtdb_plan::physical_step::scan_bounds_step",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "Some((valid(), system()))",
+          "replace": "Some((system(), valid()))"
+        },
+        "window_carries_missing_extension_keys": {
+          "function": "rtdb_plan::physical_step::trace_key_step",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "let carried = extends && present(key);",
+          "replace": "let carried = extends && !present(key);"
         },
         "window_drops_carried_key": {
           "function": "rtdb_plan::physical_step::trace_key_step",

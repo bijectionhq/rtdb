@@ -23639,9 +23639,9 @@ rust/crates/plan/src/physical.rs	planned	shell	Passes claim and point-set presen
 rust/crates/plan/src/physical.rs	projection_source	shell	Uses walks::find and column_need::order_source to locate the first matching output, then reads its direct column id.
 rust/crates/plan/src/physical.rs	replay_source	shell	Supplies replay_source_step with the first child, positional checks, scan bounds and literal membership
 rust/crates/plan/src/physical.rs	replayable	shell	Follows reread until the projected source returns a replay verdict
-rust/crates/plan/src/physical.rs	scan_replay_source	shell	Checks literal time bounds only for a scan_candidate
+rust/crates/plan/src/physical.rs	scan_replay_source	shell	Supplies scan_bounds_step with the scan metadata and both temporal literal checks
 rust/crates/plan/src/physical.rs	schema	shell	Borrows the schema of the stored relation.
-rust/crates/plan/src/physical.rs	trace_keys	shell	Supplies trace_key_step with extension membership and direct projection source lookup
+rust/crates/plan/src/physical.rs	trace_keys	shell	Supplies trace_key_step with lazy input membership and direct projection source lookup
 rust/crates/plan/src/physical.rs	window_order_matches	shell	Supplies sort flags to order_flags_step and compares the resulting key sequence with sorted_by
 rust/crates/plan/src/physical.rs	with_inputs	shell	Supplies scan, filter and window planners to inputs_step for the operator selected by shape_step
 rust/crates/plan/src/pushdown.rs	column	shell	Looks up the copied source and both schema positions for source_column and hands_down

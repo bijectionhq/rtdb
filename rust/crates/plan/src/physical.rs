@@ -92,8 +92,9 @@ fn window_order_matches(provided: &[SortExpr], columns: &[ColumnId], partition: 
 
 fn trace_keys(columns: &mut [ColumnId], projections: &[NamedExpr], extends: bool, input: &Schema) -> Option<()> {
     for id in columns {
-        let carried = extends && input.get(*id).is_some();
-        *id = physical_step::trace_key_step(*id, extends, carried, |key| projection_source(projections, key))?;
+        *id = physical_step::trace_key_step(
+            *id, extends, |key| input.get(key).is_some(), |key| projection_source(projections, key),
+        )?;
     }
     Some(())
 }
@@ -172,12 +173,12 @@ fn literal_rows<'a>(rows: impl Iterator<Item = &'a Vec<Expr>>) -> bool {
 }
 
 fn scan_replay_source(scan: &Scan, source: TableSource) -> Option<(bool, bool)> {
-    if !physical_step::scan_candidate(source.is_stored(), scan.access.is_plain(), scan.predicates.len()) {
-        return None;
-    }
     let literal = |time: &crate::TemporalFilter| time.expressions().into_iter()
         .all(|expr| matches!(expr, Expr::Literal(_)));
-    Some((literal(&scan.valid_time), literal(&scan.system_time)))
+    physical_step::scan_bounds_step(
+        source.is_stored(), scan.access.is_plain(), scan.predicates.len(),
+        || literal(&scan.valid_time), || literal(&scan.system_time),
+    )
 }
 
 impl JoinBuildReason {
