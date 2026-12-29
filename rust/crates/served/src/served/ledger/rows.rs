@@ -6,9 +6,14 @@ use std::collections::BTreeMap;
 
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-#[cfg(verus_keep_ghost)]
-use vstd::std_specs::btree::btree_map_inv;
+use vstd::{
+    prelude::*,
+    std_specs::btree::{
+        btree_map_inv, lemma_btree_map_get_ensures_if_obeys_cmp_concrete_eq,
+        lemma_btree_map_get_mut_ensures_if_obeys_cmp_concrete_eq,
+        lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq,
+    },
+};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[path = "rows/rows_step.rs"]
@@ -362,19 +367,57 @@ pub enum Row {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct ServedLedger {
-    pub(super) tails: BTreeMap<([u8; 16], u64), Row>,
+    pub(super) tails: BTreeMap<(DatabaseId, u64), Row>,
     incidents: Vec<RevocationIncident>,
 }
 
 /// A tail's database and epoch, which order the ledger.
-pub type Index = ([u8; 16], u64);
+pub type Index = (DatabaseId, u64);
+
+#[cfg(verus_keep_ghost)]
+mod index_order {
+    use super::Index;
+    use rtdb_value::database::order::databases_are_ordered;
+    use vstd::{
+        laws_cmp::{group_laws_cmp, obeys_cmp, obeys_cmp_concrete_eq},
+        prelude::*,
+        std_specs::cmp::OrdSpec,
+    };
+
+    verus! {
+    pub broadcast proof fn index_obeys_cmp()
+        ensures #[trigger] obeys_cmp::<Index>(),
+    {
+        broadcast use group_laws_cmp;
+        databases_are_ordered();
+    }
+
+    pub broadcast proof fn index_obeys_cmp_concrete_eq()
+        ensures #[trigger] obeys_cmp_concrete_eq::<Index>(),
+    {
+        databases_are_ordered();
+        assert forall|a: Index, b: Index| #[trigger] a.cmp_spec(&b) is Equal <==> a == b by {
+            assert(a.0.cmp_spec(&b.0) is Equal <==> a.0 == b.0);
+            assert(a.1.cmp_spec(&b.1) is Equal <==> a.1 == b.1);
+        }
+    }
+    }
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
+broadcast use {
+    index_order::index_obeys_cmp,
+    index_order::index_obeys_cmp_concrete_eq,
+    lemma_btree_map_get_ensures_if_obeys_cmp_concrete_eq,
+    lemma_btree_map_get_mut_ensures_if_obeys_cmp_concrete_eq,
+    lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq,
+};
+
 pub open spec fn record_index(event: ServedRecord) -> Index {
     let (db, epoch) = record_key(event);
-    (db.0, epoch.0)
+    (db, epoch.0)
 }
 
 pub open spec fn contents(row: Option<Row>) -> (Option<Lsn>, State) {
@@ -602,7 +645,7 @@ impl ServedLedger {
                 old(self).cell(record_index(*record)).transition(*record).0,
     ))]
     pub fn apply(&mut self, record: &ServedRecord) -> Option<RevocationIncident> {
-        let key = (record.db().0, record.epoch().0);
+        let key = (record.db(), record.epoch().0);
         let incident = match self.tails.get_mut(&key) {
             Some(slot) => {
                 let (next, raised) = Row::observe(Some(*slot), *record);
@@ -627,10 +670,10 @@ impl ServedLedger {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.invariant(),
-        ensures out == self.cell((db.0, epoch.0))
+        ensures out == self.cell((db, epoch.0))
     ))]
     fn lookup(&self, db: DatabaseId, epoch: WriterEpoch) -> State {
-        match self.tails.get(&(db.0, epoch.0)) {
+        match self.tails.get(&(db, epoch.0)) {
             Some(row) => row.state(),
             None => State::Empty,
         }
@@ -665,7 +708,7 @@ impl ServedLedger {
     /// Record every raise, including one over a previously recorded loss.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.invariant(),
-        ensures out == (if self.cell((db.0, epoch.0)).owes(position) {
+        ensures out == (if self.cell((db, epoch.0)).owes(position) {
             Some(ServedRecord::Claim { db, epoch, base, position })
         } else { None })
     ))]
@@ -680,7 +723,7 @@ impl ServedLedger {
     /// Refuse every position above the loss even after the first incident.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.invariant(),
-        ensures out == match self.cell((db.0, epoch.0)).frontier() {
+        ensures out == match self.cell((db, epoch.0)).frontier() {
             Some(f) if f.0 < position.0 => Some(f),
             _ => None,
         }

@@ -15,11 +15,11 @@ impl Default for ServedLedger {
 
 impl ServedLedger {
     pub fn open(&self, db: DatabaseId) -> impl Iterator<Item = &ServedTail> {
-        self.tails.range((db.0, 0)..=(db.0, u64::MAX)).filter_map(|(_, row)| row.open())
+        self.tails.range((db, 0)..=(db, u64::MAX)).filter_map(|(_, row)| row.open())
     }
 
     pub fn open_databases(&self) -> Vec<DatabaseId> {
-        let mut databases: Vec<_> = self.tails.iter().filter_map(|((id, _), row)| row.open().map(|_| DatabaseId(*id))).collect();
+        let mut databases: Vec<_> = self.tails.iter().filter_map(|((id, _), row)| row.open().map(|_| *id)).collect();
         databases.dedup();
         databases
     }
