@@ -14,9 +14,8 @@ use vstd::prelude::*;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 mod names;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SectionFamily {
     SchemaAdmitted,
     ForkMaterialized,
@@ -51,9 +50,8 @@ pub enum SectionFamily {
 }
 
 /// What the writer owes the keepers' log with a record outside any transaction.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogWork {
     /// A publication or a cut, which lets the keepers release retained log.
     Flush,
@@ -65,9 +63,8 @@ pub enum LogWork {
 }
 
 /// A section that the binding of a staged batch may hold ahead of the batch, in the order that a record writes them.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoundSection {
     StagingRootEdit,
     RowAddresses,
