@@ -5,6 +5,19 @@ use vstd::{multiset::Multiset, prelude::*};
 
 verus! {
 
+fn stop_cancels_the_followup_pass(again: bool) {
+    let running = Passes::Passing { again };
+    let ended = PassNews::Ended;
+    let (reported, starts_on_report) = running.turn(PassNews::Due);
+    let (stopping, starts_on_stop) = running.turn(PassNews::Stop);
+    assert(!starts_on_report && !starts_on_stop);
+
+    let (next, restarts) = reported.turn(ended);
+    let (last, starts_after_stop) = stopping.turn(ended);
+    assert(restarts && next == (Passes::Passing { again: false }));
+    assert(!starts_after_stop && last is Stopped);
+}
+
 /// However reports, ends of passes and a stop interleave, at most one pass runs, and none once the actor has stopped.
 pub(crate) proof fn no_run_has_two_passes(
     cores: Seq<Passes>, lives: Seq<Multiset<StartPass>>, turns: Seq<Turn<PassNews, StartPass>>, count: nat,

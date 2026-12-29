@@ -14,6 +14,7 @@
     "proof::passes::Passes::is_ending": "rust/crates/effects/src/actor/passes.rs",
     "proof::passes::Passes::step": "rust/crates/effects/src/actor/passes.rs",
     "proof::passes::Passes::turn": "rust/crates/effects/src/actor/passes.rs",
+    "proof::laws::stop_cancels_the_followup_pass": "verification/verus/actor_passes/laws.rs",
     "proof::laws::no_run_has_two_passes": "verification/verus/actor_passes/laws.rs"
   },
   "controls": {
