@@ -674,6 +674,14 @@ The `restore-chain` shell follows the requested pool, database, writer epoch, ma
 The reader refuses a departed or retired database and checks any requested epoch against the observed standing before walking the chain.
 The adapter authenticates each entry and uses the verified floor version to close a page that ends at the floor.
 
+The committed log record decides a restore even if the writer stops before updating the database standing.
+The writer selects the newest marker in its own log, keeps its opening and any scoped retry receipt, and records the cut against the standing revision it read.
+If the packet is missing, the writer reports the gap and can still record the decision.
+An error finishing a durable restore puts the writer into recovery.
+Both `restore-chain` and `registered-retained-roots` follow replay to the sampled tip, the seat check after replay and root registration before serving.
+The trim path requires a settled writer, an unchanged publication and a complete archive through the cut.
+A park can proceed with a reported gap, but retirement still requires archive coverage through the exact position in the trim basis.
+
 The `restore-scales` survey reserves one slot for the live incarnation and confirms the standing revision after reading all pages and fork targets.
 Only a missing fork birth permits a lookup of the inherited version from an unwritten parked root.
 The `restorable-floor` and `floor-evidence` shells follow the recorded version through the archive search, bounded by the frame that raised the floor.
