@@ -156551,7 +156551,6 @@
         "rtdb_writer::acknowledged::admits_entry": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::belongs_to": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::bind": "rust/crates/writer/src/acknowledged.rs",
-        "rtdb_writer::acknowledged::same_commit": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::same_digest": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::settled": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::stored": "rust/crates/writer/src/acknowledged.rs",
@@ -156560,7 +156559,6 @@
         "rtdb_writer::exact_mirror::exact_mirror_step::check_database": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::check_position": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::comparable": "rust/crates/writer/src/exact_mirror_step.rs",
-        "rtdb_writer::exact_mirror::exact_mirror_step::fresh_probe": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::installed_head": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::reached": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::same_database": "rust/crates/writer/src/exact_mirror_step.rs",
@@ -156571,26 +156569,14 @@
         "rtdb_writer::log_end::LogEnd::head": "rust/crates/writer/src/log_end.rs",
         "rtdb_writer::opener::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::arms_erase": "rust/crates/writer/src/opener/opener_step.rs",
-        "rtdb_writer::opener::opener_step::ended_receipts": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::placed_sizes": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::raises_skew": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::bound_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::check_packet": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::frame_expected": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::generation_ended": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-        "rtdb_writer::pipeline::adapter_submit::submit_step::is_unwritten": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-        "rtdb_writer::pipeline::adapter_submit::submit_step::needs_frame": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::other_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::past_head": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-        "rtdb_writer::pipeline::adapter_submit::submit_step::reached": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-        "rtdb_writer::pipeline::admission::admission_step::clear": "rust/crates/writer/src/pipeline/admission_step.rs",
-        "rtdb_writer::pipeline::admission::admission_step::database_label": "rust/crates/writer/src/pipeline/admission_step.rs",
-        "rtdb_writer::pipeline::admission::admission_step::initial_quarantine": "rust/crates/writer/src/pipeline/admission_step.rs",
-        "rtdb_writer::pipeline::admission::admission_step::initial_retirement": "rust/crates/writer/src/pipeline/admission_step.rs",
-        "rtdb_writer::pipeline::admission::admission_step::initial_state": "rust/crates/writer/src/pipeline/admission_step.rs",
-        "rtdb_writer::pipeline::admission::admission_step::quarantine_message": "rust/crates/writer/src/pipeline/admission_step.rs",
-        "rtdb_writer::pipeline::admission::admission_step::quarantine_reason": "rust/crates/writer/src/pipeline/admission_step.rs",
-        "rtdb_writer::pipeline::admission::admission_step::refused_database": "rust/crates/writer/src/pipeline/admission_step.rs",
         "rtdb_writer::pipeline::backup::backup_step::is_definite": "rust/crates/writer/src/pipeline/backup_step.rs",
         "rtdb_writer::pipeline::backup::backup_step::is_expiry": "rust/crates/writer/src/pipeline/backup_step.rs",
         "rtdb_writer::pipeline::backup::backup_step::is_judged_again_in_vain": "rust/crates/writer/src/pipeline/backup_step.rs",
@@ -156624,22 +156610,10 @@
         "rtdb_writer::pipeline::cut_evidence::archive_prefix::archive_range": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
         "rtdb_writer::pipeline::cut_evidence::birth_place::birth_at": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
         "rtdb_writer::pipeline::cut_evidence::birth_place::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
-        "rtdb_writer::pipeline::cut_evidence::birth_run::BirthRun::step": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::birth_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
         "rtdb_writer::pipeline::cut_evidence::births_run::BirthsRun::step": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
         "rtdb_writer::pipeline::cut_evidence::births_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
         "rtdb_writer::pipeline::cut_evidence::births_run::goes_on": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
         "rtdb_writer::pipeline::cut_evidence::births_run::stays": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w29_step::birth_at": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w29_step::is_unread": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w29_step::page_answers": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::asks_parked_log": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::by_successor": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::fenced_after": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::evidence_run::EvidenceRun::step": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::evidence_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::evidence_run::beyond_the_archive": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
         "rtdb_writer::pipeline::cut_evidence::evidence_step::below_floor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
         "rtdb_writer::pipeline::cut_evidence::evidence_step::born_above_version": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
         "rtdb_writer::pipeline::cut_evidence::evidence_step::within_head": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
@@ -156651,29 +156625,10 @@
         "rtdb_writer::pipeline::cut_evidence::home_step::picks": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
         "rtdb_writer::pipeline::cut_evidence::home_step::shows_time_alone": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
         "rtdb_writer::pipeline::cut_evidence::home_step::time_folded": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::keep_run::KeepRun::step": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::keep_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
         "rtdb_writer::pipeline::cut_evidence::own_birth::says": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-        "rtdb_writer::pipeline::cut_evidence::pack_walk::SealWalk::asks": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-        "rtdb_writer::pipeline::cut_evidence::pack_walk::SealWalk::begin": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-        "rtdb_writer::pipeline::cut_evidence::pack_walk::SealWalk::take": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-        "rtdb_writer::pipeline::cut_evidence::pack_walk::pack_end": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
-        "rtdb_writer::pipeline::cut_evidence::packs::FullEvidence::held": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
-        "rtdb_writer::pipeline::cut_evidence::packs::FullEvidence::kept": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
-        "rtdb_writer::pipeline::cut_evidence::packs::PacksOwed::span": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
-        "rtdb_writer::pipeline::cut_evidence::packs::RolledEvidence::database": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
-        "rtdb_writer::pipeline::cut_evidence::packs::RolledEvidence::epoch": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
-        "rtdb_writer::pipeline::cut_evidence::packs::RolledEvidence::segment": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
         "rtdb_writer::pipeline::cut_evidence::packs::evidence_has_room": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
         "rtdb_writer::pipeline::cut_evidence::packs::spent_past_limit": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
         "rtdb_writer::pipeline::cut_evidence::packs::takes_reserve": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
-        "rtdb_writer::pipeline::cut_evidence::prefix_run::PrefixRun::step": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::prefix_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::prefix_run::covered_through": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::shown_run::ShownRun::step": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::shown_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::shown_run::fixes_the_end": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
-        "rtdb_writer::pipeline::cut_evidence::shown_run::links_to_votes": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
         "rtdb_writer::pipeline::erasure::cover_step::is_settled": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
         "rtdb_writer::pipeline::erasure::cover_step::job_of": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
         "rtdb_writer::pipeline::erasure::cover_step::left_open": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
@@ -156700,15 +156655,8 @@
         "rtdb_writer::pipeline::erasure::finish_run::FinishRun::step": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
         "rtdb_writer::pipeline::erasure::finish_run::begin": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
         "rtdb_writer::pipeline::erasure::finish_run::the_log_is_judged_after_the_last_append": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
-        "rtdb_writer::pipeline::erasure::hold::hold_step::follows_marker": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-        "rtdb_writer::pipeline::erasure::hold::hold_step::missed": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-        "rtdb_writer::pipeline::erasure::hold::hold_step::page_source": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::restore_failure": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::stream_settles": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-        "rtdb_writer::pipeline::erasure::hold::hold_step::undone": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-        "rtdb_writer::pipeline::erasure::hold::hold_step::went_back_over": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-        "rtdb_writer::pipeline::erasure::hold::hold_w41_step::is_read": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
-        "rtdb_writer::pipeline::erasure::hold::hold_w41_step::settles_alone": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
         "rtdb_writer::pipeline::erasure::owed_run::OwedRun::step": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
         "rtdb_writer::pipeline::erasure::owed_run::a_publication_stands_until_the_mark": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
         "rtdb_writer::pipeline::erasure::owed_run::begin": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
@@ -156738,7 +156686,6 @@
         "rtdb_writer::pipeline::floor_raise::raise_step::needs_record": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::pin_report": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::raise_end": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
-        "rtdb_writer::pipeline::floor_raise::raise_step::roll_past_cut": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::unfinished": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::within_head": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::flow::flow_step::arriving": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
@@ -156766,7 +156713,6 @@
         "rtdb_writer::pipeline::flush::drain_run::begin": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
         "rtdb_writer::pipeline::flush::drop_scope::owes_retirement": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
         "rtdb_writer::pipeline::flush::flush_step::asks_claims": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-        "rtdb_writer::pipeline::flush::flush_step::floor_rose": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
         "rtdb_writer::pipeline::flush::flush_step::masked_through": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
         "rtdb_writer::pipeline::flush::flush_step::settles_fork": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
         "rtdb_writer::pipeline::flush::flush_step::waited": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
@@ -156815,7 +156761,6 @@
         "rtdb_writer::pipeline::flush::root_size::root_size_step::raise_incident": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
         "rtdb_writer::pipeline::flush::root_size::root_size_step::root_bytes": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
         "rtdb_writer::pipeline::flush::root_size::root_size_step::unreadable": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
-        "rtdb_writer::pipeline::flush::root_step::certificate": "rust/crates/writer/src/pipeline/flush/root_step.rs",
         "rtdb_writer::pipeline::flush::root_step::holds_prefix": "rust/crates/writer/src/pipeline/flush/root_step.rs",
         "rtdb_writer::pipeline::flush::root_step::may_cut": "rust/crates/writer/src/pipeline/flush/root_step.rs",
         "rtdb_writer::pipeline::flush::root_step::owes_jobs": "rust/crates/writer/src/pipeline/flush/root_step.rs",
@@ -156823,10 +156768,6 @@
         "rtdb_writer::pipeline::flush::turn_step::flushes_spent": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
         "rtdb_writer::pipeline::flush::turn_step::is_scanned_head": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
         "rtdb_writer::pipeline::flush::turn_step::reads_ledgers": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
-        "rtdb_writer::pipeline::fork::boundary::boundary_step::checkpoint_agrees": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-        "rtdb_writer::pipeline::fork::boundary::boundary_step::cut_covers": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-        "rtdb_writer::pipeline::fork::boundary::boundary_step::is_seated": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-        "rtdb_writer::pipeline::fork::boundary::boundary_step::reader_floor": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
         "rtdb_writer::pipeline::fork::fork_step::birth_floor": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
         "rtdb_writer::pipeline::fork::fork_step::bitemporal_cut": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
         "rtdb_writer::pipeline::fork::fork_step::child_depth": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
@@ -156854,15 +156795,12 @@
         "rtdb_writer::pipeline::fork::projection::projection_step::held_rows": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
         "rtdb_writer::pipeline::fork::projection::projection_step::is_empty": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
         "rtdb_writer::pipeline::fork::projection::projection_step::section_generation": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
-        "rtdb_writer::pipeline::fork::sealed_step::masked_through": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
-        "rtdb_writer::pipeline::fork::sealed_step::published_end": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
         "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::database": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
         "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::held_by": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
         "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::through": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
         "rtdb_writer::pipeline::fresh::confirm_step::confirm": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
         "rtdb_writer::pipeline::fresh::confirm_step::leased": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
         "rtdb_writer::pipeline::fresh::fresh_w29_step::names_other_pool": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
-        "rtdb_writer::pipeline::grant::grant_w35_step::owes_record": "rust/crates/writer/src/pipeline/grant/grant_w35_step.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::measured": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::measurement_floor": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::owes_measure": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
@@ -156899,45 +156837,28 @@
         "rtdb_writer::pipeline::log_pressure::relief_step::due_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::exhausted": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::has_share": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-        "rtdb_writer::pipeline::log_pressure::relief_step::quiet_probe_goes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::reaches_due": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::relieved": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::retry_run": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::uncovered_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::watches_uncovered": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-        "rtdb_writer::pipeline::park::park_step::fenced_at_root": "rust/crates/writer/src/pipeline/park_step.rs",
-        "rtdb_writer::pipeline::park::park_step::finds_moving_tail": "rust/crates/writer/src/pipeline/park_step.rs",
-        "rtdb_writer::pipeline::park::park_step::follows_install": "rust/crates/writer/src/pipeline/park_step.rs",
-        "rtdb_writer::pipeline::park::park_step::holds_tail": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::masked_through": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::of_tenure": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::rest": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::root_moved": "rust/crates/writer/src/pipeline/park_step.rs",
-        "rtdb_writer::pipeline::park::park_step::still_seated": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::pipeline_step::drop_precedes": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::durable_uses_writer": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::exact_mirror_eligible": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::follower_assign_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-        "rtdb_writer::pipeline::pipeline_step::follower_needs_catch_up": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::follower_state_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::interest_ended": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-        "rtdb_writer::pipeline::pipeline_step::keeper_time_source_kind": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::loss_image_owned": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::pin_read_incomplete": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::prefix_status": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::restorable_floor_advances": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::saturating_duration_micros": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::writer_authority_matches": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-        "rtdb_writer::pipeline::quarantine::bound::bounds": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
-        "rtdb_writer::pipeline::quarantine::quarantine_step::first_report": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-        "rtdb_writer::pipeline::quarantine::quarantine_step::local_result": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-        "rtdb_writer::pipeline::quarantine::quarantine_step::new_incident": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-        "rtdb_writer::pipeline::quarantine::quarantine_step::recording": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-        "rtdb_writer::pipeline::quarantine::quarantine_step::reportable": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-        "rtdb_writer::pipeline::quarantine::quarantine_step::seal_digit": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-        "rtdb_writer::pipeline::quarantine::quarantine_step::seal_nibbles": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-        "rtdb_writer::pipeline::quarantine::quarantine_step::seal_pair": "rust/crates/writer/src/pipeline/quarantine_step.rs",
         "rtdb_writer::pipeline::read_pins::pin_step::earlier": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
         "rtdb_writer::pipeline::read_pins::pin_step::join": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
         "rtdb_writer::pipeline::read_pins::pin_step::leave": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
@@ -156945,22 +156866,10 @@
         "rtdb_writer::pipeline::receipt_evidence::ReceiptsNow::of_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
         "rtdb_writer::pipeline::receipt_evidence::ReceiptsNow::of_owner": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
         "rtdb_writer::pipeline::receipt_evidence::ReceiptsNow::of_read": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-        "rtdb_writer::pipeline::receipt_evidence::ReceiptsNow::of_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
         "rtdb_writer::pipeline::receipt_evidence::Recorded::at": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
         "rtdb_writer::pipeline::receipt_evidence::Recorded::open": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
         "rtdb_writer::pipeline::receipt_evidence::reads_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
         "rtdb_writer::pipeline::receipt_evidence::reads_owned": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-        "rtdb_writer::pipeline::receipt_evidence::reads_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-        "rtdb_writer::pipeline::recent_frames::recent_frames_step::contains": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-        "rtdb_writer::pipeline::recent_frames::recent_frames_step::evict": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-        "rtdb_writer::pipeline::recent_frames::recent_frames_step::inclusive_count": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-        "rtdb_writer::pipeline::recent_frames::recent_frames_step::offset": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-        "rtdb_writer::pipeline::recent_frames::recent_frames_step::rebuild": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-        "rtdb_writer::pipeline::recent_frames::recent_frames_step::released": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-        "rtdb_writer::pipeline::recent_frames::recent_frames_step::remaining": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-        "rtdb_writer::pipeline::recent_frames::recent_frames_step::slice_end": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-        "rtdb_writer::pipeline::refresh::Refresh::failed": "rust/crates/writer/src/pipeline/refresh.rs",
-        "rtdb_writer::pipeline::refresh::Refresh::start": "rust/crates/writer/src/pipeline/refresh.rs",
         "rtdb_writer::pipeline::replay::evidence_step::is_deposed": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
         "rtdb_writer::pipeline::replay::evidence_step::is_foreground": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
         "rtdb_writer::pipeline::replay::evidence_step::judged": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
@@ -156975,8 +156884,6 @@
         "rtdb_writer::pipeline::seat::occupancy::SeatOccupancy::holds": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
         "rtdb_writer::pipeline::seat::occupancy::SeatOccupancy::releases": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
         "rtdb_writer::pipeline::seat::occupancy::Seated::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-        "rtdb_writer::pipeline::seat::occupancy::move_keeps_writer": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-        "rtdb_writer::pipeline::seat::opening_step::clean_wake": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
         "rtdb_writer::pipeline::seat::opening_step::epoch_admitted": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
         "rtdb_writer::pipeline::seat::opening_step::founder": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
         "rtdb_writer::pipeline::seat::opening_step::passed_over": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
@@ -156999,7 +156906,6 @@
         "rtdb_writer::pipeline::seat::phase::Phase::ready": "rust/crates/writer/src/pipeline/seat/view.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::recover": "rust/crates/writer/src/pipeline/seat/serving.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::recovering": "rust/crates/writer/src/pipeline/seat/serving.rs",
-        "rtdb_writer::pipeline::seat::phase::Phase::recovery_cause": "rust/crates/writer/src/pipeline/seat/serving.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::regressed": "rust/crates/writer/src/pipeline/seat/view.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::reopen": "rust/crates/writer/src/pipeline/seat/view.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::serving_epoch": "rust/crates/writer/src/pipeline/seat/phase.rs",
@@ -157010,11 +156916,9 @@
         "rtdb_writer::pipeline::seat::phase::Phase::vacate": "rust/crates/writer/src/pipeline/seat/phase.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::without_ready": "rust/crates/writer/src/pipeline/seat/phase.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::writer": "rust/crates/writer/src/pipeline/seat/serving.rs",
-        "rtdb_writer::pipeline::seat::roll_step::after_failure": "rust/crates/writer/src/pipeline/seat/roll_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::birth_filter_consistent": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::fork_inherited_root_matches": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-        "rtdb_writer::pipeline::seat::seat_w42_step::settle_suffix": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
         "rtdb_writer::pipeline::seat::warm_prefix::reusable": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
         "rtdb_writer::pipeline::sequencer::Batch::next": "rust/crates/writer/src/pipeline/sequencer.rs",
         "rtdb_writer::pipeline::sequencer::Batch::take_grant": "rust/crates/writer/src/pipeline/sequencer.rs",
@@ -157072,7 +156976,6 @@
         "rtdb_writer::pipeline::writer::append::append_step::tail_digest": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
         "rtdb_writer::pipeline::writer::append::append_step::tail_frame": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w29_step::seal_tasks": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
-        "rtdb_writer::pipeline::writer::append::append_w33_step::admits_idle": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::arms_index": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::carries_batch": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::encoding": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
@@ -157083,7 +156986,6 @@
         "rtdb_writer::pipeline::writer::append::append_w33_step::reads_trust": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::claim_holds": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::send_timing": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
-        "rtdb_writer::pipeline::writer::append::send_step::ticket_action": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::stamped::carries": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
         "rtdb_writer::pipeline::writer::asked::Asked::key": "rust/crates/writer/src/pipeline/writer/asked.rs",
@@ -157139,13 +157041,11 @@
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::joins_wave": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::may_keep_interests": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::needs_live_seat": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-        "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::opening_stands": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::room_after": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::shares_basis": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::takes_prepared": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w31_step::after_failure": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w31_step::fits_room": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
-        "rtdb_writer::pipeline::writer::decisions::decisions_w31_step::fits_wave": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w32_step::lacks_write": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::brings_forward": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::evidence_charge": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
@@ -157166,7 +157066,6 @@
         "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_capacity": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
         "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_masks": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::anchors_alone": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-        "rtdb_writer::pipeline::writer::desk_step::append_records": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::applied_plainly": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::decision_visible": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::earliest_step": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
@@ -157174,8 +157073,6 @@
         "rtdb_writer::pipeline::writer::desk_step::models_found": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::retirement_stands": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::version_placed": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-        "rtdb_writer::pipeline::writer::desk_step::wakes_residency": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-        "rtdb_writer::pipeline::writer::duty_step::batches_in_flight": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
         "rtdb_writer::pipeline::writer::duty_step::is_due": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
         "rtdb_writer::pipeline::writer::duty_step::offers_again": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
         "rtdb_writer::pipeline::writer::duty_step::swept": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
@@ -157213,8 +157110,6 @@
         "rtdb_writer::pipeline::writer::plan_step::step_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::tells_own_erase": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::accept_job_disposition": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-        "rtdb_writer::pipeline::writer::ports::ports_step::cut_opening_source": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-        "rtdb_writer::pipeline::writer::ports::ports_step::equivocation_disposition": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::fork_birth_kind": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::local_head_covers_floors": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::local_head_stand_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
@@ -157236,40 +157131,21 @@
         "rtdb_writer::pipeline::writer::publication_turn::turn_key": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
         "rtdb_writer::pipeline::writer::publish_run::PublishRun::step": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
         "rtdb_writer::pipeline::writer::publish_run::begin": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
-        "rtdb_writer::pipeline::writer::recovery::answers::after_append": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-        "rtdb_writer::pipeline::writer::recovery::answers::after_roll": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-        "rtdb_writer::pipeline::writer::recovery::answers::attempt": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-        "rtdb_writer::pipeline::writer::recovery::answers::settled_here": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::Claim::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::Claim::opens": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Kept::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Kept::serving": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::Opening::parked": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::Serving::acknowledged": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Serving::captures": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Serving::epoch": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::Serving::fenced": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Serving::replayed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Serving::starts": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Tip::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Tip::opens": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Tip::read": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Tip::recovers": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::admits": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::claimed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::holds": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::kept": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::opening": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::cursor::serves": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-        "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::cause_after_resume": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
         "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::disposition": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
         "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::is_definite": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-        "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::recovery_cause": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
         "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::resets_locally": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
         "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
         "rtdb_writer::pipeline::writer::recovery::lasting::after": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
@@ -157279,8 +157155,6 @@
         "rtdb_writer::pipeline::writer::recovery::lasting::judged_next": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
         "rtdb_writer::pipeline::writer::recovery::lasting::passes": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
         "rtdb_writer::pipeline::writer::recovery::lasting::stands": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-        "rtdb_writer::pipeline::writer::recovery::machine::SeatRecoveryStep::after": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-        "rtdb_writer::pipeline::writer::recovery::machine::SeatRecoveryStep::first": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
         "rtdb_writer::pipeline::writer::recovery::recovery_step::advised": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
         "rtdb_writer::pipeline::writer::recovery::recovery_step::clock_nanos": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
         "rtdb_writer::pipeline::writer::recovery::recovery_step::hears": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
@@ -157289,8 +157163,6 @@
         "rtdb_writer::pipeline::writer::recovery::recovery_step::serves_at_prefix": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
         "rtdb_writer::pipeline::writer::recovery::recovery_step::still_fails": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
         "rtdb_writer::pipeline::writer::recovery::recovery_step::whole_seconds": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
-        "rtdb_writer::pipeline::writer::recovery::recovery_w36_step::after_settlement": "rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs",
-        "rtdb_writer::pipeline::writer::recovery::recovery_w36_step::ends_writer": "rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::activity": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::add_due": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::after_stop": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
@@ -157334,13 +157206,10 @@
         "rtdb_writer::pipeline::writer::stages::binding::matches": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
         "rtdb_writer::pipeline::writer::stages::binding::same_bytes": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::AuthorizedNow::confirmed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "rtdb_writer::pipeline::writer::stages::publish_order::AuthorizedNow::due": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::ConfirmedNow::acknowledge": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::ConfirmedNow::released": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "rtdb_writer::pipeline::writer::stages::publish_order::Due::kept": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::Installed::authorized": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::OwnedNow::installed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "rtdb_writer::pipeline::writer::stages::publish_order::PacksKept::confirmed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::Released::database": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::Released::holds": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::Released::interval": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -157357,14 +157226,12 @@
         "rtdb_writer::pipeline::writer::stages::sparse::check": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
         "rtdb_writer::pipeline::writer::stages::sparse::lookup_exact": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
         "rtdb_writer::pipeline::writer::stages::sparse::slots": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "rtdb_writer::pipeline::writer::stages::stages_step::applied": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
         "rtdb_writer::pipeline::writer::stages::stages_step::awaits": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
         "rtdb_writer::pipeline::writer::stages::stages_step::check_prefix": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
         "rtdb_writer::pipeline::writer::stages::stages_step::logged": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
         "rtdb_writer::pipeline::writer::stages::stages_step::opening": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
         "rtdb_writer::pipeline::writer::stages::stages_step::pending": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
         "rtdb_writer::pipeline::writer::stages::stages_step::published": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
-        "rtdb_writer::pipeline::writer::stages::stages_step::release": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
         "rtdb_writer::pipeline::writer::stages::stages_step::unappended": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
         "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::acquire": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
         "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::agrees": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
@@ -157413,7 +157280,6 @@
         "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::untouched": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::abort_needs_abandon": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-        "rtdb_writer::pipeline::writer::submission::submission_step::coalesce_pending_evidence": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::receipt_fast_advance_eligible": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::receipt_position_candidate": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::receipt_scan_past_durable": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
@@ -157447,18 +157313,13 @@
         "rtdb_writer::pipeline::writer::turns::Turns::step": "rust/crates/writer/src/pipeline/writer/turns.rs",
         "rtdb_writer::pipeline::writer::turns::Turns::turn": "rust/crates/writer/src/pipeline/writer/turns.rs",
         "rtdb_writer::pipeline::writer::upkeep_step::cuts_again": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
-        "rtdb_writer::pipeline::writer::upkeep_step::ships_before": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
         "rtdb_writer::pipeline::writer::upkeep_step::takes_write": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
         "rtdb_writer::pipeline::writer::writer_w31_step::backlog_began": "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs",
         "rtdb_writer::pipeline::writer::writer_w31_step::next_attempt": "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::bytes_due": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::has_epoch": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::is_crowded": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-        "rtdb_writer::pipeline::writer::writer_w32_step::is_successor": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-        "rtdb_writer::pipeline::writer::writer_w32_step::shipment_end": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::record_protection::record_protection_step::checked_opening": "rust/crates/writer/src/record_protection_step.rs",
-        "rtdb_writer::record_protection::record_protection_step::hex_digit": "rust/crates/writer/src/record_protection_step.rs",
-        "rtdb_writer::record_protection::record_protection_step::hex_pair": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::marker_fits": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::may_puncture": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::opening_failure_step": "rust/crates/writer/src/record_protection_step.rs",
@@ -157570,7 +157431,17 @@
         "rtdb_writer::token_keys::token_keys_step::settled": "rust/crates/writer/src/token_keys_step.rs",
         "rtdb_writer::token_keys::token_keys_step::start": "rust/crates/writer/src/token_keys_step.rs",
         "rtdb_writer::token_keys::token_keys_step::walked": "rust/crates/writer/src/token_keys_step.rs",
-        "rtdb_writer::token_keys::token_keys_step::went_on": "rust/crates/writer/src/token_keys_step.rs"
+        "rtdb_writer::token_keys::token_keys_step::went_on": "rust/crates/writer/src/token_keys_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::contains": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::remaining": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::evict": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::forgettable": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::continues": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::full": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::covered": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::park::park_step::rest": "rust/crates/writer/src/pipeline/park_step.rs",
+        "rtdb_writer::pipeline::park::park_step::of_tenure": "rust/crates/writer/src/pipeline/park_step.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::due_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs"
       },
       "controls": {
         "leave_after_a_nonterminal_refusal": {
@@ -158153,12 +158024,6 @@
           "replace": "(None, raise_end(requested, Some(at)))",
           "defect": "Omits the holder that stopped the raise."
         },
-        "floor_raise_matching_cut_rolls": {
-          "function": "rtdb_writer::pipeline::floor_raise::raise_step::roll_past_cut",
-          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
-          "find": "(Some(Some(at)), Some(head)) => at != head,",
-          "replace": "(Some(Some(at)), Some(head)) => at <= head,"
-        },
         "floor_raise_pin_excludes_witness": {
           "function": "rtdb_writer::pipeline::floor_raise::raise_step::pin_report",
           "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
@@ -158285,12 +158150,6 @@
           "find": "let Some((time, collected)) = behind else { return true };",
           "replace": "let Some((time, collected)) = behind else { return false };",
           "defect": "Reports no collection work when the writer cannot read the standing after a floor raise."
-        },
-        "lost_reservation_counts_as_local": {
-          "function": "rtdb_writer::pipeline::writer::recovery::answers::attempt",
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "find": "AttemptError::Reserving(_) => Ok(AttemptFailureKind::Reserving),",
-          "replace": "AttemptError::Reserving(_) => Ok(AttemptFailureKind::Absent),"
         },
         "no_estimate_allows_one": {
           "function": "rtdb_writer::pipeline::flow::flow_step::how_many",
@@ -158423,23 +158282,11 @@
           "find": "pub fn follower_assign_admitted(has_writer: bool, follower_count: usize) -> bool {\n    !has_writer && follower_count == 0\n}",
           "replace": "pub fn follower_assign_admitted(has_writer: bool, follower_count: usize) -> bool {\n    follower_count == 0\n}"
         },
-        "w10_pipeline_step_follower_needs_catch_up_ignores_seat": {
-          "function": "rtdb_writer::pipeline::pipeline_step::follower_needs_catch_up",
-          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "pub fn follower_needs_catch_up(has_seat: bool, target_head: u64, follower_pos: u64) -> bool {\n    has_seat && target_head > follower_pos\n}",
-          "replace": "pub fn follower_needs_catch_up(has_seat: bool, target_head: u64, follower_pos: u64) -> bool {\n    target_head > follower_pos\n}"
-        },
         "w10_pipeline_step_follower_state_admitted_ignores_writer": {
           "function": "rtdb_writer::pipeline::pipeline_step::follower_state_admitted",
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
           "find": "pub fn follower_state_admitted(same_owner: bool, has_writer: bool) -> bool {\n    same_owner && !has_writer\n}",
           "replace": "pub fn follower_state_admitted(same_owner: bool, has_writer: bool) -> bool {\n    same_owner\n}"
-        },
-        "w10_pipeline_step_keeper_time_source_kind_writer_falls_through": {
-          "function": "rtdb_writer::pipeline::pipeline_step::keeper_time_source_kind",
-          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "    if has_writer {\n        KeeperTimeSourceKind::Writer\n",
-          "replace": "    if has_writer {\n        KeeperTimeSourceKind::Fresh\n"
         },
         "w10_pipeline_step_pin_read_incomplete_allows_equal": {
           "function": "rtdb_writer::pipeline::pipeline_step::pin_read_incomplete",
@@ -158477,18 +158324,6 @@
           "find": "    } else if is_ledger_overtaken {\n        AcceptJobDisposition::Overtaken\n",
           "replace": "    } else if is_ledger_overtaken {\n        AcceptJobDisposition::Err\n"
         },
-        "w10_ports_step_cut_opening_source_always_live": {
-          "function": "rtdb_writer::pipeline::writer::ports::ports_step::cut_opening_source",
-          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "find": "pub fn cut_opening_source(has_parked_log: bool) -> CutOpeningSource {\n    if has_parked_log { CutOpeningSource::Parked } else { CutOpeningSource::Live }\n}",
-          "replace": "pub fn cut_opening_source(has_parked_log: bool) -> CutOpeningSource {\n    if has_parked_log { CutOpeningSource::Live } else { CutOpeningSource::Live }\n}"
-        },
-        "w10_ports_step_equivocation_disposition_report_dropped_on_err": {
-          "function": "rtdb_writer::pipeline::writer::ports::ports_step::equivocation_disposition",
-          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "find": "    if has_report {\n        EquivocationDisposition::ReturnReport\n",
-          "replace": "    if has_report {\n        EquivocationDisposition::ReturnErr\n"
-        },
         "w10_ports_step_fork_birth_kind_always_shared": {
           "function": "rtdb_writer::pipeline::writer::ports::ports_step::fork_birth_kind",
           "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
@@ -158504,8 +158339,8 @@
         "w10_ports_step_local_head_stand_ok_ignores_unknown": {
           "function": "rtdb_writer::pipeline::writer::ports::ports_step::local_head_stand_ok",
           "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "find": "pub fn local_head_stand_ok(has_committed: bool, fence_seen: bool, unknown_seen: bool) -> bool {\n    has_committed && !fence_seen && !unknown_seen\n}",
-          "replace": "pub fn local_head_stand_ok(has_committed: bool, fence_seen: bool, unknown_seen: bool) -> bool {\n    has_committed && !fence_seen\n}"
+          "find": "has_committed && !closed && !unsettled\n}",
+          "replace": "has_committed && !closed\n}"
         },
         "w10_ports_step_local_head_status_ok_ignores_failure": {
           "function": "rtdb_writer::pipeline::writer::ports::ports_step::local_head_status_ok",
@@ -158809,36 +158644,6 @@
           "find": "pub(crate) fn whole_seconds(nanos: u64) -> u64 { nanos / 1_000_000_000 }",
           "replace": "pub(crate) fn whole_seconds(nanos: u64) -> u64 { nanos / 1_000_000 }"
         },
-        "w14_c04_hold_follows_marker": {
-          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::follows_marker",
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "find": "        (None, None) => true,\n        _ => false,",
-          "replace": "        (None, None) => true,\n        _ => true,"
-        },
-        "w14_c04_hold_missed": {
-          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::missed",
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "find": "    } else if below_floor {\n        Missed::Collected",
-          "replace": "    } else if below_floor {\n        Missed::Fenced"
-        },
-        "w14_c04_hold_page_source": {
-          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::page_source",
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "find": "    } else if older > 0 {\n        PageSource::Older",
-          "replace": "    } else if older > 0 {\n        PageSource::Missing"
-        },
-        "w14_c04_hold_undone": {
-          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::undone",
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "find": "    restored < version && version < at",
-          "replace": "    restored <= version && version < at"
-        },
-        "w14_c04_hold_went_back_over": {
-          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::went_back_over",
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "find": "pub(super) fn went_back_over(same_through: bool, same_root: bool, frontier: u64, at: u64) -> bool {\n    same_through && same_root && frontier < at",
-          "replace": "pub(super) fn went_back_over(same_through: bool, same_root: bool, frontier: u64, at: u64) -> bool {\n    same_through && same_root && frontier <= at"
-        },
         "w14_c06_opener_answers_receipts": {
           "function": "rtdb_writer::opener::opener_step::answers_receipts",
           "file": "rust/crates/writer/src/opener/opener_step.rs",
@@ -158850,12 +158655,6 @@
           "file": "rust/crates/writer/src/opener/opener_step.rs",
           "find": "{ erased != 0 }",
           "replace": "{ erased == 0 }"
-        },
-        "w14_c06_opener_ended_receipts": {
-          "function": "rtdb_writer::opener::opener_step::ended_receipts",
-          "file": "rust/crates/writer/src/opener/opener_step.rs",
-          "find": "Standing::Whole(end) => if same_pool { Ended::Through(end) } else { Ended::Refused },",
-          "replace": "Standing::Whole(end) => Ended::Through(end),"
         },
         "w14_c06_opener_placed_sizes": {
           "function": "rtdb_writer::opener::opener_step::placed_sizes",
@@ -158874,12 +158673,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
           "find": "!staging_root || !beside_batch",
           "replace": "!staging_root"
-        },
-        "w15_c09_desk_step_append_records": {
-          "function": "rtdb_writer::pipeline::writer::desk_step::append_records",
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "find": "{ log } else { seal }",
-          "replace": "{ seal } else { log }"
         },
         "w15_c09_desk_step_applied_plainly": {
           "function": "rtdb_writer::pipeline::writer::desk_step::applied_plainly",
@@ -158917,12 +158710,6 @@
           "find": "None => false",
           "replace": "None => true"
         },
-        "w15_c09_desk_step_wakes_residency": {
-          "function": "rtdb_writer::pipeline::writer::desk_step::wakes_residency",
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "find": "moved || (needs_reseal && !needed_reseal)",
-          "replace": "needs_reseal && !needed_reseal"
-        },
         "w16_c01_evidence_is_deposed": {
           "function": "rtdb_writer::pipeline::replay::evidence_step::is_deposed",
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
@@ -158953,18 +158740,6 @@
           "find": "serving.0 != basis.0 || serving.1 != basis.1",
           "replace": "serving.0 != basis.0"
         },
-        "w16_c01_submit_is_unwritten": {
-          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::is_unwritten",
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "find": "    head < base\n",
-          "replace": "    head <= base\n"
-        },
-        "w16_c01_submit_needs_frame": {
-          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::needs_frame",
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "find": "    offset != 0 && seated\n",
-          "replace": "    offset > 0 && seated\n"
-        },
         "w16_c01_submit_other_epoch": {
           "function": "rtdb_writer::pipeline::adapter_submit::submit_step::other_epoch",
           "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
@@ -158977,25 +158752,12 @@
           "find": "    at > head\n",
           "replace": "    at > head && head > 0\n"
         },
-        "w16_c01_submit_reached": {
-          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::reached",
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "find": "if last < commit { last } else { commit }",
-          "replace": "if last < commit { commit } else { last }"
-        },
         "w16_c05_flush_asks_claims": {
           "function": "rtdb_writer::pipeline::flush::flush_step::asks_claims",
           "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
           "find": "    expires != 0 && !adds_nothing\n",
           "replace": "    expires != 0\n",
           "defect": "A job that adds nothing asks for claims."
-        },
-        "w16_c05_flush_floor_rose": {
-          "function": "rtdb_writer::pipeline::flush::flush_step::floor_rose",
-          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-          "find": "Some(now) => now > before,",
-          "replace": "Some(now) => now >= before,",
-          "defect": "A log that begins where it began counts as trimmed."
         },
         "w16_c05_flush_masked_through": {
           "function": "rtdb_writer::pipeline::flush::flush_step::masked_through",
@@ -159038,12 +158800,6 @@
           "find": "    stands && basis_matches\n",
           "replace": "    stands\n",
           "defect": "Reads the erase ledgers for a cut whose basis has moved."
-        },
-        "w17_c06_duty_batches_in_flight": {
-          "function": "rtdb_writer::pipeline::writer::duty_step::batches_in_flight",
-          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
-          "find": "        None => 1,\n",
-          "replace": "        None => DEEPEST,\n"
         },
         "w17_c06_duty_is_due": {
           "function": "rtdb_writer::pipeline::writer::duty_step::is_due",
@@ -159483,24 +159239,6 @@
           "find": "pub(crate) fn ticket_check<T>(ticket: Option<T>, disabled: bool) -> TicketCheck<T> {\n    match ticket {\n        None => TicketCheck::Absent",
           "replace": "pub(crate) fn ticket_check<T>(ticket: Option<T>, disabled: bool) -> TicketCheck<T> {\n    match ticket {\n        None => TicketCheck::Disabled"
         },
-        "w21_c01_park_finds_moving_tail": {
-          "function": "rtdb_writer::pipeline::park::park_step::finds_moving_tail",
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "    uncommitted && unavailable\n",
-          "replace": "    uncommitted\n"
-        },
-        "w21_c01_park_follows_install": {
-          "function": "rtdb_writer::pipeline::park::park_step::follows_install",
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "    version >= installed\n",
-          "replace": "    version > installed\n"
-        },
-        "w21_c01_park_holds_tail": {
-          "function": "rtdb_writer::pipeline::park::park_step::holds_tail",
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "pub(crate) fn holds_tail(segments: usize) -> bool {\n    segments > 0\n",
-          "replace": "pub(crate) fn holds_tail(segments: usize) -> bool {\n    segments == 0\n"
-        },
         "w21_c01_park_masked_through": {
           "function": "rtdb_writer::pipeline::park::park_step::masked_through",
           "file": "rust/crates/writer/src/pipeline/park_step.rs",
@@ -159510,26 +159248,8 @@
         "w21_c01_park_root_moved": {
           "function": "rtdb_writer::pipeline::park::park_step::root_moved",
           "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "pub(crate) fn root_moved(through: u64, opened: u64) -> bool {\n    through != opened\n",
-          "replace": "pub(crate) fn root_moved(through: u64, opened: u64) -> bool {\n    through == opened\n"
-        },
-        "w21_c01_park_still_seated": {
-          "function": "rtdb_writer::pipeline::park::park_step::still_seated",
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "    named && seat == writer\n",
-          "replace": "    named\n"
-        },
-        "w21_c01_vote_text_hex_digit": {
-          "function": "rtdb_writer::record_protection::record_protection_step::hex_digit",
-          "file": "rust/crates/writer/src/record_protection_step.rs",
-          "find": "if value > 9 { 87 + value }",
-          "replace": "if value > 9 { 86 + value }"
-        },
-        "w21_c01_vote_text_hex_pair": {
-          "function": "rtdb_writer::record_protection::record_protection_step::hex_pair",
-          "file": "rust/crates/writer/src/record_protection_step.rs",
-          "find": "(hex_digit(byte / 16), hex_digit(byte % 16))",
-          "replace": "(hex_digit(byte % 16), hex_digit(byte / 16))"
+          "find": "fn root_moved(through: u64, opened: u64) -> bool {\n    through != opened\n",
+          "replace": "fn root_moved(through: u64, opened: u64) -> bool {\n    through == opened\n"
         },
         "w21_c17_bound_seed_first_request": {
           "function": "rtdb_writer::pipeline::bound_seed::bound_seed_step::first_request",
@@ -159602,30 +159322,6 @@
           "file": "rust/crates/writer/src/pipeline/backup_step.rs",
           "find": "held.0 == asked.0 && same_cursor && same_class",
           "replace": "held.0 == asked.0 && same_class"
-        },
-        "w22_c06_boundary_checkpoint_agrees": {
-          "function": "rtdb_writer::pipeline::fork::boundary::boundary_step::checkpoint_agrees",
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "same_log && through == end && evident",
-          "replace": "same_log && through == end"
-        },
-        "w22_c06_boundary_cut_covers": {
-          "function": "rtdb_writer::pipeline::fork::boundary::boundary_step::cut_covers",
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "    cut == version && decided <= version\n",
-          "replace": "    cut == version\n"
-        },
-        "w22_c06_boundary_is_seated": {
-          "function": "rtdb_writer::pipeline::fork::boundary::boundary_step::is_seated",
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "same_segment && end < base && base - end == 1",
-          "replace": "same_segment && end < base"
-        },
-        "w22_c06_boundary_reader_floor": {
-          "function": "rtdb_writer::pipeline::fork::boundary::boundary_step::reader_floor",
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "if floor < held { floor } else { held }",
-          "replace": "held"
         },
         "w22_c07_router_pass_fails": {
           "function": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::fails",
@@ -159759,54 +159455,6 @@
           "find": "    elapsed >= interval\n",
           "replace": "    elapsed > interval\n"
         },
-        "w24_c12_recent_frames_contains": {
-          "function": "rtdb_writer::pipeline::recent_frames::recent_frames_step::contains",
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    at >= base && at - base < len as u64\n}\n",
-          "replace": "    at >= base && at - base <= len as u64\n}\n"
-        },
-        "w24_c12_recent_frames_evict": {
-          "function": "rtdb_writer::pipeline::recent_frames::recent_frames_step::evict",
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    held > available\n}\n",
-          "replace": "    held >= available\n}\n"
-        },
-        "w24_c12_recent_frames_inclusive_count": {
-          "function": "rtdb_writer::pipeline::recent_frames::recent_frames_step::inclusive_count",
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    if last < first || last - first >= usize::MAX as u64 {\n        None\n    } else {\n        Some((last - first) as usize + 1)\n    }\n}\n",
-          "replace": "    if last < first || last - first >= usize::MAX as u64 {\n        None\n    } else {\n        Some((last - first) as usize)\n    }\n}\n"
-        },
-        "w24_c12_recent_frames_offset": {
-          "function": "rtdb_writer::pipeline::recent_frames::recent_frames_step::offset",
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    if at < base || at - base > usize::MAX as u64 { None } else { Some((at - base) as usize) }\n}\n",
-          "replace": "    if at <= base || at - base > usize::MAX as u64 { None } else { Some((at - base) as usize) }\n}\n"
-        },
-        "w24_c12_recent_frames_rebuild": {
-          "function": "rtdb_writer::pipeline::recent_frames::recent_frames_step::rebuild",
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    match matches_seal {\n        Some(same) => !same,\n        None => true,\n    }\n}\n",
-          "replace": "    match matches_seal {\n        Some(same) => !same,\n        None => false,\n    }\n}\n"
-        },
-        "w24_c12_recent_frames_released": {
-          "function": "rtdb_writer::pipeline::recent_frames::recent_frames_step::released",
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    held - oldest\n}\n",
-          "replace": "    held\n}\n"
-        },
-        "w24_c12_recent_frames_remaining": {
-          "function": "rtdb_writer::pipeline::recent_frames::recent_frames_step::remaining",
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    if incoming > limit { None } else { Some(limit - incoming) }\n}\n",
-          "replace": "    if incoming >= limit { None } else { Some(limit - incoming) }\n}\n"
-        },
-        "w24_c12_recent_frames_slice_end": {
-          "function": "rtdb_writer::pipeline::recent_frames::recent_frames_step::slice_end",
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    if start > len || count > len - start { None } else { Some(start + count) }\n}\n",
-          "replace": "    if start > len || count >= len - start { None } else { Some(start + count) }\n}\n"
-        },
         "w25_c14_exact_mirror_check_basis": {
           "function": "rtdb_writer::exact_mirror::exact_mirror_step::check_basis",
           "file": "rust/crates/writer/src/exact_mirror_step.rs",
@@ -159831,12 +159479,6 @@
           "find": "    match order { Some(o) => Ok(o), None => Err(Miss::Incomparable) }\n",
           "replace": "    match order { Some(o) => Ok(o), None => Ok(Ordering::Equal) }\n"
         },
-        "w25_c14_exact_mirror_fresh_probe": {
-          "function": "rtdb_writer::exact_mirror::exact_mirror_step::fresh_probe",
-          "file": "rust/crates/writer/src/exact_mirror_step.rs",
-          "find": "    match probe { Some(p) => Ok(p), None => Err(Miss::NoProbe) }\n",
-          "replace": "    Err(Miss::NoProbe)\n"
-        },
         "w25_c14_exact_mirror_installed_head": {
           "function": "rtdb_writer::exact_mirror::exact_mirror_step::installed_head",
           "file": "rust/crates/writer/src/exact_mirror_step.rs",
@@ -159854,54 +159496,6 @@
           "file": "rust/crates/writer/src/exact_mirror_step.rs",
           "find": "    asked == installed\n",
           "replace": "    asked != installed\n"
-        },
-        "w25_c16_admission_clear": {
-          "function": "rtdb_writer::pipeline::admission::admission_step::clear",
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    !quarantined\n",
-          "replace": "    quarantined\n"
-        },
-        "w25_c16_admission_database_label": {
-          "function": "rtdb_writer::pipeline::admission::admission_step::database_label",
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    label.push_str(database);\n",
-          "replace": "    label.push_str(\"unknown\");\n"
-        },
-        "w25_c16_admission_initial_quarantine": {
-          "function": "rtdb_writer::pipeline::admission::admission_step::initial_quarantine",
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    false\n",
-          "replace": "    true\n"
-        },
-        "w25_c16_admission_initial_retirement": {
-          "function": "rtdb_writer::pipeline::admission::admission_step::initial_retirement",
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    0\n",
-          "replace": "    1\n"
-        },
-        "w25_c16_admission_initial_state": {
-          "function": "rtdb_writer::pipeline::admission::admission_step::initial_state",
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    (initial_retirement(), initial_quarantine())\n",
-          "replace": "    (initial_retirement(), !initial_quarantine())\n"
-        },
-        "w25_c16_admission_quarantine_message": {
-          "function": "rtdb_writer::pipeline::admission::admission_step::quarantine_message",
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    label.push_str(quarantine_reason());\n",
-          "replace": "    label.push_str(\" is serving\");\n"
-        },
-        "w25_c16_admission_quarantine_reason": {
-          "function": "rtdb_writer::pipeline::admission::admission_step::quarantine_reason",
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    \" is quarantined after a writer equivocation\"\n",
-          "replace": "    \" is quarantined after a writer suspension\"\n"
-        },
-        "w25_c16_admission_refused_database": {
-          "function": "rtdb_writer::pipeline::admission::admission_step::refused_database",
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    if clear(quarantined) { None } else { Some(database) }\n",
-          "replace": "    if !clear(quarantined) { None } else { Some(database) }\n"
         },
         "w25_c18_root_size_add_bytes": {
           "function": "rtdb_writer::pipeline::flush::root_size::root_size_step::add_bytes",
@@ -160047,12 +159641,6 @@
           "find": "    matches!(need, Obligation::Own) && units != 0\n",
           "replace": "    matches!(need, Obligation::Own)\n"
         },
-        "w25_c19_stages_applied": {
-          "function": "rtdb_writer::pipeline::writer::stages::stages_step::applied",
-          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
-          "find": "    Applied { published, evidence }\n",
-          "replace": "    Applied { published, evidence: None }\n"
-        },
         "w25_c19_stages_awaits": {
           "function": "rtdb_writer::pipeline::writer::stages::stages_step::awaits",
           "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
@@ -160088,12 +159676,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
           "find": "    (group, receipts)\n",
           "replace": "    (group, Vec::new())\n"
-        },
-        "w25_c19_stages_release": {
-          "function": "rtdb_writer::pipeline::writer::stages::stages_step::release",
-          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
-          "find": "    (group.published, group.evidence)\n",
-          "replace": "    (group.published, None)\n"
         },
         "w25_c19_stages_unappended": {
           "function": "rtdb_writer::pipeline::writer::stages::stages_step::unappended",
@@ -160148,54 +159730,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
           "find": "    usize::MAX - count\n}",
           "replace": "    count\n}"
-        },
-        "w25_c20_quarantine_first_report": {
-          "function": "rtdb_writer::pipeline::quarantine::quarantine_step::first_report",
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    !quarantined\n}",
-          "replace": "    quarantined\n}"
-        },
-        "w25_c20_quarantine_local_result": {
-          "function": "rtdb_writer::pipeline::quarantine::quarantine_step::local_result",
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    match regression { Some(error) => Err(error), None => Ok(()) }\n}",
-          "replace": "    match regression { Some(error) => Ok(()), None => Ok(()) }\n}"
-        },
-        "w25_c20_quarantine_new_incident": {
-          "function": "rtdb_writer::pipeline::quarantine::quarantine_step::new_incident",
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    (true, false)\n}",
-          "replace": "    (true, true)\n}"
-        },
-        "w25_c20_quarantine_recording": {
-          "function": "rtdb_writer::pipeline::quarantine::quarantine_step::recording",
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    match (report, sink) {\n        (Some(r), Some(s)) => Some((r, s)),\n        _ => None,\n    }\n}",
-          "replace": "    match (report, sink) {\n        (Some(r), Some(s)) => None,\n        _ => None,\n    }\n}"
-        },
-        "w25_c20_quarantine_reportable": {
-          "function": "rtdb_writer::pipeline::quarantine::quarantine_step::reportable",
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    if bounded { seal } else { None }\n}",
-          "replace": "    if !bounded { seal } else { None }\n}"
-        },
-        "w25_c20_quarantine_seal_digit": {
-          "function": "rtdb_writer::pipeline::quarantine::quarantine_step::seal_digit",
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    if n < 10 { n + 48 } else { n + 87 }\n}",
-          "replace": "    if n < 10 { n + 48 } else { n + 55 }\n}"
-        },
-        "w25_c20_quarantine_seal_nibbles": {
-          "function": "rtdb_writer::pipeline::quarantine::quarantine_step::seal_nibbles",
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    (byte / 16, byte % 16)\n}",
-          "replace": "    (byte % 16, byte % 16)\n}"
-        },
-        "w25_c20_quarantine_seal_pair": {
-          "function": "rtdb_writer::pipeline::quarantine::quarantine_step::seal_pair",
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    let (high, low) = seal_nibbles(byte);\n    (seal_digit(high), seal_digit(low))\n}",
-          "replace": "    let (high, low) = seal_nibbles(byte);\n    (seal_digit(high), seal_digit(high))\n}"
         },
         "w27_c01_candidate_decided": {
           "function": "rtdb_writer::speculation::candidate::candidate_step::decided",
@@ -160263,24 +159797,6 @@
           "find": "        Some(Seal::CostLimit)\n",
           "replace": "        Some(Seal::Barrier)\n"
         },
-        "w29_c07_evidence_birth_at": {
-          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w29_step::birth_at",
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-          "find": "    } else if succeeds_loss {\n",
-          "replace": "    } else if !succeeds_loss {\n"
-        },
-        "w29_c07_evidence_is_unread": {
-          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w29_step::is_unread",
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-          "find": "    unreachable || busy || incomplete\n",
-          "replace": "    unreachable || busy\n"
-        },
-        "w29_c07_evidence_page_answers": {
-          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w29_step::page_answers",
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-          "find": "    records > 0 && same_segment && same_start\n",
-          "replace": "    records > 0 && same_start\n"
-        },
         "w29_c11_ticket_lapsed": {
           "function": "rtdb_writer::pipeline::writer::decisions::decisions_w29_step::ticket_lapsed",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
@@ -160332,13 +159848,6 @@
           "replace": "pub(super) fn needs_live_seat(validates: bool, replayed: bool) -> bool {\n    !validates\n}",
           "defect": "Asks a replay for a live seat."
         },
-        "w30_c07_decisions_opening_stands": {
-          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::opening_stands",
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-          "find": "pub(super) fn opening_stands(same: Option<bool>, covers: bool) -> bool {\n    match same {\n        Some(same) => same && covers,\n        None => false,\n    }\n}",
-          "replace": "pub(super) fn opening_stands(same: Option<bool>, covers: bool) -> bool {\n    match same {\n        Some(same) => same,\n        None => false,\n    }\n}",
-          "defect": "Decides on a witness below the policy floor."
-        },
         "w30_c07_decisions_room_after": {
           "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::room_after",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
@@ -160360,30 +159869,6 @@
           "replace": "pub(super) fn takes_prepared(turn: bool, enriched: bool) -> bool {\n    !turn\n}",
           "defect": "Takes a decision that was made before the request was enriched."
         },
-        "w30_c10_cut_asks_parked_log": {
-          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::asks_parked_log",
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-          "find": "    !held && parked\n",
-          "replace": "    parked\n"
-        },
-        "w30_c10_cut_by_successor": {
-          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::by_successor",
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-          "find": "    if unread && !found {",
-          "replace": "    if unread {"
-        },
-        "w30_c10_cut_fenced_after": {
-          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::fenced_after",
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-          "find": "{ Some(place + 1) } else { None }",
-          "replace": "{ Some(place) } else { None }"
-        },
-        "w30_c10_cut_is_own_birth": {
-          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::is_own_birth",
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-          "find": "    asked == own\n",
-          "replace": "    asked >= own\n"
-        },
         "w31_c04_decisions_after_failure": {
           "function": "rtdb_writer::pipeline::writer::decisions::decisions_w31_step::after_failure",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
@@ -160395,12 +159880,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
           "find": "bytes <= room",
           "replace": "bytes < room"
-        },
-        "w31_c04_decisions_fits_wave": {
-          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w31_step::fits_wave",
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
-          "find": "    !stamped && prepared",
-          "replace": "    prepared"
         },
         "w31_c06_writer_w31_backlog_began": {
           "function": "rtdb_writer::pipeline::writer::writer_w31_step::backlog_began",
@@ -160442,20 +159921,6 @@
           "replace": "    files > limit\n",
           "defect": "A table at its limit still takes writes."
         },
-        "w32_c08_writer_is_successor": {
-          "function": "rtdb_writer::pipeline::writer::writer_w32_step::is_successor",
-          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-          "find": "    stated == segment\n",
-          "replace": "    stated >= segment\n",
-          "defect": "A segment counts as following one that it does not state."
-        },
-        "w32_c08_writer_shipment_end": {
-          "function": "rtdb_writer::pipeline::writer::writer_w32_step::shipment_end",
-          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-          "find": "shipped: bool) -> ShipmentEnd {\n    if !retained {\n        ShipmentEnd::Dropped\n    } else if shipped {\n        ShipmentEnd::Settled\n    } else {\n        ShipmentEnd::Retried\n    }\n}\n\n/// Whether the settled",
-          "replace": "shipped: bool) -> ShipmentEnd {\n    if !retained {\n        ShipmentEnd::Dropped\n    } else if shipped {\n        ShipmentEnd::Settled\n    } else {\n        ShipmentEnd::Settled\n    }\n}\n\n/// Whether the settled",
-          "defect": "A shipment that failed counts as settled."
-        },
         "w33_c01_log_pressure_asked_step": {
           "function": "rtdb_writer::pipeline::log_pressure::log_pressure_w33_step::asked_step",
           "file": "rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs",
@@ -160473,12 +159938,6 @@
           "file": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
           "find": "    if found { false } else { read_on }\n",
           "replace": "    read_on\n"
-        },
-        "w33_c03_append_admits_idle": {
-          "function": "rtdb_writer::pipeline::writer::append::append_w33_step::admits_idle",
-          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
-          "find": "    writes == 1 && !genesis\n",
-          "replace": "    writes == 1\n"
         },
         "w33_c03_append_arms_index": {
           "function": "rtdb_writer::pipeline::writer::append::append_w33_step::arms_index",
@@ -160555,16 +160014,9 @@
         "w34_c04_replay_tells_other_history": {
           "function": "rtdb_writer::pipeline::replay::replay_w34_step::tells_other_history",
           "file": "rust/crates/writer/src/pipeline/replay/replay_w34_step.rs",
-          "find": "    regressed || equivocated\n}",
+          "find": "    regressed || corrupted\n}",
           "replace": "    regressed\n}",
           "defect": "Goes on over a log whose copies disagree."
-        },
-        "w35_c01_grant_owes_record": {
-          "function": "rtdb_writer::pipeline::grant::grant_w35_step::owes_record",
-          "file": "rust/crates/writer/src/pipeline/grant/grant_w35_step.rs",
-          "find": "    !recorded\n",
-          "replace": "    true\n",
-          "defect": "Records an incident again that an operator may have resolved."
         },
         "w35_c02_expiry_holds_rows": {
           "function": "rtdb_writer::pipeline::expiry::expiry_w35_step::holds_rows",
@@ -160579,40 +160031,12 @@
           "replace": "    Some(0)\n}",
           "defect": "A page of tombstones names its first key as work."
         },
-        "w36_c06_recovery_after_settlement": {
-          "function": "rtdb_writer::pipeline::writer::recovery::recovery_w36_step::after_settlement",
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs",
-          "find": "    if stops {\n",
-          "replace": "    if stops && !recovering {\n",
-          "defect": "A recovering writer keeps its seat over an append that nothing can settle."
-        },
-        "w36_c06_recovery_ends_writer": {
-          "function": "rtdb_writer::pipeline::writer::recovery::recovery_w36_step::ends_writer",
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs",
-          "find": "        LogRefusal::Superseded | LogRefusal::Unauthorized | LogRefusal::Ended => true,\n        LogRefusal::Other => false,\n",
-          "replace": "        LogRefusal::Superseded | LogRefusal::Unauthorized => true,\n        LogRefusal::Ended | LogRefusal::Other => false,\n",
-          "defect": "The writer of an ended database goes on."
-        },
         "w41-c01-backup-held-time": {
           "function": "rtdb_writer::pipeline::backup::backup_w41_step::held_time",
           "file": "rust/crates/writer/src/pipeline/backup/backup_w41_step.rs",
           "find": "pub(super) fn held_time(time: Option<i64>) -> i64 {\n    match time {\n        Some(time) => time,\n        None => i64::MIN,",
           "replace": "pub(super) fn held_time(time: Option<i64>) -> i64 {\n    match time {\n        Some(time) => time,\n        None => 0,",
           "defect": "Lets the cursor before the first commit hold nothing older than the epoch."
-        },
-        "w41-c05-hold-is-read": {
-          "function": "rtdb_writer::pipeline::erasure::hold::hold_w41_step::is_read",
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
-          "find": "        HeadState::Open | HeadState::Sealed => true,\n        HeadState::Ended => false,",
-          "replace": "        HeadState::Open => true,\n        HeadState::Ended | HeadState::Sealed => false,",
-          "defect": "Leaves a parked member out of the capture."
-        },
-        "w41-c05-hold-settles-alone": {
-          "function": "rtdb_writer::pipeline::erasure::hold::hold_w41_step::settles_alone",
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
-          "find": "        HeadState::Ended => true,\n        HeadState::Open | HeadState::Sealed => false,",
-          "replace": "        HeadState::Ended | HeadState::Sealed => true,\n        HeadState::Open => false,",
-          "defect": "Settles a stream at its parked head before the lease and the keeper cut are compared."
         },
         "w41-c07-submission-grown": {
           "function": "rtdb_writer::pipeline::writer::submission::submission_w41_step::grown",
@@ -160634,13 +160058,6 @@
           "find": "fn staged_more(before: usize, after: usize) -> usize {\n    if after > before { after - before } else { 0 }",
           "replace": "fn staged_more(before: usize, after: usize) -> usize {\n    after",
           "defect": "Counts the writes that were staged before the group."
-        },
-        "w42-a04-seat-settle-suffix": {
-          "function": "rtdb_writer::pipeline::seat::seat_w42_step::settle_suffix",
-          "file": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
-          "find": "Err((false, error)) => Err(error),",
-          "replace": "Err((false, error)) => Ok(()),",
-          "defect": "Lets the seal proceed after a suffix failure other than fencing."
         },
         "w46-a04-owner-expires-together": {
           "function": "rtdb_writer::pipeline::expiry::owner::owner_w46_step::expires_together",
@@ -160721,12 +160138,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
           "find": "    !flight_empty || !unclaimed_empty || !pending_empty\n}",
           "replace": "    !flight_empty || !unclaimed_empty\n}"
-        },
-        "w9_sub_coalesce_replaces_equal": {
-          "function": "rtdb_writer::pipeline::writer::submission::submission_step::coalesce_pending_evidence",
-          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-          "find": "    !has_pending || new_through > queued_through\n}",
-          "replace": "    !has_pending || new_through >= queued_through\n}"
         },
         "w9_sub_receipt_candidate_allows_eq_durable": {
           "function": "rtdb_writer::pipeline::writer::submission::submission_step::receipt_position_candidate",
@@ -160911,9 +160322,9 @@
         "writer_encoding": {
           "function": "rtdb_writer::pipeline::writer::append::append_w33_step::encoding",
           "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
-          "find": "if admits_idle(writes, genesis)",
-          "replace": "if admits_idle(writes, false)",
-          "defect": "Admit a genesis record as an idle beacon."
+          "find": "if is_single(writes) { Encoding::Genesis } else { Encoding::InvalidGenesis }",
+          "replace": "Encoding::Genesis",
+          "defect": "Admit a genesis record that shares its batch."
         },
         "writer_epoch_admitted": {
           "function": "rtdb_writer::pipeline::seat::opening_step::epoch_admitted",
@@ -160927,13 +160338,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
           "find": "    if removals > usize::MAX - closing { usize::MAX } else { closing + removals }\n}",
           "replace": "    if removals > usize::MAX - closing { closing } else { closing + removals }\n}"
-        },
-        "writer_fenced_at_root": {
-          "function": "rtdb_writer::pipeline::park::park_step::fenced_at_root",
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "    recovered == root\n}",
-          "replace": "    recovered >= root\n}",
-          "defect": "Allow a fence that recovered records beyond the parked root."
         },
         "writer_fold_within": {
           "function": "rtdb_writer::pipeline::fork::import::import_step::fold_within",
@@ -161019,9 +160423,9 @@
         "writer_loss_image_owned": {
           "function": "rtdb_writer::pipeline::pipeline_step::loss_image_owned",
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "    lost || (own && empty_basis && empty_predecessor)\n",
-          "replace": "    lost || (own && empty_basis)\n",
-          "defect": "Accept a local fallback image with a nonempty predecessor."
+          "find": "    lost || (own && empty_basis)\n",
+          "replace": "    lost || own\n",
+          "defect": "Accept a local fallback image that does not start an empty line."
         },
         "writer_member_moment": {
           "function": "rtdb_writer::pipeline::writer::decisions::decision_step::member_moment",
@@ -161249,7 +160653,7 @@
         "writer_stages_publish_order_owned_ignores_holds": {
           "function": "rtdb_writer::pipeline::writer::stages::publish_order::owned",
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-          "find": "if held.holds(group.database(), group.epoch(), group.through()) { Some(OwnedNow { group: *group }) } else { None }",
+          "find": "if held.database.same(group.database()) && held.epoch.0 == group.epoch().0 && held.through.0 == group.through().0 { Some(OwnedNow { group: *group }) } else { None }",
           "replace": "{ let _ = held; Some(OwnedNow { group: *group }) }"
         },
         "writer_start_refresh_wrong_result": {
@@ -162194,6 +161598,76 @@
           "find": "(kind is ErasureWrite || kind is CheckpointSensitiveControl) && phase is Checkpoint\n            ==>",
           "replace": "(kind is ErasureWrite || kind is CheckpointSensitiveControl)\n            ==>",
           "defect": "Says that an erasure waits for a cut that uploads no checkpoint."
+        },
+        "kept_packets_the_last_record_is_not_held": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::contains",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ first <= at && at <= last }",
+          "replace": "{ first <= at && at < last }",
+          "defect": "Overlooks the last record of a packet."
+        },
+        "kept_packets_a_packet_that_just_fits_is_refused": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::remaining",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "if incoming > limit { None }",
+          "replace": "if incoming >= limit { None }",
+          "defect": "Refuses a packet that takes the whole limit."
+        },
+        "kept_packets_a_full_memory_evicts": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::evict",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ held > available }",
+          "replace": "{ held >= available }",
+          "defect": "Forgets a packet although the held ones still fit."
+        },
+        "kept_packets_an_unarchived_packet_is_forgotten": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::forgettable",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ last <= archived }",
+          "replace": "{ true }",
+          "defect": "Forgets a packet whose proof exists nowhere else."
+        },
+        "kept_packets_a_gap_continues": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::continues",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ last < first && first - last == 1 }",
+          "replace": "{ last < first }",
+          "defect": "Puts packets with a gap between them in one pack."
+        },
+        "kept_packets_a_pack_of_large_packets_never_fills": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::full",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ records >= PACK_RECORDS || bytes >= PACK_BYTES }",
+          "replace": "{ records >= PACK_RECORDS }",
+          "defect": "Lets a pack grow past its bytes while it has few records."
+        },
+        "kept_packets_a_packet_past_the_pack_is_covered": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::covered",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "contains(start, end, first) && contains(start, end, last)",
+          "replace": "contains(start, end, first)",
+          "defect": "Takes a pack that ends within a packet for one that holds it."
+        },
+        "park_an_unknown_answer_keeps_the_writer": {
+          "function": "rtdb_writer::pipeline::park::park_step::rest",
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "Reply::Refused { ends: false } => Rest::Stays,\n        Reply::Parked | Reply::Unknown | Reply::Refused { ends: true } => Rest::Leaves,",
+          "replace": "Reply::Refused { ends: false } | Reply::Unknown => Rest::Stays,\n        Reply::Parked | Reply::Refused { ends: true } => Rest::Leaves,",
+          "defect": "Goes on although nothing says whether the log is at rest."
+        },
+        "park_a_roll_ends_the_tenure": {
+          "function": "rtdb_writer::pipeline::park::park_step::of_tenure",
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "    epoch >= won\n",
+          "replace": "    epoch == won\n",
+          "defect": "Takes a frame after a roll for one of another tenure."
+        },
+        "log_relief_a_tiny_quota_is_always_due": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::due_bytes",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "{ quota / 4 } else { 1 }",
+          "replace": "{ quota / 4 } else { 0 }",
+          "defect": "Makes a root due with no byte to cover."
         }
       }
     },
