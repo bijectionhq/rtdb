@@ -48,6 +48,16 @@
     "proof::laws::an_edit_needs_a_route_and_room": "verification/verus/w24_c02_steps/laws.rs"
   },
   "controls": {
+    "w24_c02_drop_birth": {
+      "defect": "Discard the dedicated limits recorded at birth.",
+      "mutate": [{"file": "verification/verus/w24_c02_steps/laws.rs", "find": "limits::limit_read(birth)", "replace": "limits::limit_read(None::<Option<T>>)"}],
+      "expect": [{"file": "verification/verus/w24_c02_steps/laws.rs", "function": "limits_come_from_the_birth_alone", "category": "assertion failed"}]
+    },
+    "w24_c02_assume_route": {
+      "defect": "Admit an in-budget edit without a route.",
+      "mutate": [{"file": "verification/verus/w24_c02_steps/laws.rs", "find": "limits::admit_edit(routed, edit, born)", "replace": "limits::admit_edit(true, edit, born)"}],
+      "expect": [{"file": "verification/verus/w24_c02_steps/laws.rs", "function": "an_edit_needs_a_route_and_room", "category": "assertion failed"}]
+    },
     "w24_c02_taint_adds_nothing": {
       "defect": "Drops a single finding.",
       "mutate": [

@@ -81,6 +81,16 @@
     "proof::laws::a_tighter_cap_subsumes_a_looser_one": "verification/verus/w24_c14_steps/laws.rs"
   },
   "controls": {
+    "w24_c14_ignore_eviction": {
+      "defect": "Keep an evicted route in the balance used for admission.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "point_evidence::released(held, evicted)", "replace": "point_evidence::released(held, 0)"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "evicting_a_route_preserves_room", "category": "assertion failed"}]
+    },
+    "w24_c14_refund_nothing": {
+      "defect": "Leave the learned route charged after removing it.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "point_evidence::released(total, charge)", "replace": "point_evidence::released(total, 0)"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "the_cache_never_exceeds_its_pool_share", "category": "assertion failed"}]
+    },
     "w24_c14_score_posting_frequency": {
       "defect": "Scores a posting for a negative term.",
       "mutate": [

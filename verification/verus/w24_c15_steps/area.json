@@ -65,6 +65,11 @@
     "proof::laws::a_client_can_stage_every_effect_count": "verification/verus/w24_c15_steps/laws.rs"
   },
   "controls": {
+    "w24_c15_repeat_first_page": {
+      "defect": "Count the first page twice when assembling in forward order.",
+      "mutate": [{"file": "verification/verus/w24_c15_steps/laws.rs", "find": "pending_step::total(n, two)", "replace": "pending_step::total(n, one)"}],
+      "expect": [{"file": "verification/verus/w24_c15_steps/laws.rs", "function": "assembly_capacity_is_independent_of_page_order", "category": "assertion failed"}]
+    },
     "default_writer_may_have_engine_authority": {
       "defect": "The default excludes client clearance but still permits an engine witness.",
       "mutate": [{

@@ -64,6 +64,16 @@
     "proof::laws::every_entry_takes_room": "verification/verus/w24_c04_steps/laws.rs"
   },
   "controls": {
+    "w24_c04_ignore_database": {
+      "defect": "Credit the head owner with counters from another database.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "archive::counter_owner(owner, home, database, own);\n    let head = archive::archive_owner(owner, home);\n    assert(counter", "replace": "archive::counter_owner(owner, home, own, own);\n    let head = archive::archive_owner(owner, home);\n    assert(counter"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "a_counter_owner_has_the_head", "category": "assertion failed"}]
+    },
+    "w24_c04_assume_home": {
+      "defect": "Let a foreign owner read the archive while its counter request is refused.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "archive::archive_owner(owner, home);\n    assert(!counter", "replace": "archive::archive_owner(owner, owner);\n    assert(!counter"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "both_refusals_name_one_cut", "category": "assertion failed"}]
+    },
     "lru_evicts_for_a_value_that_can_never_fit": {
       "defect": "A request larger than the entire cache displaces an unrelated entry.",
       "mutate": [

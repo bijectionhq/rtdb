@@ -63,6 +63,16 @@
     "proof::laws::leaving_after_a_join_restores_the_cursor": "verification/verus/w24_c06_steps/laws.rs"
   },
   "controls": {
+    "w24_c06_leave_before_join": {
+      "defect": "Subtract the departing waiter from the pre-join count.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "route::remaining_interest(after)", "replace": "route::remaining_interest(count)"}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "leaving_after_a_join_restores_the_cursor", "category": "assertion failed"}]
+    },
+    "w24_c06_restart_waiter": {
+      "defect": "Restart a waiting reader at the first shared entry even after its cursor advanced.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "route::held_offset(start, cursor, entries)", "replace": "route::held_offset(start, start, entries)"}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "a_shared_answer_keeps_the_waiters_next_entry", "category": "assertion failed"}]
+    },
     "a_mean_uses_the_wrong_divisor": {
       "defect": "The scorer divides the corpus length by itself.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if self.empty() { None } else { Some((self.length, self.documents)) }","replace":"if self.empty() { None } else { Some((self.length, self.length)) }"}],

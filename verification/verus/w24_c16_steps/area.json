@@ -82,6 +82,11 @@
     "proof::laws::framing_preserves_the_signed_body": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "w24_c16_forget_acquisition": {
+      "defect": "Keep timing the first turn after acquiring it.",
+      "mutate": [{"file": "verification/verus/w24_c16_steps/laws.rs", "find": "effects_step::timed_wait(true, acquired, waiting)", "replace": "effects_step::timed_wait(true, false, waiting)"}],
+      "expect": [{"file": "verification/verus/w24_c16_steps/laws.rs", "function": "only_an_acquired_turn_separates_the_policies", "category": "assertion failed"}]
+    },
     "a_dynamic_panic_is_reported_as_a_constant": {
       "defect": "A nonliteral panic loses the fixed withholding message.",
       "mutate": [

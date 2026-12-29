@@ -73,6 +73,16 @@
     "proof::history_floor_step::prune_log": "rust/crates/gc/src/history_floor_step.rs"
   },
   "controls": {
+    "w24_c17_ignore_fork": {
+      "defect": "Allow review while a fork is pending.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "history::can_review_history(pending, fork)", "replace": "history::can_review_history(pending, false)"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "review_leaves_no_retirement_or_unpruned_catalog", "category": "assertion failed"}]
+    },
+    "w24_c17_omit_archive_block": {
+      "defect": "Treat a pruned copy as clear even when an archived run still blocks review.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "history::RetainedCopy::Pruned { archive_below: below }", "replace": "history::RetainedCopy::Pruned { archive_below: false }"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "a_clean_copy_does_not_cover_an_archived_run", "category": "assertion failed"}]
+    },
     "w24_c17_receipt_same_width": {
       "defect": "Accepts a proper prefix as a complete ledger word.",
       "mutate": [

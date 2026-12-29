@@ -49,6 +49,11 @@
     "proof::laws::only_a_flush_reports_one": "verification/verus/w24_c08_steps/laws.rs"
   },
   "controls": {
+    "w24_c08_stale_direction": {
+      "defect": "Judge direction before including the first nonzero component.",
+      "mutate": [{"file": "verification/verus/w24_c08_steps/laws.rs", "find": "vector::has_direction(next)", "replace": "vector::has_direction(held)"}],
+      "expect": [{"file": "verification/verus/w24_c08_steps/laws.rs", "function": "finite_scale_keeps_a_component_witness", "category": "assertion failed"}]
+    },
     "violate_feed_finishes_without_a_command_error": {
       "defect": "Invert the success of the command stream.",
       "mutate": [

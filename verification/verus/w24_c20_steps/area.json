@@ -70,6 +70,11 @@
     "proof::laws::present_is_inside_the_straddling_interval": "verification/verus/w24_c20_steps/laws.rs"
   },
   "controls": {
+    "w24_c20_reset_series_key": {
+      "defect": "Treat the third sample as a new key and bypass the two-sample limit.",
+      "mutate": [{"file": "verification/verus/w24_c20_steps/laws.rs", "find": "middle < last, true, middle, last", "replace": "middle < last, false, middle, last"}],
+      "expect": [{"file": "verification/verus/w24_c20_steps/laws.rs", "function": "no_third_present", "category": "assertion failed"}]
+    },
     "point_accepts_another_sample": {
       "defect": "A point page repeats the same series at a second instant.",
       "mutate": [{"file": "rust/crates/read/src/query/series_admission_step.rs", "find": "SeriesOrder::Single => false,\n        SeriesOrder::Around(now) => crosses_present", "replace": "SeriesOrder::Single => true,\n        SeriesOrder::Around(now) => crosses_present"}],

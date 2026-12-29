@@ -44,6 +44,11 @@
     "proof::laws::a_refusal_without_a_view_needs_no_grant": "verification/verus/w24_c09_steps/laws.rs"
   },
   "controls": {
+    "w24_c09_undate_definition": {
+      "defect": "Backfill an optional column at its own definition cut by forgetting the write position.",
+      "mutate": [{"file": "verification/verus/w24_c09_steps/laws.rs", "find": "relation_types_step::is_filled(false, null, Some(added), added)", "replace": "relation_types_step::is_filled(false, null, None, added)"}],
+      "expect": [{"file": "verification/verus/w24_c09_steps/laws.rs", "function": "backfills_at_the_definition_cut", "category": "assertion failed"}]
+    },
     "w24_c09_deferred_reservation": {
       "defect": "A deferred reservation is reported as incomplete history.",
       "mutate": [

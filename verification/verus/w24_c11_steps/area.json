@@ -70,6 +70,11 @@
     "proof::laws::missing_and_straddling_witnesses_owe_the_same_incident": "verification/verus/w24_c11_steps/laws.rs"
   },
   "controls": {
+    "w24_c11_charge_erase_bytes": {
+      "defect": "Charge document bytes for an erase.",
+      "mutate": [{"file": "verification/verus/w24_c11_steps/laws.rs", "find": "histories_step::event_charge(overhead, if put { bytes } else { 0 })", "replace": "histories_step::event_charge(overhead, bytes)"}],
+      "expect": [{"file": "verification/verus/w24_c11_steps/laws.rs", "function": "retention_charges_only_admitted_documents", "category": "assertion failed"}]
+    },
     "w24_c11_ingress_decoded": {
       "defect": "Blames the trust store for malformed PEM.",
       "mutate": [

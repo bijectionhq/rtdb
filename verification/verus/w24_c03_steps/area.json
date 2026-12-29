@@ -51,6 +51,31 @@
     "proof::head_access_step::destination_step": "rust/crates/cell/src/head_access/head_access_step.rs"
   },
   "controls": {
+    "w24_c03_omit_cap": {
+      "defect": "Let a retired floor exceed the cap by omitting it from the minimum.",
+      "mutate": [{"file": "verification/verus/w24_c03_steps/laws.rs", "find": "floors::incarnation_floor(database, Some(cap), birth)", "replace": "floors::incarnation_floor(database, None, birth)"}],
+      "expect": [{"file": "verification/verus/w24_c03_steps/laws.rs", "function": "a_retired_floor_is_below_every_bound", "category": "assertion failed"}]
+    },
+    "w24_c03_forget_first_birth": {
+      "defect": "Lose an earlier birth when visiting the second child.",
+      "mutate": [{"file": "verification/verus/w24_c03_steps/laws.rs", "find": "floors::lowest_birth(Some(first), second)", "replace": "floors::lowest_birth(None, second)"}],
+      "expect": [{"file": "verification/verus/w24_c03_steps/laws.rs", "function": "the_lowest_birth_ignores_the_order_of_children", "category": "assertion failed"}]
+    },
+    "w24_c03_omit_live_slot": {
+      "defect": "Spend the last live slot on a retired incarnation.",
+      "mutate": [{"file": "verification/verus/w24_c03_steps/laws.rs", "find": "floors::Survey::Retired(count)", "replace": "floors::Survey::Targets(count)"}],
+      "expect": [{"file": "verification/verus/w24_c03_steps/laws.rs", "function": "room_for_a_retired_incarnation_always_leaves_a_live_slot", "category": "assertion failed"}]
+    },
+    "w24_c03_reuse_left_flag": {
+      "defect": "Suppress a right-only rewrite by reusing the left child’s flag.",
+      "mutate": [{"file": "verification/verus/w24_c03_steps/laws.rs", "find": "same_a }, Mapped { child: b, reused: same_b }", "replace": "same_a }, Mapped { child: b, reused: same_a }"}],
+      "expect": [{"file": "verification/verus/w24_c03_steps/laws.rs", "function": "a_rebuilt_operator_holds_what_the_rewrite_gave", "category": "assertion failed"}]
+    },
+    "w24_c03_skip_reference": {
+      "defect": "Suppress a right-only rewrite by copying the reuse flag from the left child.",
+      "mutate": [{"file": "verification/verus/w24_c03_steps/laws.rs", "find": "highest_column(a, reference)", "replace": "highest_column(a, field)"}],
+      "expect": [{"file": "verification/verus/w24_c03_steps/laws.rs", "function": "the_highest_id_ignores_the_order_of_names", "category": "assertion failed"}]
+    },
     "rebuild_drops_a_changed_sibling": {
       "defect": "A parent is reused when only one child is unchanged.",
       "mutate": [{"file":"rust/crates/plan/src/rules_step.rs","find":"if left.reused && right.reused { return None; }","replace":"if left.reused || right.reused { return None; }"}],

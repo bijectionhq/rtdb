@@ -32,6 +32,21 @@
     "proof::laws::continuations_only_lower_the_charge": "verification/verus/w24_c10_steps/laws.rs"
   },
   "controls": {
+    "w24_c10_lose_explicit_head": {
+      "defect": "Use the untimed fallback for an explicit head read.",
+      "mutate": [{"file": "verification/verus/w24_c10_steps/laws.rs", "find": "history_step::read_cut(false, head, Some(head), untimed)", "replace": "history_step::read_cut(false, head, None, untimed)"}],
+      "expect": [{"file": "verification/verus/w24_c10_steps/laws.rs", "function": "an_explicit_head_cut_agrees_with_a_suffix_read", "category": "assertion failed"}]
+    },
+    "w24_c10_freeze_charge": {
+      "defect": "Use the original query length to charge a longer query.",
+      "mutate": [{"file": "verification/verus/w24_c10_steps/laws.rs", "find": "call_step::read_charge(long, resumed)", "replace": "call_step::read_charge(short, resumed)"}],
+      "expect": [{"file": "verification/verus/w24_c10_steps/laws.rs", "function": "a_longer_query_never_charges_less", "category": "assertion failed"}]
+    },
+    "w24_c10_assume_configured": {
+      "defect": "Route to an unconfigured family service.",
+      "mutate": [{"file": "verification/verus/w24_c10_steps/laws.rs", "find": "call_step::family_service(Some((service, false)))", "replace": "call_step::family_service(Some((service, true)))"}],
+      "expect": [{"file": "verification/verus/w24_c10_steps/laws.rs", "function": "only_the_configured_family_router_enters", "category": "assertion failed"}]
+    },
     "family_without_a_router": {
       "defect": "An unconfigured family service accepts a scan.",
       "mutate": [
