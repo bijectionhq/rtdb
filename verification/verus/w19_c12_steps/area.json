@@ -15,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::empty_list_covers_no_runs": "verification/verus/w19_c12_steps/laws.rs",
+    "proof::laws::delay_cannot_evade_the_read_bound": "verification/verus/w19_c12_steps/laws.rs",
     "proof::fetch_step::pause_duration": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::readback_matches": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::named_checkpoint": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
@@ -65,6 +67,36 @@
     "proof::laws::absent_fields_allow_null_without_a_missing_value_error": "verification/verus/w19_c12_steps/laws.rs"
   },
   "controls": {
+    "empty_list_keeps_child_end": {
+      "defect": "An empty list retains the original end of its child window.",
+      "mutate": [{"file":"verification/verus/w19_c12_steps/laws.rs","find":"decoded_schema_step::window(true, first, last).1","replace":"decoded_schema_step::window(false, first, last).1"}],
+      "expect": [{"file":"verification/verus/w19_c12_steps/laws.rs","function":"empty_list_covers_no_runs","category":"postcondition not satisfied"}]
+    },
+    "retry_ignores_minimum": {
+      "defect": "A retry proceeds when the minimum delay alone exceeds the read bound.",
+      "mutate": [{"file":"verification/verus/w19_c12_steps/laws.rs","find":"fetch_step::pause(true, requested, minimum, bound)","replace":"fetch_step::pause(true, requested, 0, bound)"}],
+      "expect": [{"file":"verification/verus/w19_c12_steps/laws.rs","function":"delay_cannot_evade_the_read_bound","category":"postcondition not satisfied"}]
+    },
+    "missing_field_loses_nullability": {
+      "defect": "The missing-value check treats a nullable operand as required.",
+      "mutate": [{"file":"verification/verus/w19_c12_steps/laws.rs","find":"operand_step::missing_required(false, nullable)","replace":"operand_step::missing_required(false, false)"}],
+      "expect": [{"file":"verification/verus/w19_c12_steps/laws.rs","function":"absent_fields_allow_null_without_a_missing_value_error","category":"assertion failed"}]
+    },
+    "read_forwards_zero_limit": {
+      "defect": "The query field receives zero instead of the configured maximum.",
+      "mutate": [{"file":"verification/verus/w19_c12_steps/laws.rs","find":"\"queries\", maximum)","replace":"\"queries\", 0)"}],
+      "expect": [{"file":"verification/verus/w19_c12_steps/laws.rs","function":"a_read_has_the_query_bound","category":"assertion failed"}]
+    },
+    "longer_frame_omits_walk": {
+      "defect": "The second memory calculation drops the field walk when retaining a longer frame.",
+      "mutate": [{"file":"verification/verus/w19_c12_steps/laws.rs","find":"request_memory(walked, longer, message, overhead)","replace":"request_memory(0, longer, message, overhead)"}],
+      "expect": [{"file":"verification/verus/w19_c12_steps/laws.rs","function":"a_longer_retained_frame_never_frees_memory","category":"assertion failed"}]
+    },
+    "unread_reply_uses_request_mode": {
+      "defect": "An unread reply inherits the nonexecution guarantee of a rejected request.",
+      "mutate": [{"file":"verification/verus/w19_c12_steps/laws.rs","find":"retired_wire_step::unread_effect_unknown(mode)","replace":"retired_wire_step::unread_effect_unknown(retired_wire_step::Check::Request)"}],
+      "expect": [{"file":"verification/verus/w19_c12_steps/laws.rs","function":"an_unread_reply_never_proves_nonexecution","category":"assertion failed"}]
+    },
     "fold_pause_duration": {
       "defect": "A requested pause is shortened to the minimum.",
       "mutate": [

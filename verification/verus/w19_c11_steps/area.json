@@ -15,6 +15,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::buffered_write_conserves_bytes": "verification/verus/w19_c11_steps/laws.rs",
+    "proof::laws::stopped_refusals_do_not_delay_the_timer": "verification/verus/w19_c11_steps/laws.rs",
+    "proof::laws::timer_order_does_not_depend_on_act_order": "verification/verus/w19_c11_steps/laws.rs",
+    "proof::laws::a_stricter_cap_keeps_a_subset": "verification/verus/w19_c11_steps/laws.rs",
+    "proof::laws::an_earlier_waiting_erase_respects_the_valid_time_cap": "verification/verus/w19_c11_steps/laws.rs",
+    "proof::laws::a_recorded_calibration_follows_a_retained_activation": "verification/verus/w19_c11_steps/laws.rs",
     "proof::sample_retention_step::retention_step": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::same_block": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::checked_slot": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
@@ -81,6 +87,56 @@
     "proof::table_versions_step::was_written": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs"
   },
   "controls": {
+    "spill_charges_incoming": {
+      "defect": "A spill counts the incoming bytes as the drained prefix.",
+      "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"{ used as int } else { 0 }","replace":"{ incoming as int } else { 0 }"}],
+      "expect": [{"file":"verification/verus/w19_c11_steps/laws.rs","function":"buffered_write_conserves_bytes","category":"postcondition not satisfied"}]
+    },
+    "stopped_refusal_schedules_retry": {
+      "defect": "A stopped refusal adds a timer to an empty schedule.",
+      "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"space_step::scheduled(held, false, due)","replace":"space_step::scheduled(held, true, due)"}],
+      "expect": [{"file":"verification/verus/w19_c11_steps/laws.rs","function":"stopped_refusals_do_not_delay_the_timer","category":"postcondition not satisfied"}]
+    },
+    "second_act_discards_first_deadline": {
+      "defect": "Scheduling in reverse order discards the deadline already held.",
+      "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"space_step::scheduled(Some(b), true, a)","replace":"space_step::scheduled(None, true, a)"}],
+      "expect": [{"file":"verification/verus/w19_c11_steps/laws.rs","function":"timer_order_does_not_depend_on_act_order","category":"postcondition not satisfied"}]
+    },
+    "cap_compares_limit_to_sample": {
+      "defect": "The outer retention check reverses the sample and its time limit.",
+      "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"sample_retention_step::capped(at, outer)","replace":"sample_retention_step::capped(outer, at)"}],
+      "expect": [{"file":"verification/verus/w19_c11_steps/laws.rs","function":"a_stricter_cap_keeps_a_subset","category":"postcondition not satisfied"}]
+    },
+    "erase_ignores_waiting_parent": {
+      "defect": "An erase waits until the legal limit despite an earlier waiting parent.",
+      "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"router_step::bounded(now, legal, Some(wait)) == wait","replace":"router_step::bounded(now, legal, None) == wait"}],
+      "expect": [{"file":"verification/verus/w19_c11_steps/laws.rs","function":"an_earlier_waiting_erase_respects_the_valid_time_cap","category":"postcondition not satisfied"}]
+    },
+    "activation_uses_staging_basis": {
+      "defect": "Calibration checks retention against the staging version before activation.",
+      "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"router_step::retained(true, active, written)","replace":"router_step::retained(true, active, staged)"}],
+      "expect": [{"file":"verification/verus/w19_c11_steps/laws.rs","function":"a_recorded_calibration_follows_a_retained_activation","category":"postcondition not satisfied"}]
+    },
+    "cache_compares_instant_to_itself": {
+      "defect": "A cache hit accepts a different instant at the same slot.",
+      "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"checked_slot(instant, actual, origin, sample)","replace":"checked_slot(instant, instant, origin, sample)"}],
+      "expect": [{"file":"verification/verus/w19_c11_steps/laws.rs","function":"a_cached_slot_keeps_its_instant_and_origin","category":"assertion failed"}]
+    },
+    "stopped_retry_arms_attempt": {
+      "defect": "A stopped retry still starts a timer attempt.",
+      "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"space_step::timer_attempt(runs, epoch)","replace":"space_step::timer_attempt(true, epoch)"}],
+      "expect": [{"file":"verification/verus/w19_c11_steps/laws.rs","function":"stopped_retry_keeps_only_the_cause","category":"assertion failed"}]
+    },
+    "older_refusal_supplants_newer": {
+      "defect": "Recovery passes the previous refusal as the latest cause.",
+      "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"space_step::activity(Some(old), Some(new))","replace":"space_step::activity(Some(new), Some(old))"}],
+      "expect": [{"file":"verification/verus/w19_c11_steps/laws.rs","function":"the_latest_refusal_stands","category":"assertion failed"}]
+    },
+    "successor_treated_as_first": {
+      "defect": "An unordered successor bypasses the ordering check as if it were the first erase.",
+      "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"router_step::taint_follows_spec(Some(increasing))","replace":"router_step::taint_follows_spec(None)"}],
+      "expect": [{"file":"verification/verus/w19_c11_steps/laws.rs","function":"a_standalone_erase_has_a_pair_and_no_unordered_successor","category":"postcondition not satisfied"}]
+    },
     "series_reuses_removed_block": {
       "defect": "Keeps the original samples or edits after filtering removed every entry.",
       "mutate": [
