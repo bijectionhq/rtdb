@@ -24,7 +24,7 @@
 //! - [`DisposalSettled`] (`collection/disposal-settled/<db>`): permanent proof of a completed disposal.
 
 use rtdb_effects::plan::drive;
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::unit_store::{UnitStore, found};
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
 use bytes::Bytes;
@@ -1188,11 +1188,7 @@ impl<'a> CollectionRecords<'a> {
                 let CollectionKey::Retirement { identity, .. } = CollectionKey::parse(&key, database)? else {
                     return Err(bad_key(&key, "unexpected key under retired prefix"));
                 };
-                let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
-                    Ok(bytes) => bytes,
-                    Err(StorageError::MissingObject(_)) => continue,
-                    Err(error) => return Err(error.into()),
-                };
+                let Some(bytes) = found(store.read_object(&key, ObjectRead::Fresh).await)? else { continue };
                 let record = Retirement::decode(&bytes)?;
                 if !register::same_root(record.identity(), identity) {
                     return Err(bad_key(&key, "retirement identity disagrees with its key"));
@@ -1258,20 +1254,19 @@ impl<'a> CollectionRecords<'a> {
 
     pub async fn retired_key_leases(&self, database: Uuid) -> Result<RetiredKeyLeases> {
         let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
-        match self.store.read_object(&key, ObjectRead::Fresh).await {
-            Ok(bytes) => match LeaseRow::decode(&bytes)? {
-                LeaseRow::Open(leases) => Ok(leases),
-                LeaseRow::Sealed => {
-                    // Read in this order: Ready can still be lower before the seal.
-                    let ready = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?
-                        .ok_or_else(malformed_disposal)?;
-                    Ok(RetiredKeyLeases {
-                        entries: vec![RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: ready.lease_deadline }],
-                    })
-                }
-            },
-            Err(StorageError::MissingObject(_)) => Ok(RetiredKeyLeases::default()),
-            Err(error) => Err(error.into()),
+        let Some(bytes) = found(self.store.read_object(&key, ObjectRead::Fresh).await)? else {
+            return Ok(RetiredKeyLeases::default());
+        };
+        match LeaseRow::decode(&bytes)? {
+            LeaseRow::Open(leases) => Ok(leases),
+            LeaseRow::Sealed => {
+                // Read in this order: Ready can still be lower before the seal.
+                let ready = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?
+                    .ok_or_else(malformed_disposal)?;
+                Ok(RetiredKeyLeases {
+                    entries: vec![RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: ready.lease_deadline }],
+                })
+            }
         }
     }
 
@@ -1384,11 +1379,8 @@ impl<'a> CollectionRecords<'a> {
 
     pub async fn final_retirement(&self, database: Uuid) -> Result<Option<FinalRetirement>> {
         let key = CollectionKey::FinalRetirement { database }.encode()?;
-        match self.store.read_object(&key, ObjectRead::Fresh).await {
-            Ok(bytes) => FinalRetirement::decode(&bytes, database).map(Some),
-            Err(StorageError::MissingObject(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+        found(self.store.read_object(&key, ObjectRead::Fresh).await)?
+            .map(|bytes| FinalRetirement::decode(&bytes, database)).transpose()
     }
 
     pub async fn has_final_retirement(&self, database: Uuid) -> Result<bool> {
@@ -1560,13 +1552,9 @@ impl<'a> CollectionRecords<'a> {
                 CollectionKey::Tombstone { .. } => {}
                 _ => return Err(bad_key(&listed.key, "unexpected key under tombstone prefix")),
             }
-            match self.store.read_object(&listed.key, ObjectRead::Fresh).await {
-                Ok(bytes) => {
-                    let admission = serde_json::from_slice(&bytes).map_err(|_| malformed_disposal())?;
-                    observed.push(Tombstone { key: listed.key, database, admission });
-                }
-                Err(StorageError::MissingObject(_)) => {}
-                Err(error) => return Err(error.into()),
+            if let Some(bytes) = found(self.store.read_object(&listed.key, ObjectRead::Fresh).await)? {
+                let admission = serde_json::from_slice(&bytes).map_err(|_| malformed_disposal())?;
+                observed.push(Tombstone { key: listed.key, database, admission });
             }
         }
         Ok(observed)
@@ -1616,11 +1604,8 @@ impl<'a> CollectionRecords<'a> {
     }
 
     async fn read_disposal_completion(&self, key: CollectionKey) -> Result<Option<DisposalSettled>> {
-        match self.store.read_object(&key.encode()?, ObjectRead::Fresh).await {
-            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes).map_err(|_| malformed_disposal())?)),
-            Err(StorageError::MissingObject(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+        found(self.store.read_object(&key.encode()?, ObjectRead::Fresh).await)?
+            .map(|bytes| serde_json::from_slice(&bytes).map_err(|_| malformed_disposal())).transpose()
     }
 
     async fn write_disposal_completion(&self, key: CollectionKey, record: DisposalSettled) -> Result<()> {

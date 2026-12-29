@@ -26368,7 +26368,7 @@ rust/crates/reclaim-ledger/src/collection.rs	disposal_started	shell	reads the fi
 rust/crates/reclaim-ledger/src/collection.rs	edit_roots	shell	Carries the exact pending write and create doubt from each send into the next read.
 rust/crates/reclaim-ledger/src/collection.rs	encode	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	fence_purge	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
-rust/crates/reclaim-ledger/src/collection.rs	final_retirement	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	final_retirement	shell	Decodes the final row against the requested database after unit_store::found classifies the fresh read.
 rust/crates/reclaim-ledger/src/collection.rs	finish	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	finish_disposal	shell	Waits for readiness and log removal, seals leases and publishes only the fresh receipt selected by publication_step.
 rust/crates/reclaim-ledger/src/collection.rs	forget_left_child	shell	Checks unlink and birth removal, then passes readiness and both parent identities to child_tombstone_step.
@@ -26413,7 +26413,7 @@ rust/crates/reclaim-ledger/src/collection.rs	protected	shell	thin collection pro
 rust/crates/reclaim-ledger/src/collection.rs	publish_lease_row	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	published_objects	shell	Iterates covered entries through PublishedRoot::own_object, which excludes imported births and retains the original seal.
 rust/crates/reclaim-ledger/src/collection.rs	raise_held_answer_floor	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
-rust/crates/reclaim-ledger/src/collection.rs	read_disposal_completion	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	read_disposal_completion	shell	Decodes the fresh receipt when unit_store::found returns bytes and propagates other failures.
 rust/crates/reclaim-ledger/src/collection.rs	read_root_edit	shell	Charges only unanswered_create_step to CreateDoubt and follows readback::resume before any new edit.
 rust/crates/reclaim-ledger/src/collection.rs	read_root_register	shell	takes the register of observe_root
 rust/crates/reclaim-ledger/src/collection.rs	ready_for_settlement	shell	Reads Ready before checking tombstones, retirement and roots, then passes the post-withdrawal listing count or its absence to settlement_step.
@@ -26434,7 +26434,7 @@ rust/crates/reclaim-ledger/src/collection.rs	require_unit_objects	shell	thin col
 rust/crates/reclaim-ledger/src/collection.rs	reserve_objects	shell	Passes the tagged row to reservation_revision_step before object_names::reserve chooses the names to bind.
 rust/crates/reclaim-ledger/src/collection.rs	retire_disposed_payloads	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retire_dropped_log	shell	Uses ending::given_up to retire the ended log or read the existing retirement row.
-rust/crates/reclaim-ledger/src/collection.rs	retired_key_leases	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	retired_key_leases	shell	Uses unit_store::found for absence and reads the ready deadline only after seeing the seal.
 rust/crates/reclaim-ledger/src/collection.rs	retired_keys	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	retirement_records	shell	Lists keys in order, skips vanished objects and checks each decoded identity against its parsed key with register::same_root before yielding the record.
 rust/crates/reclaim-ledger/src/collection.rs	retirements	shell	collects the stream of retirement_records; open callees: retirement_records (this file)
@@ -26450,7 +26450,7 @@ rust/crates/reclaim-ledger/src/collection.rs	send_root_edit	shell	Applies the ep
 rust/crates/reclaim-ledger/src/collection.rs	show_successor	shell	reads the root first and the disposal last
 rust/crates/reclaim-ledger/src/collection.rs	stage_boundary	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	tagged_lease_row	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	tombstones	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	tombstones	shell	Parses each listed key and decodes each admission still present according to unit_store::found.
 rust/crates/reclaim-ledger/src/collection.rs	update_key_leases	shell	Backs off before each bounded attempt and reads again only when retry_step requests it.
 rust/crates/reclaim-ledger/src/collection.rs	validate	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	wake_checkpoint	shell	thin async I/O shell over verified collection steps

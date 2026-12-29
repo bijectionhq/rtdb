@@ -239,7 +239,7 @@ fn from_copy(error: &Error) -> FromCopy {
 }
 
 /// Only the provider's missing-object refusal establishes absence.
-pub(crate) fn found<T>(read: Result<T>) -> Result<Option<T>> {
+pub fn found<T>(read: Result<T>) -> Result<Option<T>> {
     unless(read, |error| matches!(error, Error::MissingObject(_)))
 }
 

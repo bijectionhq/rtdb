@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_blob::{error::Error, key::ObjectKey, ListingWalk};
+use rtdb_blob::{key::ObjectKey, ListingWalk};
 use rtdb_keys::keyrings::KeyringRegions;
 use rtdb_keys::names::{LineageId, UnitSeal};
 
@@ -11,7 +11,7 @@ use super::{
     CollectionKey, CollectionRecords, LeaseScope, bad_key,
     late_key::{BeforeCut, Cut, Regions, before_cut, is_gone},
 };
-use rtdb_unit_store::{collection_kind::CollectionKind, ending::{WriterKind, require_open}, passthrough::delete_missing_ok};
+use rtdb_unit_store::{collection_kind::CollectionKind, ending::{WriterKind, require_open}, passthrough::delete_missing_ok, unit_store::found};
 
 mod stored;
 #[allow(clippy::indexing_slicing, reason = "Verus proves both adjacent indices in bounds.")]
@@ -91,10 +91,8 @@ impl CollectionRecords<'_> {
             let CollectionKey::StagedPayload { address, .. } = CollectionKey::parse(&entry.key, database)? else {
                 return Err(bad_key(&entry.key, "unexpected key under staged payload custody"));
             };
-            match self.store.read_object(&entry.key, rtdb_store::ObjectRead::Fresh).await {
-                Ok(bytes) => payloads.push(StagedPayloadKey::decode(&entry.key, address, &bytes)?),
-                Err(Error::MissingObject(_)) => {}
-                Err(error) => return Err(error.into()),
+            if let Some(bytes) = found(self.store.read_object(&entry.key, rtdb_store::ObjectRead::Fresh).await)? {
+                payloads.push(StagedPayloadKey::decode(&entry.key, address, &bytes)?);
             }
         }
         Ok(Some(payloads))
