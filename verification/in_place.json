@@ -4055,6 +4055,27 @@
         "rtdb_adapter_feeds::retained_batches::batch_step::told_restore": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs"
       },
       "controls": {
+        "watch_ignore_second_name": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::file",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "Some(held) => { held.insert(name); }",
+          "replace": "Some(_) => {}",
+          "defect": "Drop a new name when another name already occupies its address."
+        },
+        "watch_remove_neighbours": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::strike",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "if emptied { names.remove(at); }",
+          "replace": "if !emptied { names.remove(at); }",
+          "defect": "Remove the address while other names still depend on it."
+        },
+        "watch_skip_first_name": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::translated",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "file(&mut out, (*by)(name), copy);",
+          "replace": "if at > 0 { file(&mut out, (*by)(name), copy); }",
+          "defect": "Omit the first watched name from the translated addresses."
+        },
         "missed_staged_survivor": {
           "function": "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::displaced_samples",
           "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
@@ -38831,6 +38852,27 @@
         "rtdb_crypto::signing_key::signing_key_w45_step::next_draw": "rust/crates/crypto/src/signing_key/signing_key_w45_step.rs"
       },
       "controls": {
+        "cbor_invert_boolean": {
+          "function": "rtdb_crypto::cbor::Writer::bool",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.0.push(if value { 0xf5 } else { 0xf4 });",
+          "replace": "self.0.push(if value { 0xf4 } else { 0xf5 });",
+          "defect": "Swap the encodings of true and false."
+        },
+        "cbor_null_as_false": {
+          "function": "rtdb_crypto::cbor::Writer::null",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.0.push(0xf6);",
+          "replace": "self.0.push(0xf4);",
+          "defect": "Write false in place of null."
+        },
+        "cbor_discard_output": {
+          "function": "rtdb_crypto::cbor::Writer::finish",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "pub fn finish(self) -> Vec<u8> { self.0 }",
+          "replace": "pub fn finish(self) -> Vec<u8> { Vec::new() }",
+          "defect": "Discard the accumulated bytes when finishing the writer."
+        },
         "evidence_zero_version": {
           "function": "rtdb_crypto::evidence_step::valid_slot",
           "file": "rust/crates/crypto/src/evidence_step.rs",
@@ -45035,6 +45077,27 @@
         "rtdb_dr_recovery::family_head::retired_floor::retirement_evidence": "rust/crates/dr-recovery/src/family_head/retired_floor.rs"
       },
       "controls": {
+        "recovery_ignore_secondary": {
+          "function": "rtdb_dr_recovery::family_head::recovery::settlement::answer",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
+          "find": "settled_so_far = settled_so_far && bucket.primary.is_settled() && bucket.secondary.is_settled();",
+          "replace": "settled_so_far = settled_so_far && bucket.primary.is_settled();",
+          "defect": "Report settlement while the secondary region remains unavailable."
+        },
+        "retirement_accept_max_time": {
+          "function": "rtdb_dr_recovery::family_head::retired_floor::finite",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+          "find": "fn finite(at: i64) -> bool { i64::MIN < at && at < i64::MAX }",
+          "replace": "fn finite(at: i64) -> bool { i64::MIN < at }",
+          "defect": "Accept the upper clock sentinel as a finite time."
+        },
+        "retirement_at_closure": {
+          "function": "rtdb_dr_recovery::family_head::retired_floor::judge_retirement",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+          "find": "let mut admissible = lower <= closure;",
+          "replace": "let mut admissible = lower < closure;",
+          "defect": "Retire at the closure horizon while work is still admissible."
+        },
         "dr-recovery_tenure_result_step": {
           "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_result_step",
           "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
@@ -128892,6 +128955,34 @@
         "rtdb_query_scan::visibility::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs"
       },
       "controls": {
+        "scan_exact_as_done": {
+          "function": "rtdb_query_scan::bound_tie::turn",
+          "file": "rust/crates/query-scan/src/bound_tie.rs",
+          "find": "if exact { return Turn::Exact; }",
+          "replace": "if exact { return Turn::Done; }",
+          "defect": "Declare the scan exhausted when an exact result is available."
+        },
+        "scan_widen_lower_bound": {
+          "function": "rtdb_query_scan::page_range::PageRange::confined",
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "find": "lower: if before(&self.lower.0, &first.0) { first } else { self.lower },",
+          "replace": "lower: if before(&self.lower.0, &first.0) { self.lower } else { first },",
+          "defect": "Use the earlier lower bound and admit rows outside the intersection."
+        },
+        "scan_empty_conjunction_false": {
+          "function": "rtdb_query_scan::page_skip::all",
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "if kept.len() == 0 { return SkipTest::Always; }",
+          "replace": "if kept.len() == 0 { return SkipTest::Never; }",
+          "defect": "Reject every page when no conjunct remains."
+        },
+        "scan_empty_disjunction_true": {
+          "function": "rtdb_query_scan::page_skip::any",
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "if kept.len() == 0 { return SkipTest::Never; }",
+          "replace": "if kept.len() == 0 { return SkipTest::Always; }",
+          "defect": "Accept every page when no disjunct remains."
+        },
         "row_head_rank_unlawful": {
           "function": "rtdb_query_scan::row_heads::ranks_are_ordered",
           "file": "rust/crates/query-scan/src/row_heads.rs",
@@ -166475,6 +166566,13 @@
         "rust/crates/submit/src/submit/decision/layout.rs"
       ],
       "controls": {
+        "submit_between_includes_end": {
+          "function": "rtdb_submit::submit::window_step::judge_window",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
+          "find": "} else if assigned >= before {",
+          "replace": "} else if assigned > before {",
+          "defect": "Admit the exclusive upper endpoint of a two-sided history window."
+        },
         "a_guarded_erase_tells_only_its_cut": {
           "function": "rtdb_submit::submit::page::tells_only_its_cut",
           "file": "rust/crates/submit/src/submit/page.rs",
@@ -171483,6 +171581,55 @@
         "rtdb_tx::replay::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs"
       },
       "controls": {
+        "tx_replay_lower_bound_regresses": {
+          "function": "rtdb_tx::replay::newest_fact::fold",
+          "file": "rust/crates/tx/src/replay/newest_fact.rs",
+          "find": "Some(held) if held.0 >= low => held,",
+          "replace": "Some(held) if held.0 <= low => held,",
+          "defect": "Keep the earlier of the replay bound and the incoming fact's lower bound."
+        },
+        "tx_replay_drop_at_exact_trim": {
+          "function": "rtdb_tx::replay::rows_below::rows_below",
+          "file": "rust/crates/tx/src/replay/rows_below.rs",
+          "find": "if below <= rows as u64 { below as usize } else { rows }",
+          "replace": "if below == rows as u64 { 0 } else if below < rows as u64 { below as usize } else { rows }",
+          "defect": "Count no removed rows when the trim spans the entire batch."
+        },
+        "tx_omit_unindexed_table": {
+          "function": "rtdb_tx::reservation::named::named",
+          "file": "rust/crates/tx/src/reservation/named.rs",
+          "find": "tables.push(one.table);",
+          "replace": "if !one.sections.is_empty() { tables.push(one.table); }",
+          "defect": "Omit the guard table when it has no index sections."
+        },
+        "tx_segment_starts_at_head": {
+          "function": "rtdb_tx::transact::candidate::segment_steps::steps",
+          "file": "rust/crates/tx/src/transact/candidate/segment_steps.rs",
+          "find": "let from = if start == now { i64::MIN } else { start };",
+          "replace": "let from = if start == now { i64::MIN } else { now };",
+          "defect": "Count a future segment from the current head before its start."
+        },
+        "tx_first_delete_is_live": {
+          "function": "rtdb_tx::transact::keyed_row::note",
+          "file": "rust/crates/tx/src/transact/keyed_row.rs",
+          "find": "return Some(PlacedRow { iid, deleted: matches!(write, PlacedWrite::Delete), vacated: None });",
+          "replace": "return Some(PlacedRow { iid, deleted: false, vacated: None });",
+          "defect": "Record a first delete as a live row."
+        },
+        "tx_show_terminal_event": {
+          "function": "rtdb_tx::transact::row_shown::shown",
+          "file": "rust/crates/tx/src/transact/row_shown.rs",
+          "find": "return if matches!(version.did, Did::Put { .. }) { Some(at) } else { None };",
+          "replace": "return Some(at);",
+          "defect": "Expose an erase or covering end as a visible row."
+        },
+        "tx_reject_unbound_record": {
+          "function": "rtdb_tx::transact::stated::stated",
+          "file": "rust/crates/tx/src/transact/stated.rs",
+          "find": "None => Ok(None),",
+          "replace": "None => Err(Uncommitted),",
+          "defect": "Reject a record that carries no binding."
+        },
         "tx_frame_append_loses_prefix": {
           "function": "rtdb_tx::replay::frame_index::append",
           "file": "rust/crates/tx/src/replay/frame_index.rs",
@@ -186919,6 +187066,62 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "writer_confirm_previous_position": {
+          "function": "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::through",
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "fn through(&self) -> u64 { self.through }",
+          "replace": "fn through(&self) -> u64 { self.through.saturating_sub(1) }",
+          "defect": "Report the position before the confirmed prefix ends."
+        },
+        "writer_seat_next_epoch": {
+          "function": "rtdb_writer::pipeline::seat::occupancy::Seated::epoch",
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "fn epoch(&self) -> u64 {\n        self.epoch",
+          "replace": "fn epoch(&self) -> u64 {\n        self.epoch.saturating_add(1)",
+          "defect": "Report the next epoch before the seat advances."
+        },
+        "writer_drop_handoff_task": {
+          "function": "rtdb_writer::pipeline::writer::cut_slot::CutStep::task",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "fn task(self) -> Option<T> {\n        match self {\n            Self::Advance(task) => Some(task),\n            Self::Handoff(task) => Some(task),",
+          "replace": "fn task(self) -> Option<T> {\n        match self {\n            Self::Advance(task) => Some(task),\n            Self::Handoff(_) => None,",
+          "defect": "Lose the checkpoint task carried by a handoff."
+        },
+        "writer_read_while_deciding": {
+          "function": "rtdb_writer::pipeline::writer::inquiry::answer",
+          "file": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
+          "find": "if deciding { pending() } else { read(summary, principal, query) }",
+          "replace": "if !deciding { pending() } else { read(summary, principal, query) }",
+          "defect": "Read the summary while a decision is pending."
+        },
+        "writer_skip_first_turn": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::TurnLine::place_of",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "while at > 0 && goes_before(key, self.entries[at - 1].0) {",
+          "replace": "while at > 1 && goes_before(key, self.entries[at - 1].0) {",
+          "defect": "Prevent a higher-priority arrival from taking the first place."
+        },
+        "writer_invert_erasure": {
+          "function": "rtdb_writer::pipeline::writer::stages::answer::Answer::has_erasure",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "fn has_erasure(&self) -> bool { self.0.erasure.is_some() }",
+          "replace": "fn has_erasure(&self) -> bool { self.0.erasure.is_none() }",
+          "defect": "Report an erasure exactly when the receipt lacks one."
+        },
+        "writer_answer_one_ahead": {
+          "function": "rtdb_writer::pipeline::writer::stages::answer::Answer::position",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "fn position(&self) -> u64 { self.0.basis.position() }",
+          "replace": "fn position(&self) -> u64 { self.0.basis.position().saturating_add(1) }",
+          "defect": "Advance the answer one position beyond its receipt."
+        },
+        "writer_answer_forget_replay": {
+          "function": "rtdb_writer::pipeline::writer::stages::answer::Answer::replayed",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "fn replayed(&self) -> bool { self.0.replayed }",
+          "replace": "fn replayed(&self) -> bool { false }",
+          "defect": "Report a replayed receipt as a fresh decision."
+        },
         "writer_erase_ignores_writer_hold": {
           "function": "rtdb_writer::pipeline::erasure::erasure_step::unmasked_erase_version",
           "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
