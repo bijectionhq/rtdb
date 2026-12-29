@@ -16,9 +16,8 @@ use rtdb_storage_encoding::algebra::join::mark_covers;
 use vstd::prelude::*;
 
 /// An ancestor's masking mark as one read found it. A closed mark never moves again.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadMark {
     pub erase: Option<u64>,
     pub closed: bool,
@@ -62,9 +61,8 @@ pub fn leaves_slot(closed: bool, hold: HoldRecord) -> bool { closed && hold.hand
 pub fn hold_over(closed: bool, hold: HoldRecord) -> bool { leaves_slot(closed, hold) && (!hold.told || hold.decided) }
 
 /// What the slot of a family says of one database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SlotPart {
     /// Whether an instance of the database stands.
     pub stands: bool,
@@ -90,9 +88,8 @@ pub(crate) fn enters(part: SlotPart) -> Option<SlotPart> {
 pub(crate) fn settled(part: SlotPart, stays: bool) -> SlotPart { SlotPart { stands: part.stands && stays, closed: true } }
 
 /// What is known of the retention authority's decision about the retention holds that one ended database left.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HoldRuling {
     /// Nobody decided about this database, or nothing says so for certain.
     Unknown,
@@ -115,9 +112,8 @@ pub fn releases(ruling: HoldRuling) -> bool {
 }
 
 /// What an instance of an issuer with a closed mark still gates.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gates {
     Everything,
     /// The units of the retention hold that opened the instance.

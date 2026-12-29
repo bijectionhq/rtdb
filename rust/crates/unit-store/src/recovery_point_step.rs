@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// What the object that names a stored object records of its bytes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recorded {
     /// The SHA-256 digest of the bytes as stored.
     Stored([u8; 32]),

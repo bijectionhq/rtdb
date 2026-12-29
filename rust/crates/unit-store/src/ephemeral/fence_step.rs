@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// The one durable register controlling publication and lapse. Neither coordinate may roll back.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WitnessFence {
     pub floor: u64,
     pub generation: u64,
@@ -33,8 +32,8 @@ pub enum WitnessChange {
 }
 
 /// What a change asks of the register.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Changed {
     /// The fence stands where the change wants it.
     Stands,

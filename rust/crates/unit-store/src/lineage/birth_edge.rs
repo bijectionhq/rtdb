@@ -13,9 +13,8 @@
 use vstd::prelude::*;
 
 /// What the register of a child says of its birth. `R` names a root of a catalog.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Recorded<R> {
     /// The id is spent or the birth was refused for good, so nothing reads through the birth.
     pub over: bool,
@@ -26,9 +25,8 @@ pub struct Recorded<R> {
 }
 
 /// What the owner of a catalog is told of one child.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Below<R> {
     /// The child reads no catalog that this owner has to ask about.
     Nothing,
@@ -38,9 +36,8 @@ pub enum Below<R> {
 }
 
 /// What a child is told of the owner of the catalog that it was born on.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Above<R> {
     /// The database founded its family, was imported, or no attempt bore it yet.
     Nobody,

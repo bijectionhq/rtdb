@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Tag of a `HeldUnits` variant for pure soundness verification.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeldUnitsKind {
     Units,
     All,
@@ -19,9 +18,8 @@ pub enum HeldUnitsKind {
 }
 
 /// CAS conflict retry decision for `SlotRecord::update`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CasRetryAction {
     RetryUnlimited,
     RetryRemaining(usize),
@@ -29,9 +27,8 @@ pub enum CasRetryAction {
 }
 
 /// Slot edit action when `ForkFence::take_restore_party` updates the hold queue.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestoreEditAction {
     Keep,
     Write,
@@ -39,9 +36,8 @@ pub enum RestoreEditAction {
 }
 
 /// Phase-advance decision for `ForkFence::advance`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdvancePhaseAction {
     NotFound,
     AlreadyTarget,
@@ -50,9 +46,8 @@ pub enum AdvancePhaseAction {
 }
 
 /// Slot edit action when an `open_hold` encounters a queue head owned by another request.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QueueBusyAction {
     PushAndWrite,
     WriteOnly,

@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// What the records of one successor show.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChildShown {
     /// The newest cut that a covered root of the successor's own register holds. A pending root covers nothing.
     pub own_root: Option<u64>,
@@ -28,9 +27,8 @@ impl Default for ChildShown {
 }
 
 /// How one successor stands to the log that ended.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChildStanding {
     OwnRoot { through: u64 },
     Disposed,

@@ -30,9 +30,8 @@ pub(crate) fn unless<T, E>(answer: Result<T, E>, known: impl FnOnce(&E) -> bool)
 }
 
 /// What stands under a name, against the content that a caller would store there.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Content {
     /// The same size and the same digest.
     Same,

@@ -69,9 +69,8 @@ pub(super) fn birth_route(through: u64, recorded: u64, fork_at: Option<u64>, at_
 }
 
 /// Accounting outcome after trying to settle one expired birth edge.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExpiredEdgeStep {
     SkipUnexpired,
     CountClosed,
@@ -109,9 +108,8 @@ pub fn expired_edge_step(
 }
 
 /// Decision when preparing a candidate fork root pin on a parent's lineage manifest.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinEdgeGate {
     RejectUnlinked,
     AlreadyPinned,
@@ -162,9 +160,8 @@ pub fn family_edges_limit(requested: usize, max_page: usize) -> usize {
 }
 
 /// Precheck for `family_edges` before issuing a physical page listing.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FamilyEdgesPrecheck {
     PendingEdit,
     ZeroLimit,
@@ -233,9 +230,8 @@ pub fn live_child_matches(unlinked: bool, parent_matches: bool) -> bool {
 }
 
 /// Next-cursor transition after processing one page of `family_edges`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FamilyEdgesNext {
     ContinueLive,
     StartDisposing,
@@ -301,9 +297,8 @@ pub fn live_birth_has_signal(has_written: bool, listed: bool) -> bool {
 }
 
 /// Whether `live_birth` can confirm linkage from the child's manifest alone or must traverse `leads_to`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiveBirthLinkCheck {
     DirectLink,
     CheckLeadsTo,
@@ -333,9 +328,8 @@ pub fn live_birth_link_check(
 }
 
 /// Which secondary birth record `lost_record` should probe when the child's register is intact.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LostRecordProbe {
     CheckReference,
     CheckListEntry,
@@ -391,9 +385,8 @@ pub fn register_loss_detected(
 }
 
 /// Initial gate for `forks_of_closed` before inspecting open edges.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClosedForksGate {
     Open,
     UnderWay,
@@ -432,9 +425,8 @@ pub fn closed_fork_edge_blocks(valid_uuid: bool, in_born: bool, child_unlinked: 
 }
 
 /// Outcome of `finish_child_edit` once `child_edit_run` returns.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FinishEditStep {
     ReturnOk,
     RetryMoved,
@@ -467,9 +459,8 @@ pub fn finish_edit_step(
 }
 
 /// Outcome of `change_child` when `current.membership().ended()` holds.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndedParentOutcome {
     RejectUnlinked,
     AlreadyUnlinked,

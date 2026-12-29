@@ -14,9 +14,8 @@ use rtdb_storage_encoding::algebra::members::pushed;
 use vstd::prelude::*;
 
 /// What a register says of the loss it was read for.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Loss {
     /// The loss joins the two databases.
     Joins,

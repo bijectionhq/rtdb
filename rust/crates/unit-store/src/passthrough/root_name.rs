@@ -13,9 +13,8 @@ use rtdb_scalar::decimal20::{digits, number, spelled};
 use vstd::{prelude::*, utf8::encode_utf8};
 
 /// What the name of a root object says.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RootName {
     /// The one root that a database is born with. Its name is below every root that a writer can name.
     Birth,

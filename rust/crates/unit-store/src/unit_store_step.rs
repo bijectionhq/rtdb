@@ -25,9 +25,8 @@ pub(crate) fn page_executor<'a, T>(current: Option<&'a T>, clock: &'a T) -> &'a 
 }
 
 /// Decision before shipping a recovery object from serving storage.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryShipGate {
     LocalHistory,
     InvalidFamily,
@@ -52,9 +51,8 @@ pub fn recovery_ship_gate(has_history: bool, family_ships: bool) -> RecoveryShip
 }
 
 /// Decision after comparing stored serving bytes against the recorded digest for recovery shipment.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryRecordOutcome {
     SendCopy,
     CheckExistingCopy,
@@ -95,9 +93,8 @@ pub fn chunk_open_continues(open_ok: bool, key_punctured: bool) -> bool {
 }
 
 /// Precheck result before a store constructs a `Sealer` for a unit upload.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SealerPrecheck {
     InvalidKey,
     ForeignKeyring,
@@ -176,9 +173,8 @@ pub fn view_needs_header_check(base_opened: bool) -> bool {
 }
 
 /// Outcome of validating a unit copy read from a peer or provider against an expected plaintext digest.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeerCopyOutcome {
     KeepAndReturn,
     FallbackToProvider,
@@ -199,9 +195,8 @@ pub fn peer_copy_outcome(verified: bool) -> PeerCopyOutcome {
 }
 
 /// Storage space classification for routing plaintext `put` calls.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PutSpace {
     Immutable,
     Register,
@@ -209,9 +204,8 @@ pub enum PutSpace {
 }
 
 /// Concrete routing decision for `UnitStore::put` after root-of-positions checks.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PutSpaceAction {
     PublishImmutable,
     CreateRegister,
@@ -279,9 +273,8 @@ pub fn scan_window_complete(observed_len: usize, expected_len: usize) -> bool {
 }
 
 /// Kind of post-read verification requested by `ObjectRead`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadVerifyKind {
     None,
     Digest,
@@ -289,9 +282,8 @@ pub enum ReadVerifyKind {
 }
 
 /// Verification result for bytes returned by `ProviderBackend::read_object`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadVerifyOutcome {
     Ok,
     DigestMismatch,
@@ -335,9 +327,8 @@ pub fn verify_read_outcome(
 }
 
 /// Dispatch mode for `ProviderBackend::list`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListDispatch {
     AllSpaces,
     OneSpace,
