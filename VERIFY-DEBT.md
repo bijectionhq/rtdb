@@ -14027,6 +14027,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] Host imports and trace counts (unverified) — `cargo check --locked -p rtdb-host --no-default-features` and `python3 verification/rtdb/proof_index.py --check`.
 
+- [ ] Pure DAG phase 0, host-config dependency cleanup (unverified)
+  - [ ] Confirm locked dependency resolution after removing the direct bijection-effects edge by hand.
+    Run `cargo check --locked -p rtdb-host-config` and `cargo check --locked -p rtdb-host-config --features verus`.
+    Replay the host-config in-place proofs and the host settings tests with the reduced feature forwarding.
+
 - [ ] Pure DAG phase 1B, group B module moves (unverified).
   - [ ] Compile and run focused tests for rtdb-query with and without persisted, rtdb-budget fair shares and arenas, rtdb-xtql identifier binding and rtdb-trust session grants.
   - [ ] Compile and test rtdb-sim link delivery and handles, rtdb-lang with and without eval, and rtdb-store-fs directory reads on Unix, Windows and the portable path.

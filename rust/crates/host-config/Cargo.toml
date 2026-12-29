@@ -16,7 +16,6 @@ servers = ["dep:rtdb-adapter-services"]
 flight-sql = ["servers", "dep:rtdb-flight-sql"]
 test-support = ["dep:chrono"]
 verus = [
-    "bijection-effects/verus",
     "bijection-object-store/verus",
     "rtdb-adapter-services?/verus",
     "rtdb-auth/verus",
@@ -53,7 +52,6 @@ verus = [
 ]
 
 [dependencies]
-bijection-effects.workspace = true
 bijection-object-store.workspace = true
 chrono = { workspace = true, optional = true }
 regex.workspace = true

@@ -5499,7 +5499,6 @@ dependencies = [
 name = "rtdb-host-config"
 version = "0.1.0"
 dependencies = [
- "bijection-effects",
  "bijection-object-store",
  "chrono",
  "regex",
