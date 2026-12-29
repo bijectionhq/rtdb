@@ -1,6 +1,7 @@
 pub(crate) mod cases;
 pub(crate) mod cell;
 pub(crate) mod cell_logs;
+mod cell_writers;
 pub(crate) mod gated;
 pub(crate) mod region;
 pub(crate) mod replayed;
