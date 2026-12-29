@@ -10721,7 +10721,6 @@ rust/crates/embedded/src/scrub/offline.rs	checkpoint	shell	Reads the fixed root,
 rust/crates/embedded/src/scrub/offline.rs	directory	shell	Reads relative entries and records the I/O error on failure.
 rust/crates/embedded/src/scrub/offline.rs	empty	shell	Passes the marker to file for a zero-length check without reading contents.
 rust/crates/embedded/src/scrub/offline.rs	entries	shell	Reads immediate UTF-8 entry names after checking the directory without following links.
-rust/crates/embedded/src/scrub/offline.rs	envelope	shell	Supplies the object header and journal envelope kind to header. valid_length checks the size through fits.
 rust/crates/embedded/src/scrub/offline.rs	file	shell	Reads only the bounded public prefix of a regular file after valid_length accepts its metadata.
 rust/crates/embedded/src/scrub/offline.rs	header	shell	Compares the bounded prefix with the supplied public magic.
 rust/crates/embedded/src/scrub/offline.rs	identify	shell	Reads publication markers before asking unmarked_store about a local directory.
@@ -10729,17 +10728,12 @@ rust/crates/embedded/src/scrub/offline.rs	image	shell	Checks the image header an
 rust/crates/embedded/src/scrub/offline.rs	image_entry	shell	Splits the staging suffix, checks non-birth IDs with digest_name and dispatches through classify_image.
 rust/crates/embedded/src/scrub/offline.rs	images	shell	Visits every classified entry and reports a missing checkpoint when no root has a companion.
 rust/crates/embedded/src/scrub/offline.rs	is_store_directory	shell	Reports whether the immediate names identify a store or an interrupted layout.
-rust/crates/embedded/src/scrub/offline.rs	journal	shell	Checks the generation, passes manifest IDs to digest_name and visits each remaining journal object.
-rust/crates/embedded/src/scrub/offline.rs	journal_object	shell	Routes each journal name to a file kind or reports an unexpected entry. valid_length decides the size.
-rust/crates/embedded/src/scrub/offline.rs	media	shell	Visits the required tree and routes remaining entries to the selected media format.
-rust/crates/embedded/src/scrub/offline.rs	opaque_entry	shell	Uses opaque_entry in the scrub step to queue directories and report special files.
+rust/crates/embedded/src/scrub/offline.rs	log	shell	Reports each scrub_log finding with its byte offset and the path relative to the scanned root when available.
 rust/crates/embedded/src/scrub/offline.rs	record	shell	Appends a finding using a dot for the root directory.
 rust/crates/embedded/src/scrub/offline.rs	scrub_directory	shell	Dispatches the identified layout to the scan and sorts findings by relative path.
-rust/crates/embedded/src/scrub/offline.rs	site	shell	Checks publication markers and visits the selected media only after creation ends.
-rust/crates/embedded/src/scrub/offline.rs	site_entries	shell	Passes each name and the site profile to site_member and reports foreign entries.
+rust/crates/embedded/src/scrub/offline.rs	site	shell	Checks names with site_member and reports interrupted creation before inspecting the published images and log.
 rust/crates/embedded/src/scrub/offline.rs	staged	shell	Records unfinished work for a regular staged file of any length.
 rust/crates/embedded/src/scrub/offline.rs	unmarked_store	shell	Supplies directory membership to local_store and unmarked and translates the layout.
-rust/crates/embedded/src/scrub/offline.rs	walk_media	shell	Visits the keeper and register directories and supplies the public header and file kind for each required file.
 rust/crates/embedded/src/session.rs	apply_schema	shell	one call of the shared schema procedure
 rust/crates/embedded/src/session.rs	arrow_page	shell	hands the scan to scan_page
 rust/crates/embedded/src/session.rs	asked	shell	names each place of a read for session_step
