@@ -640,6 +640,39 @@ mod tests {
         (condition.is_ident("verus_keep_ghost") && args.next().is_none()).then_some(attribute)
     }
 
+    // syn leaves Verus expressions as tokens. The templates use only #[trigger] and
+    // inequality here, so no other attribute or macro needs to pass through.
+    fn ghost_expression(tokens: Tokens) -> bool {
+        let mut parts = tokens.into_iter();
+        while let Some(part) = parts.next() {
+            match part {
+                TokenTree::Group(group) => {
+                    if !ghost_expression(group.stream()) { return false; }
+                }
+                TokenTree::Ident(name) => {
+                    if matches!(name.to_string().as_str(), "fn" | "const" | "static" | "impl") { return false; }
+                }
+                TokenTree::Punct(mark) if mark.as_char() == '#' => {
+                    let Some(TokenTree::Group(attr)) = parts.next() else { return false };
+                    if attr.delimiter() != proc_macro2::Delimiter::Bracket
+                        || !syn::parse2::<Ident>(attr.stream()).is_ok_and(|name| name == "trigger")
+                    {
+                        return false;
+                    }
+                }
+                TokenTree::Punct(mark) if mark.as_char() == '!' => {
+                    if mark.spacing() != Spacing::Joint
+                        || !matches!(parts.next(), Some(TokenTree::Punct(eq)) if eq.as_char() == '=')
+                    {
+                        return false;
+                    }
+                }
+                TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+            }
+        }
+        true
+    }
+
     fn checked_codec_impl(mut block: syn::ItemImpl) -> bool {
         if !matches!(ghost_attribute(&block.attrs), Some(syn::Meta::Path(path)) if prelude(&path, "verus_verify")) {
             return false;
@@ -650,7 +683,8 @@ mod tests {
             // Trait methods inherit their contracts. Each variant helper supplies its own.
             match (&block.trait_, ghost_attribute(&method.attrs)) {
                 (Some(_), Some(syn::Meta::Path(path))) if prelude(&path, "verus_spec") => {}
-                (None, Some(syn::Meta::List(spec))) if prelude(&spec.path, "verus_spec") && !spec.tokens.is_empty() => {}
+                (None, Some(syn::Meta::List(spec))) if prelude(&spec.path, "verus_spec")
+                    && !spec.tokens.is_empty() && ghost_expression(spec.tokens.clone()) => {}
                 _ => return false,
             }
             method.attrs.clear();
@@ -676,6 +710,7 @@ mod tests {
                 && attr.path().is_ident("cfg")
                 && attr.parse_args::<Ident>().is_ok_and(|name| name == "verus_keep_ghost")
                 && prelude(&stmt.mac.path, "proof")
+                && ghost_expression(stmt.mac.tokens.clone())
             {
                 return;
             }
@@ -700,6 +735,8 @@ mod tests {
             "#[rewrite] fn write() {}",
             "if cfg!(verus_keep_ghost) { return; }",
             "#[cfg(verus_keep_ghost)] other::proof! { write(out); }",
+            "#[cfg(verus_keep_ghost)] ::vstd::prelude::proof! { if ok { fn read() {} } }",
+            "#[cfg(verus_keep_ghost)] ::vstd::prelude::proof! { assert(cfg!(test)); }",
         ] {
             let block = syn::parse_str(&format!("{{ {body} }}")).unwrap();
             let mut check = BuildChoices::default();
@@ -721,6 +758,7 @@ mod tests {
             format!("{verify} impl Row {{ {explicit} fn write() {{}} fn read() {{}} }}"),
             format!("{verify} impl Row {{ {explicit} {explicit} fn read() {{}} }}"),
             format!("{verify} impl Row {{ {explicit} fn read(#[cfg(test)] bytes: &[u8]) {{}} }}"),
+            format!("{verify} impl Row {{ #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(ensures cfg!(test)))] fn read() {{}} }}"),
         ] {
             assert!(!checked_codec_impl(syn::parse_str(&source).unwrap()), "{source}");
         }
@@ -795,15 +833,18 @@ mod tests {
                 let name = signature.ident.to_string();
                 found.push(if mode == "proof" { GhostMethod::Proof(name) } else { GhostMethod::Spec(name) });
                 // Only proof methods have Verus contract clauses after their Rust signature.
+                let mut clauses = Tokens::new();
                 while !methods.peek(syn::token::Brace) {
                     if mode != "proof" || methods.peek(Token![;]) || methods.peek(Token![fn]) {
                         return Err(methods.error("expected a ghost method body"));
                     }
-                    methods.parse::<TokenTree>()?;
+                    clauses.extend([methods.parse::<TokenTree>()?]);
                 }
                 let body;
                 braced!(body in methods);
-                body.parse::<Tokens>()?;
+                if !ghost_expression(clauses) || !ghost_expression(body.parse::<Tokens>()?) {
+                    return Err(methods.error("unexpected item or build choice in Image expression"));
+                }
             }
             Ok(found)
         }
@@ -977,6 +1018,23 @@ mod tests {
             );
             let (_, inherent, _) = image_methods.parse_str(&body).unwrap();
             assert_ne!(inherent, inherent_methods(0), "{body}");
+        }
+    }
+
+    #[test]
+    fn ghost_expressions_cannot_hide_items_or_build_choices() {
+        use syn::parse::Parser;
+
+        assert!(ghost_expression(quote! { forall|i: int| #[trigger] f(i) != 0 }));
+        for method in [
+            "spec fn pack() { match self { _ => { fn write() {} } } }",
+            "proof fn exact() { if ok { const CUT: u64 = 0; } }",
+            "proof fn exact() ensures check(cfg!(test)), {}",
+            "proof fn exact() { #[cfg(test)] reveal(pack); }",
+        ] {
+            let body = format!("impl Row {{ {method} }} impl ::rtdb_value::codec::Image for Row {{}}");
+            let error = image_methods.parse_str(&body).unwrap_err();
+            assert!(error.to_string().contains("unexpected item or build choice in Image expression"), "{method}");
         }
     }
 

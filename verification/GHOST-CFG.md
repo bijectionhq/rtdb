@@ -54,3 +54,6 @@ Each method must carry exactly one `verus_spec` under the same condition.
 Trait methods inherit their contracts with a bare `verus_spec`, while variant helpers supply a nonempty contract.
 After accounting for these attributes, the check walks the entire impl, including signatures and nested statements, allowing only ghost-only `::vstd::prelude::proof!` statements under `cfg`.
 Other macros and attributes in those impls fail the check because they could hide a build choice or rewrite a method.
+The check also descends into the Verus tokens in helper contracts, proof statements, and the clauses and bodies of Image and inherent ghost methods.
+These templates need no nested functions, constants, statics, impls or macro calls.
+The check rejects those constructs and allows only `#[trigger]` as an expression attribute, distinguishing `!=` from a macro invocation.
