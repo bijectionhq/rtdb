@@ -1,16 +1,15 @@
 // What a failed write does to the writer on its seat, through the shipped functions together.
 use crate::mode::WriterMode;
 use crate::phase::Phase;
-use crate::recovery_cause::RecoveryCause;
 use vstd::prelude::*;
 
 verus! {
 
 /// After a failed write no caller gets the writer to decide with, although it is still on its seat.
-fn a_failed_writer_keeps_its_seat_and_decides_nothing<P, E, O: Copy, W>(seat: &mut Phase<P, E, O, W, WriterMode>, cause: RecoveryCause)
+fn a_failed_writer_keeps_its_seat_and_decides_nothing<P, E, O: Copy, W>(seat: &mut Phase<P, E, O, W, WriterMode>)
     requires old(seat).serving() is Some,
 {
-    seat.recover(cause);
+    seat.recover();
     let deciding = seat.serving_writer();
     assert(deciding is None);
     let there = seat.writer();
@@ -19,16 +18,23 @@ fn a_failed_writer_keeps_its_seat_and_decides_nothing<P, E, O: Copy, W>(seat: &m
     assert(recovering);
 }
 
-/// A reservation that the head is owed is still the cause after every later failure, so its roll is never skipped.
-fn a_later_failure_never_hides_a_reservation<P, E, O: Copy, W>(seat: &mut Phase<P, E, O, W, WriterMode>, later: RecoveryCause)
-    requires
-        old(seat).serving() is Some,
-        old(seat).recovers_from() is None,
+/// A second failure keeps the same credential, prefix and admission state while decisions remain suspended.
+fn repeated_failures_preserve_the_seat<P, E, O: Copy, W>(seat: &mut Phase<P, E, O, W, WriterMode>)
+    requires old(seat).serving() is Some,
+    ensures
+        final(seat).serving() == old(seat).serving(),
+        final(seat).opened_spec() == old(seat).opened_spec(),
+        final(seat).health_spec() == old(seat).health_spec(),
+        final(seat).admits_batches() == old(seat).admits_batches(),
+        !final(seat).decides(),
 {
-    seat.recover(RecoveryCause::Reservation);
-    seat.recover(later);
-    let cause = seat.recovery_cause();
-    assert(cause == Some(RecoveryCause::Reservation));
+    let epoch = seat.serving_epoch();
+    seat.recover();
+    seat.recover();
+    let after = seat.serving_epoch();
+    assert(after == epoch);
+    let recovering = seat.recovering();
+    assert(recovering);
 }
 
 }

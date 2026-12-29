@@ -34,17 +34,12 @@ pub mod replay {
 mod cursor;
 use cursor::Serving;
 
-#[path = "../../../rust/crates/writer/src/pipeline/seat/recovery_cause.rs"]
-mod recovery_cause;
-use recovery_cause::RecoveryCause;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/mode.rs"]
 mod mode;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/occupancy.rs"]
 mod occupancy;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/phase.rs"]
 mod phase;
-#[path = "../../../rust/crates/writer/src/pipeline/seat/tenure_step.rs"]
-mod tenure_step;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/view.rs"]
 mod view;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/serving.rs"]

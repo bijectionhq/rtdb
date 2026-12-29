@@ -12021,13 +12021,11 @@ rust/crates/writer/src/pipeline/seat/phase.rs	seat_serving	verus	keep	r-w1-core	
 rust/crates/writer/src/pipeline/seat/phase.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	inferred	active
 rust/crates/writer/src/pipeline/seat/recovery_cause.rs	retained_watch_ack	verus	merge	r-w2-fold	fold	inferred	active
 rust/crates/writer/src/pipeline/seat/recovery_cause.rs	seat_recovery	verus	keep	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	active
-rust/crates/writer/src/pipeline/seat/recovery_cause.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
 rust/crates/writer/src/pipeline/seat/recovery_cause.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	inferred	active
 rust/crates/writer/src/pipeline/seat/roll_step.rs	roll_step	verus	keep	r-w1-core	What a failed roll leaves its writer to do (roll_step)	design	active
 rust/crates/writer/src/pipeline/seat/seat_step.rs	w10_wte_steps	verus	keep	r-w1-core	W10C-WTE-1..8: pure verified decision steps and state machines for writer (pipeline, pipeline/writer/row_deadlines, pipeline/seat, pipeline/writer/ports), tx (transact/adapter_resolve/predecessor, transact/entry), erasure (progress), and cell-due (due_runner) (w10_wte_steps)	design	active
 rust/crates/writer/src/pipeline/seat/seat_w42_step.rs	w42_a04_steps	verus	keep	r-w1-core	W42-A04: Source and Move checks for scoped heads, writer suffix replay, evidence of hidden drops, archive refusals and pruning of signed row addresses. (w42_a04_steps)	design	active
 rust/crates/writer/src/pipeline/seat/serving.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	design	active
-rust/crates/writer/src/pipeline/seat/tenure_step.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
 rust/crates/writer/src/pipeline/seat/tenure_step.rs	seat_tenure	verus	keep	r-w1-core	A move preserves the applied prefix, checks the chain at equality and withdraws on every confirmed or observed fence (seat_tenure)	design	active
 rust/crates/writer/src/pipeline/seat/view.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
 rust/crates/writer/src/pipeline/seat/view.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
