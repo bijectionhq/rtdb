@@ -54,18 +54,19 @@ pub(crate) const ED25519_SPKI: &[u8; 12] = &[
     0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
 ];
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum SignatureAlgorithm {
     EcdsaP256Sha256,
     Ed25519,
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SignatureAlgorithm {
     /// P-256 has an uncompressed point marker before its two coordinates.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.prefix@.len() <= 64,
         out.width <= 64,
         match self {

@@ -471,6 +471,7 @@ impl<'b> Reader<'b> {
     pub fn bytes(&mut self) -> Option<&'b [u8]> { self.part(Kind::Bytes) }
 
     // Verus has no contract for `from_utf8`.
+    #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
     pub fn str(&mut self) -> Option<&'b str> {
         let mut ahead = Self(self.0);
@@ -553,11 +554,11 @@ fn put_whole(out: &mut Vec<u8>, n: i64) {
 }
 
 /// Appends items to a vector.
-#[derive(Default)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Writer(Vec<u8>);
 
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 impl Writer {
@@ -567,16 +568,16 @@ impl Writer {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Writer {
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out.written() == Seq::<u8>::empty()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.written() == Seq::<u8>::empty()))]
     pub fn new() -> Self { Self(Vec::new()) }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out@ == self.written()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.written()))]
     pub fn finish(self) -> Vec<u8> { self.0 }
 
     /// Begins a list of `items` items, which the caller writes next.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + head(Kind::List, items), *final(self) == *final(out),
     ))]
     pub fn array(&mut self, items: u64) -> &mut Self {
@@ -585,7 +586,7 @@ impl Writer {
     }
 
     /// Begins a map of `entries` entries, which the caller writes next.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + head(Kind::Map, entries), *final(self) == *final(out),
     ))]
     pub fn map(&mut self, entries: u64) -> &mut Self {
@@ -593,7 +594,7 @@ impl Writer {
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + head(Kind::Tag, tag), *final(self) == *final(out),
     ))]
     pub fn tag(&mut self, tag: u64) -> &mut Self {
@@ -601,7 +602,7 @@ impl Writer {
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + head(Kind::Unsigned, value as u64), *final(self) == *final(out),
     ))]
     pub fn u8(&mut self, value: u8) -> &mut Self {
@@ -609,7 +610,7 @@ impl Writer {
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + head(Kind::Unsigned, value as u64), *final(self) == *final(out),
     ))]
     pub fn u16(&mut self, value: u16) -> &mut Self {
@@ -617,7 +618,7 @@ impl Writer {
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + head(Kind::Unsigned, value as u64), *final(self) == *final(out),
     ))]
     pub fn u32(&mut self, value: u32) -> &mut Self {
@@ -625,7 +626,7 @@ impl Writer {
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + head(Kind::Unsigned, value), *final(self) == *final(out),
     ))]
     pub fn u64(&mut self, value: u64) -> &mut Self {
@@ -633,7 +634,7 @@ impl Writer {
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + whole(value as i64), *final(self) == *final(out),
     ))]
     pub fn i32(&mut self, value: i32) -> &mut Self {
@@ -641,7 +642,7 @@ impl Writer {
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + whole(value), *final(self) == *final(out),
     ))]
     pub fn i64(&mut self, value: i64) -> &mut Self {
@@ -649,27 +650,27 @@ impl Writer {
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + truth(value), *final(self) == *final(out),
     ))]
     pub fn bool(&mut self, value: bool) -> &mut Self {
         self.0.push(if value { 0xf5 } else { 0xf4 });
-        #[cfg(all(verus_keep_ghost, feature = "verus"))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(self.written() =~= old(self).written() + truth(value)); }
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + null(), *final(self) == *final(out),
     ))]
     pub fn null(&mut self) -> &mut Self {
         self.0.push(0xf6);
-        #[cfg(all(verus_keep_ghost, feature = "verus"))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(self.written() =~= old(self).written() + null()); }
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + part(Kind::Bytes, value@), *final(self) == *final(out),
     ))]
     pub fn bytes(&mut self, value: &[u8]) -> &mut Self {
@@ -677,7 +678,7 @@ impl Writer {
         self
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (*out).written() == old(self).written() + part(Kind::Text, value.spec_bytes()), *final(self) == *final(out),
     ))]
     pub fn str(&mut self, value: &str) -> &mut Self {

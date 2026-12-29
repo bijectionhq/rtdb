@@ -15,6 +15,7 @@ use rtdb_value::big_endian;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub use crate::keyed_hmac::{Keyed, Running, place, row, value};
 
 #[cfg(verus_keep_ghost)]

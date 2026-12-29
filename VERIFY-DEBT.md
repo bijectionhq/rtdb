@@ -13597,3 +13597,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved, and no gate ran. The twenty patterns and the text of the planted errors were compared with their source by text search.
   Still open for `preflight.py`: the two laws of `history-window-policy` on the second comparison, because `7fc36ce244` made `Served::differences` replay from the installed root alone. Whether the replay from the beginning of the log should come back needs a decision. The laws that name `apply_warm`, `select_checkpoint`, `RetainedEnd` or `restore_own` were not read.
   - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- `fix(crypto): state the contracts of the CBOR writer, key forms and connection keys to the areas again` (unverified, 2026-12-29):
+  `fa3bf579fa` put 17 contracts of `rtdb-crypto` behind the feature `verus`, which no area sets, and derived `serde` traits and re-exported `keyed_hmac` where no area has them. By reading, the areas `cbor_items`, `signed_envelope`, `der_form`, `small_crates_rules` and `keyed_message` could not pass since. The gates are again those from before that commit. The text of production and of the build in place is the same as before.
+  Nothing was compiled or proved.
+  - [ ] Run the Verus areas `cbor_items`, `signed_envelope`, `der_form`, `small_crates_rules` and `keyed_message` with their controls.
+  - [ ] Run `python3 verification/in_place.py rust/crates/crypto --verify` and `--controls`. The record of this crate has been out of date since `81296904d2`.
