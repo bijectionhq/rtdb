@@ -1,5 +1,3 @@
-#![allow(unsafe_code)]
-
 use std::alloc::Layout;
 use std::cell::RefCell;
 use std::mem::needs_drop;
@@ -42,13 +40,13 @@ impl Chunk {
         let base = self.ptr.as_ptr() as usize;
         let (offset, end) = arena_step::place(base, self.used, layout.align() - 1, layout.size(), self.layout.size())?;
         self.used = end;
-        // SAFETY: `offset < self.layout.size()` (or `==` for zero-sized layout) within the live chunk allocation.
-        let ptr = unsafe { self.ptr.as_ptr().add(offset) };
-        NonNull::new(ptr)
+        // place bounded the entire layout by this chunk and aligned its start.
+        NonNull::new(self.ptr.as_ptr().wrapping_add(offset))
     }
 }
 
 impl Drop for Chunk {
+    #[allow(unsafe_code)]
     fn drop(&mut self) {
         // SAFETY: `self.ptr` was allocated with `self.layout` from `self.alloc` and is deallocated once here.
         unsafe { self.alloc.deallocate(self.ptr, self.layout) };
@@ -178,6 +176,7 @@ impl FundedArena {
     /// let local = String::from("shorter lived than the arena");
     /// arena.alloc(vec![local.as_str()]).unwrap();
     /// ```
+    #[allow(unsafe_code)]
     pub fn alloc<T: 'static>(&self, value: T) -> Result<&T> {
         let ptr = self.alloc_layout(Layout::new::<T>())?.cast::<T>();
         if needs_drop::<T>() {
@@ -191,7 +190,8 @@ impl FundedArena {
                 return Err(error);
             }
         }
-        // SAFETY: `ptr` is properly aligned and valid for writes of `T` for the lifetime of `&self`.
+        // SAFETY: alloc_layout reserved fresh aligned space for T. We initialize it before
+        // borrowing it, and reset needs exclusive access to the arena before reclaiming it.
         unsafe {
             ptr.as_ptr().write(value);
             Ok(&*ptr.as_ptr())
@@ -199,6 +199,7 @@ impl FundedArena {
     }
 
     /// Copies a string slice into the arena.
+    #[allow(unsafe_code)]
     pub fn alloc_str(&self, value: &str) -> Result<&str> {
         let bytes = self.alloc_slice_copy(value.as_bytes())?;
         // SAFETY: `bytes` was copied verbatim from valid UTF-8 `value`.
@@ -206,6 +207,7 @@ impl FundedArena {
     }
 
     /// Copies a `Copy` slice into the arena.
+    #[allow(unsafe_code)]
     pub fn alloc_slice_copy<T: Copy>(&self, slice: &[T]) -> Result<&[T]> {
         if slice.is_empty() {
             return Ok(&[]);
@@ -220,10 +222,12 @@ impl FundedArena {
     }
 
     /// Drops all arena-allocated values in reverse order and releases all chunks back to [`Credit`].
+    #[allow(unsafe_code)]
     pub fn reset(&mut self) {
         let state = self.state.get_mut();
         while let Some(entry) = state.drops.pop() {
-            // SAFETY: each entry was initialized with `T` and has not yet been dropped.
+            // SAFETY: alloc paired this pointer with its T's destructor. Exclusive access
+            // ends all loans, pop consumes the entry once, and the chunks are still live.
             unsafe { (entry.drop_fn)(entry.ptr) };
         }
         state.chunks.clear();
@@ -243,6 +247,7 @@ impl Drop for FundedArena {
 ///
 /// # Safety
 /// `ptr` points to an aligned, initialized `T` that nothing else refers to, and no one uses or drops that value again.
+#[allow(unsafe_code)]
 unsafe fn drop_in_place_erased<T>(ptr: *mut u8) {
     // SAFETY: the caller's contract.
     unsafe { std::ptr::drop_in_place(ptr.cast::<T>()) };
@@ -284,6 +289,20 @@ mod tests {
             assert!(arena.alloc_layout(Layout::from_size_align(1, align).unwrap()).is_err());
         }
         assert_eq!((arena.allocated_bytes(), arena.chunk_bytes(), budget.used_bytes()), (0, 0, 0));
+    }
+
+    #[test]
+    fn aligned_bump_can_end_exactly_at_the_chunk_boundary() {
+        let budget = MemoryBudget::new(128);
+        let credit = Credit::with_chunk(&budget, 0);
+        let mut chunk = Chunk::new(64, 32, credit.allocator()).unwrap();
+        let first = chunk.try_alloc(Layout::new::<u8>()).unwrap();
+        let aligned = Layout::from_size_align(32, 32).unwrap();
+        assert!(chunk.try_alloc(Layout::from_size_align(33, 32).unwrap()).is_none());
+        let last = chunk.try_alloc(aligned).unwrap();
+        assert_eq!(last.as_ptr().addr(), first.as_ptr().addr() + 32);
+        assert_eq!(chunk.used, 64);
+        assert!(chunk.try_alloc(Layout::new::<u8>()).is_none());
     }
 
     #[test]
