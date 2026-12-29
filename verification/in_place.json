@@ -155301,6 +155301,18 @@
         "rtdb_storage_encoding::keyed::oracle::prefix_eligible": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_resume": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_next": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::row_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::member_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::instant_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::odd_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::edit_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::write_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_adjacency": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_ceiling": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_exhausted": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -163230,6 +163242,90 @@
           "find": "pub(super) fn prefix_next(rows: PrefixRows, after: PairKey, through: u32, odd: bool) -> PrefixHit {\n    if after.0 == 0 {\n        prefix_first(rows, after.1, through, odd)\n    } else if after.0 == 1 {\n        let hits = eligible_slots(rows.1, Some(after.1), Some(through), odd);\n        prefix_hit(1, first_slot(hits.0, hits.1, hits.2))\n    } else {\n        None\n    }\n}",
           "replace": "pub(super) fn prefix_next(rows: PrefixRows, after: PairKey, through: u32, odd: bool) -> PrefixHit {\n    if after.0 == 0 {\n        prefix_first(rows, after.1, through, odd)\n    } else if after.0 == 1 {\n        let hits = eligible_slots(rows.1, None, Some(through), odd);\n        prefix_hit(1, first_slot(hits.0, hits.1, hits.2))\n    } else {\n        None\n    }\n}",
           "defect": "Restarts the second prefix at its beginning."
+        },
+        "keyed_oracle_row_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::row_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn row_adjacency(\n    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit),\n) -> bool {\n    pair.0 == Some(row) && pair.1 == reverse_bound(low, first) && descends(row_key(pair.1), row.0)\n}",
+          "replace": "pub(super) fn row_adjacency(\n    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit),\n) -> bool {\n    pair.0 != Some(row) && pair.1 == reverse_bound(low, first) && descends(row_key(pair.1), row.0)\n}",
+          "defect": "Accepts a different row at the forward rank."
+        },
+        "keyed_oracle_member_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::member_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn member_adjacency(\n    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>),\n) -> bool {\n    pair.0 == Some(key) && pair.1 == reverse_bound(low, first) && descends(pair.1, key)\n}",
+          "replace": "pub(super) fn member_adjacency(\n    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>),\n) -> bool {\n    pair.0 == Some(key) && pair.1 == first && descends(pair.1, key)\n}",
+          "defect": "Always compares the successor with the initial maximum."
+        },
+        "keyed_oracle_threshold_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn threshold_adjacency(\n    low: Option<i32>, first: Option<i32>, key: i32, pair: (Option<i32>, Option<i32>), target: i32,\n) -> bool {\n    pair.0 == Some(key) && pair.1 == reverse_bound(low, first)\n        && match pair.1 { Some(next) => key < next && next < target, None => false }\n}",
+          "replace": "pub(super) fn threshold_adjacency(\n    low: Option<i32>, first: Option<i32>, key: i32, pair: (Option<i32>, Option<i32>), target: i32,\n) -> bool {\n    pair.0 == Some(key) && pair.1 == reverse_bound(low, first)\n        && match pair.1 { Some(next) => key < next && next <= target, None => false }\n}",
+          "defect": "Admits the threshold itself in the rejected prefix."
+        },
+        "keyed_oracle_instant_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn instant_adjacency(\n    low: Option<i64>, first: Option<i64>, time: i64, pair: (Option<i64>, Option<i64>), through: i64,\n) -> bool {\n    pair.0 == Some(time) && pair.1 == reverse_bound(low, first)\n        && match pair.1 { Some(next) => time < next && next <= through, None => false }\n}",
+          "replace": "pub(super) fn instant_adjacency(\n    low: Option<i64>, first: Option<i64>, time: i64, pair: (Option<i64>, Option<i64>), through: i64,\n) -> bool {\n    pair.0 == Some(time) && pair.1 == reverse_bound(low, first)\n        && match pair.1 { Some(next) => time < next && next < through, None => false }\n}",
+          "defect": "Drops the inclusive last instant."
+        },
+        "keyed_oracle_page_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_adjacency(\n    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), odd: bool,\n) -> bool {\n    row_adjacency(low, first, row, pair) && passes_filter(row.1, odd)\n        && match pair.1 { Some(next) => passes_filter(next.1, odd), None => false }\n}",
+          "replace": "pub(super) fn page_adjacency(\n    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), odd: bool,\n) -> bool {\n    row_adjacency(low, first, row, pair) && passes_filter(row.1, odd)\n        && match pair.1 { Some(next) => passes_filter(row.1, odd), None => false }\n}",
+          "defect": "Ignores the successor payload on an odd page."
+        },
+        "keyed_oracle_odd_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::odd_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn odd_adjacency(\n    low: Option<u32>, first: Option<u32>, key: u32, rows: (SlotHit, SlotHit),\n) -> bool {\n    match rows {\n        (Some((k, v)), Some((next, w))) => member_adjacency(low, first, key, (Some(k), Some(next)))\n            && index_member(v) && index_member(w),\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn odd_adjacency(\n    low: Option<u32>, first: Option<u32>, key: u32, rows: (SlotHit, SlotHit),\n) -> bool {\n    match rows {\n        (Some((k, v)), Some((next, w))) => member_adjacency(low, first, key, (Some(k), Some(next)))\n            && index_member(v) && !index_member(w),\n        _ => false,\n    }\n}",
+          "defect": "Requires an even successor in the odd index."
+        },
+        "keyed_oracle_drain_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_adjacency(\n    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>), cut: u32,\n) -> bool {\n    member_adjacency(low, first, key, pair) && key > cut\n}",
+          "replace": "pub(super) fn drain_adjacency(\n    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>), cut: u32,\n) -> bool {\n    member_adjacency(low, first, key, pair) && key >= cut\n}",
+          "defect": "Retains the drained endpoint."
+        },
+        "keyed_oracle_transfer_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_adjacency(\n    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>), members: (Option<u32>, Option<u32>),\n) -> bool {\n    member_adjacency(low, first, key, pair) && members.0 == pair.0 && members.1 == pair.1\n}",
+          "replace": "pub(super) fn transfer_adjacency(\n    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>), members: (Option<u32>, Option<u32>),\n) -> bool {\n    member_adjacency(low, first, key, pair) && members.0 == pair.0 && members.1 != pair.1\n}",
+          "defect": "Accepts mismatched map and set successors."
+        },
+        "keyed_oracle_edit_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn edit_adjacency(\n    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>), edited: u32, removing: bool,\n) -> bool {\n    member_adjacency(low, first, key, pair) && match pair.1 {\n        Some(next) => next < edited || (!removing && next == edited),\n        None => false,\n    }\n}",
+          "replace": "pub(super) fn edit_adjacency(\n    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>), edited: u32, removing: bool,\n) -> bool {\n    member_adjacency(low, first, key, pair) && match pair.1 {\n        Some(next) => next < edited || (removing && next == edited),\n        None => false,\n    }\n}",
+          "defect": "Keeps the removed endpoint as a successor."
+        },
+        "keyed_oracle_fork_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_adjacency(\n    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), taken: SlotHit,\n) -> bool {\n    row_adjacency(low, first, row, pair) && taken == low\n}",
+          "replace": "pub(super) fn fork_adjacency(\n    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), taken: SlotHit,\n) -> bool {\n    row_adjacency(low, first, row, pair) && taken == first\n}",
+          "defect": "Expects the inserted row in the removal branch."
+        },
+        "keyed_oracle_write_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn write_adjacency(\n    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), written: (u32, u32),\n) -> bool {\n    row_adjacency(low, first, row, pair) && first == Some(written) && row.0 < written.0\n}",
+          "replace": "pub(super) fn write_adjacency(\n    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), written: (u32, u32),\n) -> bool {\n    row_adjacency(low, first, row, pair) && first != Some(written) && row.0 < written.0\n}",
+          "defect": "Rejects the payload just written at the upper boundary."
+        },
+        "keyed_oracle_detached_adjacency": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_adjacency",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn detached_adjacency(\n    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), removed: u32,\n) -> bool {\n    row_adjacency(low, first, row, pair)\n        && match pair.1 { Some(next) => next.0 < removed, None => false }\n}",
+          "replace": "pub(super) fn detached_adjacency(\n    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), removed: u32,\n) -> bool {\n    row_adjacency(low, first, row, pair)\n        && match pair.1 { Some(next) => next.0 <= removed, None => false }\n}",
+          "defect": "Allows the detached key to survive as a successor."
         },
         "keyed_oracle_prefix_step": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_step",

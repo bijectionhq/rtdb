@@ -10559,3 +10559,145 @@ pub(super) fn prefix_ceiling(through: u32, hit: PrefixHit) -> PairKey {
 pub(super) fn prefix_exhausted(next: PrefixHit, remaining: usize) -> bool {
     next.is_none() && remaining == 0
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn adjacent_rows(
+        low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit),
+    ) -> bool {
+        pair.0 == Some(row) && pair.1 == reverse_limit(low, first)
+            && pair.1 is Some && row.0 < pair.1->Some_0.0
+    }
+
+    pub(super) open spec fn adjacent_members(
+        low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>),
+    ) -> bool {
+        pair.0 == Some(key) && pair.1 == reverse_limit(low, first)
+            && pair.1 is Some && key < pair.1->Some_0
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_rows(low, first, row, pair)),
+))]
+pub(super) fn row_adjacency(
+    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit),
+) -> bool {
+    pair.0 == Some(row) && pair.1 == reverse_bound(low, first) && descends(row_key(pair.1), row.0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_members(low, first, key, pair)),
+))]
+pub(super) fn member_adjacency(
+    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>),
+) -> bool {
+    pair.0 == Some(key) && pair.1 == reverse_bound(low, first) && descends(pair.1, key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (pair.0 == Some(key) && pair.1 == reverse_limit(low, first)
+        && pair.1 is Some && key < pair.1->Some_0 < target),
+))]
+pub(super) fn threshold_adjacency(
+    low: Option<i32>, first: Option<i32>, key: i32, pair: (Option<i32>, Option<i32>), target: i32,
+) -> bool {
+    pair.0 == Some(key) && pair.1 == reverse_bound(low, first)
+        && match pair.1 { Some(next) => key < next && next < target, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (pair.0 == Some(time) && pair.1 == reverse_limit(low, first)
+        && pair.1 is Some && time < pair.1->Some_0 <= through),
+))]
+pub(super) fn instant_adjacency(
+    low: Option<i64>, first: Option<i64>, time: i64, pair: (Option<i64>, Option<i64>), through: i64,
+) -> bool {
+    pair.0 == Some(time) && pair.1 == reverse_bound(low, first)
+        && match pair.1 { Some(next) => time < next && next <= through, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_rows(low, first, row, pair)
+        && (odd ==> row.1 % 2 == 1 && pair.1->Some_0.1 % 2 == 1)),
+))]
+pub(super) fn page_adjacency(
+    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), odd: bool,
+) -> bool {
+    row_adjacency(low, first, row, pair) && passes_filter(row.1, odd)
+        && match pair.1 { Some(next) => passes_filter(next.1, odd), None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows.0 is Some && rows.1 is Some && rows.0->Some_0.0 == key
+        && Some(rows.1->Some_0.0) == reverse_limit(low, first) && key < rows.1->Some_0.0
+        && rows.0->Some_0.1 % 2 == 1 && rows.1->Some_0.1 % 2 == 1),
+))]
+pub(super) fn odd_adjacency(
+    low: Option<u32>, first: Option<u32>, key: u32, rows: (SlotHit, SlotHit),
+) -> bool {
+    match rows {
+        (Some((k, v)), Some((next, w))) => member_adjacency(low, first, key, (Some(k), Some(next)))
+            && index_member(v) && index_member(w),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_members(low, first, key, pair) && cut < key),
+))]
+pub(super) fn drain_adjacency(
+    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>), cut: u32,
+) -> bool {
+    member_adjacency(low, first, key, pair) && key > cut
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_members(low, first, key, pair) && members == pair),
+))]
+pub(super) fn transfer_adjacency(
+    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>), members: (Option<u32>, Option<u32>),
+) -> bool {
+    member_adjacency(low, first, key, pair) && members.0 == pair.0 && members.1 == pair.1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_members(low, first, key, pair)
+        && (if removing { pair.1->Some_0 < edited } else { pair.1->Some_0 <= edited })),
+))]
+pub(super) fn edit_adjacency(
+    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>), edited: u32, removing: bool,
+) -> bool {
+    member_adjacency(low, first, key, pair) && match pair.1 {
+        Some(next) => next < edited || (!removing && next == edited),
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_rows(low, first, row, pair) && taken == low),
+))]
+pub(super) fn fork_adjacency(
+    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), taken: SlotHit,
+) -> bool {
+    row_adjacency(low, first, row, pair) && taken == low
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_rows(low, first, row, pair) && first == Some(written) && row.0 < written.0),
+))]
+pub(super) fn write_adjacency(
+    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), written: (u32, u32),
+) -> bool {
+    row_adjacency(low, first, row, pair) && first == Some(written) && row.0 < written.0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_rows(low, first, row, pair) && pair.1->Some_0.0 < removed),
+))]
+pub(super) fn detached_adjacency(
+    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit), removed: u32,
+) -> bool {
+    row_adjacency(low, first, row, pair)
+        && match pair.1 { Some(next) => next.0 < removed, None => false }
+}
