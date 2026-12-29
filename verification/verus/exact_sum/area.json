@@ -129,6 +129,111 @@
     "proof::state::LinearSum::integers": "rust/crates/storage-encoding/src/exact_sum/state.rs"
   },
   "controls": {
+    "drop_right_batch": {
+      "defect": "Discard the right batch when combining tallies.",
+      "mutate": [{"file": "verification/verus/exact_sum/laws.rs", "find": "    if right.len() == 0 {", "replace": "    assert(tally(left + right) == tally(left));\n    if right.len() == 0 {"}],
+      "expect": [{"file": "verification/verus/exact_sum/laws.rs", "function": "parts_add_up", "category": "assertion failed"}]
+    },
+    "deduplicate_neighbors": {
+      "defect": "Collapse two equal changes into one when reordering.",
+      "mutate": [{"file": "verification/verus/exact_sum/laws.rs", "find": "    parts_add_up(front.push(a).push(b), back);", "replace": "    assert(a == b ==> tally(front.push(a).push(b) + back) == tally(front.push(a) + back));\n    parts_add_up(front.push(a).push(b), back);"}],
+      "expect": [{"file": "verification/verus/exact_sum/laws.rs", "function": "order_is_free", "category": "assertion failed"}]
+    },
+    "discard_float_sign": {
+      "defect": "Read every finite binary64 value as a nonnegative magnitude.",
+      "mutate": [{"file": "verification/verus/exact_sum/laws.rs", "find": "    scale_pow2(shift(bits));", "replace": "    assert(scaled_of(bits) >= 0);\n    scale_pow2(shift(bits));"}],
+      "expect": [{"file": "verification/verus/exact_sum/laws.rs", "function": "units_are_the_value", "category": "assertion failed"}]
+    },
+    "count_entries_once": {
+      "defect": "Count each present entry once regardless of its positive weight.",
+      "mutate": [{"file": "verification/verus/exact_sum/laws.rs", "find": "    if rows.len() > 0 {", "replace": "    assert(tally(rows).contributors == rows.len());\n    if rows.len() > 0 {"}],
+      "expect": [{"file": "verification/verus/exact_sum/laws.rs", "function": "present_rows_cancel", "category": "assertion failed"}]
+    },
+    "retain_cancelled_entries": {
+      "defect": "Require equal tallies to have equal change and row counts despite retractions.",
+      "mutate": [{"file": "verification/verus/exact_sum/laws.rs", "find": "    present_rows_cancel(rows);", "replace": "    assert(changes.len() == rows.len());\n    present_rows_cancel(rows);"}],
+      "expect": [{"file": "verification/verus/exact_sum/laws.rs", "function": "changes_stand_for_the_rows", "category": "assertion failed"}]
+    },
+    "require_unsigned_residue": {
+      "defect": "Restrict equal signed representatives to nonnegative residues.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "find": "    let k = choose|turns: int| #[trigger] wraps(a, b, size, turns);", "replace": "    assert(a >= 0);\n    let k = choose|turns: int| #[trigger] wraps(a, b, size, turns);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "function": "same_is_equal", "category": "assertion failed"}]
+    },
+    "swap_infinity_counts": {
+      "defect": "Read the negative infinity count as the positive one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "find": "    same_is_equal(state.nan as int, tally.nan, word());", "replace": "    assert(state.positive_infinity == tally.down);\n    same_is_equal(state.nan as int, tally.nan, word());"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "function": "a_sum_holds_its_totals", "category": "assertion failed"}]
+    },
+    "count_integers_as_sum": {
+      "defect": "Use the number of integer contributors as the integer total.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "find": "    same_is_equal(state.integer as int, tally.integer, word());", "replace": "    assert(state.whole() == tally.contributors - tally.floats);\n    same_is_equal(state.integer as int, tally.integer, word());"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "function": "a_state_holds_its_totals", "category": "assertion failed"}]
+    },
+    "read_unsigned_limbs": {
+      "defect": "Ignore the sign bit when decoding the accumulated limbs.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "find": "    let whole = low(state.limbs@, all);", "replace": "    assert(low(state.limbs@, LIMBS as nat) == tally.sum);\n    let whole = low(state.limbs@, all);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "function": "the_limbs_hold_the_sum", "category": "assertion failed"}]
+    },
+    "forget_distinct_prefixes": {
+      "defect": "Infer equal whole numbers from a shared upper limb range.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "find": "    if n > from { shared_limbs(left, right, from, (n - 1) as nat); }", "replace": "    assert(low(left, n) == low(right, n));\n    if n > from { shared_limbs(left, right, from, (n - 1) as nat); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "function": "shared_limbs", "category": "assertion failed"}]
+    },
+    "zero_lower_limbs": {
+      "defect": "Clear the lower prefix along with an empty upper range.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "find": "    if n > from {\n        empty_limbs(limbs, from, (n - 1) as nat);", "replace": "    assert(low(limbs, n) == 0);\n    if n > from {\n        empty_limbs(limbs, from, (n - 1) as nat);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "function": "empty_limbs", "category": "assertion failed"}]
+    },
+    "half_width_limb": {
+      "defect": "Advance the place by only 32 bits per limb.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "find": "    lemma_pow2_pos(64 * n);", "replace": "    assert(place(n) == pow2(32 * n));\n    lemma_pow2_pos(64 * n);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "function": "place_is_a_power", "category": "assertion failed"}]
+    },
+    "require_equal_storage": {
+      "defect": "Require equal prefix values to use the same number of backing limbs.",
+      "mutate": [{"file": "rust/crates/scalar/src/limbs.rs", "find": "    if n > 0 { low_reads_its_limbs(left, right, (n - 1) as nat); }", "replace": "    assert(left.len() == right.len());\n    if n > 0 { low_reads_its_limbs(left, right, (n - 1) as nat); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/limbs.rs", "function": "low_reads_its_limbs", "category": "assertion failed"}]
+    },
+    "add_place_values": {
+      "defect": "Add positional weights when concatenating limb ranges.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs", "find": "    if b > 0 {\n        place_adds(a, (b - 1) as nat);", "replace": "    assert(place(a + b) == place(a) + place(b));\n    if b > 0 {\n        place_adds(a, (b - 1) as nat);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs", "function": "place_adds", "category": "assertion failed"}]
+    },
+    "omit_tail_shift": {
+      "defect": "Combine the upper tail with the prefix without shifting it into place.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs", "find": "    reveal(tail);\n    if n > from {", "replace": "    assert(low(limbs, n) == low(limbs, from) + tail(limbs, from, n));\n    reveal(tail);\n    if n > from {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs", "function": "split_at", "category": "assertion failed"}]
+    },
+    "assume_exact_division": {
+      "defect": "Require a unique quotient to leave no remainder.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs", "find": "    assert((q - other_q) * d == other_r - r) by (nonlinear_arith) requires q * d + r == other_q * d + other_r;", "replace": "    assert(r == 0);\n    assert((q - other_q) * d == other_r - r) by (nonlinear_arith) requires q * d + r == other_q * d + other_r;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs", "function": "one_division", "category": "assertion failed"}]
+    },
+    "reject_even_ties": {
+      "defect": "Require the even choice at a midpoint to be strictly closer than its neighbor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/nearest.rs", "find": "    let past = n - kept * step;\n    assert((kept + 1) * step == kept * step + step) by (nonlinear_arith);", "replace": "    assert(other != value ==> far(n, value) < far(n, other));\n    let past = n - kept * step;\n    assert((kept + 1) * step == kept * step + step) by (nonlinear_arith);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/nearest.rs", "function": "beside_one_value", "category": "assertion failed"}]
+    },
+    "equate_aligned_operands": {
+      "defect": "Treat aligned leading bits as equality of the scaled operands.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "find": "    let (up, over) = (past(d_bits, n_bits), past(n_bits, d_bits));", "replace": "    assert(n * pow2(past(d_bits, n_bits)) == d * pow2(past(n_bits, d_bits)));\n    let (up, over) = (past(d_bits, n_bits), past(n_bits, d_bits));"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "function": "ratio_lies", "category": "assertion failed"}]
+    },
+    "exclude_exact_powers": {
+      "defect": "Exclude a ratio exactly at the lower power of two.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "find": "    let (less, over) = (past(d_bits, n_bits), past(n_bits, d_bits));", "replace": "    assert(high > 0 ==> 2 * (n * pow2(up)) > d * pow2(high));\n    let (less, over) = (past(d_bits, n_bits), past(n_bits, d_bits));"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "function": "units_lie", "category": "assertion failed"}]
+    },
+    "normalize_subnormals": {
+      "defect": "Require a hidden leading bit even for subnormal results.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "find": "    scale_pow2(place);\n    lemma_pow2_pos(place);", "replace": "    assert(kept >= 0x10_0000_0000_0000);\n    scale_pow2(place);\n    lemma_pow2_pos(place);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "function": "kept_bits", "category": "assertion failed"}]
+    },
+    "extend_digit_equality": {
+      "defect": "Extend equality of the low digits to every stored digit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "find": "    if n > 0 { low_halves_reads_its_digits(left, right, (n - 1) as nat); }", "replace": "    assert(left == right);\n    if n > 0 { low_halves_reads_its_digits(left, right, (n - 1) as nat); }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "function": "low_halves_reads_its_digits", "category": "assertion failed"}]
+    },
     "count_only_floats": {
       "defect": "Confuse the net row count with the floating contributor count.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/state.rs", "find": "a_state_holds_its_totals(state, tally);", "replace": "a_state_holds_its_totals(state, tally);\n    assert(state.counted() == tally.floats);"}],
