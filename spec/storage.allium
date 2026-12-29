@@ -315,6 +315,8 @@
 -- The standalone writer binds each retained image to the original database and token key and never initializes a missing database on open.
 -- The host selects the sync policy of both local key directories and the domain key using the storage setting.
 -- On Linux the host samples RTDB_HUGEPAGES=1 at cache creation to request transparent huge pages for full pages of plaintext cache allocations of at least 2 MiB without changing lock or admission requirements.
+-- The cache issues advice only on its own anonymous mappings and ignores refusal of the hint.
+-- Over encrypted swap an unlocked mapping retains the exact payload charge until its last reader releases it.
 -- Opening a family fence binds the handle to one store-supplied nonce across retries.
 -- Recovering an existing instance adopts its exact identity, and replacing a hold with a publication requires a fresh nonce.
 -- Each lineage manifest revision, standalone birth attempt and child edit draws a fresh UUID from the store entropy port.

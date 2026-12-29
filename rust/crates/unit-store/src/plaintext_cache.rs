@@ -90,42 +90,35 @@ struct Plaintext {
 
 enum PlaintextAllocation {
     Locked { mapping: MmapMut, lock: Arc<dyn PageLock> },
+    MappedEncryptedSwap(MmapMut),
     EncryptedSwap(Box<[u8]>),
 }
 
-/// Advise only whole pages owned by this allocation. Advice is best effort.
+/// Anonymous mappings start on a page boundary. Leave any partial last page out.
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
-fn advise_hugepage(bytes: &mut [u8]) {
-    if !step::holds_hugepage(bytes.len()) {
+fn advise_hugepage(mapping: &MmapMut) {
+    if !step::holds_hugepage(mapping.len()) {
         return;
     }
     let Some(page) = query_page_size() else { return };
-    if !page.is_power_of_two() {
-        return;
-    }
-    let offset = bytes.as_ptr().align_offset(page);
-    let Some(tail) = bytes.get_mut(offset..) else { return };
-    let len = step::whole_pages(tail.len(), page);
+    let len = step::whole_pages(mapping.len(), page);
     if len != 0 {
-        // SAFETY: the aligned region is wholly inside the live exclusive slice.
-        // MADV_HUGEPAGE changes mapping policy and preserves contents.
-        unsafe { libc::madvise(tail.as_mut_ptr().cast(), len, libc::MADV_HUGEPAGE) };
+        let _ = mapping.advise_range(memmap2::Advice::HugePage, 0, len);
     }
 }
 
 /// No other platform takes the advice.
 #[cfg(not(target_os = "linux"))]
-fn advise_hugepage(_: &mut [u8]) {}
+fn advise_hugepage(_: &MmapMut) {}
 
 #[test]
 fn hugepage_advice_preserves_all_bytes() {
-    advise_hugepage(&mut []);
-    let mut bytes = vec![0x5a; 3 << 20];
-    let start = bytes.as_ptr().align_offset(65536);
-    advise_hugepage(&mut bytes[start..]);
-    advise_hugepage(&mut bytes[start + 1..]);
-    assert!(bytes.iter().all(|&b| b == 0x5a));
+    for length in [1, 2 << 20, (3 << 20) + 1] {
+        let mut mapping = MmapMut::map_anon(length).unwrap();
+        mapping.fill(0x5a);
+        advise_hugepage(&mapping);
+        assert!(mapping.iter().all(|&b| b == 0x5a));
+    }
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
@@ -154,16 +147,19 @@ impl PlaintextAllocation {
     }
 
     fn locked(extent: usize, lock: &Arc<dyn PageLock>, hugepages: bool) -> Option<Self> {
-        let mut mapping = MmapMut::map_anon(extent).ok()?;
-        if hugepages { advise_hugepage(&mut mapping); }
+        let mapping = MmapMut::map_anon(extent).ok()?;
+        if hugepages { advise_hugepage(&mapping); }
         lock.lock(&mapping).ok()?;
         Some(Self::Locked { mapping, lock: Arc::clone(lock) })
     }
 
-    fn encrypted_swap(length: usize, hugepages: bool) -> Self {
-        let mut bytes = vec![0; length].into_boxed_slice();
-        if hugepages { advise_hugepage(&mut bytes); }
-        Self::EncryptedSwap(bytes)
+    fn encrypted_swap(length: usize, hugepages: bool) -> Option<Self> {
+        if cfg!(target_os = "linux") && hugepages && step::holds_hugepage(length) {
+            let mapping = MmapMut::map_anon(length).ok()?;
+            advise_hugepage(&mapping);
+            return Some(Self::MappedEncryptedSwap(mapping));
+        }
+        Some(Self::EncryptedSwap(vec![0; length].into_boxed_slice()))
     }
 }
 
@@ -173,7 +169,7 @@ impl Plaintext {
         let charge = memory.reserve(extent).ok()?;
         let allocation = match lock {
             Some(lock) => PlaintextAllocation::locked(extent, lock, hugepages)?,
-            None => PlaintextAllocation::encrypted_swap(length, hugepages),
+            None => PlaintextAllocation::encrypted_swap(length, hugepages)?,
         };
         Some(Self { allocation, length, _charge: charge })
     }
@@ -181,7 +177,7 @@ impl Plaintext {
     #[allow(clippy::indexing_slicing, reason = "`allocate` maps at least `length` bytes.")]
     fn bytes_mut(&mut self) -> &mut [u8] {
         let allocation: &mut [u8] = match &mut self.allocation {
-            PlaintextAllocation::Locked { mapping, .. } => mapping,
+            PlaintextAllocation::Locked { mapping, .. } | PlaintextAllocation::MappedEncryptedSwap(mapping) => mapping,
             PlaintextAllocation::EncryptedSwap(bytes) => bytes,
         };
         &mut allocation[..self.length]
@@ -192,7 +188,7 @@ impl AsRef<[u8]> for Plaintext {
     #[allow(clippy::indexing_slicing, reason = "`allocate` maps at least `length` bytes.")]
     fn as_ref(&self) -> &[u8] {
         let allocation: &[u8] = match &self.allocation {
-            PlaintextAllocation::Locked { mapping, .. } => mapping,
+            PlaintextAllocation::Locked { mapping, .. } | PlaintextAllocation::MappedEncryptedSwap(mapping) => mapping,
             PlaintextAllocation::EncryptedSwap(bytes) => bytes,
         };
         &allocation[..self.length]
@@ -632,6 +628,26 @@ mod tests {
     impl PageLock for Granted {
         fn lock(&self, _: &MmapMut) -> std::io::Result<()> { Ok(()) }
         fn unlock(&self, _: &MmapMut) {}
+    }
+
+    #[test]
+    fn encrypted_swap_hugepages_keep_the_exact_charge_until_the_last_reader() {
+        let threshold = 2 << 20;
+        for (length, enabled) in [(threshold - 1, true), (threshold, false), (threshold, true), (threshold + 1, true)] {
+            let memory = MemoryBudget::new(length);
+            let mut plaintext = Plaintext::allocate(length, &memory, None, enabled).unwrap();
+            assert_eq!(matches!(&plaintext.allocation, PlaintextAllocation::MappedEncryptedSwap(_)),
+                cfg!(target_os = "linux") && enabled && length >= threshold);
+            plaintext.bytes_mut().fill(0xa5);
+            let bytes = Bytes::from_owner(plaintext);
+            assert_eq!(bytes.len(), length);
+            let reader = bytes.slice(length - 1..);
+            drop(bytes);
+            assert_eq!(memory.used_bytes(), length);
+            assert_eq!(reader.as_ref(), &[0xa5]);
+            drop(reader);
+            assert_eq!(memory.used_bytes(), 0);
+        }
     }
 
     #[test]

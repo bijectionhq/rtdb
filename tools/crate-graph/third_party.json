@@ -115,7 +115,7 @@
  },
  "L-host": {
   "fs2": ["read-tiers"],
-  "libc": ["unit-store"],
+  "libc": [],
   "mimalloc": [],
   "rustix": ["blob"],
   "stacker": ["columnar", "eval", "plan", "query", "query-operators", "session", "sql", "sql-syntax"],

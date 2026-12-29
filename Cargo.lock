@@ -7009,7 +7009,6 @@ dependencies = [
  "bijection-object-store",
  "bytes",
  "futures",
- "libc",
  "memmap2",
  "parking_lot",
  "rtdb-blob",
