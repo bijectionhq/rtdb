@@ -17,6 +17,71 @@
     "proof::laws::no_run_has_two_passes": "verification/verus/actor_passes/laws.rs"
   },
   "controls": {
+    "an_idle_stop_is_lost": {
+      "defect": "A stop leaves an idle actor open to new passes.",
+      "mutate": [{
+        "file": "rust/crates/effects/src/actor/passes.rs",
+        "find": "(Self::Resting, PassNews::Stop) => (Self::Stopped, false),",
+        "replace": "(Self::Resting, PassNews::Stop) => (Self::Resting, false),"
+      }],
+      "expect": [{
+        "file": "rust/crates/effects/src/actor/passes.rs",
+        "function": "turn",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_stop_forgets_the_running_pass": {
+      "defect": "The actor reports itself stopped before the last pass answers.",
+      "mutate": [{
+        "file": "rust/crates/effects/src/actor/passes.rs",
+        "find": "(Self::Passing { again: _ }, PassNews::Stop) => (Self::Stopping, false),",
+        "replace": "(Self::Passing { again: _ }, PassNews::Stop) => (Self::Stopped, false),"
+      }],
+      "expect": [{
+        "file": "rust/crates/effects/src/actor/passes.rs",
+        "function": "turn",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_late_report_restarts_work": {
+      "defect": "A report during shutdown queues another pass.",
+      "mutate": [{
+        "file": "rust/crates/effects/src/actor/passes.rs",
+        "find": "(Self::Stopping, PassNews::Due | PassNews::Stop) => (Self::Stopping, false),",
+        "replace": "(Self::Stopping, PassNews::Due) => (Self::Passing { again: true }, false),\n            (Self::Stopping, PassNews::Stop) => (Self::Stopping, false),"
+      }],
+      "expect": [{
+        "file": "rust/crates/effects/src/actor/passes.rs",
+        "function": "turn",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_last_completion_never_stops": {
+      "defect": "The actor keeps waiting after its final pass completes.",
+      "mutate": [{
+        "file": "rust/crates/effects/src/actor/passes.rs",
+        "find": "(Self::Stopping, PassNews::Ended) => (Self::Stopped, false),",
+        "replace": "(Self::Stopping, PassNews::Ended) => (Self::Stopping, false),"
+      }],
+      "expect": [{
+        "file": "rust/crates/effects/src/actor/passes.rs",
+        "function": "turn",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_stopped_actor_accepts_work": {
+      "defect": "A fresh report starts a pass after shutdown completes.",
+      "mutate": [{
+        "file": "rust/crates/effects/src/actor/passes.rs",
+        "find": "(Self::Stopped, PassNews::Due | PassNews::Ended | PassNews::Stop) => (Self::Stopped, false),",
+        "replace": "(Self::Stopped, PassNews::Due) => (Self::Passing { again: false }, true),\n            (Self::Stopped, PassNews::Ended | PassNews::Stop) => (Self::Stopped, false),"
+      }],
+      "expect": [{
+        "file": "rust/crates/effects/src/actor/passes.rs",
+        "function": "turn",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_completion_starts_unrequested_work": {
       "defect": "A pass that received no report restarts at completion.",
       "mutate": [

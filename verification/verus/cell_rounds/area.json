@@ -11,12 +11,93 @@
   ],
   "required_functions": {
     "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
+    "proof::rounds::nothing_runs_at_first": "rust/crates/cell-membership/src/membership/rounds.rs",
+    "proof::rounds::one_round": "rust/crates/cell-membership/src/membership/rounds.rs",
+    "proof::rounds::rounds_step::started": "rust/crates/cell-membership/src/membership/rounds_step.rs",
     "proof::rounds::Rounds::turn": "rust/crates/cell-membership/src/membership/rounds.rs",
     "proof::rounds::Rounds::starting": "rust/crates/cell-membership/src/membership/rounds.rs",
     "proof::rounds::Rounds::step": "rust/crates/cell-membership/src/membership/rounds.rs",
     "proof::laws::no_run_has_two_rounds": "verification/verus/cell_rounds/laws.rs"
   },
   "controls": {
+    "a_running_reader_can_start_empty": {
+      "defect": "The initial empty set of effects is claimed for a reader already running a round.",
+      "mutate": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "find": "requires rounds is Resting,",
+        "replace": "requires rounds is Resting || rounds is Running,"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "function": "nothing_runs_at_first",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_resting_reader_must_have_a_round": {
+      "defect": "The bound on running rounds is taken to require a live round even while resting.",
+      "mutate": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "find": "ensures running.len() <= 1,",
+        "replace": "ensures running.len() == 1,"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "function": "one_round",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "dispatch_loses_the_selected_effect": {
+      "defect": "The effect vector stays empty even when the turn selected a round.",
+      "mutate": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds_step.rs",
+        "find": "if let Some(effect) = starts {",
+        "replace": "if let Some(effect) = None::<E> {"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds_step.rs",
+        "function": "started",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_follow_erases_a_pending_discovery": {
+      "defect": "A follow request discards the discovery already queued during this round.",
+      "mutate": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "find": "(Self::Running { round, discover, follow: true }, None)",
+        "replace": "(Self::Running { round, discover: false, follow: true }, None)"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "function": "turn",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_follow_jumps_a_waiting_discovery": {
+      "defect": "A follow runs twice in succession while a discovery waits.",
+      "mutate": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "find": "Self::starting(Round::Discover, false, follow)",
+        "replace": "Self::starting(Round::Follow, true, false)"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "function": "turn",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_discovery_drops_a_queued_follow": {
+      "defect": "Starting discovery after a follow clears a second follow that fell due.",
+      "mutate": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "find": "Self::starting(Round::Discover, false, follow)",
+        "replace": "Self::starting(Round::Discover, false, false)"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "function": "turn",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "the_started_effects_are_forgotten": {
       "defect": "the invariant is said of the effects that ran before the first turn",
       "mutate": [
