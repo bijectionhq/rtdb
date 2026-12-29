@@ -5066,7 +5066,7 @@ class ControlPlaneShellTests(ShellCase):
              "match (told_end(end, kept, loss_read, name), loss, bound) {",
              "match (told_end(end, kept || name == NameRead::Freed, loss_read, name), loss, bound) {"),
             ("a head tells of a drop only where its End is one",
-             "HeadEnd::Decided(_) => EndKind::Terminal { named: true },", "HeadEnd::Decided(_) => EndKind::Terminal { named: false },"),
+             "HeadEnd::Decided => EndKind::Terminal { named: true },", "HeadEnd::Decided => EndKind::Terminal { named: false },"),
             ("a head tells of a drop only where its End is one",
              "EndKind::Lost { succeeded: successor.is_some() }", "EndKind::Terminal { named: false }"),
             ("what is recorded of an end has the kind that the head states",

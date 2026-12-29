@@ -540,7 +540,7 @@ class SystemShellTests(ShellCase):
             ("chunk placement commits the checked end and returns the checked offset",
              "self.used = end;", "self.used = offset;"),
             ("chunk placement commits the checked end and returns the checked offset",
-             "self.ptr.as_ptr().add(offset)", "self.ptr.as_ptr().add(end)"),
+             "self.ptr.as_ptr().wrapping_add(offset)", "self.ptr.as_ptr().wrapping_add(end)"),
             ("the arena installs a new chunk before counting its first value",
              "state.add(chunk)?;", "drop(chunk);"),
             ("chunk retry keeps the layout and credit and takes only the approved size",

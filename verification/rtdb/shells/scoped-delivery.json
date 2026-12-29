@@ -147,7 +147,7 @@
         "rust/crates/head-look/src/lib.rs"
       ],
       "require": {
-        "a head tells of a drop only where its End is one": "pub fn read_head_end\\(end: &HeadEnd\\) -> EndRead \\{\\s*read_end\\(match end \\{\\s*HeadEnd::Dropped => EndKind::Terminal \\{ named: false \\},\\s*HeadEnd::Decided\\(_\\) => EndKind::Terminal \\{ named: true \\},\\s*HeadEnd::Lost \\{ successor \\} => EndKind::Lost \\{ succeeded: successor\\.is_some\\(\\) \\},\\s*\\}\\)\\s*\\}"
+        "a head tells of a drop only where its End is one": "pub fn read_head_end\\(end: &HeadEnd\\) -> EndRead \\{\\s*read_end\\(match end \\{\\s*HeadEnd::Dropped => EndKind::Terminal \\{ named: false \\},\\s*HeadEnd::Decided => EndKind::Terminal \\{ named: true \\},\\s*HeadEnd::Lost \\{ successor \\} => EndKind::Lost \\{ succeeded: successor\\.is_some\\(\\) \\},\\s*\\}\\)\\s*\\}"
       }
     },
     {
