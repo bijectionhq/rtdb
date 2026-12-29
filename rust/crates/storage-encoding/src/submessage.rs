@@ -143,6 +143,7 @@ verus! {
         rows.map_values(|bytes: &[u8]| bytes@)
     }
 
+    #[verifier::opaque]
     pub open spec fn rows(tag: u8, values: Seq<Seq<u8>>) -> Seq<u8>
         decreases values.len(),
     {
@@ -154,6 +155,7 @@ verus! {
         requires 0 <= i < values.len(),
         ensures rows(tag, values.take(i + 1)) == rows(tag, values.take(i)) + bytes(tag, values[i]),
     {
+        reveal(rows);
         let next = values.take(i + 1);
         assert(next.drop_last() =~= values.take(i));
         assert(next.last() == values[i]);
@@ -191,6 +193,7 @@ verus! {
         ensures scan(tag, rows(tag, values) + tail, Seq::empty()) == scan(tag, tail, values),
         decreases values.len(),
     {
+        reveal(rows);
         if values.len() == 0 {
             assert(rows(tag, values) + tail =~= tail);
             assert(values =~= Seq::<Seq<u8>>::empty());
@@ -219,6 +222,8 @@ verus! {
 pub fn pack(tag: u8, values: &[Vec<u8>]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(rows(tag, owned(values@.take(0))) == Seq::<u8>::empty()) by { reveal(rows); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= values.len(), out@ == rows(tag, owned(values@.take(i as int))),
@@ -232,6 +237,7 @@ pub fn pack(tag: u8, values: &[Vec<u8>]) -> Vec<u8> {
             let extended = owned(values@.take(i + 1));
             assert(extended.drop_last() =~= owned(values@.take(i as int)));
             assert(extended.last() == values@[i as int]@);
+            assert(out@ == rows(tag, extended)) by { reveal(rows); }
         }
         i += 1;
     }
@@ -260,7 +266,10 @@ pub fn unpack(input: &[u8], tag: u8) -> Option<(Vec<&[u8]>, &[u8])> {
     let mut values = Vec::new();
     let mut rest = input;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(borrowed(values@) =~= Seq::<Seq<u8>>::empty()); }
+    proof! {
+        assert(borrowed(values@) =~= Seq::<Seq<u8>>::empty());
+        assert(rows(tag, borrowed(values@)) == Seq::<u8>::empty()) by { reveal(rows); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             scan(tag, input@, Seq::empty()) == scan(tag, rest@, borrowed(values@)),
@@ -277,7 +286,7 @@ pub fn unpack(input: &[u8], tag: u8) -> Option<(Vec<&[u8]>, &[u8])> {
             assert(extended =~= seen.push(body@));
             assert(extended.drop_last() =~= seen);
             assert(extended.last() == body@);
-            assert(rows(tag, extended) + next@ =~= rows(tag, seen) + rest@);
+            assert(rows(tag, extended) + next@ =~= rows(tag, seen) + rest@) by { reveal(rows); }
         }
         values.push(body);
         rest = next;

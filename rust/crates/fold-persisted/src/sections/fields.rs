@@ -593,7 +593,7 @@ fn push_rows<A: Field + Copy, B: Field + Copy>(head: Vec<u8>, number: u8, rows: 
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(bodies(rows@).take(0) =~= Seq::<Seq<u8>>::empty());
-        assert(before + rows_spec(key, bodies(rows@).take(0)) =~= before);
+        assert(before + rows_spec(key, bodies(rows@).take(0)) =~= before) by { reveal(rows_spec); }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant i <= rows.len(), out@ == before + rows_spec(key, bodies(rows@).take(i as int)),

@@ -84,6 +84,8 @@ fn append(out: &mut Vec<u8>, frame: &Framed) {
 pub(super) fn encode(frames: &[Framed]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(submessage::rows(10, bodies(frames@.take(0))) == Seq::<u8>::empty()) by { reveal(submessage::rows); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= frames.len(),
@@ -99,6 +101,7 @@ pub(super) fn encode(frames: &[Framed]) -> Vec<u8> {
             let extended = bodies(frames@.take(i + 1));
             assert(extended.drop_last() =~= bodies(frames@.take(i as int)));
             assert(extended.last() == bodies(frames@)[i as int]);
+            assert(out@ == submessage::rows(10, extended)) by { reveal(submessage::rows); }
         }
         i += 1;
     }
