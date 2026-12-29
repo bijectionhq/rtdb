@@ -4574,8 +4574,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "Some((key, value)) => Some((*key, *value))",
-          "replace": "Some((key, value)) => Some((*value, *key))"
+          "find": "pub(super) fn copy_hit(hit: Option<(&u32, &u32)>) -> Option<(u32, u32)> {\n    match hit { Some((key, value)) => Some((*key, *value)), None => None }",
+          "replace": "pub(super) fn copy_hit(hit: Option<(&u32, &u32)>) -> Option<(u32, u32)> {\n    match hit { Some((key, value)) => Some((*value, *key)), None => None }"
         }
       ],
       "expect": [

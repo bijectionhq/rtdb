@@ -168778,8 +168778,8 @@
         "keyed_oracle_copy_hit": {
           "function": "rtdb_storage_encoding::keyed::oracle::copy_hit",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "Some((key, value)) => Some((*key, *value))",
-          "replace": "Some((key, value)) => Some((*value, *key))",
+          "find": "pub(super) fn copy_hit(hit: Option<(&u32, &u32)>) -> Option<(u32, u32)> {\n    match hit { Some((key, value)) => Some((*key, *value)), None => None }",
+          "replace": "pub(super) fn copy_hit(hit: Option<(&u32, &u32)>) -> Option<(u32, u32)> {\n    match hit { Some((key, value)) => Some((*value, *key)), None => None }",
           "defect": "Swaps the key and value of a range hit."
         },
         "keyed_oracle_hit_time": {
