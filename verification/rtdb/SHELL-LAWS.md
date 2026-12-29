@@ -659,6 +659,10 @@ The collector accounts for missing dependencies before shipping the root and ann
 
 ## Upload coverage during reclamation
 
+`staging-disposal`, `lost-roots` and `restorable-floor` require the collector to capture retirement records and transfer rooted writer claims before retiring superseded root objects.
+`shared-reach` follows the transfer through a fresh reachability check and requires a fresh claim listing after a nonempty transfer in record settlement.
+Receipt packs qualify through membership in the database's archive manifest, while catalog objects still require a published root.
+
 The `lost-roots` shell follows the collector's database observation into the archive floor and checks that the archive uses the lower bound sampled before listing claims.
 For a writing database, the collector takes no tenure fence from the log.
 A roll can advance the head version without ending the seated writer's tenure, so sampling the tip after a roll cannot prove that the writer has finished.

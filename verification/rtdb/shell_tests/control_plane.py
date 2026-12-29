@@ -3154,6 +3154,10 @@ class ControlPlaneShellTests(ShellCase):
             "if self.awaits_lost_cut(db).await? {", ("if false {",),
         )
         self.check_rejected_replacements(
+            shell, "retirement waits for the lost cut before reading retirement records",
+            "self.transfer_rooted_writers(&mut family, db).await?;", ("",),
+        )
+        self.check_rejected_replacements(
             shell, "history collection waits for pending retirements and a fork edge to clear",
             "can_review_history(retirements_pending, meta.fork_edge().is_some())", ("can_review_history(retirements_pending, false)",),
         )
