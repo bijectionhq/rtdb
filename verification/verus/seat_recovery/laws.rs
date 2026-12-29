@@ -1,73 +1,49 @@
-// The recovery of a writer over any answers that its steps can get.
 use crate::attempt_error::AttemptError;
-use crate::RecoveryCause;
-use crate::{failure::AttemptFailureKind, outcome::{Retry, classify}};
-use crate::answers::{AfterAppend, Refused, after_append, after_roll};
-use crate::machine::{SeatRecoveryStep, StandFlags, StepOutcome, asks, left, settles};
+use crate::failure::{AttemptFailureKind, LocalResetContext, RefusalKind};
+use crate::outcome::{Retry, classify};
+use crate::recovery_step::{hears, serves_at_prefix};
 use vstd::prelude::*;
 
 verus! {
 
-/// No diagnostic of a doubtful batch can recover a definite refusal after the uncertainty was recorded.
 fn an_unresolved_attempt_is_never_reclassified<A, S>(error: AttemptError<A, S>) {
+    let ghost had_diagnostic = error.cause().1 is Some;
     let uncertain = error.unresolved();
-    let answer = crate::answers::attempt(&uncertain);
-    match answer {
-        Ok(kind) => {
-            let state = kind.write_state();
-            assert(state is MaybeHeld);
-        }
-        Err(_) => assert(false),
-    }
+    let diagnostic = uncertain.log_refusal_step();
+    assert(uncertain is Unresolved || uncertain is MayHold);
+    assert(diagnostic is Some <==> had_diagnostic);
 }
 
-/// A batch that the log may hold is read as an unknown fate, whatever the error advises about a retry, so no client is told
-/// a refusal or sends it again without its key. A batch that it cannot hold is told as not applied.
 fn a_batch_the_log_may_hold_is_never_told_as_refused(kind: AttemptFailureKind, retry: Retry) {
     let effect = kind.write_state().effect();
     let fate = classify(effect, retry, false, false);
-    assert(kind is Indefinite || kind is MayHold || kind is Reserving ==> fate is Unknown);
-    assert(kind is Unsent || kind is Expired || kind is Absent ==> effect is NotApplied);
+    assert(kind.may_hold() ==> fate is Unknown);
+    assert(!kind.may_hold() ==> effect is NotApplied);
 }
 
-/// After a refused append or roll the recovery withdraws the writer, fails, or settles the roll first. It never reads the
-/// head on the strength of a write that was refused, at whatever step it stands.
-fn a_refused_write_never_reads_the_head(
-    at: SeatRecoveryStep, cause: RecoveryCause, refused: Refused, doubtful: bool, holds: bool,
-) {
-    if let AfterAppend::Withdraw = after_append(refused, holds) {
-        let step = at.after(cause, StepOutcome::AppendFencedOrHeadMoved);
-        assert(step is Withdraw || step is Unasked);
-    }
-    let step = at.after(cause, StepOutcome::Roll(after_roll(refused, doubtful, holds)));
-    assert(!(step is ReadFreshHead) && !(step is Proceed));
+fn pressure_preserves_the_write_effect(kind: AttemptFailureKind, ctx: LocalResetContext) {
+    let result = kind.disposition(RefusalKind::LogPressure, ctx);
+    let effect = result.write.effect();
+    let definite = kind.is_definite();
+    assert(result.note_flush_pressure);
+    assert(definite <==> effect is NotApplied);
+    assert(!definite ==> result.kind is Recover);
 }
 
-/// The recovery asks for at most five steps. It goes on for a seated writer whose reservation or unknown append is open
-/// only after an answer that settled it, and only from the head that the last answer read.
-fn a_recovery_ends_and_goes_on_from_a_settled_head(
-    cause: RecoveryCause, stand: Option<StandFlags>, answers: &Vec<StepOutcome>,
+fn local_reset_requires_the_acknowledged_prefix(
+    kind: AttemptFailureKind, acknowledged: u64, head: u64, epoch: u64, prefix_epoch: u64, closed: bool, in_doubt: bool,
 ) {
-    let mut step = SeatRecoveryStep::first(cause, stand);
-    let mut at: usize = 0;
-    let ghost owes = (stand matches Some(flags) && (flags.unknown_seen || cause is Reservation));
-    let ghost mut settled = false;
-    while at < answers.len() && matches!(step, SeatRecoveryStep::RecoverAppend { .. } | SeatRecoveryStep::CheckUnfenced
-        | SeatRecoveryStep::RollSegment | SeatRecoveryStep::ReadFreshHead)
-        invariant
-            at <= answers.len(),
-            asks(step) ==> at + left(step) <= 5,
-            at <= 5,
-            step is ReadFreshHead ==> !owes || settled,
-            step is Proceed ==> !owes || settled,
-            step matches SeatRecoveryStep::Proceed(head) ==> at > 0 && answers[at - 1] == StepOutcome::FreshHead(Some(head)),
-        decreases answers.len() - at,
-    {
-        step = step.after(cause, answers[at]);
-        proof { settled = settled || settles(answers[at as int], cause is Reservation); }
-        at = at + 1;
+    let serving_at_prefix = serves_at_prefix(acknowledged, head, epoch, prefix_epoch);
+    let ctx = LocalResetContext { has_prefix: true, has_seat: true, closed, in_doubt, serving_at_prefix };
+    if kind.resets_locally(ctx) {
+        assert(kind is Unsent && !closed && !in_doubt);
+        assert(acknowledged == head && epoch >= prefix_epoch);
     }
-    assert(step is Proceed ==> !owes || settled);
+}
+
+fn recovery_failure_takes_priority(space: bool) {
+    let answer = hears(true, space);
+    assert(answer is Recovery);
 }
 
 }

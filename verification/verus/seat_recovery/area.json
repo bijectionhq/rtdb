@@ -1,5 +1,5 @@
 {
-  "summary": "How a writer settles a failed write on its seat before it reads its prefix again. It goes on only from a head read after the last step that could change the log, a deadline reservation needs a roll first, a fence ends the writer, and the recovery asks for at most five steps. What the caller is told of its batch is the effect of the one rule `WriteState::effect`: unknown exactly while the log may hold it. Only a definite segment refusal can delegate to the log diagnostic. A refused write that settles the seat never lets the writer go on, and a seat without its capability asks no more.",
+  "summary": "A failed write retains its uncertainty under log pressure. Local reset requires an unsent batch and a serving seat at the acknowledged prefix. Recovery failure takes priority over space pressure. The caller maps attempt errors to failure kinds and supplies the seat observations.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/recovery.rs"
   ],
@@ -7,23 +7,74 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::machine::SeatRecoveryStep::first": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-    "proof::machine::SeatRecoveryStep::after": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
     "proof::failure::AttemptFailureKind::is_definite": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::resets_locally": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-    "proof::laws::a_recovery_ends_and_goes_on_from_a_settled_head": "verification/verus/seat_recovery/laws.rs",
     "proof::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-    "proof::laws::a_batch_the_log_may_hold_is_never_told_as_refused": "verification/verus/seat_recovery/laws.rs",
     "proof::failure::AttemptFailureKind::disposition": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::attempt_error::AttemptError::unresolved": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+    "proof::attempt_error::AttemptError::log_refusal_step": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+    "proof::recovery_step::serves_at_prefix": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+    "proof::recovery_step::hears": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+    "proof::ending::WriteState::effect": "rust/crates/value/src/ending.rs",
+    "proof::outcome::classify": "rust/crates/value/src/outcome.rs",
     "proof::laws::an_unresolved_attempt_is_never_reclassified": "verification/verus/seat_recovery/laws.rs",
-    "proof::answers::settled_here": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-    "proof::answers::after_append": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-    "proof::answers::after_roll": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-    "proof::laws::a_refused_write_never_reads_the_head": "verification/verus/seat_recovery/laws.rs",
-    "proof::answers::attempt": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs"
+    "proof::laws::a_batch_the_log_may_hold_is_never_told_as_refused": "verification/verus/seat_recovery/laws.rs",
+    "proof::laws::pressure_preserves_the_write_effect": "verification/verus/seat_recovery/laws.rs",
+    "proof::laws::local_reset_requires_the_acknowledged_prefix": "verification/verus/seat_recovery/laws.rs",
+    "proof::laws::recovery_failure_takes_priority": "verification/verus/seat_recovery/laws.rs"
   },
   "controls": {
+    "stale_epoch": {
+      "defect": "A superseded seat can serve at the prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+          "find": "    acknowledged == head && epoch >= prefix_epoch\n",
+          "replace": "    acknowledged == head\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+          "function": "serves_at_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_acknowledgement": {
+      "defect": "An acknowledgement below the head permits local reset.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+          "find": "    acknowledged == head && epoch >= prefix_epoch\n",
+          "replace": "    acknowledged <= head && epoch >= prefix_epoch\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+          "function": "serves_at_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "space_masks_recovery": {
+      "defect": "Log pressure hides a recovery failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+          "find": "if recovery { Hears::Recovery } else if space { Hears::Space }",
+          "replace": "if space { Hears::Space } else if recovery { Hears::Recovery }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unknown_batch_resets_locally": {
       "defect": "A writer drops a batch while an earlier one is unknown.",
       "mutate": [
