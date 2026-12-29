@@ -65858,6 +65858,83 @@
           "replace": "#[trigger] lists(list.push(next), label) == lists(list, label)",
           "defect": "Ignores a newly appended label."
         },
+        "format_zone_map_question_pads_copy": {
+          "function": "rtdb_format::zone_map::question::copied",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "    copy\n}",
+          "replace": "    copy.push(0u8);\n    copy\n}",
+          "defect": "Append a zero byte to the copied label."
+        },
+        "format_zone_map_question_drops_tail": {
+          "function": "rtdb_format::zone_map::question::either",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "while l < left.len() || r < right.len() {",
+          "replace": "while l < left.len() && r < right.len() {",
+          "defect": "Drop remaining labels when one side of the union runs out."
+        },
+        "format_zone_map_question_omits_empty": {
+          "function": "rtdb_format::zone_map::question::same_labels",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "        out.push(next);\n        at += 1;",
+          "replace": "        if next.len() != 0 { out.push(next); }\n        at += 1;",
+          "defect": "Discard the empty label while copying a label set."
+        },
+        "format_zone_map_question_keeps_difference": {
+          "function": "rtdb_format::zone_map::question::on_both",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "if found { out.push(mine[at]); }",
+          "replace": "if !found { out.push(mine[at]); }",
+          "defect": "Keep unit digests absent from the other set."
+        },
+        "format_zone_map_question_allows_empty": {
+          "function": "rtdb_format::zone_map::question::ValidTimeRange::half_open",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "if from < to { Some(Self { from, to }) }",
+          "replace": "if from <= to { Some(Self { from, to }) }",
+          "defect": "Accept a range whose endpoints coincide."
+        },
+        "format_zone_map_question_earlier_end": {
+          "function": "rtdb_format::zone_map::question::ValidTimeRange::around",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "to: if self.to >= other.to { self.to } else { other.to },",
+          "replace": "to: if self.to <= other.to { self.to } else { other.to },",
+          "defect": "End the covering range at the earlier upper bound."
+        },
+        "format_zone_map_question_inverts_place_flag": {
+          "function": "rtdb_format::zone_map::question::ScopeDomain::matches_flags",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "Self::Place => (flags & FLAG_PLACE_LABELS) != 0,",
+          "replace": "Self::Place => (flags & FLAG_PLACE_LABELS) == 0,",
+          "defect": "Recognize place labels only when the place flag is clear."
+        },
+        "format_zone_map_question_any_equals_place": {
+          "function": "rtdb_format::zone_map::question::ScopeDomain::same",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "Self::Any => matches!(other, Self::Any),",
+          "replace": "Self::Any => matches!(other, Self::Place),",
+          "defect": "Match the unrestricted domain to the place domain."
+        },
+        "format_zone_map_question_ignores_epoch": {
+          "function": "rtdb_format::zone_map::question::ZoneMapQuery::is_unrestricted",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "            && self.erasure_epoch.is_none()\n            && (!self.prune_closed_units",
+          "replace": "            && (!self.prune_closed_units",
+          "defect": "Declare a query restricted only by erasure epoch unrestricted."
+        },
+        "format_zone_map_question_retains_range": {
+          "function": "rtdb_format::zone_map::question::ZoneMapQuery::for_history_resolution",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "Self { labels, valid_range: None, erasure_epoch: None,",
+          "replace": "Self { labels, valid_range: self.valid_range, erasure_epoch: None,",
+          "defect": "Exclude history outside the original valid-time range."
+        },
+        "format_zone_map_question_later_epoch": {
+          "function": "rtdb_format::zone_map::question::ZoneMapQuery::union",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "Some(if mine <= theirs { mine } else { theirs })",
+          "replace": "Some(if mine >= theirs { mine } else { theirs })",
+          "defect": "Use the later epoch and lose rows erased between the two epochs."
+        },
         "format_zone_map_summary_a_join_has_both": {
           "function": "rtdb_format::zone_map::summary::a_join_has_both",
           "file": "rust/crates/format/src/zone_map/summary.rs",
@@ -67135,6 +67212,111 @@
           "find": "ensures !(slot(left, at) && slot(right, at)),",
           "replace": "ensures !(slot(left, at) || slot(right, at)),",
           "defect": "Forbids a mark in either of two disjoint masks."
+        },
+        "format_label_slots_admits_duplicates": {
+          "function": "rtdb_format::label_slots::Stems::admit",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "if !matches!(compare(last.as_slice(), next.as_slice()), Ordering::Less)",
+          "replace": "if matches!(compare(last.as_slice(), next.as_slice()), Ordering::Greater)",
+          "defect": "Allow equal adjacent tags in a strictly ordered list."
+        },
+        "format_label_slots_empty_count": {
+          "function": "rtdb_format::label_slots::Stems::len",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn len(&self) -> usize { self.held.len() }",
+          "replace": "pub fn len(&self) -> usize { 0 }",
+          "defect": "Report zero tags even when the list is populated."
+        },
+        "format_label_slots_always_append": {
+          "function": "rtdb_format::label_slots::Stems::place",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "let at = cut::partition_point(self.held.as_slice(), test);\n        at",
+          "replace": "let _at = cut::partition_point(self.held.as_slice(), test);\n        self.held.len()",
+          "defect": "Count every stem as preceding the requested tag."
+        },
+        "format_label_slots_misses_equal": {
+          "function": "rtdb_format::label_slots::Stems::find",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "if matches!(compare(found.as_slice(), tag.as_slice()), Ordering::Equal) { return Some(at); }",
+          "replace": "if matches!(compare(found.as_slice(), tag.as_slice()), Ordering::Equal) { return None; }",
+          "defect": "Return a miss at the exact matching position."
+        },
+        "format_label_slots_prepends_tag": {
+          "function": "rtdb_format::label_slots::Stems::insert",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "self.held.insert(at, tag);",
+          "replace": "self.held.insert(0, tag);",
+          "defect": "Prepend a new tag even when smaller tags precede it."
+        },
+        "format_label_slots_drops_tail": {
+          "function": "rtdb_format::label_slots::Stems::merged",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "while l < left.len() || r < right.len() {",
+          "replace": "while l < left.len() && r < right.len() {",
+          "defect": "Stop the merge when either side runs out and lose the other tail."
+        },
+        "format_label_slots_repeats_low_half": {
+          "function": "rtdb_format::label_slots::Stems::of",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "return Self::of(low).merged(&Self::of(high));",
+          "replace": "return Self::of(low).merged(&Self::of(low));",
+          "defect": "Lose tags found only in the upper half of a large input."
+        },
+        "format_label_slots_keeps_missing": {
+          "function": "rtdb_format::label_slots::Stems::shared",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "if found { stems.insert(tags[at]); }",
+          "replace": "if !found { stems.insert(tags[at]); }",
+          "defect": "Keep only incoming tags absent from the receiver."
+        },
+        "format_label_slots_denies_common_tag": {
+          "function": "rtdb_format::label_slots::Stems::meets",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "                return true;",
+          "replace": "                return false;",
+          "defect": "Deny intersection after finding a common tag."
+        },
+        "format_label_slots_rejects_full_width": {
+          "function": "rtdb_format::label_slots::Dictionary::new",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "if stems.len() <= WIDTH { Some(Self { stems }) }",
+          "replace": "if stems.len() < WIDTH { Some(Self { stems }) }",
+          "defect": "Reject a dictionary with exactly 128 tags."
+        },
+        "format_label_slots_toggles_duplicates": {
+          "function": "rtdb_format::label_slots::Dictionary::slots",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "bits |= 1u128 << (place as u128);",
+          "replace": "bits ^= 1u128 << (place as u128);",
+          "defect": "Clear a label bit on its second occurrence."
+        },
+        "format_label_slots_rejects_full_mask_width": {
+          "function": "rtdb_format::label_slots::Dictionary::admit",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "if width == WIDTH || bits >> (width as u128) == 0",
+          "replace": "if width < WIDTH && bits >> (width as u128) == 0",
+          "defect": "Reject every mask for a full-width dictionary."
+        },
+        "format_label_slots_marks_unselected": {
+          "function": "rtdb_format::label_slots::Dictionary::marks",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "if slots.bits & (1u128 << (at as u128)) != 0",
+          "replace": "if slots.bits & (1u128 << (at as u128)) == 0",
+          "defect": "Accumulate marks for unselected tags."
+        },
+        "format_label_slots_flips_first_bit": {
+          "function": "rtdb_format::label_slots::Slots::bits",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn bits(self) -> u128 { self.bits }",
+          "replace": "pub fn bits(self) -> u128 { self.bits ^ 1u128 }",
+          "defect": "Invert the lowest stored slot bit on read."
+        },
+        "format_label_slots_union_as_intersection": {
+          "function": "rtdb_format::label_slots::Slots::meets",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "self.bits & other.bits != 0",
+          "replace": "(self.bits | other.bits) != 0",
+          "defect": "Treat disjoint masks as intersecting whenever either mask is nonempty."
         },
         "catalog_creates_a_missing_lower_bound": {
           "function": "rtdb_format::catalog_time::grain::widen",
