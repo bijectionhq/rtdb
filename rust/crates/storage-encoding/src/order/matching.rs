@@ -845,11 +845,13 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::{Kinds, of_one_kind};
-    use crate::tree::TreeNode;
+    use crate::tree::{Shape, TreeNode};
 
     /// A number ties with those of its last digit, and is of one kind with those of its sign.
     #[derive(Clone)]
     enum Shown { Number(i32), Set(Vec<Shown>) }
+
+    impl Shape for Shown {}
 
     impl TreeNode for Shown {
         fn count(&self) -> usize { match self { Self::Set(members) => members.len(), Self::Number(_) => 0 } }

@@ -3,9 +3,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_storage_encoding::tree::TreeNode;
+use rtdb_storage_encoding::tree::{Shape, TreeNode};
 #[cfg(verus_keep_ghost)]
-use rtdb_storage_encoding::tree::{Shape, Tree};
+use rtdb_storage_encoding::tree::Tree;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -14,6 +14,9 @@ pub enum ListNode<'a, T> {
     List(&'a T, usize, usize),
     Cell(&'a T, usize),
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<T> Shape for ListNode<'_, T> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

@@ -219,6 +219,8 @@ mod tests {
     #[derive(Clone)]
     enum Shown { Number(u32), List(Vec<Shown>), Set(Vec<Shown>) }
 
+    impl Shape for Shown {}
+
     impl TreeNode for Shown {
         fn count(&self) -> usize { match self { Self::List(members) | Self::Set(members) => members.len(), Self::Number(_) => 0 } }
         fn member(&self, at: usize) -> Self {

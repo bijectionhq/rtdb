@@ -16,12 +16,8 @@ use {rtdb_value::scalar_order::integers, rtdb_scalar::truth::{Order, and}};
 #[cfg(verus_keep_ghost)]
 use {rtdb_value::scalar_order::{int_order, reverse_order, then_order}, rtdb_scalar::truth::conjunction};
 
-// `in_place.json` leaves these two items out: they stand in the plain build for the ghost trait below, and hide no body
-// and no contract.
 #[cfg(not(verus_keep_ghost))]
 pub trait Shape {}
-#[cfg(not(verus_keep_ghost))]
-impl<T> Shape for T {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -350,6 +346,8 @@ mod tests {
 
     #[derive(Clone)]
     enum Shown { Number(i32), Unknown, List(Vec<Shown>) }
+
+    impl Shape for Shown {}
 
     impl TreeNode for Shown {
         fn count(&self) -> usize { match self { Self::List(members) => members.len(), _ => 0 } }

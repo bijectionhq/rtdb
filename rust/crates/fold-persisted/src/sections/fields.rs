@@ -22,9 +22,18 @@ use {
 };
 
 #[cfg(not(verus_keep_ghost))]
-pub trait Image {}
+pub trait Image: Sized {}
+
 #[cfg(not(verus_keep_ghost))]
-impl<T> Image for T {}
+impl Image for u64 {}
+#[cfg(not(verus_keep_ghost))]
+impl Image for u32 {}
+#[cfg(not(verus_keep_ghost))]
+impl Image for i64 {}
+#[cfg(not(verus_keep_ghost))]
+impl Image for bool {}
+#[cfg(not(verus_keep_ghost))]
+impl<const N: usize> Image for [u8; N] {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

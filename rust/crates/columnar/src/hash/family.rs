@@ -7,9 +7,9 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_step;
 
-use rtdb_storage_encoding::tree::TreeNode;
+use rtdb_storage_encoding::tree::{Shape, TreeNode};
 #[cfg(verus_keep_ghost)]
-use rtdb_storage_encoding::tree::{Shape, Tree};
+use rtdb_storage_encoding::tree::Tree;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -54,6 +54,9 @@ pub enum Family<'a, T> {
     Parent(&'a T, usize, usize),
     Child(&'a T, usize),
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<T> Shape for Family<'_, T> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

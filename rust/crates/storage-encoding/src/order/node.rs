@@ -11,7 +11,7 @@
 mod node_step;
 
 use super::{key::{OrderKey, text_of}, matching::Kinds, settled::{bytes, settled}};
-use {crate::tree::TreeNode, rtdb_scalar::truth::{self, NullEquality, Order, Relation}};
+use {crate::tree::{Shape, TreeNode}, rtdb_scalar::truth::{self, NullEquality, Order, Relation}};
 #[cfg(verus_keep_ghost)]
 use super::{date_order::dates_of_one_zone_stand, number::{numbers_stand_in_one_order, reads_heights}, placed::placed_by, key::{buffer_of, is_date, is_number, rank_of}, matching::{Ways, a_group_is_an_equivalence, carried, grouped, meets_back, meets_itself, meets_on, mutual, stand}, settled::{bytes_order, settled_order}};
 #[cfg(verus_keep_ghost)]
@@ -21,7 +21,7 @@ use {
         truth::{absent_rule, comparison},
     },
     rtdb_value::scalar_order::reverse_order,
-    crate::{tree::{Among, Rule, Shape, Tree, TruthRule, a_value_ties_with_itself, an_exchange_reverses, chains, every, exchanges, lawful, order, the_order_is_transitive}, zone::{Zone, steady}},
+    crate::{tree::{Among, Rule, Tree, TruthRule, a_value_ties_with_itself, an_exchange_reverses, chains, every, exchanges, lawful, order, the_order_is_transitive}, zone::{Zone, steady}},
 };
 use std::borrow::Cow;
 #[cfg(verus_keep_ghost)]
@@ -35,6 +35,9 @@ pub enum KeyNode<'k, 'a> {
     Field(&'k (Cow<'a, str>, OrderKey<'a>)),
     Name(&'k str),
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl Shape for KeyNode<'_, '_> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
