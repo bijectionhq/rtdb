@@ -139907,6 +139907,8 @@
         "rtdb_tx::unexplained::unexplained_step::increment": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::reportable": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs",
+        "rtdb_tx::record_codec::codec_step::witness_row": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::codec_step::coordinate_reader": "rust/crates/tx/src/record_codec/codec_step.rs",
         "rtdb_tx::record_codec::codec_step::ordered_window": "rust/crates/tx/src/record_codec/codec_step.rs",
         "rtdb_tx::record_codec::codec_step::releases_record": "rust/crates/tx/src/record_codec/codec_step.rs",
         "rtdb_tx::record_codec::codec_step::within_room": "rust/crates/tx/src/record_codec/codec_step.rs",
@@ -144602,6 +144604,20 @@
           "find": "pub(super) fn extension_kind<T>(frame: bool, record: bool, frame_kind: T, record_kind: T) -> Option<T> {\n    if frame { Some(frame_kind) } else if record { Some(record_kind) } else { None }\n}",
           "replace": "pub(super) fn extension_kind<T>(frame: bool, record: bool, frame_kind: T, record_kind: T) -> Option<T> {\n    if frame { Some(record_kind) } else if record { Some(frame_kind) } else { None }\n}",
           "defect": "Swaps frame and record extension refusals."
+        },
+        "tx_witness_row_breaks_postcondition": {
+          "function": "rtdb_tx::record_codec::codec_step::witness_row",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "pub(super) fn witness_row(through: u64, lower: i64, upper: i64) -> (u64, i64, i64) {\n    (through, lower, upper)\n}",
+          "replace": "pub(super) fn witness_row(through: u64, lower: i64, upper: i64) -> (u64, i64, i64) {\n    (through, upper, lower)\n}",
+          "defect": "Swaps the durable lower bound and upper timestamp on the wire."
+        },
+        "tx_coordinate_reader_breaks_postcondition": {
+          "function": "rtdb_tx::record_codec::codec_step::coordinate_reader",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "pub(super) fn coordinate_reader<T>(idle: bool, protection: Option<T>) -> CoordinateReader<T> {\n    if idle {\n        CoordinateReader::RejectIdle\n    } else {\n        match protection {\n            Some(reader) => CoordinateReader::Protected(reader),\n            None => CoordinateReader::Header,\n        }\n    }\n}",
+          "replace": "pub(super) fn coordinate_reader<T>(idle: bool, protection: Option<T>) -> CoordinateReader<T> {\n    if idle && protection.is_none() {\n        CoordinateReader::RejectIdle\n    } else {\n        match protection {\n            Some(reader) => CoordinateReader::Protected(reader),\n            None => CoordinateReader::Header,\n        }\n    }\n}",
+          "defect": "Lets a configured reader accept keeper-only idle evidence."
         },
         "tx_placed_at_breaks_postcondition": {
           "function": "rtdb_tx::record_codec::codec_step::placed_at",

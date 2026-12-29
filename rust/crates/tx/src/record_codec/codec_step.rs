@@ -5,6 +5,37 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == through, out.1 == lower, out.2 == upper,
+))]
+pub(super) fn witness_row(through: u64, lower: i64, upper: i64) -> (u64, i64, i64) {
+    (through, lower, upper)
+}
+
+pub(super) enum CoordinateReader<T> {
+    RejectIdle,
+    Protected(T),
+    Header,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        CoordinateReader::RejectIdle => idle,
+        CoordinateReader::Header => !idle && protection == None,
+        CoordinateReader::Protected(reader) => !idle && protection == Some(reader),
+    },
+))]
+pub(super) fn coordinate_reader<T>(idle: bool, protection: Option<T>) -> CoordinateReader<T> {
+    if idle {
+        CoordinateReader::RejectIdle
+    } else {
+        match protection {
+            Some(reader) => CoordinateReader::Protected(reader),
+            None => CoordinateReader::Header,
+        }
+    }
+}
+
 /// How a record can be carried by one payload.
 pub(super) enum Carriage {
     /// It fits as it is.
@@ -98,6 +129,19 @@ pub(super) fn placed_at(derived: Option<u64>, logged: u64) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn witness_fields_keep_their_wire_positions() {
+        assert_eq!(witness_row(u64::MAX, i64::MIN, i64::MAX), (u64::MAX, i64::MIN, i64::MAX));
+    }
+
+    #[test]
+    fn idle_evidence_preempts_both_coordinate_readers() {
+        assert!(matches!(coordinate_reader(true, Some(7)), CoordinateReader::RejectIdle));
+        assert!(matches!(coordinate_reader(true, None::<u8>), CoordinateReader::RejectIdle));
+        assert!(matches!(coordinate_reader(false, Some(7)), CoordinateReader::Protected(7)));
+        assert!(matches!(coordinate_reader(false, None::<u8>), CoordinateReader::Header));
+    }
 
     #[test]
     fn exact_bounds_and_writer_identity_are_required() {

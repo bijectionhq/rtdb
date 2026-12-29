@@ -31,7 +31,7 @@ mod codec_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_frame;
 
-use codec_step::Carriage;
+use codec_step::{Carriage, CoordinateReader};
 use record_frame::MAX_DECODED_RECORD_BYTES;
 
 /// The most bytes that one record may take as it is stored.
@@ -91,7 +91,9 @@ impl FoldedWitness {
 
     pub const fn upper(&self) -> Timestamp { Timestamp(self.upper_us) }
 
-    fn wire(&self) -> record_frame::Witness { (self.through.0, self.fact.safe_lower_us(), self.upper_us) }
+    fn wire(&self) -> record_frame::Witness {
+        codec_step::witness_row(self.through.0, self.fact.safe_lower_us(), self.upper_us)
+    }
 }
 
 type EncodeHeader<'a> = &'a (dyn Fn([u8; 32]) -> Result<FrameHeader> + Sync);
@@ -298,10 +300,10 @@ impl RecordCodec {
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> {
         // A bound that only keepers can prove is not taken from a writer.
-        if header.idle_witness().is_some() { return Err(corrupted("A frame states an idle bound that its log cannot prove")); }
-        match &self.protection {
-            Some(protection) => protection.coordinates(header),
-            None => header.coordinates(),
+        match codec_step::coordinate_reader(header.idle_witness().is_some(), self.protection.as_ref()) {
+            CoordinateReader::RejectIdle => Err(corrupted("A frame states an idle bound that its log cannot prove")),
+            CoordinateReader::Protected(protection) => protection.coordinates(header),
+            CoordinateReader::Header => header.coordinates(),
         }
     }
 
