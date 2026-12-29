@@ -12,7 +12,7 @@ use std::{mem::MaybeUninit, sync::Arc};
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
 use rtdb_budget::memory::MemoryBudget;
-use crate::{RtdbSlice, arrow, bytes, call, calls::Running, fault::Answer, handles::{Handle, Handles}, input, invalid, output, statement, text};
+use crate::{RtdbSlice, arrow, call, calls::Running, fault::Answer, handles::{Handle, Handles}, invalid, statement, text};
 
 pub(super) enum HandleRequest {
     OpenSession { name: RtdbSlice, application: RtdbSlice },
@@ -40,13 +40,13 @@ where HandleRequest: From<(A, B)> {
     // SAFETY: the table selects the input pair and lends distinct writable slots.
     // Each reader borrows only the supplied spans, once, within this call.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?.write(0);
+        call::<crate::RtdbAbi>(error, |handles, scope| {
+            let out = scope.output(out)?.write(0);
             match HandleRequest::from((first, second)) {
                 HandleRequest::OpenSession { name, application } => open_session(handles, parent, out, || {
-                    Ok((text(bytes(name)?)?, text(bytes(application)?)?))
+                    Ok((text(scope.bytes(name)?)?, text(scope.bytes(application)?)?))
                 }),
-                HandleRequest::NewStatement { source, bulk } => new_statement(handles, parent, bulk, out, || text(bytes(source)?)),
+                HandleRequest::NewStatement { source, bulk } => new_statement(handles, parent, bulk, out, || text(scope.bytes(source)?)),
                 HandleRequest::Commit { operation, asynchronous } => session::commit(handles, parent, operation, asynchronous, out),
             }
         })
@@ -88,10 +88,10 @@ pub(crate) unsafe extern "C" fn session_configure(
     // SAFETY: the caller lends two immutable spans disjoint from the diagnostic.
     // Check both lengths even when a null pointer would omit the message.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| session::configure_request(handles, session, operation, || {
+        call::<crate::RtdbAbi>(error, |handles, scope| session::configure_request(handles, session, operation, || {
             Ok(session::Configuration {
-                settings: (!settings.data.is_null()).then_some(bytes(settings)?),
-                characteristics: (!characteristics.data.is_null()).then_some(bytes(characteristics)?),
+                settings: (!settings.data.is_null()).then_some(scope.bytes(settings)?),
+                characteristics: (!characteristics.data.is_null()).then_some(scope.bytes(characteristics)?),
             })
         }))
     }
@@ -163,12 +163,12 @@ where BindInputs: From<(A, S)> {
     // Mutable slots are exclusive and the producer keeps transferred storage live
     // and immutable until release.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| bind(handles, statement, |memory| {
+        call::<crate::RtdbAbi>(error, |handles, scope| bind(handles, statement, |memory| {
             let rows = match BindInputs::from((array, schema)) {
-                BindInputs::Borrowed(array, schema) => arrow::RowInput::Borrowed(input(array)?, input(schema)?),
+                BindInputs::Borrowed(array, schema) => arrow::RowInput::Borrowed(scope.input(array)?, scope.input(schema)?),
                 BindInputs::Retained(array, schema) => {
-                    let array = output(array)?.assume_init_mut();
-                    let schema = output(schema)?.assume_init_mut();
+                    let array = scope.output(array)?.assume_init_mut();
+                    let schema = scope.output(schema)?.assume_init_mut();
                     arrow::RowInput::Retained(array, schema)
                 }
             };
@@ -213,19 +213,19 @@ where SchemaRequest: From<P> {
     // Reject identical headers before borrowing either. The caller lends distinct
     // writable slots and initializes the output release field.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
+        call::<crate::RtdbAbi>(error, |handles, scope| {
             let request = SchemaRequest::from(parameters);
             if matches!(request, SchemaRequest::WithParameters(pointer) if std::ptr::eq(pointer, out)) {
                 return Err(invalid("Parameter and output schemas must be distinct").into());
             }
-            let out = output(out)?;
+            let out = scope.output(out)?;
             if arrow::ArrowOutput::Schema(out).is_owned() { return Err(invalid("Output Arrow schema is still owned").into()); }
             match request {
                 SchemaRequest::Describe { parameters } => deliver_schema(handles, statement, operation, out, |statement, running| {
                     statement.schema(parameters, running.token())
                 }),
                 SchemaRequest::WithParameters(pointer) => {
-                    let parameters = input(pointer)?;
+                    let parameters = scope.input(pointer)?;
                     deliver_schema(handles, statement, operation, out, |statement, running| {
                         if parameters.release().is_none() {
                             return Err(invalid("Arrow parameter schema has already been released"));
@@ -283,10 +283,10 @@ where OperationRequest: From<A> {
     // SAFETY: the table supplies an action by value or an exclusive result slot
     // distinct from the diagnostic. Initialize each result before lookup.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| match OperationRequest::from(argument) {
+        call::<crate::RtdbAbi>(error, |handles, scope| match OperationRequest::from(argument) {
             OperationRequest::SessionAction(action) => session::action(handles, target, operation, action),
-            OperationRequest::Query(cursor) => query(handles, target, operation, output(cursor)?.write(0)),
-            OperationRequest::Update(affected) => update(handles, target, operation, output(affected)?.write(-1)),
+            OperationRequest::Query(cursor) => query(handles, target, operation, scope.output(cursor)?.write(0)),
+            OperationRequest::Update(affected) => update(handles, target, operation, scope.output(affected)?.write(-1)),
         })
     }
 }

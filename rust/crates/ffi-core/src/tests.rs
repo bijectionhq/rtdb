@@ -417,6 +417,24 @@ fn handle_results_check_output_before_lookup_and_initialize_both_slots_on_refusa
 }
 
 #[test]
+fn misaligned_diagnostic_storage_stays_untouched_and_preserves_status() {
+    let mut storage = [u64::MAX; 2];
+    let misaligned = storage.as_mut_ptr().cast::<u8>().wrapping_add(1).cast::<u64>();
+    assert!(!misaligned.is_aligned());
+    let refuse = |error| {
+        // SAFETY: call ignores null and misaligned diagnostic pointers.
+        // The aligned case lends a separate writable word.
+        unsafe { call::<RtdbAbi>(error, |_, _| Err(invalid("Refused input").into())) }
+    };
+    let mut error = 0;
+    let status = refuse(&mut error);
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+    assert_eq!(refuse(std::ptr::null_mut()), status);
+    assert_eq!(refuse(misaligned), status);
+    assert_eq!(storage, [u64::MAX; 2]);
+}
+
+#[test]
 fn span_actions_resolve_the_handle_before_checking_the_input() {
     let missing = RtdbSlice { data: std::ptr::null(), length: 1 };
     for action in [abi().write_change, abi().statement_set_sql] {

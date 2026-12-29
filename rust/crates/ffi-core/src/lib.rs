@@ -42,13 +42,13 @@ pub(crate) mod wire {
     include!(concat!(env!("OUT_DIR"), "/rtdb.embedded.v1.rs"));
 }
 
-use std::{mem::MaybeUninit, panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
+use std::{mem::MaybeUninit, sync::Arc};
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
 use prost::Message;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{ending::WriteState, error::{Anomaly, Result}};
-use fault::{Answer, Fault, Standing};
+use fault::{Answer, Standing};
 use handles::{AnyCursor, Handle, Handles};
 pub use keystore::{RtdbKey, RtdbKeystore};
 
@@ -295,35 +295,85 @@ fn mul(left: usize, right: usize) -> Result<usize> {
     left.checked_mul(right).ok_or_else(|| invalid("Allocation size exceeds usize"))
 }
 
-/// # Safety
-/// The pointer is null or an output of the table's contract, and the reference does not outlive the call.
-#[allow(unsafe_code)]
-unsafe fn output<'a, T>(pointer: *mut T) -> Result<&'a mut MaybeUninit<T>> {
-    if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
-    // SAFETY: the caller lends exclusive storage for T. MaybeUninit has its layout and accepts unwritten bytes.
-    unsafe { pointer.cast::<MaybeUninit<T>>().as_mut() }.ok_or_else(|| invalid("Output pointer is null"))
-}
-/// # Safety
-/// The pointer is null or a structure that the caller lends for the call, and the reference does not outlive that.
-#[allow(unsafe_code)]
-unsafe fn input<'a, T>(pointer: *const T) -> Result<&'a T> {
-    if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
-    // SAFETY: the caller's contract, and the pointer is aligned. Null gives no reference.
-    unsafe { pointer.as_ref() }.ok_or_else(|| invalid("Input pointer is null"))
-}
-/// # Safety
-/// The span is an input of the table's contract, and the slice does not outlive the call.
-#[allow(unsafe_code)]
-unsafe fn bytes<'a>(span: RtdbSlice) -> Result<&'a [u8]> {
-    if span.length == 0 {
-        return Ok(&[]);
+mod boundary {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use super::{Answer, Handles, Library, MaybeUninit, Result, RtdbSlice, errors, fault::Fault, invalid, keystore};
+
+    /// The slot callback must work for any lifetime chosen by `call`.
+    /// Its borrows of caller storage therefore cannot escape into the static registry.
+    #[derive(Clone, Copy)]
+    pub(super) struct CallScope<'call>(std::marker::PhantomData<&'call ()>);
+
+    impl<'call> CallScope<'call> {
+        /// # Safety
+        /// A non-null aligned pointer must lend exclusive storage for T through this call.
+        /// Borrow each slot only once.
+        #[allow(unsafe_code)]
+        pub(super) unsafe fn output<T>(self, pointer: *mut T) -> Result<&'call mut MaybeUninit<T>> {
+            if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
+            // SAFETY: the caller lends exclusive storage for T. MaybeUninit has its layout and accepts unwritten bytes.
+            unsafe { pointer.cast::<MaybeUninit<T>>().as_mut() }.ok_or_else(|| invalid("Output pointer is null"))
+        }
+
+        /// # Safety
+        /// A non-null aligned pointer must lend an initialized, immutable T through this call.
+        #[allow(unsafe_code)]
+        pub(super) unsafe fn input<T>(self, pointer: *const T) -> Result<&'call T> {
+            if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
+            // SAFETY: the caller's contract, and the pointer is aligned. Null gives no reference.
+            unsafe { pointer.as_ref() }.ok_or_else(|| invalid("Input pointer is null"))
+        }
+
+        /// # Safety
+        /// A non-null span of representable length must lend initialized, immutable bytes
+        /// in one allocation through this call.
+        #[allow(unsafe_code)]
+        pub(super) unsafe fn bytes(self, span: RtdbSlice) -> Result<&'call [u8]> {
+            if span.length == 0 {
+                return Ok(&[]);
+            }
+            if span.data.is_null() || span.length > isize::MAX as usize {
+                return Err(invalid("Input pointer or length is invalid"));
+            }
+            // SAFETY: the caller's contract. The pointer is not null and the length was checked.
+            Ok(unsafe { std::slice::from_raw_parts(span.data, span.length) })
+        }
     }
-    if span.data.is_null() || span.length > isize::MAX as usize {
-        return Err(invalid("Input pointer or length is invalid"));
+
+    /// Runs one slot. An `error` that is null or not aligned only loses the reason: the status is the same.
+    ///
+    /// # Safety
+    /// A non-null aligned diagnostic pointer must be an exclusive output of the table's contract.
+    #[allow(unsafe_code)]
+    pub(super) unsafe fn call<L: Library>(
+        error: *mut u64, work: impl for<'call> FnOnce(&'static Handles, CallScope<'call>) -> Answer<()>,
+    ) -> i32 {
+        let scope = CallScope(std::marker::PhantomData);
+        let answer = catch_unwind(AssertUnwindSafe(|| {
+            keystore::refuse_reentry()?;
+            work(L::HANDLES, scope)
+        })).unwrap_or_else(|_| Err(Fault::failed(errors::PANIC, "A native call panicked")));
+        let error = if error.is_null() || !error.is_aligned() {
+            None
+        } else {
+            // SAFETY: the diagnostic slot is exclusive and disjoint from all slot arguments.
+            unsafe { scope.output(error) }.ok()
+        };
+        let (status, reason) = match answer {
+            Ok(()) => (0, 0),
+            Err(fault) => {
+                let status = fault.status as i32;
+                let kept = error.is_some().then(|| catch_unwind(AssertUnwindSafe(|| L::HANDLES.diagnostic(fault))).unwrap_or(1));
+                (status, kept.unwrap_or(0))
+            }
+        };
+        if let Some(error) = error { error.write(reason); }
+        status
     }
-    // SAFETY: the caller's contract. The pointer is not null and the length was checked.
-    Ok(unsafe { std::slice::from_raw_parts(span.data, span.length) })
 }
+
+use boundary::call;
+
 fn text(input: &[u8]) -> Result<&str> {
     std::str::from_utf8(input).map_err(|_| invalid("Text input is not UTF-8"))
 }
@@ -337,29 +387,6 @@ fn text_borrows_the_whole_span_and_rejects_truncated_utf8() {
     assert_eq!(decoded.as_ptr(), input.as_ptr());
     assert!(text(b"a\xc3").is_err());
 }
-/// Runs one slot. An `error` that is null or not aligned only loses the reason: the status is the same.
-///
-/// # Safety
-/// The pointer is null or an output of the table's contract.
-#[allow(unsafe_code)]
-unsafe fn call<L: Library>(error: *mut u64, work: impl FnOnce(&'static Handles) -> Answer<()>) -> i32 {
-    let answer = catch_unwind(AssertUnwindSafe(|| {
-        keystore::refuse_reentry()?;
-        work(L::HANDLES)
-    })).unwrap_or_else(|_| Err(Fault::failed(errors::PANIC, "A native call panicked")));
-    // SAFETY: a non-null aligned slot is exclusively writable, but may be uninitialized.
-    let error = if error.is_aligned() { unsafe { error.cast::<MaybeUninit<u64>>().as_mut() } } else { None };
-    let (status, reason) = match answer {
-        Ok(()) => (0, 0),
-        Err(fault) => {
-            let status = fault.status as i32;
-            let kept = error.is_some().then(|| catch_unwind(AssertUnwindSafe(|| L::HANDLES.diagnostic(fault))).unwrap_or(1));
-            (status, kept.unwrap_or(0))
-        }
-    };
-    if let Some(error) = error { error.write(reason); }
-    status
-}
 
 /// Gives a message as a byte value.
 fn message(handles: &'static Handles, value: &impl Message, memory: &Arc<MemoryBudget>, standing: &Arc<Standing>) -> Answer<u64> {
@@ -371,15 +398,15 @@ fn message(handles: &'static Handles, value: &impl Message, memory: &Arc<MemoryB
 #[allow(unsafe_code)]
 unsafe extern "C" fn handle_action<L: Library, A: slots::HandleCall<()>>(handle: u64, error: *mut u64) -> i32 {
     // SAFETY: the table lends the optional diagnostic slot. The action receives only the registry and ID.
-    unsafe { call::<L>(error, |handles| (A::RUN)(handles, handle)) }
+    unsafe { call::<L>(error, |handles, _| (A::RUN)(handles, handle)) }
 }
 
 #[allow(unsafe_code)]
 unsafe extern "C" fn handle_result<L: Library, A: slots::HandleCall<R>, R: slots::HandleOutput>(handle: u64, out: *mut R, error: *mut u64) -> i32 {
     // SAFETY: the table lends distinct writable slots. Initialize the result before any handle lookup.
     unsafe {
-        call::<L>(error, |handles| {
-            let out = output(out)?.write(R::EMPTY);
+        call::<L>(error, |handles, scope| {
+            let out = scope.output(out)?.write(R::EMPTY);
             *out = (A::RUN)(handles, handle)?;
             Ok(())
         })
@@ -390,12 +417,14 @@ unsafe extern "C" fn handle_result<L: Library, A: slots::HandleCall<R>, R: slots
 unsafe extern "C" fn database_open<L: Library>(
     config: RtdbSlice, keystore: *const RtdbKeystore, memory_bytes: usize, out: *mut u64, error: *mut u64,
 ) -> i32 {
+    // SAFETY: the host lends the keystore table and configuration separately
+    // from both writable slots. Adoption transfers the context exactly once.
     unsafe {
-        call::<L>(error, |handles| {
+        call::<L>(error, |handles, scope| {
             // First, so that every later refusal releases the keystore.
             let keys = keystore::Bridge::adopt(keystore)?;
-            let out = output(out)?.write(0);
-            let config = wire::OpenConfig::decode(bytes(config)?).map_err(|cause| invalid(format!("Malformed OpenConfig: {cause}")))?;
+            let out = scope.output(out)?.write(0);
+            let config = wire::OpenConfig::decode(scope.bytes(config)?).map_err(|cause| invalid(format!("Malformed OpenConfig: {cause}")))?;
             *out = durable::Durable::open(handles, &config, keys, memory_bytes)?;
             Ok(())
         })
@@ -409,10 +438,10 @@ unsafe extern "C" fn database_request<L: Library, A: slots::DatabaseSlot>(
     // SAFETY: the caller lends distinct writable slots and one immutable span.
     // Both slot signatures forward that span unchanged. Only a handle escapes.
     unsafe {
-        call::<L>(error, |handles| {
-            let out = output(out)?.write(0);
+        call::<L>(error, |handles, scope| {
+            let out = scope.output(out)?.write(0);
             let (context, span) = A::resolve(handles, first, second)?;
-            *out = (A::EXECUTE)(handles, context, bytes(span)?)?;
+            *out = (A::EXECUTE)(handles, context, scope.bytes(span)?)?;
             Ok(())
         })
     }
@@ -423,10 +452,10 @@ unsafe extern "C" fn input_action<L: Library, A: slots::ActionSlot>(handle: u64,
     // SAFETY: the table lends a distinct optional diagnostic slot. Each constructor
     // forwards its argument unchanged. Only spans are borrowed, once during the call.
     unsafe {
-        call::<L>(error, |handles| match (A::ACTION)(argument) {
-            slots::Action::WriteChange(span) => slots::write_change(handles, handle, || bytes(span)),
+        call::<L>(error, |handles, scope| match (A::ACTION)(argument) {
+            slots::Action::WriteChange(span) => slots::write_change(handles, handle, || scope.bytes(span)),
             #[cfg(feature = "ephemeral")]
-            slots::Action::SetSql(span) => slots::set_sql(handles, handle, || bytes(span)),
+            slots::Action::SetSql(span) => slots::set_sql(handles, handle, || scope.bytes(span)),
             #[cfg(feature = "ephemeral")]
             slots::Action::Prepare(operation) => sql::statement_prepare(handles, handle, operation),
         })
@@ -437,12 +466,14 @@ unsafe extern "C" fn input_action<L: Library, A: slots::ActionSlot>(handle: u64,
 unsafe extern "C" fn write_rows<L: Library>(
     write: u64, table: RtdbSlice, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
+    // SAFETY: the caller lends the table name and both initialized Arrow inputs
+    // immutably through the copy, disjoint from the diagnostic slot.
     unsafe {
-        call::<L>(error, |handles| {
+        call::<L>(error, |handles, scope| {
             let write = handles.write(write)?;
             // SAFETY: the caller lends a matching pair through the write, which copies the rows.
-            let rows = arrow::RowInput::Borrowed(input(array)?, input(schema)?).import(write.durable().memory())?;
-            rows.write_to(&write, bytes(table).and_then(text)?)
+            let rows = arrow::RowInput::Borrowed(scope.input(array)?, scope.input(schema)?).import(write.durable().memory())?;
+            rows.write_to(&write, scope.bytes(table).and_then(text)?)
         })
     }
 }
@@ -452,8 +483,8 @@ unsafe extern "C" fn cursor_schema<L: Library>(cursor: u64, out: *mut FFI_ArrowS
     // SAFETY: the caller lends distinct output and diagnostic slots. Only the
     // initialized release callback is read before the schema is written.
     unsafe {
-        call::<L>(error, |handles| {
-            let out = output(out)?;
+        call::<L>(error, |handles, scope| {
+            let out = scope.output(out)?;
             if arrow::ArrowOutput::Schema(out).is_owned() { return Err(invalid("Output Arrow schema is still owned").into()); }
             deliver_cursor_schema(handles.any_cursor(cursor)?, out)
         })
@@ -481,10 +512,10 @@ unsafe extern "C" fn cursor_next<L: Library>(
     // SAFETY: all four slots are exclusive and disjoint for this call. Both
     // Arrow headers have initialized release fields, even when otherwise empty.
     unsafe {
-        call::<L>(error, |handles| {
-            let has_batch = output(has_batch)?.write(0);
-            let out_array = output(array)?;
-            let out_schema = output(schema)?;
+        call::<L>(error, |handles, scope| {
+            let has_batch = scope.output(has_batch)?.write(0);
+            let out_array = scope.output(array)?;
+            let out_schema = scope.output(schema)?;
             if arrow::ArrowOutput::Array(out_array).is_owned() || arrow::ArrowOutput::Schema(out_schema).is_owned() {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
@@ -498,9 +529,9 @@ unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_
     // SAFETY: the caller lends distinct array, presence and diagnostic slots.
     // Only the initialized release field is read from the array.
     unsafe {
-        call::<L>(error, |handles| {
-            let has_batch = output(has_batch)?.write(0);
-            let out_array = output(array)?;
+        call::<L>(error, |handles, scope| {
+            let has_batch = scope.output(has_batch)?.write(0);
+            let out_array = scope.output(array)?;
             if arrow::ArrowOutput::Array(out_array).is_owned() {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
