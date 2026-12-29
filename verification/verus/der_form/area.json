@@ -307,6 +307,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "nothing_follows_a_shown_length": {
+      "defect": "A length says that nothing stands behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    ensures shown(n, measured(n, tail)),\n",
+          "replace": "    ensures shown(n, measured(n, tail)), tail.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "a_length_shows_itself",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_follows_one_length": {
+      "defect": "Two equal lengths say that nothing stands behind them.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    ensures n == other, tail == behind,\n",
+          "replace": "    ensures n == other, tail == behind, tail.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "one_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_stands_behind_a_tag": {
+      "defect": "An item says that nothing stands behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "        begun(tag, content, tail).len() > 0, begun(tag, content, tail)[0] == tag,\n",
+          "replace": "        begun(tag, content, tail).len() > 0, begun(tag, content, tail)[0] == tag, tail.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "behind_the_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_follows_one_item": {
+      "defect": "Two equal items say that nothing stands behind them.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    ensures tag == tag2, content == content2, tail == tail2,\n",
+          "replace": "    ensures tag == tag2, content == content2, tail == tail2, tail.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "one_item",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

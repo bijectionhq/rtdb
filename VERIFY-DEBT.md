@@ -13608,3 +13608,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the Verus area `pool_attestation` with its controls.
   - [ ] Run `cargo test --locked -p rtdb-crypto evidence_step`.
   - [ ] Run `python3 verification/rtdb/census.py`.
+- `test(verification): plant an error in each lemma of the CBOR, DER and keyed message areas` (unverified, 2026-12-29):
+  Eleven lemmas of `cbor.rs`, `der_step.rs` and `keyed_message.rs` in `rtdb-crypto` had no control. Each planted error adds one false promise to the true ones, so only its own lemma should fail.
+  Nothing was proved.
+  - [ ] Run the controls of the Verus areas `cbor_items`, `der_form` and `keyed_message`.

@@ -721,6 +721,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "nothing_follows_a_shown_head": {
+      "defect": "A head says that nothing stands behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    ensures shown(kind, n, begun(kind, n, tail)),\n",
+          "replace": "    ensures shown(kind, n, begun(kind, n, tail)), tail.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "a_head_shows_its_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_follows_one_head": {
+      "defect": "Two equal heads say that nothing stands behind them.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    requires begun(kind, n, tail) == begun(kind, other, behind),\n    ensures n == other, tail == behind,\n",
+          "replace": "    requires begun(kind, n, tail) == begun(kind, other, behind),\n    ensures n == other, tail == behind, tail.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "one_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_follows_one_part": {
+      "defect": "Two equal byte strings say that nothing stands behind them.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    ensures bytes == other, tail == behind,\n",
+          "replace": "    ensures bytes == other, tail == behind, tail.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "one_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_follows_one_number": {
+      "defect": "Two equal numbers say that nothing stands behind them.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    requires begun_whole(n, tail) == begun_whole(other, behind),\n    ensures n == other, tail == behind,\n",
+          "replace": "    requires begun_whole(n, tail) == begun_whole(other, behind),\n    ensures n == other, tail == behind, tail.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "one_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

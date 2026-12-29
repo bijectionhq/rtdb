@@ -214,6 +214,57 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "nothing_follows_a_framed_name": {
+      "defect": "Two equal names say that nothing stands behind them.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "    ensures one == other, after == behind,\n",
+          "replace": "    ensures one == other, after == behind, after.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "framed_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tagged_payload_is_empty": {
+      "defect": "Two equal payloads say that they are empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "    ensures tag == other, payload == behind,\n",
+          "replace": "    ensures tag == other, payload == behind, payload.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "tagged_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_follows_a_domain": {
+      "defect": "Two equal messages say that nothing stands behind their domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "    ensures one == other,\n",
+          "replace": "    ensures one == other, one.len() == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "behind_domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
