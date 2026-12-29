@@ -16,6 +16,11 @@
     "proof::first_rows::the_root_is_the_latest": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
     "proof::first_rows::arranged": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
     "proof::first_rows::settled": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::algebra_heap::comparable": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::chained": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::swap_keeps_occurrences": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::move_hole": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::root_is_no_later": "rust/crates/storage-encoding/src/algebra/heap.rs",
     "proof::algebra_heap::root_is_least": "rust/crates/storage-encoding/src/algebra/heap.rs",
     "proof::algebra_heap::arrange": "rust/crates/storage-encoding/src/algebra/heap.rs",
     "proof::algebra_heap::sift": "rust/crates/storage-encoding/src/algebra/heap.rs",
@@ -43,6 +48,31 @@
     "proof::laws::what_follows_a_full_page_is_behind_it": "verification/verus/leaf_walk/laws.rs"
   },
   "controls": {
+    "heap_comparison_forces_ties": {
+      "defect": "Any two heap heads must tie.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures no_later(order, a, b) || no_later(order, b, a),", "replace": "ensures no_later(order, a, b) || no_later(order, b, a), no_later(order, a, b) && no_later(order, b, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "comparable", "category": "postcondition not satisfied"}]
+    },
+    "heap_chain_reverses": {
+      "defect": "The final head of an ordered chain must also precede or tie the first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures no_later(order, a, c),", "replace": "ensures no_later(order, a, c), no_later(order, c, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "chained", "category": "postcondition not satisfied"}]
+    },
+    "swap_preserves_positions": {
+      "defect": "Swapping two heads leaves their positions unchanged.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures swapped(heads, left, right).to_multiset() =~= heads.to_multiset(),", "replace": "ensures swapped(heads, left, right).to_multiset() =~= heads.to_multiset(), swapped(heads, left, right) == heads,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "swap_keeps_occurrences", "category": "postcondition not satisfied"}]
+    },
+    "one_swap_finishes_sift": {
+      "defect": "After promoting a child, its displaced parent is already ordered with both grandchildren.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "bounded_at_hole(order, swapped(heads, hole, child), start, child),", "replace": "bounded_at_hole(order, swapped(heads, hole, child), start, child), ordered_from(order, swapped(heads, hole, child), start),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "move_hole", "category": "postcondition not satisfied"}]
+    },
+    "descendant_ties_root": {
+      "defect": "Every descendant ties the root.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures no_later(order, heads[0], heads[index]),", "replace": "ensures no_later(order, heads[0], heads[index]), no_later(order, heads[index], heads[0]),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "root_is_no_later", "category": "postcondition not satisfied"}]
+    },
     "all_places_valid": {
       "defect": "Even the first index past the rows is a valid heap place.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/first_rows.rs", "find": "ensures lawful(by_latest(rows, before)),", "replace": "ensures lawful(by_latest(rows, before)), rows.len() < usize::MAX ==> (by_latest(rows, before).valid)(rows.len() as usize),"}],
