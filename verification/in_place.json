@@ -112706,6 +112706,202 @@
           "replace": "ensures heap::lawful(page_order(reverse)) == !reverse,",
           "defect": "Denies that the reverse page comparator is a total preorder."
         },
+        "query_sections_key_walk_after": {
+          "function": "rtdb_query::sections::key_walk::after",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
+          "find": "let edge = if reverse == again {",
+          "replace": "let edge = if reverse != again {",
+          "defect": "Excludes the cursor key when a forward walk still owes its later slices."
+        },
+        "query_sections_key_walk_begun": {
+          "function": "rtdb_query::sections::key_walk::begun",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
+          "find": "let upper = if end.len() > 0 { Some(end) } else { None };",
+          "replace": "let upper = if end.len() > 1 { Some(end) } else { None };",
+          "defect": "Leaves the range unbounded above when the prefix successor is one byte long."
+        },
+        "query_sections_key_walk_compared": {
+          "function": "rtdb_query::sections::key_walk::compared",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
+          "find": "KeyIs::Above => (Some(after_row(&key)), None),",
+          "replace": "KeyIs::Above => (Some(key), None),",
+          "defect": "Includes the compared key in a strict lower bound."
+        },
+        "query_sections_ordered_merge_observed_observed": {
+          "function": "rtdb_query::sections::ordered_merge::observed::observed",
+          "file": "rust/crates/query/src/sections/ordered_merge/observed.rs",
+          "find": "if open { out.push(range); }",
+          "replace": "if !open { out.push(range); }",
+          "defect": "Drops every nonempty range from the page dependencies."
+        },
+        "query_sections_ordered_merge_observed_part": {
+          "function": "rtdb_query::sections::ordered_merge::observed::part",
+          "file": "rust/crates/query/src/sections/ordered_merge/observed.rs",
+          "find": "through(whole, &prefix, run.place, reverse, last)",
+          "replace": "through(whole, &prefix, run.place, !reverse, last)",
+          "defect": "Records the opposite side of the final position."
+        },
+        "query_sections_ordered_merge_page_after": {
+          "function": "rtdb_query::sections::ordered_merge::page::after",
+          "file": "rust/crates/query/src/sections/ordered_merge/page.rs",
+          "find": "Ordering::Equal => within_row,",
+          "replace": "Ordering::Equal => !within_row,",
+          "defect": "Skips the rest of a partially consumed row at the cursor place."
+        },
+        "query_sections_ordered_merge_page_clip": {
+          "function": "rtdb_query::sections::ordered_merge::page::clip",
+          "file": "rust/crates/query/src/sections/ordered_merge/page.rs",
+          "find": "let out = if above == ties {",
+          "replace": "let out = if above != ties {",
+          "defect": "Uses the successor where an inclusive lower bound must keep ties."
+        },
+        "query_sections_ordered_merge_page_position_key": {
+          "function": "rtdb_query::sections::ordered_merge::page::position_key",
+          "file": "rust/crates/query/src/sections/ordered_merge/page.rs",
+          "find": "key.extend_from_slice(suffix);",
+          "replace": "key.extend_from_slice(prefix);",
+          "defect": "Repeats the prefix in place of the position suffix."
+        },
+        "query_sections_ordered_merge_page_stops_short": {
+          "function": "rtdb_query::sections::ordered_merge::page::stops_short",
+          "file": "rust/crates/query/src/sections/ordered_merge/page.rs",
+          "find": "{ examined == work && pending > 0 }",
+          "replace": "{ examined == work && pending > 1 }",
+          "defect": "Ends a page with one candidate still pending at the work limit."
+        },
+        "query_sections_ordered_merge_page_through": {
+          "function": "rtdb_query::sections::ordered_merge::page::through",
+          "file": "rust/crates/query/src/sections/ordered_merge/page.rs",
+          "find": "clip(range, position_key(prefix, last.0), reverse, ties)",
+          "replace": "clip(range, position_key(prefix, last.0), reverse, !ties)",
+          "defect": "Excludes the final place and admits later places at the same suffix."
+        },
+        "query_sections_ordered_merge_selection_advance": {
+          "function": "rtdb_query::sections::ordered_merge::selection::advance",
+          "file": "rust/crates/query/src/sections/ordered_merge/selection.rs",
+          "find": "if let Ordering::Less = ordered_position(reverse, suffix, head.1, head.0, head.1)",
+          "replace": "if let Ordering::Greater = ordered_position(reverse, suffix, head.1, head.0, head.1)",
+          "defect": "Refuses a suffix that follows the emitted head."
+        },
+        "query_sections_ordered_merge_selection_ordered_position": {
+          "function": "rtdb_query::sections::ordered_merge::selection::ordered_position",
+          "file": "rust/crates/query/src/sections/ordered_merge/selection.rs",
+          "find": "Ordering::Equal => lex::compare(left_place, right_place),",
+          "replace": "Ordering::Equal => lex::compare(right_place, left_place),",
+          "defect": "Breaks suffix ties in descending place order."
+        },
+        "query_sections_ordered_merge_step_parts_nearest": {
+          "function": "rtdb_query::sections::ordered_merge::step_parts::nearest",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
+          "find": "if first { first_stop = Some(stop); }",
+          "replace": "if !first { first_stop = Some(stop); }",
+          "defect": "Ignores the first available stop."
+        },
+        "query_sections_ordered_merge_step_parts_parts": {
+          "function": "rtdb_query::sections::ordered_merge::step_parts::parts",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
+          "find": "let out = (unless_empty(looked_at), unless_empty(rest));",
+          "replace": "let out = (unless_empty(rest), unless_empty(looked_at));",
+          "defect": "Swaps the observed range and the remaining range."
+        },
+        "query_sections_query_leaf_walk_first_entry": {
+          "function": "rtdb_query::sections::query::leaf_walk::first_entry",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
+          "find": "Some(head) => Some((run, head)),",
+          "replace": "Some(head) => Some((run / 2, head)),",
+          "defect": "Reports run zero when the winning head belongs to run one."
+        },
+        "query_sections_query_leaf_walk_leaf_ahead": {
+          "function": "rtdb_query::sections::query::leaf_walk::leaf_ahead",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
+          "find": "if a.0 != b.0 { return a.0 < b.0; }",
+          "replace": "if a.0 != b.0 { return a.0 > b.0; }",
+          "defect": "Visits larger cell numbers first."
+        },
+        "query_sections_query_leaf_walk_same_leaf": {
+          "function": "rtdb_query::sections::query::leaf_walk::same_leaf",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
+          "find": "a.0 == b.0 && matches!(lex::compare(a.1, b.1), Ordering::Equal) && matches!(lex::compare(a.2, b.2), Ordering::Equal)",
+          "replace": "a.0 == b.0 && matches!(lex::compare(a.1, b.1), Ordering::Equal)",
+          "defect": "Merges versions at distinct places when the cell and row ID match."
+        },
+        "query_sections_query_leaf_walk_stands_ahead": {
+          "function": "rtdb_query::sections::query::leaf_walk::stands_ahead",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
+          "find": "leaf_ahead((a.0, a.1.as_slice(), a.2.as_slice()), (b.0, b.1.as_slice(), b.2.as_slice()))",
+          "replace": "leaf_ahead((a.0, a.1.as_slice(), a.2.as_slice()), (b.0, b.1.as_slice(), a.2.as_slice()))",
+          "defect": "Compares both rows at the first row's place, losing the final tie break."
+        },
+        "query_sections_query_leaf_walk_take_entry": {
+          "function": "rtdb_query::sections::query::leaf_walk::take_entry",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
+          "find": "if stands_ahead(&next.order, &head.order) { return None; }",
+          "replace": "if stands_ahead(&head.order, &next.order) { return None; }",
+          "defect": "Refuses a run that advances in leaf order."
+        },
+        "query_sections_query_region_end_depends_through": {
+          "function": "rtdb_query::sections::query::region_end::depends_through",
+          "file": "rust/crates/query/src/sections/query/region_end.rs",
+          "find": "Some(if left < lookahead { lookahead } else { left })",
+          "replace": "Some(if left > lookahead { lookahead } else { left })",
+          "defect": "Stops the dependency at the earlier of the two observed cells."
+        },
+        "query_sections_read_aggregate_stop_group_part": {
+          "function": "rtdb_query::sections::read::aggregate_stop::group_part",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
+          "find": "let rest = if last { None } else { Some(copied(&group.1)) };",
+          "replace": "let rest = if last { None } else { Some(copied(&group.0)) };",
+          "defect": "Resumes at the beginning of the group just consumed."
+        },
+        "query_sections_read_aggregate_stop_next_start": {
+          "function": "rtdb_query::sections::read::aggregate_stop::next_start",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
+          "find": "let from = if inside { start } else { prefix };",
+          "replace": "let from = if inside { prefix } else { start };",
+          "defect": "Rewinds to the group prefix when the range starts inside the group."
+        },
+        "query_sections_read_aggregate_stop_stopped": {
+          "function": "rtdb_query::sections::read::aggregate_stop::stopped",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
+          "find": "Stop { next: next_start(start, prefix), left: copied(prefix) }",
+          "replace": "Stop { next: next_start(start, prefix), left: copied(start) }",
+          "defect": "Names the range start as the group left for the next page."
+        },
+        "query_sections_read_held_windows_widened": {
+          "function": "rtdb_query::sections::read::held_windows::widened",
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "find": "let out = (lo, if further { copied(&range.1) } else { hi });",
+          "replace": "let out = (lo, if further { copied(&range.0) } else { hi });",
+          "defect": "Extends the window only to the new range's lower bound."
+        },
+        "query_sections_read_held_windows_windows_of": {
+          "function": "rtdb_query::sections::read::held_windows::windows_of",
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "find": "out.push((copied(&range.0), copied(&range.1)));",
+          "replace": "out.push((copied(&range.0), copied(&range.0)));",
+          "defect": "Closes each new window at its own lower bound."
+        },
+        "query_sections_read_page_room_walkcount_wants": {
+          "function": "rtdb_query::sections::read::page_room::WalkCount::wants",
+          "file": "rust/crates/query/src/sections/read/page_room.rs",
+          "find": "if self.next >= self.ranges || self.candidates > self.limit { return 0; }",
+          "replace": "if self.next >= self.ranges || self.candidates >= self.limit { return 0; }",
+          "defect": "Stops at the candidate limit before requesting the lookahead row."
+        },
+        "query_sections_read_page_room_most_edits": {
+          "function": "rtdb_query::sections::read::page_room::most_edits",
+          "file": "rust/crates/query/src/sections/read/page_room.rs",
+          "find": "if temporal { left / 2 + left % 2 } else { left }",
+          "replace": "if temporal { left / 2 } else { left }",
+          "defect": "Undercounts affordable temporal edits for an odd work allowance."
+        },
+        "query_sections_read_row_page_rowpage_is_full": {
+          "function": "rtdb_query::sections::read::row_page::RowPage::is_full",
+          "file": "rust/crates/query/src/sections/read/row_page.rs",
+          "find": "pub fn is_full(&self) -> bool { self.rows.len() >= self.limit }",
+          "replace": "pub fn is_full(&self) -> bool { self.rows.len() > self.limit }",
+          "defect": "Reports room for another row at the exact page limit."
+        },
         "query_observed_copy_is_empty": {
           "function": "rtdb_query::sections::ordered_merge::observed::copied",
           "file": "rust/crates/query/src/sections/ordered_merge/observed.rs",
