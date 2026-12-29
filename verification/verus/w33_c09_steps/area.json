@@ -1,6 +1,8 @@
 {
-  "summary": "Retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites.",
+  "summary": "Replication requests and retention, route settlement, name bindings, lease renewal and merge decisions.",
   "caller_sources": [
+    "rust/crates/history/src/replication.rs",
+    "rust/crates/history/src/replication/observation.rs",
     "rust/crates/cell-registers/src/records/routes.rs",
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs",
@@ -46,6 +48,51 @@
     "proof::laws::a_pending_write_settles_nothing": "verification/verus/w33_c09_steps/laws.rs"
   },
   "controls": {
+    "retry_original_target": {
+      "defect": "Retry the over-budget target instead of the suggested cursor.",
+      "mutate": [{"file": "verification/verus/w33_c09_steps/laws.rs", "find": "advanced(position, next, head, turns) is Changes", "replace": "advanced(position, through, head, turns) is Changes"}],
+      "expect": [{"file": "verification/verus/w33_c09_steps/laws.rs", "function": "a_suggested_target_is_within_the_budget", "category": "postcondition not satisfied"}]
+    },
+    "empty_budget_skips_to_target": {
+      "defect": "Advance to the requested target with no turns left.",
+      "mutate": [{"file": "verification/verus/w33_c09_steps/laws.rs", "find": "Advance::Exceeds { through: position }", "replace": "Advance::Exceeds { through: through }"}],
+      "expect": [{"file": "verification/verus/w33_c09_steps/laws.rs", "function": "an_empty_budget_suggests_the_cursor", "category": "postcondition not satisfied"}]
+    },
+    "sound_request_stalls": {
+      "defect": "Use the starting cursor as the target even when the reader is below the head.",
+      "mutate": [{"file": "verification/verus/w33_c09_steps/laws.rs", "find": "!(advanced(position, through, head, turns) is Invalid)", "replace": "!(advanced(position, position, head, turns) is Invalid)"}],
+      "expect": [{"file": "verification/verus/w33_c09_steps/laws.rs", "function": "a_sound_request_goes_on", "category": "postcondition not satisfied"}]
+    },
+    "held_without_ancestry": {
+      "defect": "Keep an open predecessor without ancestry evidence.",
+      "mutate": [{"file": "verification/verus/w33_c09_steps/laws.rs", "find": "retention_of(None, durable, position, floor) is Unproved", "replace": "retention_of(None, durable, position, floor) is Kept"}],
+      "expect": [{"file": "verification/verus/w33_c09_steps/laws.rs", "function": "a_held_predecessor_needs_its_ancestry", "category": "postcondition not satisfied"}]
+    },
+    "collected_without_durable_birth": {
+      "defect": "Keep collected history without evidence of a durable birth.",
+      "mutate": [{"file": "verification/verus/w33_c09_steps/laws.rs", "find": "retention_of(None, true, position, floor) is Kept", "replace": "retention_of(None, false, position, floor) is Kept"}],
+      "expect": [{"file": "verification/verus/w33_c09_steps/laws.rs", "function": "custody_outlives_the_rows", "category": "postcondition not satisfied"}]
+    },
+    "ended_lease_can_stand": {
+      "defect": "Allow an ended lease to admit a send.",
+      "mutate": [{"file": "verification/verus/w33_c09_steps/laws.rs", "find": "requires lease is Standing,", "replace": "requires lease is Ended,"}],
+      "expect": [{"file": "verification/verus/w33_c09_steps/laws.rs", "function": "a_lease_that_is_kept_may_stand", "category": "postcondition not satisfied"}]
+    },
+    "own_name_follows_loss": {
+      "defect": "Classify the second lookup as a foreign name.",
+      "mutate": [{"file": "verification/verus/w33_c09_steps/laws.rs", "find": "bound_as(true, one) == bound_as(true, other)", "replace": "bound_as(true, one) == bound_as(false, other)"}],
+      "expect": [{"file": "verification/verus/w33_c09_steps/laws.rs", "function": "an_own_name_ignores_the_loss", "category": "postcondition not satisfied"}]
+    },
+    "pruning_ignores_erase": {
+      "defect": "Decide erase tracking only by date during pruning.",
+      "mutate": [{"file": "verification/verus/w33_c09_steps/laws.rs", "find": "parts_erases(dated, true)", "replace": "parts_erases(dated, false)"}],
+      "expect": [{"file": "verification/verus/w33_c09_steps/laws.rs", "function": "a_pruning_merge_notes_and_never_resolves", "category": "postcondition not satisfied"}]
+    },
+    "pending_route_looks_settled": {
+      "defect": "Treat a pending write as complete when checking absence.",
+      "mutate": [{"file": "verification/verus/w33_c09_steps/laws.rs", "find": "!rests_at(true, here)", "replace": "!rests_at(false, here)"}],
+      "expect": [{"file": "verification/verus/w33_c09_steps/laws.rs", "function": "a_pending_write_settles_nothing", "category": "postcondition not satisfied"}]
+    },
     "w33_c09_replication_owns": {
       "defect": "Takes a predecessor of another birth.",
       "mutate": [

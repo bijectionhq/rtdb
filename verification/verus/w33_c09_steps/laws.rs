@@ -1,4 +1,4 @@
-//! Retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites.
+//! Replication requests and retention, route settlement, name bindings, lease renewal and merge decisions.
 
 use crate::gate_step::{Lease, may_stand};
 use crate::head_evidence_w33_step::bound_as;
