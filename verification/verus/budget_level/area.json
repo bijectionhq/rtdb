@@ -1026,6 +1026,11 @@
         }
       ]
     },
+    "account_discards_prior_observations": {
+      "defect": "Opening a reservation clears the journal history while retaining the current balances.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "Chain {\n        level,\n        books,", "replace": "Chain {\n        level,\n        books: Journal { history: verus_exec_expr!(Ghost(Seq::empty())), ..books },"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "account", "category": "postcondition not satisfied"}]
+    },
     "a_holder_works_on_the_account_of_nobody": {
       "defect": "A reservation works on an account that shows nothing of what it holds.",
       "mutate": [

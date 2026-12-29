@@ -1203,7 +1203,8 @@ pub struct Chain<'a, C, T, E, L, B> {
     requires stands(*level, books.sheet()), bytes <= books.sheet().held[level.depth as int],
     ensures
         out.consistent() == books.consistent(), out.stands(), out.taken() == bytes, *out.level == *level,
-        out.books.sheet().held == books.sheet().held,
+        out.books == books,
+        out.most() - out.taken() == level.limit - books.sheet().held[level.depth as int],
 ))]
 pub(super) fn account<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: Journal<B>, bytes: usize,
