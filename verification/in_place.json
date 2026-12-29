@@ -41727,6 +41727,20 @@
         "rtdb_domain::birth_terms::statement::BirthStatement::new": "rust/crates/domain/src/birth_terms/statement.rs"
       },
       "controls": {
+        "bounded_retry_expires_without_floor": {
+          "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::expired",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "expired(Some(self.horizon()), witnessed)",
+          "replace": "witnessed.is_none() || expired(Some(self.horizon()), witnessed)",
+          "defect": "Expire a bounded retry when no floor has been witnessed."
+        },
+        "witness_key_dotted_parts": {
+          "function": "rtdb_domain::witness_key::key::spell",
+          "file": "rust/crates/domain/src/witness_key/key.rs",
+          "find": "out.push(b'/' as char);",
+          "replace": "out.push(b'.' as char);",
+          "defect": "Separate witness key components with dots in place of slashes."
+        },
         "a-reserve-is-spent": {
           "function": "rtdb_domain::lapse::deadline::arm_less",
           "file": "rust/crates/domain/src/lapse/deadline.rs",
@@ -90864,6 +90878,20 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "continuation_splits_unrestored_epochs": {
+          "function": "rtdb_history::continuation::same_opening",
+          "file": "rust/crates/history/src/continuation.rs",
+          "find": "(None, None) => true,",
+          "replace": "(None, None) => false,",
+          "defect": "Treat two absent restoration markers as different openings."
+        },
+        "succession_rewinds_family_erases": {
+          "function": "rtdb_history::succession::inherit",
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "Owed::FamilyErases => match succession {\n            Branch | Continue | Loss | Region | Restore => TakenOver { form: Form::AtHead,",
+          "replace": "Owed::FamilyErases => match succession {\n            Branch | Continue | Loss | Region | Restore => TakenOver { form: Form::AtCut,",
+          "defect": "Inherit final family erasures at the historical cut instead of the head."
+        },
         "history_section_uses_payload_tag": {
           "function": "rtdb_history::entry::wire::append",
           "file": "rust/crates/history/src/entry/wire.rs",
@@ -143994,6 +144022,27 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "session_discards_fixed_clock": {
+          "function": "rtdb_session::settings::clock::SessionClock::from_option",
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "Some(at) => Self::Fixed(at),",
+          "replace": "Some(_) => Self::Live,",
+          "defect": "Use the live clock despite an explicit query instant."
+        },
+        "session_read_only_opens_for_writes": {
+          "function": "rtdb_session::txn::characteristics::TxnCharacteristics::read_only",
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "find": "fn read_only() -> Self { Self::ReadOnly }",
+          "replace": "fn read_only() -> Self { Self::ReadWrite { key: None } }",
+          "defect": "Construct a writable transaction for a read-only declaration."
+        },
+        "session_hides_declared_retry_key": {
+          "function": "rtdb_session::txn::characteristics::TxnCharacteristics::key",
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "find": "Self::ReadWrite { key } => key.as_ref(),",
+          "replace": "Self::ReadWrite { .. } => None,",
+          "defect": "Lose the retry key declared for a read-write transaction."
+        },
         "a_conflict_after_a_read_resolves_again": {
           "function": "rtdb_session::txn::basis::resolves_again",
           "file": "rust/crates/session/src/txn/basis.rs",
@@ -164238,6 +164287,13 @@
         "rtdb_store::register::numbered_edit::numbering": "rust/crates/store/src/register/numbered_edit.rs"
       },
       "controls": {
+        "proposal_forgets_prior_reading": {
+          "function": "rtdb_store::register::exchange::Proposal::over",
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "fn over(&self) -> Option<&H> { self.over.as_ref() }",
+          "replace": "fn over(&self) -> Option<&H> { None }",
+          "defect": "Hide the existing register reading used to judge a proposal."
+        },
         "answer_lost_doubt_told_as_refused": {
           "function": "rtdb_store::register::answer_step::told",
           "file": "rust/crates/store/src/register/answer_step.rs",
@@ -175916,6 +175972,27 @@
           "replace": "TimeRefusal::Exhausted => ClockRefusal::LeadsTooFar,",
           "defect": "Report clock exhaustion as a lead violation."
         },
+        "slot_equality_stops_at_shape": {
+          "function": "rtdb_tx_contract::identity::TxKey::eq",
+          "file": "rust/crates/tx-contract/src/slot_order.rs",
+          "find": "comparable && same_slot(self.key.as_bytes(), self.namespace, other.key.as_bytes(), other.namespace)",
+          "replace": "comparable",
+          "defect": "Equate different transaction words of equal length with the same namespace presence."
+        },
+        "slot_partial_order_reverses_operands": {
+          "function": "rtdb_tx_contract::identity::TxKey::partial_cmp",
+          "file": "rust/crates/tx-contract/src/slot_order.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "Some(other.cmp(self))",
+          "defect": "Reverse the total order when returning a partial comparison."
+        },
+        "slot_order_reverses_words": {
+          "function": "rtdb_tx_contract::identity::TxKey::cmp",
+          "file": "rust/crates/tx-contract/src/slot_order.rs",
+          "find": "lex::compare(self.key.as_bytes(), other.key.as_bytes())",
+          "replace": "lex::compare(other.key.as_bytes(), self.key.as_bytes())",
+          "defect": "Sort transaction words in descending order within a namespace."
+        },
         "slot_order_loses_key_contents": {
           "function": "rtdb_tx_contract::identity::TxKey::ordered_slots",
           "file": "rust/crates/tx-contract/src/slot_order.rs",
@@ -178711,6 +178788,139 @@
         "rtdb_unit_store::writer_kind::announcement": "rust/crates/unit-store/src/writer_kind.rs"
       },
       "controls": {
+        "read_back_ignores_listed_size": {
+          "function": "rtdb_unit_store::answer_step::read_back",
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "compared(size, Some(digest), own_size, own)",
+          "replace": "compared(own_size, Some(digest), own_size, own)",
+          "defect": "Accept matching digests even when the listed size differs."
+        },
+        "copy_trust_accepts_broken_copy": {
+          "function": "rtdb_unit_store::copy_trust::stands",
+          "file": "rust/crates/unit-store/src/copy_trust.rs",
+          "find": "FromCopy::Broken | FromCopy::NoKey => false,",
+          "replace": "FromCopy::Broken => true, FromCopy::NoKey => false,",
+          "defect": "End the read on a broken copy without consulting the provider."
+        },
+        "witness_fence_excludes_floor": {
+          "function": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::admits",
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "\n        self.generation == admitted.generation && minimum >= self.floor\n",
+          "replace": "\n        self.generation == admitted.generation && minimum > self.floor\n",
+          "defect": "Reject a witness exactly at the floor in the admitted generation."
+        },
+        "manifest_read_loses_whole_body": {
+          "function": "rtdb_unit_store::lineage::body::stored::Body::read",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "\n        Some(body)\n",
+          "replace": "\n        None\n",
+          "defect": "Report a whole decoded manifest as absent."
+        },
+        "lineage_closure_discards_ancestors": {
+          "function": "rtdb_unit_store::lineage::chain::closure",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "\n    chain\n}",
+          "replace": "\n    Vec::new()\n}",
+          "defect": "Return an empty chain after discovering distinct ancestors."
+        },
+        "lineage_requires_founder_register": {
+          "function": "rtdb_unit_store::lineage::chain::is_missing",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "fn is_missing(needed: bool, present: bool) -> bool { needed && !present }",
+          "replace": "fn is_missing(needed: bool, present: bool) -> bool { !present }",
+          "defect": "Refuse a founder with no required register."
+        },
+        "child_edit_loses_elsewhere_answer": {
+          "function": "rtdb_unit_store::lineage::child_edit_run::ChildEditRun::on",
+          "file": "rust/crates/unit-store/src/lineage/child_edit_run.rs",
+          "find": "(Stage::Reading, Told::Elsewhere) => return Next::Done(Ok(Finished::Elsewhere)),",
+          "replace": "(Stage::Reading, Told::Elsewhere) => return Next::Done(Err(Unfinished::Unsettled)),",
+          "defect": "Report an edit finished elsewhere as unsettled."
+        },
+        "overlay_rejects_maximum_patch_count": {
+          "function": "rtdb_unit_store::page_view::overlay::write",
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "if patches.len() > u16::MAX as usize { return Err(Excess::Patches); }",
+          "replace": "if patches.len() >= u16::MAX as usize { return Err(Excess::Patches); }",
+          "defect": "Reject the largest patch count representable in the overlay header."
+        },
+        "record_read_keeps_format_byte": {
+          "function": "rtdb_unit_store::passthrough::record_frame::read",
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "find": "\n    Ok(body)\n}",
+          "replace": "\n    Ok(bytes)\n}",
+          "defect": "Return the format byte as part of the decoded record body."
+        },
+        "root_birth_ignores_publisher": {
+          "function": "rtdb_unit_store::passthrough::root_name::read",
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "return if position == 0 && publisher == 0 { Some(RootName::Birth) }",
+          "replace": "return if position == 0 { Some(RootName::Birth) }",
+          "defect": "Accept a nonzero publisher in a birth name."
+        },
+        "admission_conflict_reported_closed": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::admitted",
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "None => Err(Barred::Conflict),",
+          "replace": "None => Err(Barred::Closed),",
+          "defect": "Report a conflicting transfer as a closed name."
+        },
+        "admission_restore_loses_settlement": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::restore",
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "return Some(Self::Settled);",
+          "replace": "return None;",
+          "defect": "Reject the complete single-byte settlement record."
+        },
+        "close_accepts_early_evidence": {
+          "function": "rtdb_unit_store::retirement::close_run::begin",
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "Evidence::Early => return Next::Done(Ok(false)),",
+          "replace": "Evidence::Early => return Next::Done(Ok(true)),",
+          "defect": "Confirm closure on evidence collected too early."
+        },
+        "close_treats_changed_as_replaced": {
+          "function": "rtdb_unit_store::retirement::close_run::CloseRun::step",
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "Told::Changed => Ok(false),",
+          "replace": "Told::Changed => Ok(true),",
+          "defect": "Confirm closure after a competing edit prevented replacement."
+        },
+        "payment_skips_held_name": {
+          "function": "rtdb_unit_store::retirement::pay_run::begin",
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "Payment::Held => Next::Done(Err(Refusal::NotClosed)),",
+          "replace": "Payment::Held => Next::Done(Ok(())),",
+          "defect": "Mark a held name paid before closure."
+        },
+        "payment_accepts_surviving_object": {
+          "function": "rtdb_unit_store::retirement::pay_run::PayRun::step",
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "(Stage::Proving, Told::Present) => Next::Done(Err(Refusal::Remains)),",
+          "replace": "(Stage::Proving, Told::Present) => Next::Done(Ok(())),",
+          "defect": "Confirm payment when the post-erase read still finds the object."
+        },
+        "send_bypasses_announcement": {
+          "function": "rtdb_unit_store::retirement::send_run::begin",
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "find": "Next::Ask(Ask::Announce, SendRun::Announcing)",
+          "replace": "Next::Ask(Ask::Admit, SendRun::Admitting)",
+          "defect": "Request admission before announcing the send."
+        },
+        "send_returns_receipt_before_count_off": {
+          "function": "rtdb_unit_store::retirement::send_run::SendRun::step",
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "find": "(SendRun::Sending, Told::Stored(receipt)) => Next::Ask(Ask::CountOff, SendRun::CountingOff(Ok(receipt))),",
+          "replace": "(SendRun::Sending, Told::Stored(receipt)) => Next::Done(Ok(receipt)),",
+          "defect": "Return the provider receipt while the register still counts the send."
+        },
+        "announcement_confuses_erase_progress_with_ledger": {
+          "function": "rtdb_unit_store::writer_kind::announcement",
+          "file": "rust/crates/unit-store/src/writer_kind.rs",
+          "find": "KeyFamily::EraseProgress => Announcement::Name(WriterKind::EraseProgress),",
+          "replace": "KeyFamily::EraseProgress => Announcement::Name(WriterKind::EraseLedger),",
+          "defect": "Announce erasure progress under the ledger writer kind."
+        },
         "lost_reader_ignores_fork_edge": {
           "function": "rtdb_unit_store::lineage::beside_loss::has_other_reader",
           "file": "rust/crates/unit-store/src/lineage/beside_loss.rs",
