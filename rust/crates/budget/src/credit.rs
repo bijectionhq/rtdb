@@ -60,6 +60,7 @@ struct CreditState {
     available: usize,
 }
 
+#[forbid(unsafe_code)]
 impl CreditState {
     /// Keeps `slack` unused bytes and gives the rest of the reservation back.
     fn settle(&mut self, slack: usize) {
@@ -98,6 +99,7 @@ pub struct Credit {
     inner: Arc<CreditInner>,
 }
 
+#[forbid(unsafe_code)]
 impl Credit {
     /// Opens a credit slice over `budget` with [`DEFAULT_CREDIT_CHUNK_BYTES`] refill granularity.
     pub fn new(budget: &Arc<MemoryBudget>) -> Self {
@@ -250,10 +252,28 @@ impl BudgetAlloc {
         debug_assert!(new_layout.size() >= old_layout.size());
         self.fund(step::growth_charge(old_layout.size(), new_layout.size()), grow)
     }
+
+    /// Keep the full charge until the allocator has surrendered the old allocation.
+    fn shrink_charge(
+        &self,
+        old_layout: Layout,
+        new_layout: Layout,
+        shrink: impl FnOnce() -> std::result::Result<NonNull<[u8]>, AllocError>,
+    ) -> std::result::Result<NonNull<[u8]>, AllocError> {
+        debug_assert!(new_layout.size() <= old_layout.size());
+        let allocation = shrink()?;
+        self.credit.release(step::without(old_layout.size(), new_layout.size()));
+        Ok(allocation)
+    }
+
+    fn free(&self, layout: Layout, deallocate: impl FnOnce()) {
+        deallocate();
+        self.credit.release(layout.size());
+    }
 }
 
 // SAFETY: Every allocation is backed by `Global` and remains valid for any clone of `BudgetAlloc`
-// until deallocated through `Global::deallocate`. Cloning `BudgetAlloc` clones the shared `Credit`
+// until successfully resized or deallocated by Global. Cloning `BudgetAlloc` clones the shared `Credit`
 // handle without moving or invalidating any heap allocation.
 #[allow(unsafe_code)]
 unsafe impl Allocator for BudgetAlloc {
@@ -269,10 +289,9 @@ unsafe impl Allocator for BudgetAlloc {
 
     // SAFETY: the caller keeps the contract of `Allocator::deallocate`, and `Global` gets the same pointer and layouts.
     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-        let size = layout.size();
-        // SAFETY: forwarded from caller's `Allocator::deallocate` contract.
-        unsafe { Global.deallocate(ptr, layout) };
-        self.credit.release(size);
+        // SAFETY: free invokes this once with the caller's live allocation
+        // and matching layout before returning its charge.
+        self.free(layout, || unsafe { Global.deallocate(ptr, layout) });
     }
 
     // SAFETY: the caller keeps the contract of `Allocator::grow`, and `Global` gets the same pointer and layouts.
@@ -306,11 +325,9 @@ unsafe impl Allocator for BudgetAlloc {
         old_layout: Layout,
         new_layout: Layout,
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
-        debug_assert!(new_layout.size() <= old_layout.size());
-        // SAFETY: forwarded from caller's `Allocator::shrink` contract.
-        let new_ptr = unsafe { Global.shrink(ptr, old_layout, new_layout)? };
-        self.credit.release(step::without(old_layout.size(), new_layout.size()));
-        Ok(new_ptr)
+        // SAFETY: shrink_charge forwards the caller's live allocation and
+        // unchanged layouts once. On failure Global leaves the allocation live.
+        self.shrink_charge(old_layout, new_layout, || unsafe { Global.shrink(ptr, old_layout, new_layout) })
     }
 }
 
@@ -462,6 +479,44 @@ mod tests {
         assert_eq!(credit.in_use_bytes(), 8);
         assert_eq!(budget.used_bytes(), 8);
         credit.release(old.size());
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn failed_shrink_keeps_the_full_charge_until_deallocation_returns() {
+        let budget = MemoryBudget::new(32);
+        let credit = Credit::with_chunk(&budget, 0);
+        let alloc = credit.allocator();
+        let old = Layout::new::<[u8; 32]>();
+        credit.charge(old.size()).unwrap();
+
+        assert!(alloc.shrink_charge(old, Layout::new::<[u8; 8]>(), || {
+            assert_eq!(credit.in_use_bytes(), 32);
+            Err(AllocError)
+        }).is_err());
+        assert_eq!(credit.in_use_bytes(), 32);
+        assert_eq!(budget.used_bytes(), 32);
+        alloc.free(old, || {
+            assert_eq!(credit.in_use_bytes(), 32);
+            assert_eq!(budget.used_bytes(), 32);
+        });
+        assert_eq!(credit.in_use_bytes(), 0);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn funded_vec_returns_only_the_shrunk_capacity_before_drop() {
+        let budget = MemoryBudget::new(256);
+        let credit = Credit::with_chunk(&budget, 0);
+        let mut values = try_funded_vec_with_capacity::<u64>(32, credit.allocator()).unwrap();
+        try_push(&mut values, 42).unwrap();
+        assert_eq!(credit.in_use_bytes(), 256);
+        values.shrink_to_fit();
+        assert_eq!(values.as_slice(), &[42]);
+        assert_eq!(credit.in_use_bytes(), 8);
+        assert_eq!(budget.used_bytes(), 8);
+        drop(values);
+        assert_eq!(credit.in_use_bytes(), 0);
         assert_eq!(budget.used_bytes(), 0);
     }
 
