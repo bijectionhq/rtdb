@@ -8,9 +8,8 @@
 use vstd::prelude::*;
 
 /// Why the archive of a sealed database did not open.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Unopened {
     HoldExpired,
     Disposed,
@@ -23,9 +22,8 @@ pub(super) enum Unopened {
 }
 
 /// What a read of the changes or the rows of a sealed database is told.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ArchiveTold {
     HoldExpired,
     Disposed,
@@ -51,9 +49,8 @@ pub(super) fn archive_told(unopened: Unopened) -> ArchiveTold {
 }
 
 /// Why the feed of a pool gave no page.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FeedFault {
     /// The keepers hold bytes that are not what was written.
     Corrupted,
@@ -66,9 +63,8 @@ pub(super) enum FeedFault {
 }
 
 /// What the caller of a feed is told.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FeedTold {
     IncompleteHistory,
     Internal,

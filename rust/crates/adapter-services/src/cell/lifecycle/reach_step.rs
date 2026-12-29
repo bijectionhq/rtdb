@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// What the birth record of a database says of the caller.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Born {
     /// The caller is in the audience of the database.
     pub(super) admits: bool,
@@ -22,9 +21,8 @@ pub(super) struct Born {
 }
 
 /// What the caller wants of the database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Wants {
     /// To order something of it, or to read its state.
     Order,
@@ -61,9 +59,8 @@ pub(super) fn reaches(hosted: bool, born: Option<Born>, wants: Wants) -> bool {
 }
 
 /// What a caller is told whose birth was refused.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum BirthTold {
     /// The cause of the refusal. It says nothing of another database.
     Cause,

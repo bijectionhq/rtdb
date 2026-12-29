@@ -54,9 +54,8 @@ pub(crate) fn loss<C, E>(expired: bool, claim: C, error: E) -> Loss<C, E> {
     if expired { Loss::Deadline(claim) } else { Loss::Channel(claim, error) }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Forward {
     Changes,
     Direct,
@@ -111,9 +110,8 @@ pub(crate) fn handed_on(changes: Option<bool>) -> WriteState {
 }
 
 /// What a refusal of the ingress says of the retry key of the call. The ingress never compares the receipt of a key.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum KeyClaim {
     Unkeyed,
     Unsettled,

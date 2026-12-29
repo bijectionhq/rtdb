@@ -203,9 +203,8 @@ pub(super) fn last_commit(commits: usize, limit: usize) -> Option<usize> {
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DeliveryBudget {
     Fits,
     Retry(usize),
@@ -346,9 +345,8 @@ pub(super) fn deliver_touch(owed: bool, inside: bool, withheld: bool, visible: b
     owed && inside && tellable(withheld, visible, images)
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TouchProjection {
     Skip,
     ClearBefore,

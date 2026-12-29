@@ -88,9 +88,8 @@ pub(super) fn owner_proves(claim: Option<OwnerClaim>, through: u64, end: Option<
 }
 
 /// The witness a live feed must validate after admitting the delivery order.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LiveProof {
     Owner,
     Inheritance,
@@ -114,9 +113,8 @@ pub(super) fn live_proof(scoped: bool, owner: bool, inherited: bool, advances: b
 }
 
 /// The remaining validation for a sealed page outside an owner-scoped feed.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PageProof {
     Genesis,
     Certificate,

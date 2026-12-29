@@ -24,9 +24,8 @@ pub(crate) struct Earlier;
 impl super::interval_tree::Ranked<i64> for Earlier {}
 
 /// When a witness is judged again, in microseconds: the premise in Store time, the wake on the clock of the node.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Due {
     pub(super) premise: i64,
     pub(super) wake: i64,

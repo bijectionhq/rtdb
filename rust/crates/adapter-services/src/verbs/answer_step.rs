@@ -23,9 +23,8 @@ pub(super) fn restore_meets(cap: u64, at: u64, after: u64) -> bool {
 pub(super) fn pin_fits(cursor: u64, cut: u64) -> bool { cut > cursor }
 
 /// What a page of a feed does to the cursor of its reader.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Progress {
     Stays,
     Advances,
@@ -56,9 +55,8 @@ pub(super) fn completes(progress: Progress, end: Option<u64>, through: u64, whol
 }
 
 /// What a feed does after a step of its loop.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Next {
     /// A page read is owed.
     ReadOn,

@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Route check verdict for `authorize_copy_parent`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CopyParentRoute {
     Forbidden,
     MissingRoute,
@@ -19,9 +18,8 @@ pub enum CopyParentRoute {
 }
 
 /// Replay statement/audience check verdict in `Request::Fork` `ReplayOnly`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkTermsCheck {
     MissingSalt,
     Conflict,

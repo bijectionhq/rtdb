@@ -21,9 +21,8 @@ pub(super) struct FeedAsk {
 }
 
 /// Why a feed is not opened.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FeedFault {
     Event,
     EndsBeforeStart,
@@ -56,9 +55,8 @@ pub(super) struct ArchiveAsk {
     pub(super) digest: Option<usize>,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ArchiveFault {
     EndsBeforeStart,
     OwnerAtEpoch,
@@ -86,9 +84,8 @@ pub(super) fn archive_fault(ask: ArchiveAsk) -> Option<ArchiveFault> {
 }
 
 /// Why a read that redeems a count is refused.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RedemptionFault {
     /// The contributors are those of one count, at the cut that the count was taken at.
     NotTheCount,
