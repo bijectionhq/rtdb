@@ -145770,6 +145770,223 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "encoding_prefix_reversed": {
+          "function": "rtdb_storage_encoding::index_key::bound::prefix_range",
+          "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
+          "find": "(prefix, end)",
+          "replace": "(end, prefix)",
+          "defect": "Exchange the prefix and its exclusive upper bound."
+        },
+        "encoding_mirror_strict_as_inclusive": {
+          "function": "rtdb_storage_encoding::index_key::comparison::Comparison::mirrored",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
+          "find": "pub fn mirrored(self) -> Comparison {\n        match self {\n            Comparison::Eq => Comparison::Eq,\n            Comparison::Lt => Comparison::Gt,",
+          "replace": "pub fn mirrored(self) -> Comparison {\n        match self {\n            Comparison::Eq => Comparison::Eq,\n            Comparison::Lt => Comparison::GtEq,",
+          "defect": "Admit equality when reversing a strict less-than comparison."
+        },
+        "encoding_lt_includes_equal": {
+          "function": "rtdb_storage_encoding::index_key::comparison::compared_range",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
+          "find": "Comparison::Lt => (variant, at),",
+          "replace": "Comparison::Lt => (variant, successor(&at)),",
+          "defect": "Include the compared value in a strict upper range."
+        },
+        "encoding_lower_cut_skips_equal": {
+          "function": "rtdb_storage_encoding::index_key::cut::lower_cut",
+          "file": "rust/crates/storage-encoding/src/index_key/cut.rs",
+          "find": "pub fn lower_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,",
+          "replace": "pub fn lower_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,",
+          "defect": "Start an equality scan after all matching entries."
+        },
+        "encoding_upper_cut_skips_equal": {
+          "function": "rtdb_storage_encoding::index_key::cut::upper_cut",
+          "file": "rust/crates/storage-encoding/src/index_key/cut.rs",
+          "find": "pub fn upper_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,",
+          "replace": "pub fn upper_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,",
+          "defect": "Stop an equality scan before its first matching entry."
+        },
+        "encoding_binary_tag_collision": {
+          "function": "rtdb_storage_encoding::index_key::order::variant",
+          "file": "rust/crates/storage-encoding/src/index_key/order.rs",
+          "find": "Scalar::Binary(_) => 6,",
+          "replace": "Scalar::Binary(_) => 5,",
+          "defect": "Assign binary keys the UTF-8 variant tag."
+        },
+        "encoding_timestamp_descending": {
+          "function": "rtdb_storage_encoding::index_key::order::compare_scalars",
+          "file": "rust/crates/storage-encoding/src/index_key/order.rs",
+          "find": "(Scalar::Timestamp(a), Scalar::Timestamp(b)) => a.cmp(&b),",
+          "replace": "(Scalar::Timestamp(a), Scalar::Timestamp(b)) => b.cmp(&a),",
+          "defect": "Sort timestamps newest first in ascending key order."
+        },
+        "encoding_span_excludes_start": {
+          "function": "rtdb_storage_encoding::index_key::span::KeySpan::holds",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
+          "find": "!matches!(lex_native::compare(key, self.lo), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(key, self.lo), Ordering::Greater)",
+          "defect": "Exclude a key equal to the inclusive start."
+        },
+        "encoding_span_bounded_only": {
+          "function": "rtdb_storage_encoding::index_key::span::KeySpan::reaches",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
+          "find": "self.hi.len() == 0 || matches!(lex_native::compare(key, self.hi), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(key, self.hi), Ordering::Less)",
+          "defect": "Treat an absent upper bound as the empty key."
+        },
+        "encoding_span_tests_end": {
+          "function": "rtdb_storage_encoding::index_key::span::KeySpan::is_open",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
+          "find": "self.reaches(self.lo)",
+          "replace": "self.reaches(self.hi)",
+          "defect": "Test the exclusive end for membership when deciding whether a span can contain keys."
+        },
+        "encoding_composite_as_null": {
+          "function": "rtdb_storage_encoding::index_key::value::FieldValue::is_null",
+          "file": "rust/crates/storage-encoding/src/index_key/value.rs",
+          "find": "matches!(self, Self::Null)",
+          "replace": "matches!(self, Self::Null | Self::Composite)",
+          "defect": "Classify composite field values as null."
+        },
+        "encoding_scalar_omits_null": {
+          "function": "rtdb_storage_encoding::index_key::value::scalar",
+          "file": "rust/crates/storage-encoding/src/index_key/value.rs",
+          "find": "FieldValue::Null => Some(Scalar::Null),",
+          "replace": "FieldValue::Null => None,",
+          "defect": "Drop the ordered scalar for a null field."
+        },
+        "encoding_absent_field_appended": {
+          "function": "rtdb_storage_encoding::index_key::value::append_field",
+          "file": "rust/crates/storage-encoding/src/index_key/value.rs",
+          "find": "let Some(scalar) = scalar else { return false };",
+          "replace": "let Some(scalar) = scalar else { return true };",
+          "defect": "Report a successful append for an absent scalar."
+        },
+        "encoding_range_includes_end": {
+          "function": "rtdb_storage_encoding::key_range::KeyRange::contains",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
+          "find": "Some(end) => matches!(lex_native::compare(key, end.as_slice()), Ordering::Less),",
+          "replace": "Some(end) => !matches!(lex_native::compare(key, end.as_slice()), Ordering::Greater),",
+          "defect": "Include the exclusive end of a bounded key range."
+        },
+        "encoding_range_rejects_shared_end": {
+          "function": "rtdb_storage_encoding::key_range::KeyRange::covers",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
+          "find": "!matches!(lex_native::compare(end.as_slice(), inner.as_slice()), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(end.as_slice(), inner.as_slice()), Ordering::Greater)",
+          "defect": "Deny coverage when two bounded ranges share their upper endpoint."
+        },
+        "encoding_key_tie_precedes": {
+          "function": "rtdb_storage_encoding::key_span::precedes",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
+          "find": "matches!(lex_native::compare(a, b), Ordering::Less)",
+          "replace": "!matches!(lex_native::compare(a, b), Ordering::Greater)",
+          "defect": "Treat equal storage keys as strictly ordered."
+        },
+        "encoding_unbounded_disjoint": {
+          "function": "rtdb_storage_encoding::key_span::disjoint",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
+          "find": "lower_end.len() > 0 && !precedes(upper_start, lower_end)",
+          "replace": "!precedes(upper_start, lower_end)",
+          "defect": "Declare an unbounded lower walk disjoint from the next walk."
+        },
+        "encoding_digest_only_entry": {
+          "function": "rtdb_storage_encoding::key_span::entry_row",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
+          "find": "if entry.len() <= DIGEST_BYTES { return None; }",
+          "replace": "if entry.len() < DIGEST_BYTES { return None; }",
+          "defect": "Accept a digest without a trailing row key."
+        },
+        "encoding_iid_ignores_place": {
+          "function": "rtdb_storage_encoding::id::iid::Iid::placed",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
+          "find": "Self(placed::at(place, &home.0))",
+          "replace": "*home",
+          "defect": "Keep the home identifier when placing a row."
+        },
+        "encoding_iid_refuses_leading_zero": {
+          "function": "rtdb_storage_encoding::id::iid::Iid::exactly",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
+          "find": "Ok(Self(held))",
+          "replace": "if held[0] == 0 { Err(IidFault::Length) } else { Ok(Self(held)) }",
+          "defect": "Reject a sixteen-byte identifier with a leading zero as malformed."
+        },
+        "encoding_iid_first_row": {
+          "function": "rtdb_storage_encoding::id::iid::Iid::of_row",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
+          "find": "if row < iids.len() { Ok(iids[row]) }",
+          "replace": "if row < iids.len() { Ok(iids[0]) }",
+          "defect": "Return the first identifier for every in-bounds row."
+        },
+        "encoding_iid_reverse_order": {
+          "function": "rtdb_storage_encoding::id::iid::Iid::cmp",
+          "file": "rust/crates/storage-encoding/src/iid_order.rs",
+          "find": "self.0.cmp(&other.0)",
+          "replace": "other.0.cmp(&self.0)",
+          "defect": "Reverse the byte order of row identifiers."
+        },
+        "encoding_id_placed_at_home": {
+          "function": "rtdb_storage_encoding::id::placing::locality",
+          "file": "rust/crates/storage-encoding/src/id/placing.rs",
+          "find": "pub fn locality<I>(by: PlacedBy, id: I, held: Option<I>) -> Locality<I> {\n    match by {\n        PlacedBy::Home => Locality::Home,\n        PlacedBy::Id => Locality::At(id),",
+          "replace": "pub fn locality<I>(by: PlacedBy, id: I, held: Option<I>) -> Locality<I> {\n    match by {\n        PlacedBy::Home => Locality::Home,\n        PlacedBy::Id => Locality::Home,",
+          "defect": "Ignore identifier-based placement and keep the row at home."
+        },
+        "encoding_restore_by_name": {
+          "function": "rtdb_storage_encoding::id::receipts::survives_restore",
+          "file": "rust/crates/storage-encoding/src/id/receipts.rs",
+          "find": "table.schema.as_str() == RECEIPTS_SCHEMA && table.table.as_str() == RECEIPTS_NAME",
+          "replace": "table.table.as_str() == RECEIPTS_NAME",
+          "defect": "Preserve a table named like the receipts table in an unrelated schema."
+        },
+        "encoding_table_ignores_schema": {
+          "function": "rtdb_storage_encoding::id::table::TableRef::eq",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
+          "find": "self.schema == other.schema && self.table == other.table",
+          "replace": "self.table == other.table",
+          "defect": "Equate tables of the same name across schemas."
+        },
+        "encoding_table_order_ties_schema": {
+          "function": "rtdb_storage_encoding::id::table::TableRef::cmp",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
+          "find": "Ordering::Equal => self.table.cmp(&other.table),",
+          "replace": "Ordering::Equal => Ordering::Equal,",
+          "defect": "Treat all tables within one schema as tied."
+        },
+        "encoding_uuid_reverse_order": {
+          "function": "rtdb_storage_encoding::identity_order::UuidKey::cmp",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
+          "find": "self.0.cmp(&other.0)",
+          "replace": "other.0.cmp(&self.0)",
+          "defect": "Reverse lexicographic UUID ordering."
+        },
+        "encoding_instant_excludes_cut": {
+          "function": "rtdb_storage_encoding::instant_text::instant::Instant::at_or_before",
+          "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+          "find": "nanos <= (time.0 as i128) * 1_000",
+          "replace": "nanos < (time.0 as i128) * 1_000",
+          "defect": "Exclude an instant exactly on the microsecond cutoff."
+        },
+        "encoding_instant_whole_offset": {
+          "function": "rtdb_storage_encoding::instant_text::instant::Instant::whole",
+          "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+          "find": "Self { seconds, nanos: 0 }",
+          "replace": "Self { seconds, nanos: 1 }",
+          "defect": "Start a whole second one nanosecond late."
+        },
+        "encoding_instant_loses_fraction": {
+          "function": "rtdb_storage_encoding::instant_text::instant::Instant::nanos",
+          "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+          "find": "pub fn nanos(self) -> u32 { self.nanos }",
+          "replace": "pub fn nanos(self) -> u32 { 0 }",
+          "defect": "Discard the fractional second when reading nanoseconds."
+        },
+        "encoding_instant_epoch_second": {
+          "function": "rtdb_storage_encoding::instant_text::instant::Instant::seconds",
+          "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+          "find": "pub fn seconds(self) -> i64 { self.seconds }",
+          "replace": "pub fn seconds(self) -> i64 { 0 }",
+          "defect": "Report the epoch second for every instant."
+        },
         "column_seconds_as_millis": {
           "function": "rtdb_storage_encoding::scalar_table::column_unit",
           "file": "rust/crates/storage-encoding/src/scalar_table.rs",
