@@ -10,6 +10,7 @@
     "proof::number_set::NumberSet::empty": "rust/crates/gc/src/root_names/number_set.rs",
     "proof::number_set::NumberSet::add": "rust/crates/gc/src/root_names/number_set.rs",
     "proof::number_set::NumberSet::holds": "rust/crates/gc/src/root_names/number_set.rs",
+    "proof::number_set::NumberSet::words": "rust/crates/gc/src/root_names/number_set.rs",
     "proof::number_set::answer": "rust/crates/gc/src/root_names/number_set.rs",
     "proof::number_set::cache_walk": "rust/crates/gc/src/root_names/number_set.rs",
     "proof::number_set::reset_required": "rust/crates/gc/src/root_names/number_set.rs",
@@ -20,6 +21,23 @@
     "proof::laws::a_cached_gap_still_protects_the_object": "verification/verus/named_numbers/laws.rs"
   },
   "controls": {
+    "a_catalog_costs_no_words": {
+      "defect": "A nonempty catalog contributes zero words toward the cache reset limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "pub fn words(&self) -> usize { self.words.len() }",
+          "replace": "pub fn words(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "function": "words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_cached_gap_is_lost": {
       "defect": "A partial catalog is stored as a complete one.",
       "mutate": [

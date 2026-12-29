@@ -6,7 +6,6 @@ control	verification/verus/join_key/proof.rs	accepted	F64::get		Stands for the f
 control	verification/verus/typed_value_order/model.rs	accepted	F64::get		Stands for the float reader in `typed/src/model.rs`. The body never answers here and names the float it holds, so no wrong body can break the promise.
 control	verification/verus/typed_value_order/outside.rs	accepted	unkeyed		The body never answers, so no wrong body can break the promise. It says only that the derived order of `Value` is a function of the two values.
 control	verification/verus/value_bytes/model.rs	accepted	F64::get		Stands for the float reader in `typed/src/model.rs`. The body never answers here and names the float it holds, so no wrong body can break the promise.
-ensures	rust/crates/gc/src/root_names/number_set.rs	accepted	NumberSet::words		Diagnostic size helper with no contract; no proof calls it or takes anything from its result.
 ensures	rust/crates/fold-persisted/src/live/coverage.rs	accepted	Leaving::unpublished		Compiled only for tests or with `test-support`, which no Verus area sets.
 ensures	verification/rtdb/dependencies/packet_cover/natives.rs	accepted	SegmentGenesis::id SegmentHeader::id chain_base verify_signature		Stands for the hash or the signature check of Logkeeper with that name. It promises nothing, so no proof takes anything from it.
 ensures	verification/verus/interest_keys/proof.rs	accepted	plain_components		It promises nothing and never answers here, so no proof takes anything from the numbers of a vector.

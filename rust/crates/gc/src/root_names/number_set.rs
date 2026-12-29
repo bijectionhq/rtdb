@@ -20,7 +20,9 @@ pub struct NumberSet { words: Vec<u64> }
 verus! {
 
 impl NumberSet {
-    pub closed spec fn has(self, n: int) -> bool { 0 <= n < 64 * self.words@.len() && bit(self.words@, n) }
+    pub closed spec fn word_count(self) -> nat { self.words@.len() }
+
+    pub closed spec fn has(self, n: int) -> bool { 0 <= n < 64 * self.word_count() && bit(self.words@, n) }
 }
 
 }
@@ -131,5 +133,6 @@ impl NumberSet {
     }
 
     /// How many words the set takes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.word_count()))]
     pub fn words(&self) -> usize { self.words.len() }
 }

@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 // The mounted source names the crate that owns the bits of a word.
-extern crate self as rtdb_value;
+extern crate self as rtdb_scalar;
 extern crate self as rtdb_blob;
 
 #[path = "../../../rust/crates/blob/src/object/walked.rs"]
