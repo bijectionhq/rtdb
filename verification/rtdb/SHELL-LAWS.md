@@ -439,6 +439,14 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Root certification with committed cursors
+
+`image-chain` follows both ways the flush writer certifies a root.
+The retention plan captures the consumed cursor of the pending cut whose frontier and metadata match the image, then checks the tip again before placement.
+Direct certification selects the matching cut's cursor or the cursor at the applied head, and refuses missing evidence.
+After `c0431bbd85` a loss successor opens the parent's installed root by database, position and digest.
+It checks the returned bytes and the decoded parent cut before inheriting the image.
+
 ## Archive and trim positions after `3a59ad7b00`
 
 `registered-retained-roots` and `restorable-floor` require the writer to archive through the later of the cut and the root publication.

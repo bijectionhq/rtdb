@@ -145,6 +145,9 @@ class NativeDecisions(ShellCase):
             self.check_rejected_replacements("boundary-basis", law, before, (after,))
 
     def test_image_chain(self):
+        prepared = "a prepared root uses the matching pending cut and its consumed cursor"
+        certification = "certification requires the consumed cursor of the matching cut or the exact head"
+        loss = "a loss successor opens the installed parent at its exact cursor and digest"
         for law, before, after in (
             ("the cursor must name this database and never retreat or outrun its head",
              "end.through() >= prior.through()", "true"),
@@ -156,17 +159,20 @@ class NativeDecisions(ShellCase):
              "packet::Turn::Later => break,", "packet::Turn::Later => self.stand_on(end)?,"),
             ("the writer advances its cursor only over acknowledged appends due at this head",
              "packet::Turn::Due => self.stand_on(end)?,", "packet::Turn::Due => {}"),
-            ("a boundary root is certified by the fence of its sealed segment, never by a seal of the writer",
-             "Certificate::Sealed => boundary_checkpoint(seat, through, digest).await?,",
-             "Certificate::Sealed => seat.writer.checkpoint(through, digest).await?,"),
-            ("certification compares the checkpoint with the cut and with the fold",
-             "same_chain: seal.chain == checkpoint.chain }", "same_chain: true }"),
-            ("certification compares the checkpoint with the cut and with the fold",
-             "CertifiedRoot::of(root, checkpoint, consumed)?", "CertifiedRoot::of(root, checkpoint, ImageEnd::Opened)?"),
+            (prepared, "Arc::ptr_eq(&cut.meta, &self.meta)", "true"),
+            (prepared, ".cut.as_ref().and_then(|cut| cut.consumed.clone())", ".consumed()"),
+            (prepared, "CertifiedRoot::of(root, &self.cut)?", "CertifiedRoot::of(root, &other)?"),
+            (prepared, "basis.pending_tip(state) == Some(tip)", "true"),
+            (certification, "cut.through() == root_publish.frontier.0", "true"),
+            (certification, "cut.map_or_else(|| state.consumed(), |cut| cut.consumed.clone())", "state.consumed()"),
+            (certification, "CertifiedRoot::of(root, &end)", "CertifiedRoot::of(root, &other)"),
             ("a certified root takes its database and position from the committed cursor",
              "acknowledges_position(committed.through().0, root.through.0)", "true"),
-            ("a writerless boundary compares its fence with the fold",
-             "self.require_prefix()?.consumed())?", "ImageEnd::Opened)?"),
+            (loss, "id.uuid() != database || lost.durable_root(id)", "lost.durable_root(id)"),
+            (loss, ".as_ref() != Some(durable)", ".is_none()"),
+            (loss, "RootNamed::Object(durable.digest())", "RootNamed::Object(other.digest())"),
+            (loss, "if !durable.matches(&image.root)", "if false"),
+            (loss, "if parent != RootCut::installed(durable)", "if false"),
             ("the opened cursor is evidence only for its exact position",
              "self.consumed.as_ref().filter(|end| end.through() == at).cloned()", "self.consumed.clone()"),
             ("the opened cursor is evidence only for its exact position",
