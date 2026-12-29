@@ -124,6 +124,14 @@ pub fn located_row_bytes_total(count: usize, entry_bytes: usize) -> Option<usize
     body.checked_add(256)
 }
 
+/// Only a non-receipt put can retain its key under a keyed rewrite.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!keyed || receipts || !put),
+))]
+pub(super) fn probe_erased_key(keyed: bool, receipts: bool, put: bool) -> bool {
+    keyed && !receipts && put
+}
+
 /// Whether a row being checked for erasure masking still carries payload or delete evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!deletes || has_admission || has_units),

@@ -522,3 +522,33 @@ fn grouped_boundary_requires_the_exact_predecessor_and_keeps_later_writes() {
     assert_eq!(pending.absorb(b).unwrap().boundary().replay(observed), Some(Some(c)));
     assert_eq!(pending.seal().absorb(c).unwrap().boundary().replay(None), Some(None));
 }
+
+#[test]
+fn only_closed_units_need_a_delete_scan_when_no_other_mask_applies() {
+    use index_step::{TableMask, table_mask_step};
+
+    assert!(matches!(table_mask_step(false, false, false), TableMask::Skip));
+    assert!(matches!(table_mask_step(false, false, true), TableMask::CheckDeletes));
+    assert!(matches!(table_mask_step(true, false, false), TableMask::Rewrite));
+    assert!(matches!(table_mask_step(false, true, true), TableMask::Rewrite));
+}
+
+#[test]
+fn either_lineage_or_a_local_tombstone_hides_a_signed_version() {
+    use index_step::section_version_hidden;
+
+    assert!(!section_version_hidden(false, false));
+    assert!(section_version_hidden(true, false));
+    assert!(section_version_hidden(false, true));
+    assert!(section_version_hidden(true, true));
+}
+
+#[test]
+fn only_keyed_non_receipt_puts_probe_the_erase_slot() {
+    use table_step::probe_erased_key;
+
+    assert!(probe_erased_key(true, false, true));
+    assert!(!probe_erased_key(false, false, true));
+    assert!(!probe_erased_key(true, true, true));
+    assert!(!probe_erased_key(true, false, false));
+}

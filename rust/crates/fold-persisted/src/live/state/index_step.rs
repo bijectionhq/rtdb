@@ -47,6 +47,37 @@ pub fn saturating_add_u64(acc: u64, delta: u64) -> u64 {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TableMask {
+    Rewrite,
+    CheckDeletes,
+    Skip,
+}
+
+/// Only inspect the batches for delete evidence when the schema and direct masks leave the answer open.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Rewrite <==> (direct || unit_column),
+    out is CheckDeletes <==> (!direct && !unit_column && closed),
+    out is Skip <==> (!direct && !unit_column && !closed),
+))]
+pub(super) fn table_mask_step(direct: bool, unit_column: bool, closed: bool) -> TableMask {
+    if direct || unit_column {
+        TableMask::Rewrite
+    } else if closed {
+        TableMask::CheckDeletes
+    } else {
+        TableMask::Skip
+    }
+}
+
+/// A local tombstone hides the signed entry even without a lineage slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!hidden && !tombstoned),
+))]
+pub(super) fn section_version_hidden(hidden: bool, tombstoned: bool) -> bool {
+    hidden || tombstoned
+}
+
 /// Whether `BatchHistory` has reached its resident range limit and must evict before inserting.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (len == limit),

@@ -378,7 +378,8 @@ impl LiveTable {
     ) -> Result<(PageEvent, bool)> {
         Self::prepare_event_horizon(&mut event, is_receipts)?;
         // A put that only a closed unit masks shows it by its units, so without them no reader could tell that it is masked.
-        if put == ErasedPut::Keyed && !is_receipts && Self::named_by_an_erase(erased, &self.table, &event)
+        if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, event.op == EventOp::Put)
+            && Self::named_by_an_erase(erased, &self.table, &event)
             && let Some(changed) = event.keep_key()
         {
             return Ok((event, changed));
@@ -412,9 +413,9 @@ impl LiveTable {
     }
 
     fn named_by_an_erase(erased: &LineageErasures, table: &TableRef, event: &PageEvent) -> bool {
-        let (header, version) = (event.header(), event.header().version());
-        header.op == EventOp::Put
-            && erased.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some()
+        let header = event.header();
+        let version = header.version();
+        erased.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some()
     }
 
     fn rebuild_masked_table(&self, events: &[PageEvent], memory: &Arc<MemoryBudget>) -> Result<Self> {

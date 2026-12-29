@@ -52158,7 +52158,9 @@
         "rtdb_fold_persisted::live::state::index_step::schema_only_table": "rust/crates/fold-persisted/src/live/state/index_step.rs",
         "rtdb_fold_persisted::live::state::index_step::section_is_complete": "rust/crates/fold-persisted/src/live/state/index_step.rs",
         "rtdb_fold_persisted::live::state::index_step::section_update_needed": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+        "rtdb_fold_persisted::live::state::index_step::section_version_hidden": "rust/crates/fold-persisted/src/live/state/index_step.rs",
         "rtdb_fold_persisted::live::state::index_step::segment_holds_rows": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+        "rtdb_fold_persisted::live::state::index_step::table_mask_step": "rust/crates/fold-persisted/src/live/state/index_step.rs",
         "rtdb_fold_persisted::live::state::layout_step::document_charge": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
         "rtdb_fold_persisted::live::state::layout_step::same_arity": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
         "rtdb_fold_persisted::live::state::layout_step::same_name": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
@@ -52195,6 +52197,7 @@
         "rtdb_fold_persisted::live::state::table_step::mask_carries_payload": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::mask_clears_retry_horizon": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::merge_time_step": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+        "rtdb_fold_persisted::live::state::table_step::probe_erased_key": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::put_leg_copy_blocked": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::row_in_table_bounds": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::system_time_nondecreasing": "rust/crates/fold-persisted/src/live/state/table_step.rs",
@@ -55045,6 +55048,48 @@
           "find": "inherited && columns > 0",
           "replace": "inherited && columns > 1",
           "defect": "A table with one unit column bypasses an inherited mask."
+        },
+        "table_mask_step_skip_delete_units": {
+          "function": "rtdb_fold_persisted::live::state::index_step::table_mask_step",
+          "file": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+          "find": "    } else if closed {",
+          "replace": "    } else if !closed {",
+          "defect": "Skips a table whose only evidence is carried by deletes."
+        },
+        "table_mask_step_ignore_direct": {
+          "function": "rtdb_fold_persisted::live::state::index_step::table_mask_step",
+          "file": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+          "find": "    if direct || unit_column {",
+          "replace": "    if !direct && unit_column {",
+          "defect": "Skips a table named directly by an erase."
+        },
+        "section_version_hidden_require_both": {
+          "function": "rtdb_fold_persisted::live::state::index_step::section_version_hidden",
+          "file": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+          "find": "    hidden || tombstoned\n}",
+          "replace": "    hidden && tombstoned\n}",
+          "defect": "Leaves a signed entry visible when only one mask applies."
+        },
+        "probe_erased_key_allow_receipts": {
+          "function": "rtdb_fold_persisted::live::state::table_step::probe_erased_key",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "    keyed && !receipts && put\n}",
+          "replace": "    keyed && receipts && put\n}",
+          "defect": "Selects receipts for key retention."
+        },
+        "probe_erased_key_allow_non_put": {
+          "function": "rtdb_fold_persisted::live::state::table_step::probe_erased_key",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "    keyed && !receipts && put\n}",
+          "replace": "    keyed && !receipts && !put\n}",
+          "defect": "Probes non-put events for a retained key."
+        },
+        "probe_erased_key_allow_taken": {
+          "function": "rtdb_fold_persisted::live::state::table_step::probe_erased_key",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "    keyed && !receipts && put\n}",
+          "replace": "    !keyed && !receipts && put\n}",
+          "defect": "Retains keys in a rewrite that must remove them."
         },
         "iid_lookup_bypasses_prepaid": {
           "function": "rtdb_fold_persisted::live::state::table_step::iid_lookup_step",

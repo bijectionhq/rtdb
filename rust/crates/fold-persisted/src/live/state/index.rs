@@ -232,11 +232,13 @@ impl FrozenLive {
         let mut tables = self.tables.clone();
         let mut tombstones: BTreeMap<TableRef, BTreeSet<VersionId>> = BTreeMap::new();
         for (table, live) in &self.tables {
-            if erased.table(table).is_none()
-                && unit_mask_columns(erased, table).iter().all(|&column| !live.column_types.contains_key(column))
-                && !(erased.has_closed_units() && live.carries_delete_units())
-            {
-                continue;
+            use index_step::TableMask;
+            let direct = erased.table(table).is_some();
+            let unit_column = !direct && unit_mask_columns(erased, table).iter().any(|&column| live.column_types.contains_key(column));
+            match index_step::table_mask_step(direct, unit_column, erased.has_closed_units()) {
+                TableMask::Skip => continue,
+                TableMask::CheckDeletes if !live.carries_delete_units() => continue,
+                TableMask::CheckDeletes | TableMask::Rewrite => {}
             }
             if let Some((rebuilt, versions)) = live.masking_erased(erased, put, memory)? {
                 tables.insert(table.clone(), Arc::new(rebuilt));
@@ -256,7 +258,9 @@ impl FrozenLive {
             .map(|(key, head)| {
                 let local = tombstones.get(&key.table);
                 let masked = head.masking(|version| {
-                    crate::erasure::hidden(erased, &key.table, version) || local.is_some_and(|versions| versions.contains(version))
+                    let hidden = crate::erasure::hidden(erased, &key.table, version);
+                    let tombstoned = !hidden && local.is_some_and(|versions| versions.contains(version));
+                    index_step::section_version_hidden(hidden, tombstoned)
                 });
                 (key.clone(), masked)
             }).collect()
