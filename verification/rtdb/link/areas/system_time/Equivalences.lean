@@ -5,22 +5,29 @@ namespace RTDB.Link.system_time
 
 open Classical
 open RTDB.Core (tMin tMax)
-open RTDB.Core.History.Time (TimeReq TimeRefusal bound stepPast finish)
+open RTDB.Core.History.Time (TimeReq bound stepPast finish)
+
+private def refusalOf : RTDB.Core.History.Time.TimeRefusal → TimeRefusal
+  | .notAfterPredecessor predecessor => .NotAfterPredecessor predecessor
+  | .leadsTooFar => .LeadsTooFar
+  | .exhausted => .Exhausted
+
+theorem link_submit_failure (reason : RTDB.Core.History.Time.TimeRefusal) :
+    submit_failure (refusalOf reason) = RTDB.Core.History.Time.submitRefusal reason := by
+  cases reason <;> rfl
 
 private def request (kind supplied observed : Int) : TimeReq :=
   if kind = 0 then .observed observed
   else .hint supplied observed
 
-private def result : Except TimeRefusal Int → Int × Int
+private def result : Except RTDB.Core.History.Time.TimeRefusal Int → Int × Int
   | .ok time => (0, time)
-  | .error (.notAfterPredecessor predecessor) => (1, predecessor)
-  | .error .leadsTooFar => (2, 0)
-  | .error .exhausted => (3, 0)
+  | .error reason => RTDB.Core.History.Time.submitRefusal reason
 
 private theorem finished (time : Int) :
     result (finish time) = if time < tMin ∨ tMax ≤ time then (3, 0) else (0, time) := by
   by_cases lo : tMin ≤ time <;> by_cases hi : time < tMax <;>
-    simp [finish, result, lo, hi, Int.not_lt.mpr, Int.not_le.mpr]
+    simp [finish, result, RTDB.Core.History.Time.submitRefusal, lo, hi, Int.not_lt.mpr, Int.not_le.mpr]
 
 private theorem min_as_branch (supplied cap : Int) :
     min supplied cap = if cap < supplied then cap else supplied := by

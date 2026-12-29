@@ -8869,6 +8869,8 @@ rust/crates/tx/src/restore_proof.rs	restore_floor	verus	keep	r-w1-core	Replay ch
 rust/crates/tx/src/restore_proof.rs	w38_c05_steps	verus	keep	r-w1-core	W38-C05: Pure decisions for submission footprints, closure evidence, fork descriptors, restore cuts, keyed feeds and the rows of a batch. (w38_c05_steps)	inferred	active
 rust/crates/tx/src/restore_proof/authentic_step.rs	w38_c05_steps	verus	keep	r-w1-core	W38-C05: Pure decisions for submission footprints, closure evidence, fork descriptors, restore cuts, keyed feeds and the rows of a batch. (w38_c05_steps)	design	active
 rust/crates/tx/src/restore_proof/basis.rs	restore_floor	verus	keep	r-w1-core	Replay agrees with the inherited version or the successor's own certified log start (restore_floor)	design	active
+rust/crates/tx-contract/src/adapter.rs	system_time	verus	keep	r-w4-temporal	Typed submit caller of the clock refusal conversion	design	active
+rust/crates/tx-contract/src/adapter/clock.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time.submitRefusal preserves the refusal kind and signed predecessor	design	active
 rust/crates/tx-contract/src/system_time.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: the assignment of system times after the last commit	inferred	active
 rust/crates/tx-contract/src/system_time.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
 rust/crates/tx-contract/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time signed clock code, observation and successful predecessor (earliest, predecessor, assign)	design	active

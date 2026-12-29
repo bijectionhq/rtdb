@@ -15,6 +15,16 @@ inductive TimeRefusal where
   | exhausted
   deriving DecidableEq, Repr
 
+/-- The typed submit reports the refusal tag and the signed predecessor, when present. -/
+def submitRefusal : TimeRefusal → Int × Int
+  | .notAfterPredecessor predecessor => (1, predecessor)
+  | .leadsTooFar => (2, 0)
+  | .exhausted => (3, 0)
+
+theorem submitRefusal_eq_iff (a b : TimeRefusal) :
+    submitRefusal a = submitRefusal b ↔ a = b := by
+  cases a <;> cases b <;> simp [submitRefusal]
+
 def TimeReq.observation : TimeReq → Int
   | .observed o | .hint _ o | .explicit _ o => o
 

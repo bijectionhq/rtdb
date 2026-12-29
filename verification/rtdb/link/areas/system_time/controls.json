@@ -1,5 +1,19 @@
 [
   {
+    "name": "submit_discards_predecessor",
+    "theorem": "link_submit_failure",
+    "file": "rust/crates/tx-contract/src/adapter/clock.rs",
+    "find": "=> (1, predecessor as int),",
+    "replace": "=> (1, 0),"
+  },
+  {
+    "name": "submit_confuses_lead_and_exhaustion",
+    "theorem": "link_submit_failure",
+    "file": "rust/crates/tx-contract/src/adapter/clock.rs",
+    "find": "TimeRefusal::LeadsTooFar => (2, 0),",
+    "replace": "TimeRefusal::LeadsTooFar => (3, 0),"
+  },
+  {
     "name": "trust_an_unbounded_hint",
     "theorem": "link_assign",
     "file": "verification/verus/system_time/link_projection.rs",

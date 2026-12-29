@@ -10,6 +10,9 @@ pub mod database;
 #[path = "../../../rust/crates/tx-contract/src/system_time.rs"]
 mod production;
 
+#[path = "../../../rust/crates/tx-contract/src/adapter/clock.rs"]
+mod adapter_clock;
+
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_query;

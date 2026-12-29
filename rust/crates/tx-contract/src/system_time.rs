@@ -57,6 +57,7 @@ pub enum TimeReq {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: system_time
 pub enum TimeRefusal {
     NotAfterPredecessor { predecessor: i64 },
     LeadsTooFar,

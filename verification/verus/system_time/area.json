@@ -1,6 +1,7 @@
 {
   "summary": "Clock quotient, exact receipt and Submit frame order on typed database cuts from recovery, reservation and rebind through stage and readback. Replay consumes one canonical erasure identifier for each original erase ordinal under the checked receipt position. The ledger notice admits exactly this batch’s unique operation ordinals, and membership matches the selected erases. Recovery and archival compare exact ordinal sets and system time with the original checked notice. A head settles every time up to its last commit, so an answer as of such a time is final.",
   "caller_sources": [
+    "rust/crates/tx-contract/src/adapter.rs",
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
@@ -35,6 +36,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::adapter_clock::submit_refusal": "rust/crates/tx-contract/src/adapter/clock.rs",
     "proof::event_revision::claim": "rust/crates/fold-persisted/src/live/event_revision.rs",
     "proof::laws::later_events_take_later_ordinals": "verification/verus/system_time/laws.rs",
     "proof::event_revision::matches_transaction": "rust/crates/fold-persisted/src/live/event_revision.rs",
@@ -179,6 +181,21 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx-derive/src/model/granted.rs"
   },
   "controls": {
+    "submit_loses_signed_predecessor": {
+      "defect": "The typed refusal reports zero instead of the predecessor.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/adapter/clock.rs", "find": "predecessor: Timestamp(predecessor),", "replace": "predecessor: Timestamp(0),"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/adapter/clock.rs", "function": "submit_refusal", "category": "postcondition not satisfied"}]
+    },
+    "submit_reports_excess_lead_as_exhaustion": {
+      "defect": "An excessive lead is reported as an exhausted clock.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/adapter/clock.rs", "find": "TimeRefusal::LeadsTooFar => ClockRefusal::LeadsTooFar,", "replace": "TimeRefusal::LeadsTooFar => ClockRefusal::ClockExhausted,"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/adapter/clock.rs", "function": "submit_refusal", "category": "postcondition not satisfied"}]
+    },
+    "submit_reports_exhaustion_as_excess_lead": {
+      "defect": "An exhausted clock is reported as an excessive lead.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/adapter/clock.rs", "find": "TimeRefusal::Exhausted => ClockRefusal::ClockExhausted,", "replace": "TimeRefusal::Exhausted => ClockRefusal::LeadsTooFar,"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/adapter/clock.rs", "function": "submit_refusal", "category": "postcondition not satisfied"}]
+    },
     "cursor_ignores_decisions": {
       "defect": "Resume skips the distance reserved by decisions beyond the mapped head.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "head.checked_add(decided - current)?", "replace": "head.checked_add(0)?"}],
