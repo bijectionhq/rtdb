@@ -7,6 +7,7 @@
 use vstd::prelude::*;
 
 use rtdb_log::{MutationError, StorageRefusal};
+use rtdb_storage_encoding::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 
 #[derive(Clone, Copy)]
@@ -193,6 +194,19 @@ pub(super) fn loss<S, P>(successor: S, proof: Option<P>) -> Option<(S, P)> {
 pub(super) fn floor(position: u64, time: Option<i64>, frame: Option<u64>) -> Option<(u64, Option<i64>, u64)> {
     match frame {
         Some(at) => Some((position, time, at)),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match frame {
+        Some(at) => Some((Version(position), time_micros, Lsn(at))),
+        None => None,
+    },
+))]
+pub(super) fn typed_floor(position: u64, time_micros: Option<i64>, frame: Option<u64>) -> Option<(Version, Option<i64>, Lsn)> {
+    match floor(position, time_micros, frame) {
+        Some((version, time, at)) => Some((Version(version), time, Lsn(at))),
         None => None,
     }
 }
