@@ -12,6 +12,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::snapshot_step::usable_sketches": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::head_step::compaction_plan": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::names_every_table": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::builder_step::bitmap_clear_count": "rust/crates/columnar/src/builders/builder_step.rs",
@@ -106,6 +107,23 @@
     "proof::store_step::release_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"
   },
   "controls": {
+    "fold_usable_sketches": {
+      "defect": "A snapshot uses sketches that predate an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "match predates_erase { Some(true) => None, _ => Some(sketches) }",
+          "replace": "Some(sketches)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "usable_sketches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fold-head-step-compaction-plan": {
       "defect": "Skips pending series compaction at an unchanged read floor.",
       "mutate": [
