@@ -324,6 +324,7 @@ A hosted database reads what its erases hide from an erase ledger, and an embedd
 Its engine keeps it beside the head, and every image carries it by digests alone: whole while the image retains a cut below the erase, and the closed units for good.
 The first image after an erase holds nothing of an erased row but its key, which the row history of each retained cut and the feed still need.
 The key goes with the image whose floor has reached the erase, and until then the erase is pending.
+With it go the entries up to that floor in the `places`, `units`, `expires` and `changes` tables that name such a row, or a place with no row left. Nobody asks for those: a guard or a cursor from below the floor is refused.
 A checkpoint of the writer raises no floor. The database handle raises it to the newest erase before it checkpoints, as far as no pin keeps the history.
 An image also carries the placement of each table, since a dropped name keeps its placement and has no definition.
 An erase that the checkpoint settles gets its date from a stopwatch started after the last step, so the date never precedes the removal.

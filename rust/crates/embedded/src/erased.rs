@@ -29,6 +29,11 @@ impl Erased {
         }
     }
 
+    /// The tables whose rows it reached.
+    pub fn tables(&self) -> impl Iterator<Item = &TableRef> {
+        self.rows.iter().map(|(table, ..)| table).chain(self.versions.iter().map(|(table, ..)| table))
+    }
+
     /// Below the retained floor only closed units can still affect later versions.
     pub fn in_image(&self, position: u64, floor: u64) -> Option<Self> {
         match fold_step::erase_image(position, floor, self.units.len()) {

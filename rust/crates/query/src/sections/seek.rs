@@ -92,7 +92,9 @@ pub fn put_row<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>, table: &TableName, row: &Row, edit: Edit, note: Note,
 ) -> Option<RowBatch<Edit, Note, Other>> {
     let key = row.key();
-    let places = Entry::Put { index: Index::Places.of(table), key: places_key(&row.key.prefix), row: key.clone(), place: row.key.prefix.clone() };
+    // The entry stands for every row of the place. It names none of them, so that it does not outlive an erase with one's key.
+    let at = places_key(&row.key.prefix);
+    let places = Entry::Put { index: Index::Places.of(table), key: at.clone(), row: at, place: row.key.prefix.clone() };
     let expires = row.expires.map(|at| (Index::Expires.of(table), at));
     let digests = posted_digests(row).map(|digest| (Index::Units.of(table), digest)).collect();
     let entries = row_postings::put_postings(digests, expires, &row.key.prefix, &row.key.suffix, &key);

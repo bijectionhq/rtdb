@@ -328,7 +328,7 @@ fn an_erased_unit_stays_closed_and_its_rows_stay_hidden_across_checkpoints_and_o
 }
 
 /// Until the floor reaches an erase, the feed and the retained cuts below it name its rows. So an image keeps their keys and
-/// nothing else of them.
+/// nothing else of them. Then the keys go from the rows and from each index entry, but not those of another row at the place.
 #[test]
 fn an_image_keeps_the_key_of_an_erased_row_until_the_floor_reaches_the_erase() {
     use crate::{checkpoint::Image, local::encode};
@@ -346,7 +346,10 @@ fn an_image_keeps_the_key_of_an_erased_row_until_the_floor_reaches_the_erase() {
         let image = encode(&Image::capture(&database.snapshot().unwrap(), database.tip().unwrap()).unwrap()).unwrap();
         image.windows(text.len()).any(|window| window == text)
     };
-    submit(&mut database, &request(1, vec![define(), secret]), START);
+    let mut other = put_of(3, "no secret", b"unit/bob");
+    let Mutation::Put { row, .. } = &mut other else { panic!("a put") };
+    row.key.suffix = b"the key of bob".to_vec();
+    submit(&mut database, &request(1, vec![define(), other, secret]), START);
     assert!(holds(&database, b"a secret") && holds(&database, b"the key of ada"));
     submit(&mut database, &request(2, vec![erase(b"unit/ada")]), START + 1_000);
     let local = &mut database.resumed().unwrap().local;
@@ -356,6 +359,10 @@ fn an_image_keeps_the_key_of_an_erased_row_until_the_floor_reaches_the_erase() {
     assert!(database.checkpoint_due().unwrap());
     database.checkpoint().unwrap();
     assert!(!holds(&database, b"the key of ada") && !database.checkpoint_due().unwrap());
+    assert!(holds(&database, b"no secret") && holds(&database, b"the key of bob"));
+    drop(database);
+    let database = Standalone::open_local(parent.path().join("db"), config()).unwrap();
+    assert!(!holds(&database, b"the key of ada") && holds(&database, b"the key of bob"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! A local root contains the shared fold's register sections, frozen Arrow batches and signed deltas.
 //! A checkpoint must not preserve the transaction requests that supplied erased cells.
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use rtdb_budget::memory::MemoryBudget;
@@ -14,9 +14,10 @@ use rtdb_history::Entry;
 use rtdb_index::section::IndexDelta;
 use rtdb_storage_encoding::{
     coord::{TimedCut, Version}, hash::Digest, id::{PlacementClass, TableRef}, logical::LogicalType, ordered::StructFields,
-    position::TransactionKey, schema::Schema,
+    position::TransactionKey, row_key::split_key, schema::Schema, time::EventOp, value::Value,
 };
 use rtdb_tx::transact::TransactState;
+use rtdb_typed_index::seek::{Index, places_key};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -65,7 +66,8 @@ impl Image {
             let settled = restore_masks(db.erased.range(..=floor), db.id().0);
             let frozen = head.live().seal_merged()?.freeze(hi)?
                 .masking_erased(&settled, memory)?.keeping_keys(head.snapshot().lineage_erasures(), memory)?;
-            capture_frozen(&frozen, head.snapshot(), memory, &mut batches, &mut tables)?;
+            let unnamed = Unnamed::of(&frozen, db.erased.range(..=floor).flat_map(|(_, erased)| erased.tables()), floor)?;
+            capture_frozen(&frozen, head.snapshot(), &unnamed, memory, &mut batches, &mut tables)?;
         }
         let commits = db.commits.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, &commit)| (at, commit)).collect();
         let answers = db.held.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, bodies)| (at, bodies.clone())).collect();
@@ -121,11 +123,61 @@ fn restore_masks<'a>(erases: impl IntoIterator<Item = (&'a u64, &'a Erased)>, is
     masks
 }
 
+/// The index entries that go with the rows that erases at or below the floor took. An entry spells the key of its row, or its
+/// place, and nobody asks for an entry from below the floor of a row that has no version left.
+struct Unnamed {
+    floor: u64,
+    /// The keys of the rows that stay in each table that such an erase reached, and the entry of each place they are at.
+    kept: BTreeMap<TableRef, (BTreeSet<Vec<u8>>, BTreeSet<Vec<u8>>)>,
+}
+
+impl Unnamed {
+    fn of<'a>(frozen: &FrozenLive, reached: impl Iterator<Item = &'a TableRef>, floor: u64) -> Result<Self> {
+        let mut kept = BTreeMap::new();
+        for name in reached.collect::<BTreeSet<_>>() {
+            let (mut keys, mut places) = (BTreeSet::new(), BTreeSet::new());
+            if let Some((_, table)) = frozen.tables().find(|(table, _)| *table == name) {
+                for batch in table.batches() {
+                    for event in batch.view().page_events()? {
+                        let Some(key) = put_id(&event, table)? else { continue };
+                        if let Some((place, _)) = split_key(&key) { places.insert(places_key(&place)); }
+                        keys.insert(key);
+                    }
+                }
+            }
+            kept.insert(name.clone(), (keys, places));
+        }
+        Ok(Self { floor, kept })
+    }
+
+    fn covers(&self, index: &LiveTable, name: &TableRef, event: &PageEvent) -> Result<bool> {
+        let Some((kind, indexed)) = Index::named(name) else { return Ok(false) };
+        let Some((keys, places)) = self.kept.get(&indexed.table_ref()) else { return Ok(false) };
+        if fold_step::advances(event.header().version().transaction_version().0, self.floor) { return Ok(false); }
+        let Some(entry) = put_id(event, index)? else { return Ok(false) };
+        Ok(match kind.row_of(&entry) {
+            Some(row) => !keys.contains(&row),
+            None => !places.contains(&entry),
+        })
+    }
+}
+
+/// The storage key that a put is stored under. A typed table and its indexes store it as bytes.
+fn put_id(event: &PageEvent, table: &LiveTable) -> Result<Option<Vec<u8>>> {
+    let header = event.header();
+    let Some(ty) = table.column_types().get("_id").filter(|_| header.op == EventOp::Put) else { return Ok(None) };
+    Ok(match event.put_cell("_id", ty)?.into_owned() { Value::Binary(key) => Some(key), _ => None })
+}
+
 impl Table {
-    fn capture(table: &LiveTable, placement: PlacementClass, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    fn capture(name: &TableRef, table: &LiveTable, unnamed: &Unnamed, placement: PlacementClass, memory: &Arc<MemoryBudget>) -> Result<Self> {
         // A table's physical batches can have different schemas. Unify their cells using the fold's own copier.
         let mut events = Vec::new();
-        for batch in table.batches() { events.extend(batch.view().page_events()?); }
+        for batch in table.batches() {
+            for event in batch.view().page_events()? {
+                if !unnamed.covers(table, name, &event)? { events.push(event); }
+            }
+        }
         let stream = if events.is_empty() {
             None
         } else {
@@ -145,13 +197,13 @@ impl Table {
 }
 
 fn capture_frozen(
-    frozen: &FrozenLive, snapshot: &Snapshot, memory: &Arc<MemoryBudget>, batches: &mut BTreeMap<u64, Batch>, tables: &mut BTreeMap<TableRef, Table>,
+    frozen: &FrozenLive, snapshot: &Snapshot, unnamed: &Unnamed, memory: &Arc<MemoryBudget>, batches: &mut BTreeMap<u64, Batch>, tables: &mut BTreeMap<TableRef, Table>,
 ) -> Result<()> {
     for (&at, batch) in frozen.batches() {
         batches.insert(at, Batch { time: batch.t, labels: batch.labels.clone(), index: Default::default() });
     }
     for (name, table) in frozen.tables() {
-        tables.insert(name.clone(), Table::capture(table, snapshot.placement(name).clone(), memory)?);
+        tables.insert(name.clone(), Table::capture(name, table, unnamed, snapshot.placement(name).clone(), memory)?);
         for (key, section) in frozen.sections(name) {
             for entry in section.entries() {
                 let batch = batches.get_mut(&entry.at).ok_or_else(invalid)?;
