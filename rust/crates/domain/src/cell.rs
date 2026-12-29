@@ -123,8 +123,16 @@ impl vstd::std_specs::convert::FromSpecImpl<KeyHashRange> for (u32, u64) {
 impl CellRange {
     /// Every cell of the 64-bit cell space.
     pub const ALL: Self = Self { start: 0, end: None };
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CellRange {
     /// The range `[start, end)`, refused where it is empty.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> start < end_of(end),
+        out matches Ok(range) ==> range.stands() && range.start == start && range.end == end,
+        out matches Ok(range) ==> (forall|cell: int| #[trigger] range.holds(cell) <==> start <= cell < end_of(end)),
+    ))]
     pub fn new(start: u64, end: Option<u64>) -> Result<Self> {
         Self::checked(start, end).map_err(|error| error.with_context("start", start.into()))
     }
@@ -132,13 +140,15 @@ impl CellRange {
     /// The exclusive end bound the (place, coordinate) pair `(place, coordinate)` names, in its one canonical spelling:
     /// the pair `(p, 2^32)`, the end of place `p`'s cells, is `(p + 1, 0)`, and `(2^32 - 1, 2^32)` is the top of the cell
     /// space, `None`. `coordinate` is at most `2^32`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> coordinate <= 0x1_0000_0000,
+        out matches Ok(end) ==> end_of(end) == place * 0x1_0000_0000 + coordinate,
+        out matches Ok(end) ==> ((end is None) == (place == 0xffff_ffff && coordinate == 0x1_0000_0000)),
+    ))]
     pub fn end_bound(place: u32, coordinate: u64) -> Result<Option<u64>> {
         Self::checked_end(place, coordinate).map_err(|error| error.with_context("coordinate", coordinate.into()))
     }
-}
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl CellRange {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> start < end_of(end),
         out matches Ok(range) ==> range.stands() && range.start == start && range.end == end,

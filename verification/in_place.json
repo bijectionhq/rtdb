@@ -42446,12 +42446,14 @@
         "rtdb_domain::cell::interval::CellRange::checked_end": "rust/crates/domain/src/cell.rs",
         "rtdb_domain::cell::interval::CellRange::contains": "rust/crates/domain/src/cell/ownership.rs",
         "rtdb_domain::cell::interval::CellRange::covers": "rust/crates/domain/src/cell/interval.rs",
+        "rtdb_domain::cell::interval::CellRange::end_bound": "rust/crates/domain/src/cell.rs",
         "rtdb_domain::cell::interval::CellRange::end_parts": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::end_wide": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::intersect": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::is_nonempty": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::is_place_aligned": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::narrow": "rust/crates/domain/src/cell/interval.rs",
+        "rtdb_domain::cell::interval::CellRange::new": "rust/crates/domain/src/cell.rs",
         "rtdb_domain::cell::interval::CellRange::of_place": "rust/crates/domain/src/cell/ownership.rs",
         "rtdb_domain::cell::interval::CellRange::overlaps": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::wide": "rust/crates/domain/src/cell/interval.rs",
@@ -43077,6 +43079,18 @@
           "file": "rust/crates/domain/src/cell/interval.rs",
           "find": "u128::from(self.start) < self.end_wide()",
           "replace": "u128::from(self.start) <= self.end_wide()"
+        },
+        "cell_range_discards_the_requested_end": {
+          "function": "rtdb_domain::cell::interval::CellRange::new",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "Self::checked(start, end).map_err",
+          "replace": "Self::checked(start, None).map_err"
+        },
+        "cell_end_bound_uses_the_first_place": {
+          "function": "rtdb_domain::cell::interval::CellRange::end_bound",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "Self::checked_end(place, coordinate).map_err",
+          "replace": "Self::checked_end(0, coordinate).map_err"
         },
         "cell_checked_reports_a_name_error": {
           "function": "rtdb_domain::cell::interval::CellRange::checked",
