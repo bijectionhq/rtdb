@@ -16,6 +16,23 @@
     "proof::laws::a_cleared_answer_hides_what_was_acknowledged": "verification/verus/mark_age/laws.rs"
   },
   "controls": {
+    "own_marks_wait_for_the_lease": {
+      "defect": "The database's own marks are taken from the lease as an ancestor's are.",
+      "mutate": [
+        {
+          "file": "verification/verus/mark_age/laws.rs",
+          "find": "    source(own, AncestorMarks::Leased)\n",
+          "replace": "    source(false, AncestorMarks::Leased)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mark_age/laws.rs",
+          "function": "a_leased_reading_knows_its_own_erases_at_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_own_mark_is_held": {
       "defect": "A database's own mark comes from an earlier reading.",
       "mutate": [

@@ -19,6 +19,23 @@
     "proof::laws::walk_down": "verification/verus/cell_rules/laws.rs"
   },
   "controls": {
+    "a_failed_comparison_meets": {
+      "defect": "Two cells meet where their comparison failed.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_rules/laws.rs",
+          "find": "    cells_meet(a, b, equal)\n",
+          "replace": "    cells_meet(a, b, !equal)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_rules/laws.rs",
+          "function": "two_cells_are_walked_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_sparse_union_is_walked_as_a_leaf": {
       "defect": "A sparse union counts as a type without columns below it.",
       "mutate": [

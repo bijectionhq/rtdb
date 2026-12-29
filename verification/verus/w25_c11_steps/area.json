@@ -65,6 +65,23 @@
     "proof::laws::only_silence_can_spend_the_remaining_window": "verification/verus/w25_c11_steps/laws.rs"
   },
   "controls": {
+    "a_lower_digit_is_not_read": {
+      "defect": "Only the capital digit is read.",
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c11_steps/laws.rs",
+          "find": "(read_either_case(&capital), read_either_case(&lower))",
+          "replace": "(read_either_case(&capital), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c11_steps/laws.rs",
+          "function": "either_case_names_the_same_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "gauge_keeps_stream_start": {
       "defect": "Carry the cumulative start time into a gauge.",
       "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "publication::point_start(true, start)) == 0", "replace": "publication::point_start(true, start)) == start"}],

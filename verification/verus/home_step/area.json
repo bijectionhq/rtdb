@@ -20,6 +20,23 @@
     "proof::laws::an_undone_time_is_never_shown": "verification/verus/home_step/laws.rs"
   },
   "controls": {
+    "a_record_past_the_page_tells_its_time": {
+      "defect": "The end of the page is left out, so a record past it gives the time.",
+      "mutate": [
+        {
+          "file": "verification/verus/home_step/laws.rs",
+          "find": "    picks(record, floor, after, through)\n",
+          "replace": "    picks(record, floor, after, u64::MAX)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/home_step/laws.rs",
+          "function": "an_undone_time_is_never_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "partial_page_treated_as_complete": {
       "defect": "Give a partial page the right to advance time.",
       "mutate": [

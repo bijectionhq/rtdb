@@ -49,6 +49,23 @@
     "proof::laws::kept_rows_reach_their_section_alone": "verification/verus/answer_footprint/laws.rs"
   },
   "controls": {
+    "a_place_answer_claims_an_instant": {
+      "defect": "An answer that no section signed names an instant at which it was selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "total_time: None, selection_live_at: None",
+          "replace": "total_time: None, selection_live_at: Some(Timestamp(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "place_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "discard_section_time": {
       "defect": "Drop the section time when selecting a restored evaluation frame.",
       "mutate": [{"file": "verification/verus/answer_footprint/laws.rs", "find": "ensures at == section_time { section_time }", "replace": "ensures at is None { None }"}],

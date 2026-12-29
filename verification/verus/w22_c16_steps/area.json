@@ -68,6 +68,23 @@
     "proof::laws::the_latest_run_is_covered_exactly_when_both_are": "verification/verus/w22_c16_steps/laws.rs"
   },
   "controls": {
+    "a_bound_name_is_called_unbound": {
+      "defect": "The owner of a bound table is asked for as though no table were bound.",
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c16_steps/laws.rs",
+          "find": "gate::owner_of(named)",
+          "replace": "gate::owner_of(gate::Named { bound: false, ..named })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c16_steps/laws.rs",
+          "function": "a_bound_table_refuses_a_typed_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "maintenance_activation": {
       "defect": "Deny the writer a canonical index activation page.",
       "mutate": [

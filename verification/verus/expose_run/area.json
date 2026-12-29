@@ -17,6 +17,23 @@
     "proof::laws::a_foreign_receipt_shows_no_head": "verification/verus/expose_run/laws.rs"
   },
   "controls": {
+    "a_receipt_takes_the_place_of_the_head": {
+      "defect": "The receipt's own position is overwritten by that of the head before the two are compared.",
+      "mutate": [
+        {
+          "file": "verification/verus/expose_run/laws.rs",
+          "find": "    begin::<u8>(named, scoped)\n",
+          "replace": "    begin::<u8>(Named { receipt_at: named.at, ..named }, scoped)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/expose_run/laws.rs",
+          "function": "a_foreign_receipt_shows_no_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "another_writers_receipt_shows_the_head": {
       "defect": "A receipt of another epoch shows the head.",
       "mutate": [

@@ -27,6 +27,23 @@
     "proof::laws::tables_under_one_name_share_a_place": "verification/verus/row_placing/laws.rs"
   },
   "controls": {
+    "the_second_table_stays_at_home": {
+      "defect": "The second table is placed at home, whatever name places it.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_placing/laws.rs",
+          "find": "(left.place(one), right.place(other))",
+          "replace": "(left.place(one), Place::Home)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_placing/laws.rs",
+          "function": "tables_under_one_name_share_a_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_delete_forgets_the_noted_iid": {
       "defect": "A delete with no named place loses the iid noted by an earlier write.",
       "mutate": [{

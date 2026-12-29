@@ -20,6 +20,40 @@
     "proof::laws::a_complete_prefix_covers_the_endpoint": "verification/verus/prefix_run/laws.rs"
   },
   "controls": {
+    "a_gap_below_the_endpoint_is_overlooked": {
+      "defect": "Only the endpoint is looked up, so a gap below it does not stop the prefix.",
+      "mutate": [
+        {
+          "file": "verification/verus/prefix_run/laws.rs",
+          "find": "        out matches Some(gap) && birth.0 <= gap.0 <= at@,\n{\n    first_missing(packs, retired, archive_range(birth, through))",
+          "replace": "        out matches Some(gap) && birth.0 <= gap.0 <= at@,\n{\n    first_missing(packs, retired, archive_range(through, through))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/prefix_run/laws.rs",
+          "function": "a_gap_stops_the_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_birth_is_looked_up": {
+      "defect": "The prefix is called complete once its first position is archived.",
+      "mutate": [
+        {
+          "file": "verification/verus/prefix_run/laws.rs",
+          "find": "    ensures out is None ==> accounted(packs@, retired.0, through.0),\n{\n    first_missing(packs, retired, archive_range(birth, through))",
+          "replace": "    ensures out is None ==> accounted(packs@, retired.0, through.0),\n{\n    first_missing(packs, retired, archive_range(birth, birth))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/prefix_run/laws.rs",
+          "function": "a_complete_prefix_covers_the_endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "skip_birth": {
       "defect": "The search starts at the end of the prefix and skips earlier gaps.",
       "mutate": [

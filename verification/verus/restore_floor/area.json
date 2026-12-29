@@ -24,6 +24,40 @@
     "proof::laws::a_loss_floor_is_the_surviving_cut": "verification/verus/restore_floor/laws.rs"
   },
   "controls": {
+    "a_loss_goes_unmentioned": {
+      "defect": "The successor of a loss is taken for a database with a history of its own.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "find": "    source(raised, succeeds_loss, born, unwoken)\n",
+          "replace": "    source(raised, false, born, unwoken)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "function": "an_inherited_history_has_a_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_surviving_cut_is_forgotten": {
+      "defect": "A loss that left a cut is read as one that left nothing, so its floor is zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "find": "    loss_floor(birth, root)\n",
+          "replace": "    loss_floor(LossBirth { cut: None, ..birth }, LossRoot::Unread)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "function": "a_loss_floor_is_the_surviving_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_loss_successor_uses_a_fork_proof": {
       "defect": "A loss successor can substitute a fork birth for a declaration of loss at the same inherited cut.",
       "mutate": [

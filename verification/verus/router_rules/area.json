@@ -31,6 +31,23 @@
     "proof::calibration::RouterCalibration::cell_budget": "rust/crates/index/src/router/calibration.rs"
   },
   "controls": {
+    "the_instant_and_the_deadline_are_exchanged": {
+      "defect": "A stage lives once its deadline is past.",
+      "mutate": [
+        {
+          "file": "verification/verus/router_rules/laws.rs",
+          "find": "    before_deadline(later, deadline)\n",
+          "replace": "    before_deadline(deadline, later)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/router_rules/laws.rs",
+          "function": "an_ended_stage_stays_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_stage_lives_at_its_deadline": {
       "defect": "A stage may still be used at its deadline.",
       "mutate": [

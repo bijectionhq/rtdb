@@ -31,6 +31,23 @@
     "proof::laws::a_history_page_left_out_adds_nothing": "verification/verus/page_fetch/laws.rs"
   },
   "controls": {
+    "an_arrival_is_compared_backwards": {
+      "defect": "The page that landed and the first unread one are exchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "find": "    sent.arrived(at, unread)\n",
+          "replace": "    sent.arrived(unread, at)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "function": "no_page_lands_astray",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_walk_starts_after_its_first_page": {
       "defect": "The first page of a walk is never sent for.",
       "mutate": [

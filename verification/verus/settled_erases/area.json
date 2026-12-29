@@ -54,6 +54,40 @@
     "proof::laws::a_word_about_one_root_does_not_serve_another": "verification/verus/settled_erases/laws.rs"
   },
   "controls": {
+    "a_finished_review_raises_nothing": {
+      "defect": "The record keeps its former entry after a finished review.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "second_reading(later, false)) else { return None; };\n    raised(settled, review)\n",
+          "replace": "second_reading(later, false)) else { return None; };\n    settled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "the_record_rises_once_each_fork_that_joined_was_read_or_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_database_was_born_clean": {
+      "defect": "Each database starts as one that was born clean.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "    Kept::born(born)\n",
+          "replace": "    Kept::born(true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "a_database_that_was_born_clean_starts_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "start_with_a_stale_root": {
       "defect": "Let an empty review inherit one unexamined root.",
       "mutate": [{"file": "rust/crates/erase-ledger/src/settled/roots.rs", "find": "requires roots.len() == 0,", "replace": "requires roots.len() <= 1,"}],

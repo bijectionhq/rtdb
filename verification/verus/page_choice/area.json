@@ -36,6 +36,40 @@
     "proof::laws::the_page_of_a_sought_key_is_opened": "verification/verus/page_choice/laws.rs"
   },
   "controls": {
+    "a_file_with_rows_is_left_out": {
+      "defect": "Every file is left out, whatever rows it may hold.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "find": "                assert(!sought(windows@, rows@[r]));\n            }\n        }\n    }\n    out\n",
+          "replace": "                assert(!sought(windows@, rows@[r]));\n            }\n        }\n    }\n    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "function": "a_file_left_out_holds_no_row_of_a_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_with_a_batch_is_passed": {
+      "defect": "Every file is passed, even one with a batch below the target.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "find": "            if let Some(upper) = out { assert(crate::page_choice::below(rows@[r], upper) == (rows@[r] <= upper)); }\n        }\n    }\n    out\n",
+          "replace": "            if let Some(upper) = out { assert(crate::page_choice::below(rows@[r], upper) == (rows@[r] <= upper)); }\n        }\n    }\n    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "function": "a_passed_file_has_no_batch_at_or_below_the_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_without_known_keys_is_passed_over": {
       "defect": "A page that records no bounds of its keys is left out of a read of a key range, and its keys are missed.",
       "mutate": [

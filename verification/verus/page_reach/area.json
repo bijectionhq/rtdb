@@ -225,6 +225,23 @@
     "proof::path::ObjectKey::clone": "rust/crates/blob/src/key/path.rs"
   },
   "controls": {
+    "one_owner_is_enough": {
+      "defect": "A key under either directory is told as owned by both databases.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/owned.rs",
+          "find": "    own && other\n",
+          "replace": "    own || other\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/owned.rs",
+          "function": "one_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "names_reuse_previous_child": {
       "defect": "Require issuance to reuse the previously checked child.",
       "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "assert(old_child ==> past < seq);", "replace": "assert(old_child ==> past == seq);"}],

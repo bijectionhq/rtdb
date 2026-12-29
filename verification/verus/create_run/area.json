@@ -24,6 +24,57 @@
     "proof::laws::a_birth_without_a_name_keeps_its_timer": "verification/verus/create_run/laws.rs"
   },
   "controls": {
+    "a_fresh_id_goes_unchecked": {
+      "defect": "A fresh id is taken for a known one, so storage is not asked.",
+      "mutate": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "find": "CreateRun { order, stage: Stage::Arming }",
+          "replace": "CreateRun { order: Order { fresh: false, ..order }, stage: Stage::Arming }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "function": "a_fresh_id_is_checked_before_its_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_goes_unrecorded": {
+      "defect": "The birth begins before the record has its id.",
+      "mutate": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "find": "    let run = CreateRun { order, stage: Stage::Checking(timer) };\n    run.on(Told::Unused)",
+          "replace": "    let run = CreateRun { order: Order { records: false, ..order }, stage: Stage::Checking(timer) };\n    run.on(Told::Unused)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "function": "the_record_comes_before_the_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_nameless_birth_is_published": {
+      "defect": "A birth without a name asks for its publication.",
+      "mutate": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "find": "    let run = CreateRun { order, stage: Stage::Bearing(timer) };\n    run.on(Told::Born(birth))",
+          "replace": "    let run = CreateRun { order: Order { names: true, ..order }, stage: Stage::Bearing(timer) };\n    run.on(Told::Born(birth))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "function": "a_birth_without_a_name_keeps_its_timer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "create_run_repeats_without_progress": {
       "defect": "The birth timer is armed again without advancing the create plan.",
       "mutate": [

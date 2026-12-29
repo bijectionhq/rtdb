@@ -32,6 +32,23 @@
     "proof::laws::a_distinct_value_has_one_entry": "verification/verus/written_value/laws.rs"
   },
   "controls": {
+    "every_pair_has_one_entry": {
+      "defect": "Two values always share one entry of a distinct count.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "find": "Some(matches!(left.cmp(&right), Ordering::Equal))",
+          "replace": "Some(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "function": "a_distinct_value_has_one_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "any_value_gets_a_place": {
       "defect": "A list or a struct gets into the map of an extremum.",
       "mutate": [

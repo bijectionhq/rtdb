@@ -22,6 +22,57 @@
     "proof::laws::a_receipt_after_the_last_erase_stands": "verification/verus/closed_bounds/laws.rs"
   },
   "controls": {
+    "an_erased_receipt_is_judged_at_the_last_version": {
+      "defect": "A receipt is judged at the last version, which no erase reaches.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "find": "        assert(closed_below(closed.named@, row, below));\n    }\n    is_closed(closed, row, version)",
+          "replace": "        assert(closed_below(closed.named@, row, below));\n    }\n    is_closed(closed, row, u64::MAX)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "function": "no_receipt_outlives_an_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_untouched_row_is_judged_by_its_table": {
+      "defect": "A receipt of an untouched row falls with the bound of its table.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "find": "    proof { let _ = at(closed.named@, row); }\n    is_closed(closed, row, version)",
+          "replace": "    proof { let _ = at(closed.named@, row); }\n    is_closed(closed, table, version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "function": "an_answer_that_no_erase_reached_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_receipt_is_judged_at_the_first_version": {
+      "defect": "A receipt after the last erase is judged as the oldest one.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "find": "    is_closed(closed, table, version)",
+          "replace": "    is_closed(closed, table, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "function": "a_receipt_after_the_last_erase_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fresh_bounds_close_a_receipt": {
       "defect": "The initial bound closes a receipt at version zero without an erase.",
       "mutate": [

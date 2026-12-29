@@ -48,6 +48,23 @@
     "proof::merkle_bounds::merkle_run_end": "rust/crates/storage-encoding/src/merkle_bounds.rs"
   },
   "controls": {
+    "a_stopping_process_serves": {
+      "defect": "A process that stops goes on as one that serves.",
+      "mutate": [
+        {
+          "file": "verification/verus/w27_c01_steps/laws.rs",
+          "find": "Supervising::Stopping(cause).turn(event)",
+          "replace": "Supervising::Serving.turn(event)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w27_c01_steps/laws.rs",
+          "function": "a_stopping_process_stays_deaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w27_c01_host_order_collision": {
       "defect": "Require distinct host sources at the same priority.",
       "mutate": [{"file": "verification/verus/w27_c01_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one != other,"}],

@@ -37,6 +37,23 @@
     "proof::laws::a_tie_is_written_alike": "verification/verus/every_value_order/laws.rs"
   },
   "controls": {
+    "every_pair_ties": {
+      "defect": "Every pair of values is told as a tie.",
+      "mutate": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "find": "            one_meaning(p, *one, *other, true);\n        }\n    }\n    out\n",
+          "replace": "            one_meaning(p, *one, *other, true);\n        }\n    }\n    Ordering::Equal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "function": "a_tie_is_written_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_bytes_are_compared_the_other_way": {
       "defect": "Two values compare by their bytes the other way round.",
       "mutate": [

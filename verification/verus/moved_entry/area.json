@@ -17,6 +17,23 @@
     "proof::laws::a_moved_key_is_the_derived_one": "verification/verus/moved_entry/laws.rs"
   },
   "controls": {
+    "an_entry_vouches_for_its_own_record": {
+      "defect": "An entry is compared with the stamp that it carries itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/moved_entry/laws.rs",
+          "find": "    ensures out is None,\n{\n    moved(entry, old, new)\n",
+          "replace": "    ensures out is None,\n{\n    moved(entry, entry.written, new)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/moved_entry/laws.rs",
+          "function": "an_entry_of_another_record_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_key_of_the_law_stays": {
       "defect": "The law writes the old version into the key again.",
       "mutate": [

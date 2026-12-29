@@ -20,6 +20,23 @@
     "proof::laws::a_given_up_restore_is_only_released": "verification/verus/restore_path/laws.rs"
   },
   "controls": {
+    "missing_erases_go_unnoticed": {
+      "defect": "A finisher goes on although its reading lacks erases of the receipt.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_path/laws.rs",
+          "find": "    fit(receipt, base, same_root, erases)\n",
+          "replace": "    fit(receipt, base, same_root, true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_path/laws.rs",
+          "function": "a_finished_restore_brings_no_erased_value_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_recorded_order_starts_again": {
       "defect": "The receipt of the order stands, and the order hides the head once more.",
       "mutate": [

@@ -67,6 +67,23 @@
     "proof::laws::decision_leaves_preserve_row_and_event_bytes": "verification/verus/w26_c08_steps/laws.rs"
   },
   "controls": {
+    "an_event_stands_for_its_row": {
+      "defect": "The bytes of the event are passed on as those of the row.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c08_steps/laws.rs",
+          "find": "leaf_step::row_bytes(row)",
+          "replace": "leaf_step::row_bytes(event.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c08_steps/laws.rs",
+          "function": "decision_leaves_preserve_row_and_event_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w26_c08_tokens_of_two_terms_commute": {
       "defect": "Count the second term twice in the reverse traversal.",
       "mutate": [{"file": "verification/verus/w26_c08_steps/laws.rs", "find": "tally_step::tallied(held, Some(other)), Some(one)", "replace": "tally_step::tallied(held, Some(other)), Some(other)"}],

@@ -22,6 +22,40 @@
     "proof::frame_bound::ordered": "rust/crates/erasure/src/passes/erasure/frame_bound.rs"
   },
   "controls": {
+    "a_restore_drops_the_mask": {
+      "defect": "The restored root forgets the mask that the root under it had.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "find": "    let after = frame_bound::ordered(shown.shared, position, shown.mask, by_unit, resolution);\n    (frame_bound::reflected(",
+          "replace": "    let after = frame_bound::ordered(shown.shared, position, None, by_unit, resolution);\n    (frame_bound::reflected("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "function": "a_restored_root_answers_as_the_root_under_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_leaves_the_slot_out": {
+      "defect": "A read passes over what its own reading of the ledger left of the version.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "find": "    EventMask::of(op, slot, closed)\n",
+          "replace": "    EventMask::of(op, None, closed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "function": "no_erased_value_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_resolution_can_lie_above_the_old_root": {
       "defect": "A writer resolved the erase while the restore hid the head, so the old root did not show it and the new one does.",
       "mutate": [

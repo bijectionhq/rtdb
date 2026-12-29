@@ -29,6 +29,23 @@
     "proof::laws::masks_that_miss_nothing_stop_nothing": "verification/verus/missed_erases/laws.rs"
   },
   "controls": {
+    "the_held_masks_are_forgotten": {
+      "defect": "A mark is judged as though no mask were held.",
+      "mutate": [
+        {
+          "file": "verification/verus/missed_erases/laws.rs",
+          "find": "    mark_span(mark, Some(held))\n",
+          "replace": "    mark_span(mark, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/missed_erases/laws.rs",
+          "function": "masks_that_miss_nothing_stop_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reverse_map_deadline_bound": {
       "defect": "The map scan requires the entry deadline to precede the running minimum.",
       "mutate": [{

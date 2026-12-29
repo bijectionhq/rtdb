@@ -30,6 +30,23 @@
     "proof::laws::an_unread_head_proves_nothing": "verification/verus/feed_freshness/laws.rs"
   },
   "controls": {
+    "a_sweep_forgets_the_heads_it_follows": {
+      "defect": "A sweep begins without counting the heads that it must read.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "find": "    sweeps.begin(at_us, pages, followed);\n    sweeps.finish();",
+          "replace": "    sweeps.begin(at_us, pages, 0);\n    sweeps.finish();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "function": "an_unread_head_proves_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "head_reads_default": {
       "defect": "Count a missed read before the first attempt.",
       "mutate": [

@@ -44,6 +44,23 @@
     "proof::value_line::ValueLine::forget_first": "rust/crates/fold-persisted/src/history/value_line.rs"
   },
   "controls": {
+    "a_trim_passes_the_floor": {
+      "defect": "The line is trimmed below the last version instead of the floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_line/laws.rs",
+          "find": "    line.trim_below(floor);\n",
+          "replace": "    line.trim_below(Version(u64::MAX));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_line/laws.rs",
+          "function": "the_value_at_the_floor_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "value_line_default_invents_history": {
       "defect": "The default history promises a first entry without any write.",
       "mutate": [

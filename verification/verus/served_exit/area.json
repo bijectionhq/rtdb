@@ -26,6 +26,23 @@
     "proof::laws::an_asked_node_serves_on": "verification/verus/served_exit/laws.rs"
   },
   "controls": {
+    "a_recent_probe_is_forgotten": {
+      "defect": "A node probes again although it probed a moment ago.",
+      "mutate": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "find": "    reply(works, last)\n",
+          "replace": "    reply(works, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "function": "an_asked_node_serves_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "give_up_repeats_an_unanswered_probe": {
       "defect": "After NoWord the node asks the same peer again without consuming a probe attempt.",
       "mutate": [

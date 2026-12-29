@@ -18,6 +18,23 @@
     "proof::supervision::Supervising::rank": "rust/crates/host/src/driver/supervision.rs"
   },
   "controls": {
+    "a_stopped_process_is_still_stopping": {
+      "defect": "A stopped process goes back to stopping its components.",
+      "mutate": [
+        {
+          "file": "verification/verus/host_supervision/laws.rs",
+          "find": "    Supervising::Stopped(cause).turn(event)",
+          "replace": "    Supervising::Stopping(cause).turn(event)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/host_supervision/laws.rs",
+          "function": "a_stopped_process_stays_stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_stopped_process_starts_again": {
       "defect": "A process that stopped is promised to leave that state.",
       "mutate": [

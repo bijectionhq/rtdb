@@ -155,6 +155,23 @@
     "proof::delivery::receipt_admitted": "rust/crates/changes/src/changes/delivery.rs"
   },
   "controls": {
+    "a_descending_page_is_read_as_ascending": {
+      "defect": "A descending page that is held back is served as an ascending one.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "find": "    match Interval::new(after, until, head, read, descending) {\n        None => None,\n        Some(interval) => {\n            let page = interval.page(None);\n            proof {\n                let end = end_spec(until, head);\n                assert(interval.asks(end) && !interval.is_read(end));",
+          "replace": "    match Interval::new(after, until, head, read, false) {\n        None => None,\n        Some(interval) => {\n            let page = interval.page(None);\n            proof {\n                let end = end_spec(until, head);\n                assert(interval.asks(end) && !interval.is_read(end));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "function": "a_page_held_back_is_not_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "charge_two_slots": {
       "defect": "Charge two slots for one funded delivery.",
       "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "next == used + 1", "replace": "next == used + 2"}],

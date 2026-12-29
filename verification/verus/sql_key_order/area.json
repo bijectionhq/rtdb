@@ -35,6 +35,23 @@
     "proof::float_bits::bounds_a_range": "rust/crates/scalar/src/float_bits.rs"
   },
   "controls": {
+    "two_floats_are_compared_backwards": {
+      "defect": "The held float and the bound are exchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "find": "    floats(numeric(held), numeric(value))",
+          "replace": "    floats(numeric(value), numeric(held))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "function": "float_sql_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "negative_zero_bounds_a_range": {
       "defect": "A range bounded by negative zero misses equal positive zeros.",
       "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "word != u64::MAX && word != SIGN && word != MAGNITUDE", "replace": "word != u64::MAX && word != SIGN"}],
