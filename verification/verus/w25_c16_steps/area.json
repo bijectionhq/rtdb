@@ -61,6 +61,46 @@
     "proof::laws::the_order_of_units_does_not_change_the_row_charge": "verification/verus/w25_c16_steps/laws.rs"
   },
   "controls": {
+    "busy_erase_reports_retirement": {
+      "defect": "Substitute the retirement cause for the erase cause when comparing a busy page with overtaking.",
+      "mutate": [{"file": "verification/verus/w25_c16_steps/laws.rs", "find": "page::cause(Event::Erase, erase, retire, restore, stale)", "replace": "page::cause(Event::Erase, retire, erase, restore, stale)"}],
+      "expect": [{"file": "verification/verus/w25_c16_steps/laws.rs", "function": "busy_erase_has_the_same_cause_as_overtaking", "category": "postcondition not satisfied"}]
+    },
+    "second_cause_identifies_erasure": {
+      "defect": "Identify erasure by the retirement marker.",
+      "mutate": [{"file": "verification/verus/w25_c16_steps/laws.rs", "find": "Some(1u8) <==> page::erased(event)", "replace": "Some(2u8) <==> page::erased(event)"}],
+      "expect": [{"file": "verification/verus/w25_c16_steps/laws.rs", "function": "only_erasure_maps_to_the_erase_cause", "category": "postcondition not satisfied"}]
+    },
+    "park_missing_or_replaced_seat": {
+      "defect": "Select a missing or replaced seat for parking.",
+      "mutate": [{"file": "verification/verus/w25_c16_steps/laws.rs", "find": "!park::selected(held)", "replace": "park::selected(held)"}],
+      "expect": [{"file": "verification/verus/w25_c16_steps/laws.rs", "function": "a_replacement_or_missing_seat_cannot_be_parked", "category": "postcondition not satisfied"}]
+    },
+    "release_served_seat": {
+      "defect": "Release a served seat after a failed park.",
+      "mutate": [{"file": "verification/verus/w25_c16_steps/laws.rs", "find": "failed && !park::served(unserved)", "replace": "failed && park::served(unserved)"}],
+      "expect": [{"file": "verification/verus/w25_c16_steps/laws.rs", "function": "releasing_a_failed_park_requires_a_fresh_unserved_seat", "category": "postcondition not satisfied"}]
+    },
+    "reverse_position_adjacency": {
+      "defect": "Issue the predecessor as the next contiguous position.",
+      "mutate": [{"file": "verification/verus/w25_c16_steps/laws.rs", "find": "cut::adjacent(before, position)", "replace": "cut::adjacent(position, before)"}],
+      "expect": [{"file": "verification/verus/w25_c16_steps/laws.rs", "function": "every_issued_position_is_contiguous", "category": "postcondition not satisfied"}]
+    },
+    "pair_insertion_point": {
+      "defect": "Pair an insertion point with a bucket end.",
+      "mutate": [{"file": "verification/verus/w25_c16_steps/laws.rs", "find": "cut::paired(cut::selected(Err(slot)), end) is None", "replace": "cut::paired(cut::selected(Err(slot)), end) is Some"}],
+      "expect": [{"file": "verification/verus/w25_c16_steps/laws.rs", "function": "an_insertion_point_never_pairs_with_a_live_bucket", "category": "postcondition not satisfied"}]
+    },
+    "charge_each_miss": {
+      "defect": "Charge two rows for two missed units in one row.",
+      "mutate": [{"file": "verification/verus/w25_c16_steps/laws.rs", "find": "units::affected(false, true), true)) == rows + 1", "replace": "units::affected(false, true), true)) == rows + 2"}],
+      "expect": [{"file": "verification/verus/w25_c16_steps/laws.rs", "function": "two_misses_charge_one_row_even_when_the_sample_is_full", "category": "postcondition not satisfied"}]
+    },
+    "ignore_first_miss": {
+      "defect": "Forget the first missed unit when processing the row in reverse order.",
+      "mutate": [{"file": "verification/verus/w25_c16_steps/laws.rs", "find": "units::counted(rows, units::affected(b, a))", "replace": "units::counted(rows, units::affected(false, a))"}],
+      "expect": [{"file": "verification/verus/w25_c16_steps/laws.rs", "function": "the_order_of_units_does_not_change_the_row_charge", "category": "postcondition not satisfied"}]
+    },
     "recovery_accepts_the_first_duplicate": {
       "defect": "A repeated live bucket is treated as unique.",
       "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "Some(_) if repeated => Opening::Repeated,", "replace": "Some(live) if repeated => Opening::Unique(live),"}],

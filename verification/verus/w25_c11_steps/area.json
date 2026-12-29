@@ -65,6 +65,41 @@
     "proof::laws::only_silence_can_spend_the_remaining_window": "verification/verus/w25_c11_steps/laws.rs"
   },
   "controls": {
+    "gauge_keeps_stream_start": {
+      "defect": "Carry the cumulative start time into a gauge.",
+      "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "publication::point_start(true, start)) == 0", "replace": "publication::point_start(true, start)) == start"}],
+      "expect": [{"file": "verification/verus/w25_c11_steps/laws.rs", "function": "gauges_forget_the_start_of_a_cumulative_stream", "category": "postcondition not satisfied"}]
+    },
+    "reverse_summary_ranks": {
+      "defect": "Order summary percentiles from highest to lowest.",
+      "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "publication::percentile(first) < publication::percentile(second)", "replace": "publication::percentile(first) > publication::percentile(second)"}],
+      "expect": [{"file": "verification/verus/w25_c11_steps/laws.rs", "function": "summary_ranks_increase_in_wire_order", "category": "postcondition not satisfied"}]
+    },
+    "grpc_adds_two_loops": {
+      "defect": "Count both gRPC topologies as simultaneous listeners.",
+      "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "listener::count(pgwire, false) + 1", "replace": "listener::count(pgwire, false) + 2"}],
+      "expect": [{"file": "verification/verus/w25_c11_steps/laws.rs", "function": "either_grpc_topology_adds_one_loop", "category": "postcondition not satisfied"}]
+    },
+    "read_ahead_limited_to_ninth": {
+      "defect": "Limit read ahead to a ninth of spare capacity.",
+      "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "cap) * 8 <= scan::spare(limit, used)", "replace": "cap) * 9 <= scan::spare(limit, used)"}],
+      "expect": [{"file": "verification/verus/w25_c11_steps/laws.rs", "function": "read_ahead_never_spends_more_than_an_eighth", "category": "postcondition not satisfied"}]
+    },
+    "reversed_run_suffix": {
+      "defect": "Check the suffix with its endpoints reversed.",
+      "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "scan::fits(middle, end, cap)", "replace": "scan::fits(end, middle, cap)"}],
+      "expect": [{"file": "verification/verus/w25_c11_steps/laws.rs", "function": "shortening_a_contiguous_run_preserves_the_budget", "category": "postcondition not satisfied"}]
+    },
+    "one_has_zero_leading_digit": {
+      "defect": "Allow a leading zero for the value one.",
+      "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "[0] == 48) == (value == 0)", "replace": "[0] == 48) == (value <= 1)"}],
+      "expect": [{"file": "verification/verus/w25_c11_steps/laws.rs", "function": "the_first_digit_is_zero_only_for_zero", "category": "postcondition not satisfied"}]
+    },
+    "retry_at_deadline": {
+      "defect": "Retry a silent request at the exact patience deadline.",
+      "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "unjudged && elapsed < patience", "replace": "unjudged && elapsed <= patience"}],
+      "expect": [{"file": "verification/verus/w25_c11_steps/laws.rs", "function": "only_silence_can_spend_the_remaining_window", "category": "assertion failed"}]
+    },
     "the_previous_digit_advances_in_base_fifteen": {
       "defect": "A digit no longer shifts every earlier digit by four bits.",
       "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "value = value * 16 + digit as u64;", "replace": "value = value * 15 + digit as u64;"}],

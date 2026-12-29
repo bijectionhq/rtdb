@@ -67,6 +67,46 @@
     "proof::laws::uncharged_requests_have_neither_limit_nor_reservation": "verification/verus/w25_c14_steps/laws.rs"
   },
   "controls": {
+    "exclude_maximum_page": {
+      "defect": "Exclude an accepted page of exactly 256 entries.",
+      "mutate": [{"file": "verification/verus/w25_c14_steps/laws.rs", "find": "accounts_step::size(limit) <= 256", "replace": "accounts_step::size(limit) < 256"}],
+      "expect": [{"file": "verification/verus/w25_c14_steps/laws.rs", "function": "every_accepted_page_has_a_positive_bounded_size", "category": "postcondition not satisfied"}]
+    },
+    "matching_prefixes_must_differ": {
+      "defect": "Require two matching prefixes of equal length to differ.",
+      "mutate": [{"file": "verification/verus/w25_c14_steps/laws.rs", "find": "ensures left == right,", "replace": "ensures left != right,"}],
+      "expect": [{"file": "verification/verus/w25_c14_steps/laws.rs", "function": "only_one_prefix_of_a_given_length_can_match", "category": "postcondition not satisfied"}]
+    },
+    "absent_setting_adds_argument": {
+      "defect": "Count an absent setting as an extra query argument.",
+      "mutate": [{"file": "verification/verus/w25_c14_steps/laws.rs", "find": "assert(combined == snapshot);", "replace": "assert(combined == snapshot + 1);"}],
+      "expect": [{"file": "verification/verus/w25_c14_steps/laws.rs", "function": "an_absent_setting_cannot_increase_arity", "category": "assertion failed"}]
+    },
+    "reject_exactly_full_payload": {
+      "defect": "Report overflow for a retained payload that exactly fits.",
+      "mutate": [{"file": "verification/verus/w25_c14_steps/laws.rs", "find": "base + stamp + value > usize::MAX", "replace": "base + stamp + value >= usize::MAX"}],
+      "expect": [{"file": "verification/verus/w25_c14_steps/laws.rs", "function": "retained_size_is_independent_of_payload_order", "category": "assertion failed"}]
+    },
+    "exclude_equal_mirror_cut": {
+      "defect": "Exclude equality from mirror coverage.",
+      "mutate": [{"file": "verification/verus/w25_c14_steps/laws.rs", "find": "order != Some(Ordering::Greater)", "replace": "order != Some(Ordering::Equal)"}],
+      "expect": [{"file": "verification/verus/w25_c14_steps/laws.rs", "function": "a_covered_cut_has_an_order", "category": "postcondition not satisfied"}]
+    },
+    "serve_foreign_snapshot": {
+      "defect": "Serve a snapshot from a different scope.",
+      "mutate": [{"file": "verification/verus/w25_c14_steps/laws.rs", "find": "exact_mirror_step::scope(asked, installed) is Err", "replace": "exact_mirror_step::scope(asked, installed) is Ok"}],
+      "expect": [{"file": "verification/verus/w25_c14_steps/laws.rs", "function": "a_foreign_snapshot_cannot_serve_an_equal_cut", "category": "postcondition not satisfied"}]
+    },
+    "swap_read_bytes_and_factor": {
+      "defect": "Exchange the byte count and multiplier in the read reservation.",
+      "mutate": [{"file": "verification/verus/w25_c14_steps/laws.rs", "find": "bytes).1 == Some((bytes, factor))", "replace": "bytes).1 == Some((factor, bytes))"}],
+      "expect": [{"file": "verification/verus/w25_c14_steps/laws.rs", "function": "a_read_checks_the_same_bytes_it_charges", "category": "postcondition not satisfied"}]
+    },
+    "limit_uncharged_request": {
+      "defect": "Impose a byte limit on an uncharged request.",
+      "mutate": [{"file": "verification/verus/w25_c14_steps/laws.rs", "find": "charges(UnaryBudget::Uncharged, bytes) == (None, None)", "replace": "charges(UnaryBudget::Uncharged, bytes) == (Some(bytes), None)"}],
+      "expect": [{"file": "verification/verus/w25_c14_steps/laws.rs", "function": "uncharged_requests_have_neither_limit_nor_reservation", "category": "postcondition not satisfied"}]
+    },
     "proved_inquiry_uses_stated_authority": {
       "defect": "The chain holder must consult the last pool for an existing binding.",
       "mutate": [{"file":"verification/verus/w25_c14_steps/laws.rs","find":"inquiry(true, birth)","replace":"inquiry(false, birth)"}],

@@ -59,6 +59,46 @@
     "proof::laws::handoff_reserves_one_millisecond_and_delivery_requires_a_count": "verification/verus/w25_c12_steps/laws.rs"
   },
   "controls": {
+    "births_before_roots": {
+      "defect": "Visit inherited manifests before live roots.",
+      "mutate": [{"file": "verification/verus/w25_c12_steps/laws.rs", "find": "cold::initial(roots, births) == Some(cold::Source::Roots)", "replace": "cold::initial(roots, births) == Some(cold::Source::Births)"}],
+      "expect": [{"file": "verification/verus/w25_c12_steps/laws.rs", "function": "inherited_manifests_follow_live_ones", "category": "postcondition not satisfied"}]
+    },
+    "merge_into_shorter_added_list": {
+      "defect": "Require the added list to be shorter when it receives the union.",
+      "mutate": [{"file": "verification/verus/w25_c12_steps/laws.rs", "find": "is IntoAdded ==> added > held", "replace": "is IntoAdded ==> added < held"}],
+      "expect": [{"file": "verification/verus/w25_c12_steps/laws.rs", "function": "nonempty_lists_are_both_retained", "category": "postcondition not satisfied"}]
+    },
+    "double_worker_remainder": {
+      "defect": "Give each early worker two extra units.",
+      "mutate": [{"file": "verification/verus/w25_c12_steps/laws.rs", "find": "workers::allotted(base, remainder, late) + 1", "replace": "workers::allotted(base, remainder, late) + 2"}],
+      "expect": [{"file": "verification/verus/w25_c12_steps/laws.rs", "function": "only_the_first_workers_gain_one", "category": "postcondition not satisfied"}]
+    },
+    "admit_underfunded_workers": {
+      "defect": "Admit more workers than the total budget can fund.",
+      "mutate": [{"file": "verification/verus/w25_c12_steps/laws.rs", "find": "!workers::admissible(total, more, limit)", "replace": "workers::admissible(total, more, limit)"}],
+      "expect": [{"file": "verification/verus/w25_c12_steps/laws.rs", "function": "more_workers_cannot_repair_a_short_budget", "category": "postcondition not satisfied"}]
+    },
+    "untyped_direct_leaf": {
+      "defect": "Require an untyped crossing for an accepted direct leaf.",
+      "mutate": [{"file": "verification/verus/w25_c12_steps/laws.rs", "find": "left && right && typed && spans", "replace": "left && right && !typed && spans"}],
+      "expect": [{"file": "verification/verus/w25_c12_steps/laws.rs", "function": "a_direct_leaf_needs_both_scans_and_a_typed_crossing", "category": "postcondition not satisfied"}]
+    },
+    "drop_fractional_microsecond": {
+      "defect": "Round away the first nanosecond after a whole second.",
+      "mutate": [{"file": "verification/verus/w25_c12_steps/laws.rs", "find": "relay::capped(relay::span(seconds, 0)) + 1", "replace": "relay::capped(relay::span(seconds, 0))"}],
+      "expect": [{"file": "verification/verus/w25_c12_steps/laws.rs", "function": "an_extra_nanosecond_at_a_second_boundary_rounds_up", "category": "postcondition not satisfied"}]
+    },
+    "relay_overflow_resets_clock": {
+      "defect": "Reset an overflowing relay observation to zero.",
+      "mutate": [{"file": "verification/verus/w25_c12_steps/laws.rs", "find": "relay::capped(relay::span(seconds, nanos)) == u64::MAX", "replace": "relay::capped(relay::span(seconds, nanos)) == 0"}],
+      "expect": [{"file": "verification/verus/w25_c12_steps/laws.rs", "function": "overflow_never_shortens_a_relay_observation", "category": "postcondition not satisfied"}]
+    },
+    "reject_exact_handoff_margin": {
+      "defect": "Reject a margin that covers exactly one millisecond.",
+      "mutate": [{"file": "verification/verus/w25_c12_steps/laws.rs", "find": "(remaining is Some) == (margin >= 1_000)", "replace": "(remaining is Some) == (margin > 1_000)"}],
+      "expect": [{"file": "verification/verus/w25_c12_steps/laws.rs", "function": "handoff_reserves_one_millisecond_and_delivery_requires_a_count", "category": "assertion failed"}]
+    },
     "w25_c12_relay_deliverable_us": {
       "defect": "Counts the remaining true time on a slow clock as if it ran exactly.",
       "mutate": [
