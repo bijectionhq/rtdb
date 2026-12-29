@@ -5255,7 +5255,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_native_transact_keeps_prior_use_after_refusing_a_reply(self):
         self.check_rejected_replacements(
             "scoped-delivery", "native attachment refusal after an ordered receipt keeps prior use indeterminate",
-            "check_attachment().map_err(WriteEnd::behind)?;", ("check_attachment().map_err(WriteEnd::answered)?;", ""),
+            "admission_step::release_receipt(receipt, check_attachment()).map_err(WriteEnd::behind)",
+            ("admission_step::release_receipt(receipt, check_attachment()).map_err(WriteEnd::answered)", "Ok(receipt)"),
         )
 
     def test_a_role_lease_samples_one_fresh_snapshot(self):

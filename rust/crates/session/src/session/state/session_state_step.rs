@@ -490,3 +490,41 @@ pub(super) fn write_key<K>(declared: Option<K>, previous: Option<K>) -> Option<K
         None => previous,
     }
 }
+
+/// Only an open scope can carry an unresolved client key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> scoped == Some(true)))]
+pub(super) fn unresolved_key(scoped: Option<bool>) -> bool {
+    matches!(scoped, Some(true))
+}
+
+/// A transaction's pinned floor takes precedence over a later session floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    pinned is Some ==> out == pinned,
+    pinned is None ==> out == session,
+))]
+pub(super) fn read_floor<T>(pinned: Option<T>, session: Option<T>) -> Option<T> {
+    match pinned {
+        Some(floor) => Some(floor),
+        None => session,
+    }
+}
+
+/// A supplied setting wins even when it is the empty string.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    supplied matches Some(value) ==> out == value,
+    supplied is None ==> out == default_value,
+))]
+pub(super) fn setting_or<'a>(supplied: Option<&'a str>, default_value: &'a str) -> &'a str {
+    match supplied {
+        Some(value) => value,
+        None => default_value,
+    }
+}
+
+/// SHOW reports the current transaction when open and the next transaction otherwise.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (txn_open && current) || (!txn_open && next),
+))]
+pub(super) fn reported_read_only(txn_open: bool, current: bool, next: bool) -> bool {
+    if txn_open { current } else { next }
+}

@@ -148545,6 +148545,15 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::session::state::session_state_step::unresolved_key": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::read_floor": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::setting_or": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::reported_read_only": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::txn::client_step::elapsed_or_max": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::txn::client_step::wait_floor_ns": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::admission::session_access::row_rights": "rust/crates/session/src/admission/session_access.rs",
+        "rtdb_session::admission::session_access::open_session_rights": "rust/crates/session/src/admission/session_access.rs",
+        "rtdb_session::statement_time::settlement::check_deadline": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::session_state_step::retained_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::floor_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::buffered_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -148900,6 +148909,69 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "session_unresolved_key_defect": {
+          "function": "rtdb_session::session::state::session_state_step::unresolved_key",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "matches!(scoped, Some(true))",
+          "replace": "scoped.is_some()",
+          "defect": "Treat a closed key in an open scope as unresolved."
+        },
+        "session_read_floor_defect": {
+          "function": "rtdb_session::session::state::session_state_step::read_floor",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(floor) => Some(floor),",
+          "replace": "Some(_) => session,",
+          "defect": "Discard the pinned floor in favor of the session floor."
+        },
+        "session_setting_or_defect": {
+          "function": "rtdb_session::session::state::session_state_step::setting_or",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(value) => value,",
+          "replace": "Some(_) => default_value,",
+          "defect": "Ignore an explicit setting."
+        },
+        "session_reported_read_only_defect": {
+          "function": "rtdb_session::session::state::session_state_step::reported_read_only",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if txn_open { current } else { next }",
+          "replace": "if txn_open { next } else { current }",
+          "defect": "Report the next transaction while one is already open."
+        },
+        "session_elapsed_or_max_defect": {
+          "function": "rtdb_session::txn::client_step::elapsed_or_max",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "Some(delta) => delta,",
+          "replace": "Some(_) => maximum,",
+          "defect": "Exhaust the budget even after a valid clock sample."
+        },
+        "session_wait_floor_ns_defect": {
+          "function": "rtdb_session::txn::client_step::wait_floor_ns",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "Some(ns) => ns,",
+          "replace": "Some(_) => 0,",
+          "defect": "Forget the requested minimum wait."
+        },
+        "session_row_rights_defect": {
+          "function": "rtdb_session::admission::session_access::row_rights",
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "find": "WriteUse { erases, writes, reads }",
+          "replace": "WriteUse { erases: false, writes, reads }",
+          "defect": "Allow erasure without the erase right."
+        },
+        "session_open_session_rights_defect": {
+          "function": "rtdb_session::admission::session_access::open_session_rights",
+          "file": "rust/crates/session/src/admission/session_access.rs",
+          "find": "WritePath::Session, WriteUse::unknown()",
+          "replace": "WritePath::Session, WriteUse { erases: false, writes: true, reads: false }",
+          "defect": "Open a transaction without read authority."
+        },
+        "session_check_deadline_defect": {
+          "function": "rtdb_session::statement_time::settlement::check_deadline",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "if lapsed { Err(()) } else { Ok(()) }",
+          "replace": "if lapsed { Ok(()) } else { Err(()) }",
+          "defect": "Accept an expired statement and reject one still within its deadline."
+        },
         "session_retained_bytes_defect": {
           "function": "rtdb_session::session::state::session_state_step::retained_bytes",
           "file": "rust/crates/session/src/session/state/session_state_step.rs",

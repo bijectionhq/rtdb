@@ -1,0 +1,27 @@
+//! Rights required before a transaction opens and once its row effects are known.
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+use rtdb_trust::rights::{RightSet, WritePath, WriteUse};
+#[cfg(verus_keep_ghost)]
+use rtdb_trust::rights::Right;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|held: RightSet| #[trigger] held.covers(out) <==> {
+        &&& held.holds(Right::Write)
+        &&& erases ==> held.holds(Right::Erase)
+        &&& reads ==> held.holds(Right::Read)
+    },
+))]
+pub(super) fn row_rights(erases: bool, writes: bool, reads: bool) -> RightSet {
+    RightSet::of_write(WritePath::Session, WriteUse { erases, writes, reads })
+}
+
+/// Opening permits reads and writes, with erasure checked at the statement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|held: RightSet| #[trigger] held.covers(out) <==>
+        (held.holds(Right::Write) && held.holds(Right::Read)),
+))]
+pub(crate) fn open_session_rights() -> RightSet {
+    RightSet::of_write(WritePath::Session, WriteUse::unknown())
+}

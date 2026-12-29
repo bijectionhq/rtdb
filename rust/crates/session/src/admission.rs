@@ -31,6 +31,9 @@ pub struct Admitted<'a> {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission_step;
 mod authority;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod session_access;
+pub(crate) use session_access::open_session_rights;
 pub(crate) use authority::DatabaseAdmission;
 
 impl DatabaseAdmission {
@@ -346,14 +349,8 @@ impl Admitted<'_> {
 
 /// The rights that a session's operations need, from what they do with rows. A session always needs Write.
 pub(crate) fn session_rights(used: rtdb_sql::RowUse) -> RightSet {
-    RightSet::of_write(WritePath::Session, WriteUse { erases: used.erases, writes: used.writes, reads: used.reads })
+    session_access::row_rights(used.erases, used.writes, used.reads)
 }
-
-/// The rights that a transaction needs to open, before its statements are known.
-pub(crate) fn open_session_rights() -> RightSet {
-    RightSet::of_write(WritePath::Session, WriteUse::unknown())
-}
-
 
 fn confirm_transact_reply(receipt: NativeReceipt, check_attachment: impl FnOnce() -> Result<()>) -> std::result::Result<NativeReceipt, WriteEnd> {
     admission_step::release_receipt(receipt, check_attachment()).map_err(WriteEnd::behind)

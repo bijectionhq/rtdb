@@ -40,7 +40,7 @@ impl StatementTime {
 
     /// Refuses once the time has run out.
     pub fn check(&self) -> Result<()> {
-        if self.lapsed() { Err(timed_out()) } else { Ok(()) }
+        settlement::check_deadline(self.lapsed()).map_err(|()| timed_out())
     }
 
     /// Runs one step of the statement to its end, and says whether the time ran out before that.

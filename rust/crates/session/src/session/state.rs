@@ -340,7 +340,7 @@ impl SessionState {
     pub fn failure_is_told(&self) -> bool {
         ends_as_rollback(self.txn.failed_by() == Some(FailedBy::Statement), self.key_open())
     }
-    fn key_open(&self) -> bool { self.txn.scope().is_some_and(|scope| scope.key_open) }
+    fn key_open(&self) -> bool { session_state_step::unresolved_key(self.txn.scope().map(|scope| scope.key_open)) }
     /// What is known of the key of the open transaction, whose commit was not sent.
     fn key_unasked(&self) -> Key { unasked(self.key_open()) }
     pub fn database(&self) -> &str { self.settings().database() }
@@ -349,7 +349,7 @@ impl SessionState {
         self.replace_settings(next)
     }
     /// The name the session's statements are observed under: its application name, `XTDB` when it set none.
-    pub fn application_name(&self) -> &str { self.settings().application_name().unwrap_or("XTDB") }
+    pub fn application_name(&self) -> &str { session_state_step::setting_or(self.settings().application_name(), "XTDB") }
     pub fn set_application_name(&mut self, name: impl rtdb_value::error::Wording) -> Result<()> {
         let next = self.settings().clone().with_application_name(Some(name.worded()));
         self.replace_settings(next)
@@ -360,10 +360,13 @@ impl SessionState {
     /// Whether a setting asks for the rights that the session has.
     fn names_own_user(&self, name: &str, value: &str) -> bool { is_identity(name) && self.user() == Some(value) }
     pub fn auto_commit(&self) -> bool { self.auto_commit }
-    pub fn effective_timezone(&self) -> &str { self.txn.scope().and_then(|scope| scope.timezone.as_ref()).map_or(self.settings().timezone(), |timezone| timezone) }
+    pub fn effective_timezone(&self) -> &str {
+        let zone = self.txn.scope().and_then(|scope| scope.timezone.as_deref());
+        session_state_step::setting_or(zone, self.settings().timezone())
+    }
     pub fn session_timezone(&self) -> &str { self.settings().timezone() }
     pub fn effective_read_floor(&self) -> Option<&ReadFloor> {
-        self.txn.await_floor().or(self.read_floor.as_ref()).map(|floor| &floor.value)
+        session_state_step::read_floor(self.txn.await_floor(), self.read_floor.as_ref()).map(|floor| &floor.value)
     }
     pub fn effective_await_token(&self) -> Result<Option<String>> {
         self.service.require_progress_authority()?;
@@ -605,7 +608,8 @@ impl SessionState {
     }
     /// Whether the open transaction is read-only, or else one that begins now: `SHOW transaction_read_only`.
     pub(crate) fn shows_read_only(&self) -> bool {
-        if self.txn.is_open() { self.txn.is_read_only() } else { opens(self.clock().is_fixed(), self.set_read_only()) == Opens::ReadOnly }
+        let next = opens(self.clock().is_fixed(), self.set_read_only());
+        session_state_step::reported_read_only(self.txn.is_open(), self.txn.is_read_only(), next == Opens::ReadOnly)
     }
     pub fn check_begin(&self) -> Result<()> {
         self.require_usable_transaction()?;

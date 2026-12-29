@@ -26,3 +26,12 @@ pub(super) fn settle<T, E>(result: Result<T, E>, elapsed: bool) -> Settlement<T,
         Ok(value) => Settlement::Keep(Ok(value)),
     }
 }
+
+/// A step may start only while the statement has time left.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> !lapsed,
+    out is Err <==> lapsed,
+))]
+pub(super) fn check_deadline(lapsed: bool) -> Result<(), ()> {
+    if lapsed { Err(()) } else { Ok(()) }
+}

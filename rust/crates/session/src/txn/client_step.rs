@@ -91,3 +91,27 @@ pub(super) fn minted_horizon(end: i64) -> i64 {
 pub(super) fn retry_hint<T>(end: Ending, hint: Option<T>) -> Option<T> {
     if tells_wait(end) { hint } else { None }
 }
+
+/// A regressing clock consumes the entire remaining retry budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    measured matches Some(delta) ==> out == delta,
+    measured is None ==> out == maximum,
+))]
+pub(super) fn elapsed_or_max<T>(measured: Option<T>, maximum: T) -> T {
+    match measured {
+        Some(delta) => delta,
+        None => maximum,
+    }
+}
+
+/// A missing retry hint adds no minimum charge to a completed wait.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    hint matches Some(ns) ==> out == ns,
+    hint is None ==> out == 0,
+))]
+pub(super) fn wait_floor_ns(hint: Option<u128>) -> u128 {
+    match hint {
+        Some(ns) => ns,
+        None => 0,
+    }
+}

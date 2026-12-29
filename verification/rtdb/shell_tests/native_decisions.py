@@ -10,12 +10,12 @@ class NativeDecisions(ShellCase):
         sample = "each monotonic interval is consumed once and a completed wait charges its full request"
         for law, original, changed in (
             (bound, "budget::start(now, key.not_after(), timeout_ns)", "budget::start(now, Timestamp::MAX, 0)"),
-            (bound, "if !self.budget.allows(now, 0)", "if false"),
+            (bound, "self.budget.send_gate(now, cancelled)", "self.budget.send_gate(now, false)"),
             (plan, "Duration::from_micros(self.budget.backoff())", "Duration::from_nanos(self.budget.backoff())"),
             (plan, "self.budget.delay(self.backoff(), hint)", "self.budget.delay(self.backoff(), None)"),
             (plan, "self.budget.allows(now, ns)", "self.budget.allows(now, 0)"),
-            (sample, "checked_duration_since(prior.into_std()).unwrap_or(Duration::MAX)",
-             "checked_duration_since(prior.into_std()).unwrap_or(Duration::ZERO)"),
+            (sample, "checked_duration_since(prior.into_std()), Duration::MAX)",
+             "checked_duration_since(prior.into_std()), Duration::ZERO)"),
             (sample, "self.machine.budget.charge(elapsed.as_nanos());", "self.machine.budget.charge(0);"),
             (sample, "self.machine.on_wait_completed(elapsed);", "self.machine.on_wait_completed(Duration::ZERO);"),
             (sample, "self.budget.complete(elapsed.as_nanos(), floor_ns);", "self.budget.complete(elapsed.as_nanos(), 0);"),

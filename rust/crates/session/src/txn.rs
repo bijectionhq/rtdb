@@ -253,7 +253,7 @@ impl SubmittingMachine {
 
     /// Charge at least the planned wait even when the monotonic tick repeats.
     pub fn on_wait_completed(&mut self, elapsed: Duration) {
-        let floor_ns = self.last_retry_after.map_or(0, |floor| floor.as_nanos());
+        let floor_ns = client_step::wait_floor_ns(self.last_retry_after.map(|floor| floor.as_nanos()));
         self.budget.complete(elapsed.as_nanos(), floor_ns);
     }
 
@@ -335,7 +335,7 @@ impl Submitting {
     // waits. A regressing sample exhausts the budget even after a lost send.
     fn sample(&mut self, now: Tick) -> Duration {
         let prior = std::mem::replace(&mut self.sampled, now);
-        now.into_std().checked_duration_since(prior.into_std()).unwrap_or(Duration::MAX)
+        client_step::elapsed_or_max(now.into_std().checked_duration_since(prior.into_std()), Duration::MAX)
     }
 
     fn observe(&mut self, wall: &dyn WallClock, monotonic: &dyn Monotonic) -> Timestamp {
