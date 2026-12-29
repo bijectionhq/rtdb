@@ -58,6 +58,7 @@ proof fn a_child_is_as_long_as_its_rank<V>(legs: Seq<int>, values: Seq<V>, leg: 
     decreases count,
 {
     reveal(child);
+    reveal(rank);
     if count > 0 { a_child_is_as_long_as_its_rank(legs, values, leg, count - 1); }
 }
 
@@ -128,6 +129,7 @@ proof fn a_prefix_ranks_the_same(legs: Seq<int>, leg: int, length: int, count: i
     ensures rank(legs.take(length), leg, count) == rank(legs, leg, count),
     decreases count,
 {
+    reveal(rank);
     if count > 0 { a_prefix_ranks_the_same(legs, leg, length, count - 1); }
 }
 

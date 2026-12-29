@@ -76,6 +76,8 @@ impl UnionPlaces {
             decreases legs - held.len(),
         ))]
         while held.len() < legs { held.push(0); }
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(rank); }
         UnionPlaces { held }
     }
 
@@ -138,6 +140,7 @@ impl UnionPlaces {
                 let all = legs.push(leg as int);
                 assert forall|each: int| 0 <= each < self.held.len() implies
                     #[trigger] self.held@[each] == rank(all, each, all.len() as int) by {
+                    reveal(rank);
                     rank_of_prefix(legs, leg as int, each, legs.len() as int);
                     assert(old(self).held@[each] == rank(legs, each, legs.len() as int));
                 }

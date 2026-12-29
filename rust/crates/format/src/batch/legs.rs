@@ -49,6 +49,7 @@ pub proof fn rank_grows(rows: Seq<Leg>, leg: Leg, i: int, j: int)
     ensures rank(rows, leg, i) <= rank(rows, leg, j),
     decreases j - i,
 {
+    reveal(rank);
     if i < j { rank_grows(rows, leg, i, j - 1); }
 }
 
@@ -115,6 +116,8 @@ impl Legs {
         ensures out.has_put() == has_put, out.holds(Seq::empty()),
     ))]
     pub fn new(has_put: bool, rows: usize) -> Legs {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(rank); }
         Legs {
             has_put, tags: Vec::with_capacity(rows), offsets: Vec::with_capacity(rows),
             deletes: 0, erases: 0, puts: 0, redacted: 0,
@@ -161,6 +164,7 @@ impl Legs {
                     if i < rows.len() { assert(self.offsets()[i] == old(self).offsets()[i]); }
                 }
                 assert forall|each: Leg| #[trigger] self.length(each) == rank(all, each, all.len() as int) by {
+                    reveal(rank);
                     rank_of_prefix(rows, leg, each, rows.len() as int);
                     assert(old(self).length(each) == rank(rows, each, rows.len() as int));
                 }

@@ -66,6 +66,10 @@ pub fn leg_spans(tags: &[i8], places: &[i32]) -> Option<(Vec<usize>, Vec<usize>)
     let mut starts: Vec<usize> = vec![0; 128];
     let mut ends: Vec<usize> = vec![0; 128];
     let mut row = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|leg: i8| #[trigger] rank(tags@, leg, 0) == 0 by { reveal(rank); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             row <= tags@.len(), places@.len() == tags@.len(), starts@.len() == 128, ends@.len() == 128,
@@ -80,7 +84,7 @@ pub fn leg_spans(tags: &[i8], places: &[i32]) -> Option<(Vec<usize>, Vec<usize>)
         proof! {
             assert(ends@[tag as int] == starts@[tag as int] + rank(tags@, tag, row as int));
             assert forall|other: i8| #[trigger] rank(tags@, other, row + 1)
-                == rank(tags@, other, row as int) + if other == tag { 1nat } else { 0nat } by {}
+                == rank(tags@, other, row as int) + if other == tag { 1nat } else { 0nat } by { reveal(rank); }
             // A leg that has no row yet is that of none of the rows in front.
             assert forall|r: int| 0 <= r < row && #[trigger] tags@[r] == tag implies rank(tags@, tag, row as int) > 0 by {}
         }

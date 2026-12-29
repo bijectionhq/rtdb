@@ -9,6 +9,7 @@ use vstd::prelude::*;
 verus! {
 
 /// How many of the first `count` items are `item`.
+#[verifier::opaque]
 pub open spec fn rank<T>(items: Seq<T>, item: T, count: int) -> nat
     decreases count,
 {
@@ -21,6 +22,7 @@ pub proof fn rank_of_prefix<T>(items: Seq<T>, next: T, item: T, count: int)
     ensures rank(items.push(next), item, count) == rank(items, item, count),
     decreases count,
 {
+    reveal(rank);
     if count > 0 { rank_of_prefix(items, next, item, count - 1); }
 }
 

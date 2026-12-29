@@ -62,6 +62,7 @@ proof fn a_put_reads_its_own_document(legs: Legs, rows: Seq<Leg>, i: int, j: int
         legs.offsets()[i] == rank(rows, Leg::Put, i),
         0 <= legs.offsets()[i] < legs.offsets()[j] < legs.length(Leg::Put),
 {
+    reveal(rank);
     rank_grows(rows, Leg::Put, i + 1, j);
     rank_grows(rows, Leg::Put, j + 1, rows.len() as int);
 }
