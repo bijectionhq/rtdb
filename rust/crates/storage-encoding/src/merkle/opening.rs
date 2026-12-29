@@ -67,6 +67,7 @@ spec fn parts(n: int, at: int) -> bool {
 spec fn cut(n: int) -> int { choose|at: int| parts(n, at) }
 
 /// `root` is a hash of the tree of `leaves` under `node`.
+#[verifier::opaque]
 pub(super) closed spec fn rooted<N: Fn(Hash, Hash) -> Hash>(node: N, leaves: Seq<Hash>, root: Hash) -> bool
     decreases leaves.len(),
 {
@@ -83,6 +84,7 @@ pub(super) closed spec fn rooted<N: Fn(Hash, Hash) -> Hash>(node: N, leaves: Seq
 }
 
 /// A node of the tree of `leaves` has the hash of another pair of children too.
+#[verifier::opaque]
 pub(super) closed spec fn forged<N: Fn(Hash, Hash) -> Hash>(node: N, leaves: Seq<Hash>) -> bool
     decreases leaves.len(),
 {
@@ -137,8 +139,11 @@ proof fn joins<N: Fn(Hash, Hash) -> Hash>(node: N, leaves: Seq<Hash>, lo: int, a
     cut_is(leaves.len() as int, at);
     let left = leaves.subrange(0, at);
     let right = leaves.subrange(at, leaves.len() as int);
+    reveal(rooted);
     let (own_l, own_r) = choose|own_l: Hash, own_r: Hash| #[trigger] node.ensures((own_l, own_r), root)
         && rooted(node, left, own_l) && rooted(node, right, own_r);
+    reveal(forged);
+    assert(!forged(node, left) && !forged(node, right));
     assert(own_l == l && own_r == r);
     assert forall|i: int| lo <= i < lo + leaves.len() && first <= i < first + run.len()
         implies #[trigger] run[i - first] == leaves[i - lo] by {
@@ -208,7 +213,11 @@ fn rebuild<N: Fn(Hash, Hash) -> Hash>(
             taken.right = at + 1;
             return Some(right[at]);
         }
-        Subtree::Leaf => return Some(run[(lo - first) as usize]),
+        Subtree::Leaf => {
+            #[cfg(verus_keep_ghost)]
+            proof! { reveal(rooted); }
+            return Some(run[(lo - first) as usize]);
+        }
         Subtree::Children => split(hi - lo),
     };
     let l = match rebuild(lo, lo + at, first, run, left, right, taken, node) { Some(hash) => hash, None => return None };
