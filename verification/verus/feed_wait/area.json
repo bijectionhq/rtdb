@@ -1,6 +1,7 @@
 {
   "summary": "An idle change feed looks at each version that its head reaches, from the earlier of its two cursors on, and goes back to its page at a restore, a raised floor, its end, and a history that its witnesses have to be judged on again. A posting stands exactly while a registration of it does, and new versions whose signed addresses may leave a change out always send the feed back.",
   "caller_sources": [
+    "rust/crates/adapter-feeds/src/read_progress.rs",
     "rust/crates/database/src/serving.rs",
     "rust/crates/database/src/read_progress.rs"
   ],
@@ -21,6 +22,57 @@
     "proof::laws::an_uncertain_version_goes_back_to_the_page": "verification/verus/feed_wait/laws.rs"
   },
   "controls": {
+    "a_wait_sleeps_at_its_end": {
+      "defect": "The wait requires a version beyond the requested end before waking.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "Some(end) => end <= found.applied,",
+          "replace": "Some(end) => end < found.applied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "function": "has_crossed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_is_ignored": {
+      "defect": "A restore above the cursor fails to wake a feed with no end or raised floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "found.restored || ends || floored",
+          "replace": "ends || floored"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "function": "has_crossed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_regressed_head_rewinds_the_cursor": {
+      "defect": "The next window can repeat versions already examined before a head regression.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "if after < applied { self.looked = applied; }",
+          "replace": "self.looked = applied;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "function": "look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "database_feed_stops_at_earlier_position": {
       "defect": "The feed stops at the smaller position and can miss the latest applied changes.",
       "mutate": [

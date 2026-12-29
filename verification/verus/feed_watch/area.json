@@ -1,6 +1,7 @@
 {
   "summary": "Which touched places wake a feed that waits. A posting stands while a registration of it does, and a touch at a watched table, address or name wakes the feed.",
   "caller_sources": [
+    "rust/crates/adapter-feeds/src/read_progress.rs",
     "rust/crates/database/src/read_progress.rs",
     "rust/crates/database/src/serving.rs"
   ],
@@ -10,6 +11,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::watched::WatchChange::counted": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+    "proof::watched::Gaps::uncertain": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+    "proof::watched::Gaps::look": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+    "proof::stretch::Stretch::past": "rust/crates/storage-encoding/src/stretch.rs",
+    "proof::stretch::Stretch::ends": "rust/crates/storage-encoding/src/stretch.rs",
     "proof::watch_step::count": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
     "proof::watch_step::file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
     "proof::watch_step::strike": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
@@ -26,6 +32,125 @@
     "proof::laws::the_newest_version_is_looked_at": "verification/verus/feed_watch/laws.rs"
   },
   "controls": {
+    "a_second_registration_is_lost": {
+      "defect": "A second registration leaves the count at one, so one withdrawal can silence both watchers.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+          "find": "if count < usize::MAX { Some(count + 1) }",
+          "replace": "if count < usize::MAX { Some(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_is_treated_as_signed": {
+      "defect": "A feed trusts signed addresses even when an erase can hide a change.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+          "find": "pub fn uncertain(self, after: u64) -> bool {\n        self.erased || self.restored",
+          "replace": "pub fn uncertain(self, after: u64) -> bool {\n        self.restored"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+          "function": "uncertain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_single_new_version_is_skipped": {
+      "defect": "A window with one new version is reported as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+          "find": "if through <= after { return Look::Nothing; }",
+          "replace": "if through <= after || through - after == 1 { return Look::Nothing; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+          "function": "look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_regressed_head_reopens_old_versions": {
+      "defect": "A regressed head reopens versions the feed has already seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "Self { before, end: if end < before { before } else { end } }",
+          "replace": "if end < before { Self { before: end, end: before } } else { Self { before, end } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "function": "past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_scan_repeats_the_cursor": {
+      "defect": "The inclusive scan begins at the cursor and repeats the last version.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "Some((self.before + 1, self.end))",
+          "replace": "Some((self.before, self.end))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_with_only_names_is_dropped": {
+      "defect": "The table removal decision ignores watchers registered by name.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_watch/laws.rs",
+          "find": "let gone = idle(&p);",
+          "replace": "let gone = p.whole == 0 && p.digests.is_empty();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_watch/laws.rs",
+          "function": "no_watched_table_goes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_window_ends_at_the_old_cursor": {
+      "defect": "The watch scans only as far as the version it has already seen.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_watch/laws.rs",
+          "find": "let window = Stretch::past(after, through);",
+          "replace": "let window = Stretch::past(after, after);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_watch/laws.rs",
+          "function": "the_newest_version_is_looked_at",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "one_end_strikes_every_registration": {
       "defect": "The end of one registration ends the others of its posting.",
       "mutate": [
