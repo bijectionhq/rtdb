@@ -59,30 +59,25 @@ fn integral(
 /// The auxiliary-sphere frame of the great elliptic arc p-q: unit start
 /// vector, unit tangent there, and the arc's angle in radians.
 pub(crate) fn arc_frame(p: Pos, q: Pos) -> Result<([f64; 3], [f64; 3], f64), GeometryRefusal> {
-    let (a, b) = (
-        arcs::unit(arcs::direction(p)),
-        arcs::unit(arcs::direction(q)),
-    );
-    let omega = arcs::angle(a, b);
-    if omega == 0.0 {
-        return Ok((a, [0.0; 3], 0.0));
-    }
-    let normal = [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ];
-    if normal == [0.0; 3] {
+    let (dp, dq) = (arcs::direction(p), arcs::direction(q));
+    let a = arcs::unit(dp);
+    let normal = arcs::arc_normal(dp, dq);
+    let length = libm::hypot(libm::hypot(normal[0], normal[1]), normal[2]);
+    let along = crate::vector::dot(dp, dq);
+    if length == 0.0 {
+        if along >= 0.0 {
+            return Ok((a, [0.0; 3], 0.0));
+        }
         return Err(crate::invalid(
             "An edge joins antipodal vertices, which fix no unique arc",
         ));
     }
-    let n = arcs::unit(normal);
-    let tangent = [
-        n[1] * a[2] - n[2] * a[1],
-        n[2] * a[0] - n[0] * a[2],
-        n[0] * a[1] - n[1] * a[0],
-    ];
+    let omega = libm::atan2(length, along);
+    if omega == 0.0 {
+        return Ok((a, [0.0; 3], 0.0));
+    }
+    let n = [normal[0] / length, normal[1] / length, normal[2] / length];
+    let tangent = arcs::unit(crate::vector::cross(n, a));
     Ok((a, tangent, omega))
 }
 
@@ -781,5 +776,24 @@ mod tests {
             reply["value"].as_f64().is_some_and(|value| value > 0.0),
             "{reply}"
         );
+    }
+
+    #[test]
+    fn nearly_antipodal_oblique_arcs_are_admitted_with_accurate_frames() -> anyhow::Result<()> {
+        let mut work = GeometryWork::default();
+        let space = GeometrySpace::wgs84_xy();
+        for text in [
+            "LINESTRING (45 0.1, -135 -0.09999999999999999)",
+            "LINESTRING (45 45, -135 -44.99999999999999)",
+        ] {
+            let line = crate::wkt::decode_with_work(text, &space, &STANDARD, &mut work)?;
+            let length = measure(&line, Measurement::Length, &mut work)?;
+            assert!(
+                length > 19_900_000.0 && length < 20_100_000.0,
+                "{text}: {length}",
+            );
+        }
+        assert!(arc_frame([45.0, 45.0], [-135.0, -45.0]).is_err());
+        Ok(())
     }
 }

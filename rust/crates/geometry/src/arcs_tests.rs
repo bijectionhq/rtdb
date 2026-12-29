@@ -815,6 +815,14 @@ fn a_bow_below_one_rounding_still_moves_a_summit_outward() {
         let turn = exact_sign(direction(p), direction(q), direction([5.0, far]), &mut work()).expect("sign");
         assert_eq!(turn, side as i8, "{side}");
     }
+    // Even when 1-ULP rounding in (cos λ, sin λ) hides the summit from `arc_summits`,
+    // a short non-equatorial level arc still pads its poleward latitude bound.
+    for side in [1.0, -1.0] {
+        let (p, q) = ([20.0, 45.0 * side], [20.00000001, 45.0 * side]);
+        let [west, south, east, north] = covering_arc_bounds(p, q);
+        assert_eq!((west, east), (20.0, 20.00000001));
+        assert!(south < north, "{south} {north}");
+    }
 }
 
 #[test]

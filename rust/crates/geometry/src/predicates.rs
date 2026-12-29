@@ -767,14 +767,22 @@ fn end_distance(space: &crate::GeometrySpace, p: Pos, edge: (Pos, Pos)) -> Resul
     if let Some(radius) = space.frame.sphere_radius_m() {
         return Ok(radius * crate::sphere::point_arc_angle(p, edge.0, edge.1));
     }
-    let d = [edge.1[0] - edge.0[0], edge.1[1] - edge.0[1]];
+    let largest = [p[0], p[1], edge.0[0], edge.0[1], edge.1[0], edge.1[1]]
+        .into_iter()
+        .fold(0.0_f64, |most, value| most.max(value.abs()));
+    let (scale, unscale) = if largest > 1e300 { (0.25, 4.0) } else { (1.0, 1.0) };
+    let p = [p[0] * scale, p[1] * scale];
+    let a = [edge.0[0] * scale, edge.0[1] * scale];
+    let b = [edge.1[0] * scale, edge.1[1] * scale];
+    let d = [b[0] - a[0], b[1] - a[1]];
     let length = libm::hypot(d[0], d[1]);
     if predicates_w35_step::is_one_position(length) {
-        return space_point_distance(space, p, edge.0);
+        return space_point_distance(space, p, a).and_then(|value| representable(value * unscale));
     }
     let unit = [d[0] / length, d[1] / length];
-    let t = ((p[0] - edge.0[0]) * unit[0] + (p[1] - edge.0[1]) * unit[1]).clamp(0.0, length);
-    space_point_distance(space, p, [edge.0[0] + t * unit[0], edge.0[1] + t * unit[1]])
+    let t = ((p[0] - a[0]) * unit[0] + (p[1] - a[1]) * unit[1]).clamp(0.0, length);
+    let foot = [a[0] + t * unit[0], a[1] + t * unit[1]];
+    space_point_distance(space, p, foot).and_then(|value| representable(value * unscale))
 }
 
 /// Point distance, including explicitly scaled Cartesian height ordinates.
@@ -822,4 +830,31 @@ fn height_distance(left: &Geometry, right: &Geometry, a: Pos, b: Pos) -> Result<
         (height(left)? - height(right)?) * vertical_unit.metres_per_unit.get(),
     );
     representable(distance)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CoordinateFrame, GeometrySpace, LinearUnit, SegmentModel};
+
+    #[test]
+    fn cartesian_end_distance_scales_extreme_segments_without_overflow() -> Result<(), GeometryRefusal> {
+        let space = GeometrySpace {
+            frame: CoordinateFrame::Cartesian {
+                name: "local".into(),
+                unit: LinearUnit::metre(),
+            },
+            segments: SegmentModel::CoordinateLinear,
+            ..GeometrySpace::wgs84_xy()
+        };
+        let line = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[-1e308, 0.0], [1e308, 0.0]]),
+            space.clone(),
+        );
+        let point = Geometry::new(Kind::Point, Coords::Point([0.0, 1.0]), space);
+        let found = distance(&line, &point, &mut GeometryWork::default())?;
+        assert!((found - 1.0).abs() < 1e-9, "{found}");
+        Ok(())
+    }
 }

@@ -759,13 +759,18 @@ impl GeometryInput<'_> {
                 let point = [x, y].map(|v| if v == 0.0 { 0.0 } else { v });
                 Geometry::new(Kind::Point, Coords::Point(point), space)
             }
-            Self::Envelope(bounds @ [west, south, east, north]) => {
+            Self::Envelope([west, south, east, north]) => {
                 check_position(west, south)?;
                 check_position(east, north)?;
-                if south >= north || eastward_span(west, east) == 0.0 {
+                let span = eastward_span(west, east);
+                if south >= north || span == 0.0 {
                     return Err(invalid("ST_MakeEnvelope requires positive width and height"));
                 }
-                let (kind, coords) = box_cover(bounds);
+                let aligned = arcs::direction([west, 0.0]) == arcs::direction([east, 0.0]);
+                let (west, east) = spatial_step::extent_longitudes_step(
+                    span < 180.0, aligned, (west, east), (-180.0, 180.0),
+                );
+                let (kind, coords) = box_cover([west, south, east, north]);
                 let candidate = Geometry::new(kind, coords, space);
                 work.allocate(candidate.retained_bytes()).map_err(geometry_error)?;
                 wkb::decode_with_work(&candidate.wkb(), &candidate.space, &LARGE, work).map_err(geometry_error)?

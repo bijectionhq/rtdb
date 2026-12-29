@@ -1490,7 +1490,7 @@ pub fn angle(a: Vector, b: Vector) -> f64 {
 /// Form the plane on the original directions, before rounding either to unit length.
 /// A fused difference plus the discarded part of the second product keeps
 /// the small determinants that distinguish nearly antipodal directions.
-fn arc_normal(a: Vector, b: Vector) -> Vector {
+pub(crate) fn arc_normal(a: Vector, b: Vector) -> Vector {
     let minor = |x: f64, y: f64, z: f64, w: f64| {
         let zw = z * w;
         libm::fma(x, y, -zw) + libm::fma(-z, w, zw)
@@ -1663,8 +1663,19 @@ pub fn covering_arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
     let (a, b) = (direction(p), direction(q));
     let (lowest, highest) = arc_summits(a, b);
     let (south, north) = (p[1].min(q[1]), p[1].max(q[1]));
-    let south = lowest.map_or(south, |summit| south.min(summit) - SUMMIT_PADDING);
-    let north = highest.map_or(north, |summit| north.max(summit) + SUMMIT_PADDING);
+    // Any distinct non-equatorial endpoints at equal reduced latitude bow poleward
+    // even when 1-ULP rounding in (cos λ, sin λ) hides the summit from `arc_summits`.
+    let level_off_equator = a != b && a[2] == b[2] && a[2] != 0.0 && p[1].abs() < 90.0;
+    let south = match lowest {
+        Some(summit) => south.min(summit) - SUMMIT_PADDING,
+        None if level_off_equator && a[2] < 0.0 => south - SUMMIT_PADDING,
+        None => south,
+    };
+    let north = match highest {
+        Some(summit) => north.max(summit) + SUMMIT_PADDING,
+        None if level_off_equator && a[2] > 0.0 => north + SUMMIT_PADDING,
+        None => north,
+    };
     if north >= 90.0 || south <= -90.0 {
         return [-180.0, south.max(-90.0), 180.0, north.min(90.0)];
     }

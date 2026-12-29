@@ -17826,7 +17826,7 @@ rust/crates/geometry/src/arcs.rs	coplanar	shell	tests whether three directions a
 rust/crates/geometry/src/arcs.rs	coplanar_sign	shell	computes exact sign of 3-point orientation determinant
 rust/crates/geometry/src/arcs.rs	counterclockwise	shell	returns ring orientation derived from `left_contains`
 rust/crates/geometry/src/arcs.rs	covering	shell	computes minimal longitude covering interval via `split_seam_spans`, `merge_spans`, and `widest_gap`
-rust/crates/geometry/src/arcs.rs	covering_arc_bounds	shell	moves each summit that arc_summits finds outward past rounding
+rust/crates/geometry/src/arcs.rs	covering_arc_bounds	shell	moves each summit and any off-equator equal-latitude bow outward past rounding
 rust/crates/geometry/src/arcs.rs	crossing_point	shell	computes exact intersection direction of two crossing arcs
 rust/crates/geometry/src/arcs.rs	crossing_sign	shell	thin wrapper delegating arc crossing test to verified `signs::crossing`
 rust/crates/geometry/src/arcs.rs	descent	shell	computes symbolic perturbation tie-breaker for 3-point orientation
@@ -17959,7 +17959,7 @@ rust/crates/geometry/src/centroid.rs	pop_edge	shell	pops one outgoing directed e
 rust/crates/geometry/src/centroid.rs	scaled	shell	scales both ordinates of a position
 rust/crates/geometry/src/centroid.rs	sector_mass	shell	measures each walk on the sphere and adds its moment
 rust/crates/geometry/src/centroid.rs	sector_sum	shell	sums arc_moment over the edges of a walk and compares the sum with the rounding of its vertices
-rust/crates/geometry/src/centroid.rs	sector_vertex	shell	gives the exact key and the unit direction of a position
+rust/crates/geometry/src/centroid.rs	sector_vertex	shell	gives the exact key and the unnormalized direction of a position
 rust/crates/geometry/src/centroid.rs	support	shell	maps each kind to its support; higher decides between the members of a collection
 rust/crates/geometry/src/centroid.rs	vec_norm	shell	computes the Euclidean norm of a 3D vector via libm::hypot
 rust/crates/geometry/src/centroid/double.rs	angle	shell	measures the angle between two directions from its sine and cosine; double-double arithmetic
@@ -18711,6 +18711,7 @@ rust/crates/geometry/src/spatial_tree.rs	take	shell	passes the item or the pair 
 rust/crates/geometry/src/sphere.rs	angle	shell	binary64 angle of two positions
 rust/crates/geometry/src/sphere.rs	angle_between	shell	binary64 angle of two vectors
 rust/crates/geometry/src/sphere.rs	direct	shell	bounded and east_dateline of the verified sphere_step decide; cancellation-free polar trigonometry using sincosd
+rust/crates/geometry/src/sphere.rs	direction	shell	bounded of the verified sphere_step decides; homogeneous direction preserving antipodal planes
 rust/crates/geometry/src/sphere.rs	inverse	shell	binary64 trigonometry of the inverse problem using exact degree sincosd
 rust/crates/geometry/src/sphere.rs	norm	shell	binary64 length of a vector
 rust/crates/geometry/src/sphere.rs	point_arc_angle	shell	can_project and between_planes of the verified sphere_step decide; binary64 distance to the arc

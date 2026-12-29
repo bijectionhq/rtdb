@@ -39,9 +39,9 @@ fn interpolate_segment(space: &GeometrySpace, a: Pos, b: Pos, t: f64) -> Pos {
             arcs::position(arcs::interpolate(arcs::direction(a), arcs::direction(b), t))
         },
         // The angle that a sphere's lengths follow is the one between its own
-        // unit vectors, not between the flattened auxiliary directions.
+        // directions, not between the flattened auxiliary directions.
         CoordinateFrame::Wgs84Sphere { .. } => {
-            sphere::position(arcs::interpolate(sphere::unit(a), sphere::unit(b), t))
+            sphere::position(arcs::interpolate(sphere::direction(a), sphere::direction(b), t))
         },
     };
     normalize_pos(pos)
@@ -169,9 +169,12 @@ fn closest_on_ellipsoid(target: Pos, a: Pos, b: Pos) -> (f64, f64) {
 }
 
 fn closest_on_sphere(target: Pos, a: Pos, b: Pos) -> (f64, f64) {
-    let (pv, av, bv) = (sphere::unit(target), sphere::unit(a), sphere::unit(b));
-    let ends = line_step::nearer((sphere::angle_between(pv, av), 0.0), (sphere::angle_between(pv, bv), 1.0));
-    match foot_on_arc(pv, av, bv) {
+    let (pv, da, db) = (sphere::unit(target), sphere::direction(a), sphere::direction(b));
+    let ends = line_step::nearer(
+        (sphere::angle_between(pv, da), 0.0),
+        (sphere::angle_between(pv, db), 1.0),
+    );
+    match foot_on_arc(pv, da, db) {
         Some(foot) => line_step::nearer(ends, foot),
         None => ends,
     }
@@ -179,18 +182,18 @@ fn closest_on_sphere(target: Pos, a: Pos, b: Pos) -> (f64, f64) {
 
 /// The angle from `p` to its foot on the great circle of an arc, and where on the arc the foot lies, if it does.
 fn foot_on_arc(p: arcs::Vector, a: arcs::Vector, b: arcs::Vector) -> Option<(f64, f64)> {
-    let n = vector::cross(a, b);
-    let n_len = libm::sqrt(vector::dot(n, n));
-    let omega = sphere::angle_between(a, b);
+    let n = arcs::arc_normal(a, b);
+    let n_len = libm::hypot(libm::hypot(n[0], n[1]), n[2]);
+    let omega = libm::atan2(n_len, vector::dot(a, b));
     if !(n_len > 0.0 && omega > 0.0) {
         return None;
     }
     let n = n.map(|v| v / n_len);
     let d_n = vector::dot(p, n);
     let foot = [p[0] - d_n * n[0], p[1] - d_n * n[1], p[2] - d_n * n[2]];
-    let foot_len = libm::sqrt(vector::dot(foot, foot));
-    let past_start = vector::dot(vector::cross(a, foot), n) >= 0.0;
-    let before_end = vector::dot(vector::cross(foot, b), n) >= 0.0;
+    let foot_len = libm::hypot(libm::hypot(foot[0], foot[1]), foot[2]);
+    let past_start = vector::dot(arcs::arc_normal(a, foot), n) >= 0.0;
+    let before_end = vector::dot(arcs::arc_normal(foot, b), n) >= 0.0;
     line_step::foot_counts(foot_len > 0.0, past_start, before_end).then(|| {
         let along = sphere::angle_between(a, foot.map(|v| v / foot_len));
         (libm::asin(d_n.abs().min(1.0)), (along / omega).clamp(0.0, 1.0))
@@ -377,6 +380,29 @@ mod tests {
             let point = Geometry::new(Kind::Point, Coords::Point([x, 0.0]), cartesian());
             assert_eq!(line_locate_point(&short, &point, &mut work)?, Some(expected), "{x}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn nearly_antipodal_sphere_arcs_locate_poles_and_oblique_feet_accurately() -> Result<(), GeometryRefusal> {
+        let mut work = GeometryWork::default();
+        let sphere = GeometrySpace::wgs84_sphere(6_371_000.0).expect("sphere");
+        let polar = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[0.0, 0.0], [180.0, 1e-165]]),
+            sphere.clone(),
+        );
+        let pole = Geometry::new(Kind::Point, Coords::Point([0.0, 90.0]), sphere.clone());
+        let located = line_locate_point(&polar, &pole, &mut work)?.expect("located");
+        assert!((located - 0.5).abs() < 1e-9, "{located}");
+
+        let oblique = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[45.0, 0.1], [-135.0, -0.09999999999999999]]),
+            sphere,
+        );
+        let oblique_loc = line_locate_point(&oblique, &pole, &mut work)?.expect("oblique located");
+        assert!((oblique_loc - 89.9 / 180.0).abs() < 1e-4, "{oblique_loc}");
         Ok(())
     }
 }

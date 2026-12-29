@@ -14,7 +14,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sphere_step;
 
-use crate::{vector::{cross, dot}, Pos};
+use crate::{vector::dot, Pos};
 
 /// The unit vector of a position on the sphere.
 pub(crate) fn unit(p: Pos) -> [f64; 3] {
@@ -22,6 +22,20 @@ pub(crate) fn unit(p: Pos) -> [f64; 3] {
     let lat = sphere_step::bounded(p[1] < -90.0, p[1] > 90.0, -90.0, p[1], 90.0);
     let (sin_lat, cos_lat) = crate::geodesy::sincosd(lat);
     [cos_lat * cos_lon, cos_lat * sin_lon, sin_lat]
+}
+
+/// Homogeneous direction on the sphere, keeping nearly antipodal planes exact before normalizing.
+pub(crate) fn direction(p: Pos) -> [f64; 3] {
+    let lat = sphere_step::bounded(p[1] < -90.0, p[1] > 90.0, -90.0, p[1], 90.0);
+    if lat == 90.0 {
+        return [0.0, 0.0, 1.0];
+    }
+    if lat == -90.0 {
+        return [0.0, 0.0, -1.0];
+    }
+    let (sin_lon, cos_lon) = crate::geodesy::sincosd(p[0]);
+    let (sin_lat, cos_lat) = crate::geodesy::sincosd(lat);
+    [cos_lon + 0.0, sin_lon + 0.0, (sin_lat / cos_lat) + 0.0]
 }
 
 /// The position of a direction on the sphere, whatever its length.
@@ -33,18 +47,18 @@ pub(crate) fn position(v: [f64; 3]) -> Pos {
 }
 
 fn norm(a: [f64; 3]) -> f64 {
-    libm::sqrt(dot(a, a))
+    libm::hypot(libm::hypot(a[0], a[1]), a[2])
 }
 
-/// The central angle between two unit vectors, in radians, stable at every
+/// The central angle between two directions, in radians, stable at every
 /// separation.
 pub(crate) fn angle_between(a: [f64; 3], b: [f64; 3]) -> f64 {
-    libm::atan2(norm(cross(a, b)), dot(a, b))
+    libm::atan2(norm(crate::arcs::arc_normal(a, b)), dot(a, b))
 }
 
 /// The central angle between two positions, in radians.
 pub(crate) fn angle(p: Pos, q: Pos) -> f64 {
-    angle_between(unit(p), unit(q))
+    angle_between(direction(p), direction(q))
 }
 
 /// The inverse problem: the central angle from p to q in radians and the
@@ -82,7 +96,8 @@ pub(crate) fn direct(p: Pos, azimuth: f64, sigma: f64) -> (Pos, f64) {
 pub(crate) fn point_arc_angle(p: Pos, a: Pos, b: Pos) -> f64 {
     let (pv, av, bv) = (unit(p), unit(a), unit(b));
     let ends = angle_between(pv, av).min(angle_between(pv, bv));
-    let n = cross(av, bv);
+    let (da, db) = (direction(a), direction(b));
+    let n = crate::arcs::arc_normal(da, db);
     let length = norm(n);
     if !sphere_step::can_project(length == 0.0) {
         return ends;
@@ -94,9 +109,57 @@ pub(crate) fn point_arc_angle(p: Pos, a: Pos, b: Pos) -> f64 {
     if !sphere_step::can_project(norm(foot) == 0.0) {
         return ends;
     }
-    if sphere_step::between_planes(dot(cross(av, foot), n) >= 0.0, dot(cross(foot, bv), n) >= 0.0) {
+    if sphere_step::between_planes(
+        dot(crate::arcs::arc_normal(da, foot), n) >= 0.0,
+        dot(crate::arcs::arc_normal(foot, db), n) >= 0.0,
+    ) {
         let off = libm::asin(dot(pv, n).abs().min(1.0));
         return off.min(ends);
     }
     ends
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Coords, Geometry, GeometrySpace, GeometryWork, Kind};
+
+    #[test]
+    fn point_arc_distance_survives_subnormal_normals_and_nearly_antipodal_oblique_arcs()
+    -> Result<(), crate::GeometryRefusal> {
+        let radius = 6_371_000.0;
+        let space = GeometrySpace::wgs84_sphere(radius).expect("sphere");
+        let mut work = GeometryWork::default();
+
+        // Prime-meridian arc over the north pole with |a x b| ~ 1.7e-167 (whose square underflows).
+        let line = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[0.0, 0.0], [180.0, 1e-165]]),
+            space.clone(),
+        );
+        let on_arc = Geometry::new(Kind::Point, Coords::Point([0.0, 89.0]), space.clone());
+        let off_arc = Geometry::new(Kind::Point, Coords::Point([90.0, 89.0]), space.clone());
+        assert_eq!(crate::predicates::distance(&line, &on_arc, &mut work)?, 0.0);
+        let off_dist = crate::predicates::distance(&line, &off_arc, &mut work)?;
+        assert!((off_dist - 111_194.927).abs() < 100.0, "{off_dist}");
+
+        // Orthogonal meridian arc over the north pole is 1 degree (~111,195 m) from POINT (0 89).
+        let ortho = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[90.0, 0.0], [-90.0, 1e-165]]),
+            space.clone(),
+        );
+        let ortho_dist = crate::predicates::distance(&ortho, &on_arc, &mut work)?;
+        assert!((ortho_dist - 111_194.927).abs() < 100.0, "{ortho_dist}");
+
+        // Oblique nearly-antipodal arcs keep exact plane normals without 45-degree rotation.
+        for ends in [
+            ([45.0, 0.1], [-135.0, -0.09999999999999999]),
+            ([45.0, 45.0], [-135.0, -44.99999999999999]),
+        ] {
+            let dist = radius * point_arc_angle([0.0, 89.0], ends.0, ends.1);
+            assert!((dist - 78_624.691).abs() < 100.0, "{ends:?}: {dist}");
+        }
+        Ok(())
+    }
 }

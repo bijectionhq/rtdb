@@ -202,10 +202,10 @@ const CANCELLED: f64 = 1e-9;
 /// a strip less wide than some fifty of that has no sides to tell apart. The terms themselves are summed beyond binary64.
 const VERTEX_ROUNDING: f64 = 1e-14;
 
-/// The exact name of a vertex on the sphere, and its direction.
+/// The exact name of a vertex on the sphere, and its unnormalized direction.
 fn sector_vertex(point: Pos) -> ([u64; 3], [f64; 3]) {
     let direction = crate::arcs::direction(point);
-    (crate::arcs::vertex_key(direction), crate::arcs::unit(direction))
+    (crate::arcs::vertex_key(direction), direction)
 }
 
 /// An edge between two vertices, each known by an exact name.
@@ -894,6 +894,37 @@ mod tests {
         let normal = crate::arcs::unit(crate::vector::cross(crate::arcs::direction(west), crate::arcs::direction(east)));
         let away = crate::vector::dot(normal, crate::arcs::unit(crate::arcs::direction(p)));
         assert!(p[0] > -20.0 && p[0] < 35.0 && away.abs() < width.to_radians(), "{p:?} {away}");
+        Ok(())
+    }
+
+    #[test]
+    fn oblique_nearly_antipodal_edges_keep_accurate_centroids() -> anyhow::Result<()> {
+        let space = crate::GeometrySpace::wgs84_xy();
+        let decode = |text: &str| {
+            crate::wkt::decode_with_work(text, &space, &crate::STANDARD, &mut GeometryWork::default())
+        };
+        let centre = |text: &str| -> anyhow::Result<Pos> {
+            let value = decode(text)?;
+            let Coords::Point(p) = centroid(&value, &mut GeometryWork::default())?.coords else {
+                anyhow::bail!("expected point")
+            };
+            Ok(p)
+        };
+
+        let poly = centre("POLYGON ((57 45, -123 -44.99999999999999, 0 0, 57 45))")?;
+        assert!(
+            (poly[0] - (-57.36802053)).abs() < 1e-4 && (poly[1] - 22.55686278).abs() < 1e-4,
+            "{poly:?}",
+        );
+
+        let shallow = centre("LINESTRING (45 0.1, -135 -0.09999999999999999)")?;
+        assert!(shallow[0].is_finite() && shallow[1].is_finite(), "{shallow:?}");
+
+        let oblique = centre("LINESTRING (45 45, -135 -44.99999999999999)")?;
+        assert!(
+            (oblique[0] - (-135.0)).abs() < 1e-2 && (oblique[1] - 45.192).abs() < 1e-2,
+            "{oblique:?}",
+        );
         Ok(())
     }
 }

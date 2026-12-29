@@ -524,6 +524,21 @@ mod construction_tests {
             assert!(call("st_makeline", &[a.clone(), wkt(bad)]).is_err(), "{bad}");
         }
     }
+
+    #[test]
+    fn make_envelope_collapses_an_unresolved_full_turn_gap_into_a_band() {
+        let band = call(
+            "st_makeenvelope",
+            &[0.0, 10.0, -f64::from_bits(1), 20.0].map(Value::F64),
+        )
+        .unwrap();
+        assert_eq!(call("st_geometrytype", std::slice::from_ref(&band)).unwrap(), Value::Utf8("ST_Polygon".into()));
+        assert_eq!(call("st_xmin", std::slice::from_ref(&band)).unwrap(), Value::F64(-180.0));
+        assert_eq!(call("st_xmax", std::slice::from_ref(&band)).unwrap(), Value::F64(180.0));
+        for (x, y) in [(0.0, 15.0), (180.0, 15.0), (-90.0, 15.0)] {
+            assert_eq!(call("st_covers", &[band.clone(), point(x, y)]).unwrap(), Value::Bool(true));
+        }
+    }
 }
 
 #[cfg(all(test, feature = "eval"))]
@@ -636,6 +651,20 @@ mod aggregate_tests {
             assert_eq!(call("st_xmin", &[envelope.clone()]).unwrap(), Value::F64(-180.0), "{kind}");
             assert_eq!(call("st_xmax", &[envelope.clone()]).unwrap(), Value::F64(180.0), "{kind}");
             assert_eq!(call("st_covers", &[envelope, line]).unwrap(), Value::Bool(true), "{kind}");
+        }
+    }
+
+    #[test]
+    fn short_non_equatorial_parallel_arc_with_interior_point_is_covered_by_envelope_and_extent() {
+        for lat in [45.0, -45.0] {
+            let input = geometry(&format!(
+                "GEOMETRYCOLLECTION(LINESTRING(20 {lat},20.00000001 {lat}),POINT(20.000000005 {lat}))",
+            ));
+            let envelope = call("st_envelope", std::slice::from_ref(&input)).unwrap();
+            let extent = reduce(Extent, std::slice::from_ref(&input)).unwrap();
+            assert_eq!(envelope, extent, "{lat}");
+            assert_eq!(call("st_coveredby", &[input.clone(), envelope]).unwrap(), Value::Bool(true), "{lat}");
+            assert_eq!(call("st_coveredby", &[input, extent]).unwrap(), Value::Bool(true), "{lat}");
         }
     }
 
