@@ -69489,6 +69489,188 @@
           "replace": "if start <= 4 { return Err(TailFault::Overlaps); }",
           "defect": "Reject a footer that starts immediately after the magic bytes."
         },
+        "format_repeats_first_code": {
+          "function": "rtdb_format::series_pack::code_frame::pack",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "carry.push(out, codes[at], width as u32);",
+          "replace": "carry.push(out, codes[0], width as u32);",
+          "defect": "Pack the first code for every row."
+        },
+        "format_rejects_full_width": {
+          "function": "rtdb_format::series_pack::code_frame::unpack",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "if width > 64 || count > ROWS",
+          "replace": "if width >= 64 || count > ROWS",
+          "defect": "Reject a valid frame of 64-bit codes."
+        },
+        "format_rejects_raw_length": {
+          "function": "rtdb_format::series_pack::float_frame::read_page",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "length > 8 * count",
+          "replace": "length >= 8 * count",
+          "defect": "Reject a raw page with exactly eight bytes per row."
+        },
+        "format_tags_xor_as_raw": {
+          "function": "rtdb_format::series_pack::float_frame::write_page",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "Encoding::Decimal => 0u8, Encoding::Xor => 1, Encoding::Raw => 2",
+          "replace": "Encoding::Decimal => 0u8, Encoding::Xor => 2, Encoding::Raw => 2",
+          "defect": "Write the raw tag for an XOR page."
+        },
+        "format_rejects_uncoded_exception": {
+          "function": "rtdb_format::series_pack::float_frame::none_has_a_code",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "row >= ROWS || codes[row] != 0",
+          "replace": "row >= ROWS || codes[row] == 0",
+          "defect": "Reject an exception row precisely when its code is zero."
+        },
+        "format_loses_exception_row": {
+          "function": "rtdb_format::series_pack::float_frame::read_entries",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "listed.push((row as usize, bits));",
+          "replace": "listed.push((0, bits));",
+          "defect": "Assign every exception payload to row zero."
+        },
+        "format_swaps_scale_fields": {
+          "function": "rtdb_format::series_pack::float_frame::read_decimal",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "(first[0], first[1], first[2], first[3])",
+          "replace": "(first[1], first[0], first[2], first[3])",
+          "defect": "Exchange the two decimal scale fields on read."
+        },
+        "format_zeroes_frame_base": {
+          "function": "rtdb_format::series_pack::float_frame::write_decimal",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "field::put_u64(&mut out, frame.base);",
+          "replace": "field::put_u64(&mut out, 0);",
+          "defect": "Store a zero base even for a nonzero decimal frame base."
+        },
+        "format_ignores_last_magic_byte": {
+          "function": "rtdb_format::series_pack::stream::read_envelope",
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "first[2] != magic[2] || first[3] != magic[3]",
+          "replace": "first[2] != magic[2]",
+          "defect": "Accept a stream whose fourth magic byte differs."
+        },
+        "format_allows_trailing_byte": {
+          "function": "rtdb_format::series_pack::stream::read_pages",
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "if rest.len() > 0 {",
+          "replace": "if rest.len() > 1 {",
+          "defect": "Allow one extra byte after the last page."
+        },
+        "format_forces_raw_pages": {
+          "function": "rtdb_format::series_pack::stream::write_pages",
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "write_page(out, page.0, page.1.as_slice());",
+          "replace": "write_page(out, Encoding::Raw, page.1.as_slice());",
+          "defect": "Label every compressed payload as raw."
+        },
+        "format_downgrades_second_magic": {
+          "function": "rtdb_format::page_directory::parts::read_head",
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "find": "} else if magic == SECOND {\n        Format::V2",
+          "replace": "} else if magic == SECOND {\n        Format::V1",
+          "defect": "Decode a version two directory as version one."
+        },
+        "format_halves_salted_width": {
+          "function": "rtdb_format::page_directory::parts::read_salted",
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "find": "match entries(input, pages, width) {",
+          "replace": "match entries(input, pages, width / 2) {",
+          "defect": "Consume only half the declared width per salted entry."
+        },
+        "format_ties_zones_to_audit": {
+          "function": "rtdb_format::page_directory::parts::read_parts",
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "find": "let zone_maps = if sections.zone_maps {",
+          "replace": "let zone_maps = if sections.audit {",
+          "defect": "Use the audit flag to decide whether to read zone maps."
+        },
+        "format_returns_parent_as_child": {
+          "function": "rtdb_format::run_index::topology::adopt",
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "if parents.adopt(child, parent) { Ok(child) }",
+          "replace": "if parents.adopt(child, parent) { Ok(parent) }",
+          "defect": "Return the parent index for a successfully adopted child."
+        },
+        "format_drops_adopted_slot": {
+          "function": "rtdb_format::run_index::topology::read_slots",
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "children[slot] = next;",
+          "replace": "children[slot] = None;",
+          "defect": "Clear a branch slot even after recording its child as adopted."
+        },
+        "format_allows_falling_ceilings": {
+          "function": "rtdb_format::run_index::topology::read_edges",
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "earlier = ceiling;",
+          "replace": "earlier = i64::MIN;",
+          "defect": "Forget the previous ceiling so a descending pair passes the recency check."
+        },
+        "format_allows_orphan_nodes": {
+          "function": "rtdb_format::run_index::topology::read",
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "leaves.missing().is_some() || parents.orphan().is_some()",
+          "replace": "leaves.missing().is_some()",
+          "defect": "Accept a topology with unparented nonroot nodes."
+        },
+        "format_duplicates_single_row": {
+          "function": "rtdb_format::trie::insert_step::single",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "rows.push(row);",
+          "replace": "rows.push(row);\n    rows.push(row);",
+          "defect": "Insert two copies of the singleton row."
+        },
+        "format_uses_low_row_pivot": {
+          "function": "rtdb_format::trie::leaf_find_step::first_candidate",
+          "file": "rust/crates/format/src/trie/leaf_find_step.rs",
+          "find": "Ok(matches!(compare_row_keys(&found, *row, iid, u32::MAX), Ordering::Less))",
+          "replace": "Ok(matches!(compare_row_keys(&found, *row, iid, 0), Ordering::Less))",
+          "defect": "Skip positive row indices of the target IID by searching from row zero."
+        },
+        "format_substitutes_run_start": {
+          "function": "rtdb_format::trie::leaf_find_step::rows_of_iid",
+          "file": "rust/crates/format/src/trie/leaf_find_step.rs",
+          "find": "run.push(row);",
+          "replace": "run.push(stored[first]);",
+          "defect": "Repeat the first stored match for every row in the IID run."
+        },
+        "format_ascending_row_tie": {
+          "function": "rtdb_format::trie::leaf_merge_step::compare_row_keys",
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "Ordering::Equal => right_row.cmp(&left_row)",
+          "replace": "Ordering::Equal => left_row.cmp(&right_row)",
+          "defect": "Order equal IIDs by ascending row index."
+        },
+        "format_replays_left_head": {
+          "function": "rtdb_format::trie::leaf_merge_step::merge_sorted_rows",
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "merged.push(left[li]);",
+          "replace": "merged.push(left[0]);",
+          "defect": "Emit the first left row even after the left cursor advances."
+        },
+        "format_merges_stored_twice": {
+          "function": "rtdb_format::trie::leaf_sort_step::merge_pending_rows",
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "merge_sorted_rows(stored, &sorted, read_iid)",
+          "replace": "merge_sorted_rows(stored, stored, read_iid)",
+          "defect": "Merge a second copy of the stored run in place of pending rows."
+        },
+        "format_omits_inserted_run": {
+          "function": "rtdb_format::trie::leaf_sort_step::merge_overflow_rows",
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "merge_sorted_rows(&sorted_pending, &sorted_inserted, read_iid)",
+          "replace": "merge_sorted_rows(&sorted_pending, &sorted_pending, read_iid)",
+          "defect": "Duplicate the pending run and lose the newly inserted rows on overflow."
+        },
+        "format_queues_child_twice": {
+          "function": "rtdb_format::trie::walk_step::push_child",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "nodes.push(node);",
+          "replace": "nodes.push(node);\n            nodes.push(node);",
+          "defect": "Queue a present child twice, duplicating its unread runs."
+        },
         "format_topology_accepts_nonzero": {
           "function": "rtdb_format::run_index::topology::is_zero",
           "file": "rust/crates/format/src/run_index/topology.rs",
