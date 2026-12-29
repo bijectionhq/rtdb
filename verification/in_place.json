@@ -148196,6 +148196,237 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "encoding_index_key_unchanged_last_byte": {
+          "function": "rtdb_storage_encoding::index_key::bound::successor",
+          "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
+          "find": "end.push(last + 1);",
+          "replace": "end.push(last);",
+          "defect": "Keep the last non-maximum byte unchanged in the exclusive upper bound."
+        },
+        "encoding_index_key_farther_end": {
+          "function": "rtdb_storage_encoding::index_key::span::intersection",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
+          "find": "if nearer { left.1 } else { right.1 }",
+          "replace": "if nearer { right.1 } else { left.1 }",
+          "defect": "Extend the intersection to the farther upper bound."
+        },
+        "encoding_index_key_empty_unterminated": {
+          "function": "rtdb_storage_encoding::index_key::ordered::ordered_component",
+          "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
+          "find": "ordered_bytes(component, &mut ordered);",
+          "replace": "if !component.is_empty() { ordered_bytes(component, &mut ordered); }",
+          "defect": "Omit the terminator for an empty component."
+        },
+        "encoding_index_key_zero_ends_component": {
+          "function": "rtdb_storage_encoding::index_key::ordered::ordered_bytes",
+          "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
+          "find": "out.extend_from_slice(&[0, 0xFF]);",
+          "replace": "out.extend_from_slice(&[0, 1]);",
+          "defect": "Write a terminator in place of an escaped zero."
+        },
+        "encoding_index_key_miss_tail_zero": {
+          "function": "rtdb_storage_encoding::index_key::component::find_zero",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "if bytes[offset] == 0 { return Some(offset); }",
+          "replace": "if bytes[offset] == 0 { return None; }",
+          "defect": "Miss a zero in the final partial word."
+        },
+        "encoding_index_key_retain_marker": {
+          "function": "rtdb_storage_encoding::index_key::component::split_zero",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "Some((before, mark, rest))\n}",
+          "replace": "Some((before, mark, &key[at + 1..]))\n}",
+          "defect": "Leave the marker byte in the suffix after the first zero."
+        },
+        "encoding_index_key_unconsumed_run": {
+          "function": "rtdb_storage_encoding::index_key::component::skip_ordered_component",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "if mark == 1 { return Some(rest); }",
+          "replace": "if mark == 1 { return Some(left); }",
+          "defect": "Leave the final run and terminator in the unconsumed key."
+        },
+        "encoding_index_key_borrow_suffix": {
+          "function": "rtdb_storage_encoding::index_key::component::split_ordered_component_cow",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "if mark == 1 { return Some((Cow::Borrowed(first), rest)); }",
+          "replace": "if mark == 1 { return Some((Cow::Borrowed(rest), rest)); }",
+          "defect": "Borrow the suffix as the value of an unescaped component."
+        },
+        "encoding_index_key_repeat_prefix": {
+          "function": "rtdb_storage_encoding::index_key::component::split_ordered_component",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "return Some((component, rest));",
+          "replace": "return Some((component, first));",
+          "defect": "Return the decoded prefix as the remainder of an unescaped key."
+        },
+        "encoding_index_key_rewind_escape": {
+          "function": "rtdb_storage_encoding::index_key::component::split_ordered_component_escaped",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "return Some((component, next));",
+          "replace": "return Some((component, rest));",
+          "defect": "Resume after the first escape instead of after the terminating marker."
+        },
+        "encoding_index_key_repeat_low_word": {
+          "function": "rtdb_storage_encoding::index_key::field::append_wide",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "out.extend_from_slice(&big_endian::encode((word >> 64) as u64));",
+          "replace": "out.extend_from_slice(&big_endian::encode(word as u64));",
+          "defect": "Write the low word twice for a signed 128-bit key."
+        },
+        "encoding_index_key_day_as_timestamp": {
+          "function": "rtdb_storage_encoding::index_key::field::append_scalar",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "Scalar::Day(day) => { out.push(11);",
+          "replace": "Scalar::Day(day) => { out.push(7);",
+          "defect": "Encode a day with the timestamp tag."
+        },
+        "encoding_index_key_reverse_bool": {
+          "function": "rtdb_storage_encoding::index_key::fields::split_held",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "let (flag, end) = (rest[0] == 1, &rest[1..]);",
+          "replace": "let (flag, end) = (rest[0] == 0, &rest[1..]);",
+          "defect": "Invert the decoded Boolean payload."
+        },
+        "encoding_index_key_retain_low_word": {
+          "function": "rtdb_storage_encoding::index_key::fields::split_wide",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "Some(((((high as u128) << 64 | low as u128) ^ 0x8000_0000_0000_0000_0000_0000_0000_0000) as i128, rest))",
+          "replace": "Some(((((high as u128) << 64 | low as u128) ^ 0x8000_0000_0000_0000_0000_0000_0000_0000) as i128, after))",
+          "defect": "Leave the low word of a decoded wide number in the suffix."
+        },
+        "encoding_index_key_day_as_integer": {
+          "function": "rtdb_storage_encoding::index_key::fields::split_wide_field",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "Some((WideField::Day(day), end))",
+          "replace": "Some((WideField::Int128(day as i128), end))",
+          "defect": "Decode a day as a wide integer."
+        },
+        "encoding_index_key_retain_null": {
+          "function": "rtdb_storage_encoding::index_key::fields::skip_ordered_field",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "1 => Some(rest),",
+          "replace": "1 => Some(key),",
+          "defect": "Return the original key when skipping a null field."
+        },
+        "encoding_index_key_timestamp_as_integer": {
+          "function": "rtdb_storage_encoding::index_key::fields::Held::read",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "Held::Timestamp(micros) => Some(OrderedField::Timestamp(micros)),",
+          "replace": "Held::Timestamp(micros) => Some(OrderedField::Int64(micros)),",
+          "defect": "Expose a timestamp as a plain integer."
+        },
+        "encoding_exact_sum_unit_seed": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::CoefficientSum::zero",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "let out = Self { limbs: [0; 6] };",
+          "replace": "let out = Self { limbs: [1, 0, 0, 0, 0, 0] };",
+          "defect": "Start an empty coefficient sum at one."
+        },
+        "encoding_exact_sum_wrong_sign_word": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::CoefficientSum::add",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "let sign = sign_of(coefficient[3]);",
+          "replace": "let sign = sign_of(coefficient[2]);",
+          "defect": "Sign-extend a coefficient from its penultimate limb."
+        },
+        "encoding_exact_sum_drop_carry_in": {
+          "function": "rtdb_storage_encoding::exact_sum::state::add_limb",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "let wide = limb as u128 + addend as u128 + if carry { 1 } else { 0 };",
+          "replace": "let wide = limb as u128 + addend as u128;",
+          "defect": "Ignore the incoming carry when adding a limb."
+        },
+        "encoding_exact_sum_drop_borrow_in": {
+          "function": "rtdb_storage_encoding::exact_sum::state::take_limb",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "let wide = 0x1_0000_0000_0000_0000u128 + limb as u128 - less as u128 - if borrow { 1 } else { 0 };",
+          "replace": "let wide = 0x1_0000_0000_0000_0000u128 + limb as u128 - less as u128;",
+          "defect": "Ignore the incoming borrow when subtracting a limb."
+        },
+        "encoding_exact_sum_subtract": {
+          "function": "rtdb_storage_encoding::exact_sum::state::wrapped",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "let out = left.wrapping_add(right);",
+          "replace": "let out = left.wrapping_sub(right);",
+          "defect": "Subtract the second term in a modular sum."
+        },
+        "encoding_exact_sum_truncate_word": {
+          "function": "rtdb_storage_encoding::exact_sum::state::shift_in",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "let word = if i - start < 3 { words[i - start] } else { 0 };",
+          "replace": "let word = if i - start < 2 { words[i - start] } else { 0 };",
+          "defect": "Drop the high word of the shifted addend."
+        },
+        "encoding_exact_sum_nan_as_infinity": {
+          "function": "rtdb_storage_encoding::exact_sum::state::ExactSum::add_bits",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "if fraction != 0 { self.nan = wrapped(self.nan, more); }",
+          "replace": "if fraction != 0 { self.positive_infinity = wrapped(self.positive_infinity, more); }",
+          "defect": "Count NaNs as positive infinities."
+        },
+        "encoding_exact_sum_reverse_sign": {
+          "function": "rtdb_storage_encoding::exact_sum::state::ExactSum::add_integer",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "self.add_units(magnitude, UNIT, value < 0);",
+          "replace": "self.add_units(magnitude, UNIT, value > 0);",
+          "defect": "Subtract positive integers and add the magnitude of negative integers."
+        },
+        "encoding_exact_sum_ignore_down": {
+          "function": "rtdb_storage_encoding::exact_sum::state::ExactSum::is_multiset",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "self.nan >= 0 && self.positive_infinity >= 0 && self.negative_infinity >= 0",
+          "replace": "self.nan >= 0 && self.positive_infinity >= 0",
+          "defect": "Accept excess retractions of negative infinity."
+        },
+        "encoding_exact_sum_floats_only": {
+          "function": "rtdb_storage_encoding::exact_sum::state::LinearSum::contributors",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "pub fn contributors(&self) -> i128 { self.contributors }",
+          "replace": "pub fn contributors(&self) -> i128 { self.floats }",
+          "defect": "Exclude integer contributors from the reported count."
+        },
+        "encoding_exact_sum_require_integer": {
+          "function": "rtdb_storage_encoding::exact_sum::state::LinearSum::is_multiset",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "self.floats >= 0 && self.contributors >= self.floats && numbers",
+          "replace": "self.floats >= 0 && self.contributors > self.floats && numbers",
+          "defect": "Reject valid multisets with no integer contributors."
+        },
+        "encoding_exact_sum_merge_floats_only": {
+          "function": "rtdb_storage_encoding::exact_sum::state::LinearSum::merge",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "self.contributors = wrapped(self.contributors, other.contributors);",
+          "replace": "self.contributors = wrapped(self.contributors, other.floats);",
+          "defect": "Lose the incoming integer count when merging partitions."
+        },
+        "encoding_exact_sum_invert_sign": {
+          "function": "rtdb_storage_encoding::exact_sum::magnitude::magnitude",
+          "file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs",
+          "find": "(negative, if negative { negated(limbs) } else { limbs })",
+          "replace": "(!negative, if negative { negated(limbs) } else { limbs })",
+          "defect": "Report the opposite sign alongside the correct magnitude."
+        },
+        "encoding_exact_sum_local_bit": {
+          "function": "rtdb_storage_encoding::exact_sum::magnitude::highest",
+          "file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs",
+          "find": "return Some(i as u32 * 64 + high);",
+          "replace": "return Some(high);",
+          "defect": "Report the highest bit relative to its limb instead of the full magnitude."
+        },
+        "encoding_exact_sum_miss_lower_limb": {
+          "function": "rtdb_storage_encoding::exact_sum::magnitude::any_under",
+          "file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs",
+          "find": "            return true;\n        }\n",
+          "replace": "            return false;\n        }\n",
+          "defect": "Ignore a set bit in a complete limb below the rounding position."
+        },
+        "encoding_exact_sum_zero_as_subnormal": {
+          "function": "rtdb_storage_encoding::exact_sum::magnitude::rounded",
+          "file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs",
+          "find": "None => return 0,",
+          "replace": "None => return 1,",
+          "defect": "Round zero to the smallest positive subnormal."
+        },
         "encoding_prefix_reversed": {
           "function": "rtdb_storage_encoding::index_key::bound::prefix_range",
           "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
