@@ -22,15 +22,6 @@ pub(crate) enum ConstantErrorAction {
     PropagateError,
 }
 
-/// Dispatch outcome after attempting vectorized evaluation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum VectorEvalOutcome {
-    UseVectorized,
-    FallbackRow,
-}
-
 /// Action for appending items from a numeric list constructor operand.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -92,17 +83,19 @@ pub(crate) fn constant_error_action(is_of_a_row: bool) -> ConstantErrorAction {
     }
 }
 
-/// Selects between returning a vectorized evaluation result and falling back to row execution.
-#[cfg_attr(verus_keep_ghost, verus_spec(outcome =>
-    ensures
-        has_vector_result ==> (outcome is UseVectorized),
-        !has_vector_result ==> (outcome is FallbackRow),
+/// Only an unsupported predicate permits row execution. A vectorized error is final.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match attempt {
+        Ok(Some(value)) => out == Some(Ok::<T, E>(value)),
+        Ok(None) => out is None,
+        Err(error) => out == Some(Err::<T, E>(error)),
+    },
 ))]
-pub(crate) fn vector_eval_outcome(has_vector_result: bool) -> VectorEvalOutcome {
-    if has_vector_result {
-        VectorEvalOutcome::UseVectorized
-    } else {
-        VectorEvalOutcome::FallbackRow
+pub(crate) fn vector_eval_outcome<T, E>(attempt: Result<Option<T>, E>) -> Option<Result<T, E>> {
+    match attempt {
+        Ok(Some(value)) => Some(Ok(value)),
+        Ok(None) => None,
+        Err(error) => Some(Err(error)),
     }
 }
 
@@ -186,6 +179,14 @@ pub(crate) fn sleep_step<T>(completion: Option<Option<T>>) -> Option<T> {
         Some(inner) => inner,
         None => None,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_unsupported_vector_evaluation_falls_back() {
+    assert_eq!(vector_eval_outcome::<usize, u8>(Ok(None)), None);
+    assert_eq!(vector_eval_outcome::<usize, u8>(Ok(Some(0))), Some(Ok(0)));
+    assert_eq!(vector_eval_outcome::<usize, u8>(Err(7)), Some(Err(7)));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

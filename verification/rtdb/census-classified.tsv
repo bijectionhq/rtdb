@@ -19407,6 +19407,7 @@ rust/crates/host/src/read_only_reclaim.rs	owe_root	shell	a read follower refuses
 rust/crates/host/src/read_only_reclaim.rs	page_kept_suspension	shell	a read follower holds no suspension
 rust/crates/host/src/read_only_reclaim.rs	run_erasures	shell	a read follower refuses it
 rust/crates/host/src/read_only_reclaim.rs	successors_through	shell	passes the call to the reach
+rust/crates/query-operators/src/errors.rs	agg_size_error	shell	Constructs the aggregate size anomaly with AGGREGATE_SIZE.
 rust/crates/query-operators/src/errors.rs	cancelled	shell	Constructs the cancellation anomaly for expression and morsel execution.
 rust/crates/query-operators/src/errors.rs	join_size_error	shell	Constructs the join size anomaly with JOIN_SIZE.
 rust/crates/storage-encoding/src/merkle.rs	collect	shell	Writes the side chosen by opening::subtree or visits the children in split order.
@@ -24157,12 +24158,8 @@ rust/crates/query-operators/src/expression_execution.rs	eval_context	shell	thin 
 rust/crates/query-operators/src/expression_execution.rs	eval_expr_column	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	eval_one_constant	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	eval_program_column	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
-rust/crates/query-operators/src/expression_execution.rs	eval_program_selection	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	eval_program_selection_fallback	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
-rust/crates/query-operators/src/expression_execution.rs	eval_program_selection_with_config	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
-rust/crates/query-operators/src/expression_execution.rs	eval_program_truth	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	eval_program_truth_fallback	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
-rust/crates/query-operators/src/expression_execution.rs	eval_program_truth_with_config	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	evaluate	shell	prepares the program and passes it to evaluate_invocation
 rust/crates/query-operators/src/expression_execution.rs	evaluate_apply_argument	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	evaluate_invocation	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
@@ -24647,6 +24644,7 @@ rust/crates/query-operators/src/morsel.rs	run_morsel_workers	shell	Allocates the
 rust/crates/query-operators/src/morsel.rs	run_morsels_ordered	shell	places joined results in index order and reports missing slots
 rust/crates/query-operators/src/morsel.rs	slice_arrow_batch_for_filter	shell	Slices Arrow columns and reserves the metadata and visible bytes accumulated by slice_charge.
 rust/crates/query-operators/src/morsel.rs	slice_arrow_batch_readonly	shell	slices Arrow columns under the computed descriptor reservation
+rust/crates/query-operators/src/operator_work.rs	scope	shell	Creates an allocation scope from the aggregate worker’s memory budget.
 rust/crates/query-operators/src/patch.rs	batch_iid	shell	Reads a valid fixed-width Arrow identifier or decodes the materialized value
 rust/crates/query-operators/src/patch.rs	batch_time	shell	Projects Arrow validity and zone metadata for patch_step before timestamp conversion
 rust/crates/query-operators/src/patch.rs	bound	shell	Resolves patch endpoints and reserves parameter conversion space from patch_step
@@ -24766,6 +24764,7 @@ rust/crates/query-operators/src/runtime_schema.rs	collect	shell	declares of the 
 rust/crates/query-operators/src/runtime_schema.rs	composite_type	shell	Types collection elements and field selectors against the runtime input
 rust/crates/query-operators/src/runtime_schema.rs	conditional_type	shell	Supplies CASE comparison and result typing to case_branch_step and joins results or delegates to coalesce_type
 rust/crates/query-operators/src/runtime_schema.rs	declare	shell	Looks up the parameter slot and supplies the logical type join to merge_declaration.
+rust/crates/query-operators/src/runtime_schema.rs	declared	shell	Uses has_parameters to skip declaration collection for zero width and wraps the declarations in Arc.
 rust/crates/query-operators/src/runtime_schema.rs	declared_field_types	shell	Pairs field types with declarations and supplies the emission mode fallback to resolved_type.
 rust/crates/query-operators/src/runtime_schema.rs	declared_parameter_types	shell	gathers what each use of a parameter declares
 rust/crates/query-operators/src/runtime_schema.rs	declared_value_types	shell	Supplies declaration nullability and lazy type inference to value_type_step
@@ -25128,6 +25127,10 @@ rust/crates/query-operators/src/vectorized_filter.rs	eval_col_vs_scalar	shell	an
 rust/crates/query-operators/src/vectorized_filter.rs	eval_comparison	shell	Admits::of and Admits::mirrored decide; dispatches by the kinds of operand
 rust/crates/query-operators/src/vectorized_filter.rs	eval_in_set	shell	dispatches an empty list and an absent column, and hands the rest to eval_members
 rust/crates/query-operators/src/vectorized_filter.rs	eval_members	shell	member_bitmaps and TruthRows::within decide
+rust/crates/query-operators/src/vectorized_filter.rs	eval_program_selection	shell	Passes the execution context morsel configuration to eval_program_selection_with_config.
+rust/crates/query-operators/src/vectorized_filter.rs	eval_program_selection_with_config	shell	Returns the result or error selected by vector_eval_outcome and runs the row evaluator only for unsupported predicates.
+rust/crates/query-operators/src/vectorized_filter.rs	eval_program_truth	shell	Passes the execution context morsel configuration to eval_program_truth_with_config.
+rust/crates/query-operators/src/vectorized_filter.rs	eval_program_truth_with_config	shell	Returns the result or error selected by vector_eval_outcome and runs the row evaluator only for unsupported predicates.
 rust/crates/query-operators/src/vectorized_filter.rs	exact_nulls	shell	names the Arrow types whose null buffer is exact
 rust/crates/query-operators/src/vectorized_filter.rs	filter_morsel	shell	morsel_ends and selection_drops decide
 rust/crates/query-operators/src/vectorized_filter.rs	flat_cells	shell	downcasts the array for each kind of cell

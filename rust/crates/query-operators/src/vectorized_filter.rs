@@ -76,12 +76,11 @@ impl ExpressionExecution {
         batch: &ColumnBatch,
         config: MorselConfig,
     ) -> Result<PredicateSelection> {
-        if let Some(selection) = try_eval_predicate_selection_with_config(
-            program, batch, self, config,
-        )? {
-            return Ok(selection);
+        let attempt = try_eval_predicate_selection_with_config(program, batch, self, config);
+        match expression_execution_step::vector_eval_outcome(attempt) {
+            Some(result) => result,
+            None => self.eval_program_selection_fallback(program, batch),
         }
-        self.eval_program_selection_fallback(program, batch)
     }
 
     pub fn eval_program_truth(
@@ -98,17 +97,10 @@ impl ExpressionExecution {
         batch: &ColumnBatch,
         config: MorselConfig,
     ) -> Result<Vec<Option<bool>>> {
-        let vectorized = try_eval_truth_with_config(
-            program, batch, self, config,
-        )?;
-        match expression_execution_step::vector_eval_outcome(vectorized.is_some()) {
-            expression_execution_step::VectorEvalOutcome::UseVectorized => {
-                if let Some(truth) = vectorized { return Ok(truth); }
-                self.eval_program_truth_fallback(program, batch)
-            }
-            expression_execution_step::VectorEvalOutcome::FallbackRow => {
-                self.eval_program_truth_fallback(program, batch)
-            }
+        let attempt = try_eval_truth_with_config(program, batch, self, config);
+        match expression_execution_step::vector_eval_outcome(attempt) {
+            Some(result) => result,
+            None => self.eval_program_truth_fallback(program, batch),
         }
     }
 }

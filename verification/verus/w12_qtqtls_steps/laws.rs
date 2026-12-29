@@ -197,9 +197,13 @@ fn expression_execution_step_invariants_hold(current_len: usize, depth: usize, o
     let c_none = expression_execution_step::token_cancellation_active(false, false);
     let has_c = expression_execution_step::constants_have_work(1usize);
     let row_err = expression_execution_step::constant_error_action(true);
-    let vec_fb = expression_execution_step::vector_eval_outcome(false);
+    let vec_fb = expression_execution_step::vector_eval_outcome::<usize, usize>(Ok(None));
+    let vec_ok = expression_execution_step::vector_eval_outcome::<usize, usize>(Ok(Some(0usize)));
+    let vec_err = expression_execution_step::vector_eval_outcome::<usize, usize>(Err(1usize));
+    assert(vec_ok == Some(Ok::<usize, usize>(0usize)));
+    assert(vec_err == Some(Err::<usize, usize>(1usize)));
     let nl_rej = expression_execution_step::numeric_list_item_action(false);
-    assert(c_q && !c_none && has_c && (row_err is ReturnFalse) && (vec_fb is FallbackRow) && (nl_rej is RejectNonList));
+    assert(c_q && !c_none && has_c && (row_err is ReturnFalse) && (vec_fb is None) && (nl_rej is RejectNonList));
     let col_in = expression_execution_step::outer_column_in_bounds(0usize, 1usize);
     let col_out = expression_execution_step::outer_column_in_bounds(1usize, 1usize);
     assert(col_in && !col_out);

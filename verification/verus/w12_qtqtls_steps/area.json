@@ -11,7 +11,8 @@
     "rust/crates/sql/src/bind.rs",
     "rust/crates/sql/src/types.rs",
     "rust/crates/query-operators/src/effect.rs",
-    "rust/crates/query-operators/src/expression_execution.rs"
+    "rust/crates/query-operators/src/expression_execution.rs",
+    "rust/crates/query-operators/src/vectorized_filter.rs"
   ],
   "flags": [
     "--edition",
@@ -1243,12 +1244,29 @@
       ]
     },
     "w12_ee_vector_eval_always_fallback": {
-      "defect": "Always falls back even when vectorized result is present.",
+      "defect": "Discards successful vectorized results and falls back to row execution.",
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/expression_execution_step.rs",
-          "find": "pub(crate) fn vector_eval_outcome(has_vector_result: bool) -> VectorEvalOutcome {\n    if has_vector_result {\n        VectorEvalOutcome::UseVectorized\n    } else {\n        VectorEvalOutcome::FallbackRow\n    }\n}",
-          "replace": "pub(crate) fn vector_eval_outcome(has_vector_result: bool) -> VectorEvalOutcome {\n    let _ = has_vector_result; VectorEvalOutcome::FallbackRow\n}"
+          "find": "pub(crate) fn vector_eval_outcome<T, E>(attempt: Result<Option<T>, E>) -> Option<Result<T, E>> {\n    match attempt {\n        Ok(Some(value)) => Some(Ok(value)),\n        Ok(None) => None,\n        Err(error) => Some(Err(error)),\n    }\n}",
+          "replace": "pub(crate) fn vector_eval_outcome<T, E>(attempt: Result<Option<T>, E>) -> Option<Result<T, E>> {\n    match attempt {\n        Ok(Some(_)) => None,\n        Ok(None) => None,\n        Err(error) => Some(Err(error)),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "function": "vector_eval_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ee_vector_eval_swallows_error": {
+      "defect": "Retries a failed vectorized evaluation as row execution.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "find": "pub(crate) fn vector_eval_outcome<T, E>(attempt: Result<Option<T>, E>) -> Option<Result<T, E>> {\n    match attempt {\n        Ok(Some(value)) => Some(Ok(value)),\n        Ok(None) => None,\n        Err(error) => Some(Err(error)),\n    }\n}",
+          "replace": "pub(crate) fn vector_eval_outcome<T, E>(attempt: Result<Option<T>, E>) -> Option<Result<T, E>> {\n    match attempt {\n        Ok(Some(value)) => Some(Ok(value)),\n        Ok(None) => None,\n        Err(_) => None,\n    }\n}"
         }
       ],
       "expect": [
