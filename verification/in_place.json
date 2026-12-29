@@ -129480,6 +129480,139 @@
         "rtdb_scalar::word_bits::same_value": "rust/crates/scalar/src/word_bits.rs"
       },
       "controls": {
+        "big_endian_loses_low_bit": {
+          "function": "rtdb_scalar::big_endian::value_bytes32",
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "ensures value32(bytes32(n)) == n,",
+          "replace": "ensures value32(bytes32(n)) == (n ^ 1u32),",
+          "defect": "Flip the low bit when decoding a big-endian word."
+        },
+        "array_ties_ignore_bytes": {
+          "function": "rtdb_scalar::byte_order_keys::arrays_are_ordered",
+          "file": "rust/crates/scalar/src/byte_order_keys.rs",
+          "find": "obeys_cmp_concrete_eq::<[u8; N]>(),",
+          "replace": "!obeys_cmp_concrete_eq::<[u8; N]>(),",
+          "defect": "Deny that equal byte arrays compare equal and only equal arrays tie."
+        },
+        "equal_bytes_sort_before": {
+          "function": "rtdb_scalar::byte_order_keys::lawful_by",
+          "file": "rust/crates/scalar/src/byte_order_keys.rs",
+          "find": "(#[trigger] x.cmp_spec(&y) == Ordering::Equal) <==> shown(x) == shown(y),",
+          "replace": "(#[trigger] x.cmp_spec(&y) == Ordering::Less) <==> shown(x) == shown(y),",
+          "defect": "Sort keys with identical byte representations strictly before each other."
+        },
+        "comparison_asymmetric": {
+          "function": "rtdb_scalar::comparison::comparison",
+          "file": "rust/crates/scalar/src/comparison.rs",
+          "find": "forall|a: K, b: K| #[trigger] same(a, b) ==> same(b, a),",
+          "replace": "forall|a: K, b: K| #[trigger] same(a, b) ==> !same(b, a),",
+          "defect": "Require tied keys to differ when compared in reverse."
+        },
+        "negative_float_scales_positive": {
+          "function": "rtdb_scalar::float_as_decimal::float_sign",
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "magnitude_of(bits) != 0 && bits >= 9223372036854775808 ==> scaled_of(bits) < 0,",
+          "replace": "magnitude_of(bits) != 0 && bits >= 9223372036854775808 ==> scaled_of(bits) > 0,",
+          "defect": "Give a negative finite nonzero float a positive scaled value."
+        },
+        "decimal_beats_positive_float": {
+          "function": "rtdb_scalar::float_as_decimal::signs_decide",
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "scaled_of(bits) > 0 && unscaled <= 0 ==> decimal_float_order(unscaled, places, bits) == Order::Less,",
+          "replace": "scaled_of(bits) > 0 && unscaled <= 0 ==> decimal_float_order(unscaled, places, bits) == Order::Greater,",
+          "defect": "Rank a nonpositive decimal above a positive float."
+        },
+        "float_key_exceeds_word": {
+          "function": "rtdb_scalar::float_bits::arithmetic",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "key_of(bits) as nat == word_of(bits),",
+          "replace": "key_of(bits) as nat > word_of(bits),",
+          "defect": "Require the bitwise float key to exceed its arithmetic encoding."
+        },
+        "canonical_ties_split_equals": {
+          "function": "rtdb_scalar::float_bits::classes",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "(canonical_of(a) == canonical_of(b)) == equal(a, b),",
+          "replace": "(canonical_of(a) == canonical_of(b)) != equal(a, b),",
+          "defect": "Give equal floats distinct canonical words."
+        },
+        "numeric_key_separates_equal_words": {
+          "function": "rtdb_scalar::float_bits::numeric_classes",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "(key_of(numeric_of(a)) == key_of(numeric_of(b))) == (numeric_of(a) == numeric_of(b)),",
+          "replace": "(key_of(numeric_of(a)) == key_of(numeric_of(b))) != (numeric_of(a) == numeric_of(b)),",
+          "defect": "Separate identical normalized words in the numeric key order."
+        },
+        "positive_zero_uses_negative_key": {
+          "function": "rtdb_scalar::float_bits::numeric_key",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "key_of(0) == 0x8000_0000_0000_0000,",
+          "replace": "key_of(0) == 0x7fff_ffff_ffff_ffff,",
+          "defect": "Assign positive zero the raw sort key of negative zero."
+        },
+        "retained_word_drops_sign": {
+          "function": "rtdb_scalar::float_bits::retained_words",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "bits_of(retained_of(bits)) == bits,",
+          "replace": "bits_of(retained_of(bits)) == (bits & 0x7fff_ffff_ffff_ffffu64),",
+          "defect": "Clear the sign bit when recovering a retained float."
+        },
+        "scale_one_power_ahead": {
+          "function": "rtdb_scalar::float_bits::scale_pow2",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "scale(k) == vstd::arithmetic::power2::pow2(k),",
+          "replace": "scale(k) == vstd::arithmetic::power2::pow2(k + 1),",
+          "defect": "Double the scale at every exponent."
+        },
+        "ascii_push_omits_byte": {
+          "function": "rtdb_scalar::ordered_hex::fixed::ascii_push",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "ensures encode_utf8(text.push(code as char)) == encode_utf8(text).push(code),",
+          "replace": "ensures encode_utf8(text.push(code as char)) == encode_utf8(text),",
+          "defect": "Leave the appended ASCII byte out of the UTF-8 encoding."
+        },
+        "fixed_hex_allows_collision": {
+          "function": "rtdb_scalar::ordered_hex::fixed::same",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "requires digits(a, 16) == digits(b, 16),\n        ensures a == b,",
+          "replace": "requires digits(a, 16) == digits(b, 16),\n        ensures a != b,",
+          "defect": "Require identical sixteen-digit encodings to represent distinct words."
+        },
+        "hex_size_excludes_exact_fit": {
+          "function": "rtdb_scalar::ordered_hex::shortest::sizes",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "ensures 1 <= size(value) <= most, value < extent(size(value)),",
+          "replace": "ensures 1 <= size(value) < most, value < extent(size(value)),",
+          "defect": "Exclude values that need exactly the available number of hex digits."
+        },
+        "tail_skips_first_kept_bit": {
+          "function": "rtdb_scalar::packed_bits::bit_of_the_tail",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "ensures kept <= j < 64, (word >> j) & 1u64 == 1u64,",
+          "replace": "ensures kept < j < 64, (word >> j) & 1u64 == 1u64,",
+          "defect": "Skip the first retained bit even when it is the only set bit."
+        },
+        "borrowed_text_order_diverges": {
+          "function": "rtdb_scalar::text_order::texts_are_ordered",
+          "file": "rust/crates/scalar/src/text_order.rs",
+          "find": "borrowed_key_ordering_matches::<String, str>(),",
+          "replace": "!borrowed_key_ordering_matches::<String, str>(),",
+          "defect": "Deny agreement between owned and borrowed text order."
+        },
+        "mark_erases_other_bits": {
+          "function": "rtdb_scalar::word_bits::marked",
+          "file": "rust/crates/scalar/src/word_bits.rs",
+          "find": "ensures ((word | (1u64 << i)) >> j) & 1u64 == 1u64 <==> (i == j || (word >> j) & 1u64 == 1u64),",
+          "replace": "ensures ((word | (1u64 << i)) >> j) & 1u64 == 1u64 <==> (i == j),",
+          "defect": "Treat marking one bit as clearing every other set bit."
+        },
+        "matching_bits_distinct_values": {
+          "function": "rtdb_scalar::word_bits::same_value",
+          "file": "rust/crates/scalar/src/word_bits.rs",
+          "find": "0 <= k < count ==> #[trigger] one(a, k) == one(b, k),\n    ensures a == b,",
+          "replace": "0 <= k < count ==> #[trigger] one(a, k) == one(b, k),\n    ensures a != b,",
+          "defect": "Distinguish narrow words that agree at every retained bit."
+        },
         "scalar_quotient_strictly_shrinks": {
           "function": "rtdb_scalar::division::sizes_truncate",
           "file": "rust/crates/scalar/src/division.rs",
@@ -137572,6 +137705,20 @@
         "rtdb_sql_ident::unquoted::word_end": "rust/crates/sql-ident/src/unquoted.rs"
       },
       "controls": {
+        "word_end_consumes_delimiter": {
+          "function": "rtdb_sql_ident::qualified::word_end_unique",
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "find": "out == word_end_at(bytes, from),",
+          "replace": "out == word_end_at(bytes, from) + 1,",
+          "defect": "Place the word boundary one byte beyond the maximal identifier."
+        },
+        "fold_changes_simple_name": {
+          "function": "rtdb_sql_ident::unquoted::simple_reads_back",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "folded(ident) == ident,",
+          "replace": "folded(ident) != ident,",
+          "defect": "Change an already normalized unquoted identifier during folding."
+        },
         "lexicon_is_reserved_broken": {
           "function": "rtdb_sql_ident::lexicon::Keyword::is_reserved",
           "file": "rust/crates/sql-ident/src/lexicon.rs",
@@ -140659,6 +140806,62 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "accepted_epoch_needs_trailer": {
+          "function": "rtdb_storage_encoding::aligned::layout::accepted_row",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "&&& aligned_spec(ends@[3] as nat) + 8 <= bytes.len()",
+          "replace": "&&& aligned_spec(ends@[3] as nat) + 8 < bytes.len()",
+          "defect": "Require a byte after the final eight-byte epoch, rejecting an exact fit."
+        },
+        "full_directory_forgets_failure": {
+          "function": "rtdb_storage_encoding::aligned::layout::first_failure",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "ensures directory_prefix(bytes, count, count as int) == Err(error),",
+          "replace": "ensures directory_prefix(bytes, count, count as int) is Ok,",
+          "defect": "Accept the full directory after a prefix failed validation."
+        },
+        "matching_codes_distinct_heads": {
+          "function": "rtdb_storage_encoding::identity::heads_bind",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
+          "find": "codes(a) == codes(b),\n    ensures a == b,",
+          "replace": "codes(a) == codes(b),\n    ensures a != b,",
+          "defect": "Separate fitting head sequences with identical codes."
+        },
+        "equal_tag_sorts_before_variant": {
+          "function": "rtdb_storage_encoding::index_key::comparison::placed",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
+          "find": "&&& lex::before(stored, variant) == (tag(held) < tag(value))",
+          "replace": "&&& lex::before(stored, variant) == (tag(held) <= tag(value))",
+          "defect": "Place a stored key before its own variant prefix."
+        },
+        "span_end_order_breaks": {
+          "function": "rtdb_storage_encoding::index_key::span::ends_nest",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
+          "find": "ensures nested(left, right, key),",
+          "replace": "ensures !nested(left, right, key),",
+          "defect": "Deny transitivity of key comparisons across span endpoints."
+        },
+        "object_suffix_includes_slash": {
+          "function": "rtdb_storage_encoding::object::physical::components",
+          "file": "rust/crates/storage-encoding/src/object/physical.rs",
+          "find": "key.skip(42) == shortest::text(sequence),",
+          "replace": "key.skip(41) == shortest::text(sequence),",
+          "defect": "Include the separator in the hexadecimal sequence suffix."
+        },
+        "whole_rejects_valid_key": {
+          "function": "rtdb_storage_encoding::order::node::a_key_is_whole",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
+          "find": "ensures every(whole(among), key_tree(key)),",
+          "replace": "ensures !every(whole(among), key_tree(key)),",
+          "defect": "Reject a whole key whose tree satisfies the membership predicate."
+        },
+        "key_order_fails_for_valid_families": {
+          "function": "rtdb_storage_encoding::order::node::the_ways_of_keys_stand",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
+          "find": "ensures stand(key_ways(rest, among)),",
+          "replace": "ensures !stand(key_ways(rest, among)),",
+          "defect": "Deny the key ordering laws for valid families."
+        },
         "identity_head_changes_tail": {
           "function": "rtdb_storage_encoding::identity::a_head_ends",
           "file": "rust/crates/storage-encoding/src/identity.rs",
@@ -155781,6 +155984,34 @@
         "rtdb_tx::record_codec::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs"
       },
       "controls": {
+        "identical_receipt_changes_stamp": {
+          "function": "rtdb_tx::transact::answer::receipt_injective",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures x == y && left == right,",
+          "replace": "ensures x != y && left == right,",
+          "defect": "Decode identical receipt bytes to different stamps."
+        },
+        "receipt_recovery_loses_fields": {
+          "function": "rtdb_tx::transact::answer::recover",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures parse(bytes(f)) == Some(f),",
+          "replace": "ensures parse(bytes(f)) == None,",
+          "defect": "Fail to parse a declared receipt after encoding its fields."
+        },
+        "decision_recovery_rejects_encoding": {
+          "function": "rtdb_tx::transact::answer::recover_decision",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures decision(decision_bytes(d)) == Some(d),",
+          "replace": "ensures decision(decision_bytes(d)) == None,",
+          "defect": "Reject the encoding of a declared decision."
+        },
+        "receipt_frame_loses_payload": {
+          "function": "rtdb_tx::transact::receipts::body::recover",
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "ensures parse(frame(payload, fields)) == Some((payload, fields)),",
+          "replace": "ensures parse(frame(payload, fields)) == Some((Seq::empty(), fields)),",
+          "defect": "Recover an empty payload from every receipt frame."
+        },
         "window_default_early": {
           "function": "rtdb_tx::time_window::fit::WindowFit::default",
           "file": "rust/crates/tx/src/time_window/fit.rs",
@@ -165779,6 +166010,20 @@
         "rtdb_value::valid_time::overlaps": "rust/crates/value/src/valid_time.rs"
       },
       "controls": {
+        "count_word_encodes_zero": {
+          "function": "rtdb_value::framing::count_word",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "ensures count_layout(n as nat) == word(n),",
+          "replace": "ensures count_layout(n as nat) == word(0),",
+          "defect": "Encode every frame count as zero."
+        },
+        "projection_breaks_key_order": {
+          "function": "rtdb_value::lawful_keys::lawful_through",
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "ensures obeys_cmp::<K>(),",
+          "replace": "ensures !obeys_cmp::<K>(),",
+          "defect": "Deny lawful ordering for a key that delegates comparison to a lawful projection."
+        },
         "tagged_image_changes_tail": {
           "function": "rtdb_value::codec::tagged_exact",
           "file": "rust/crates/value/src/codec.rs",
