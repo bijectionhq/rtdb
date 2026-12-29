@@ -548,16 +548,13 @@ class LogShellTests(ShellCase):
         shell = "frame-extension"
         for law, original, mutants in (
             ("base replay carries the authenticated prefix and exact stop position to its caller",
-             "if checkpoint::resumable(state.head.0, at.0, through.0, anchor) {",
-             ("if checkpoint::resumable(state.head.0, at.0, through.0, None) {", "if true {")),
+             "if replay_order::resumable(state.head.0, at.0, through.0) {",
+             ("if replay_order::resumable(state.head.0, through.0, through.0) {", "if true {")),
             ("base replay carries the authenticated prefix and exact stop position to its caller",
-             "Err(WarmStop::Scan(ScanError::Read(SegmentLogError::Extension { at, kind }))) => {\n"
-             "                    return Err(if verify.is_some() {",
-             ("Err(WarmStop::Scan(ScanError::Read(SegmentLogError::Extension { at, kind }))) => {\n"
-              "                    return Err(if false {",)),
+             "Some(kind) => WarmStop::Extension(at, kind),", ("Some(kind) => WarmStop::Extension(self.head, kind),",)),
             ("base replay carries the authenticated prefix and exact stop position to its caller",
-             "Err(WarmStop::Extension(lsn, kind)) => Err(ReplayError::extension(state, lsn, end, kind, None)),",
-             ("Err(WarmStop::Extension(_, _)) => Ok(state),",)),
+             "Err(WarmStop::Extension(at, kind)) => return Err(ReplayError::extension(state, at, end, kind)),",
+             ("Err(WarmStop::Extension(_, _)) => return Ok(state),",)),
             ("a private cold rewind verifies and archives the exact source and its singleton marker",
              "log.restored_end(&segment, parked.through, placed.at, keeper_chain).await",
              ("log.restored_end(&segment, claimed, placed.at, keeper_chain).await",)),

@@ -3470,6 +3470,16 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))
 
+    def test_durable_replay_reads_the_bounded_suffix(self):
+        for law, original, mutant in (
+            ("a warm replay applies what it read", "log.read(database, next, end)", "log.read(database, end, end)"),
+            ("a warm replay applies what it read", "opening.entry, opening.charge).await", "opening.entry, 0).await"),
+            ("a cold replay decodes only the retained log",
+             "Self::open(log, codec, catalogs, receipt_retention, end, None)", "Self::empty()"),
+            ("a cold replay decodes only the retained log", "state.head != through", "false"),
+        ):
+            self.check_rejected_replacements("durable-writes", law, original, (mutant,))
+
     def test_root_chain_requires_exact_resident_digests(self):
         for law, original, mutant in (
             ("a conflicting reread refuses before the tail digest changes",

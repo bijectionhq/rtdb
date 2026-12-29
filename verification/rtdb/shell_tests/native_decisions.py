@@ -126,9 +126,16 @@ class NativeDecisions(ShellCase):
 
     def test_image_chain(self):
         for law, before, after in (
-            ("a packet on another chain is another history", "self.consumed.map(|prior| end.is(&prior) || end.extends(&prior))", "None"),
-            ("both replays stand on every packet they apply",
-             "state.stand_on(consumed).map_err(ReplayError::Regressed)?;", ""),
+            ("the cursor must name this database and never retreat or outrun its head",
+             "end.through() >= prior.through()", "true"),
+            ("the cursor must name this database and never retreat or outrun its head",
+             "end.database().0 != self.transactions.cut().basis.database_id()", "false"),
+            ("the cursor must name this database and never retreat or outrun its head",
+             "packet::admits(end.through().0, self.head.0, continues)", "true"),
+            ("the writer advances its cursor only over acknowledged appends due at this head",
+             "packet::Turn::Later => break,", "packet::Turn::Later => self.stand_on(end)?,"),
+            ("the writer advances its cursor only over acknowledged appends due at this head",
+             "packet::Turn::Due => self.stand_on(end)?,", "packet::Turn::Due => {}"),
             ("a boundary root is certified by the fence of its sealed segment, never by a seal of the writer",
              "Certificate::Sealed => boundary_checkpoint(seat, through, digest).await?,",
              "Certificate::Sealed => seat.writer.checkpoint(through, digest).await?,"),
@@ -140,7 +147,10 @@ class NativeDecisions(ShellCase):
              "acknowledges_position(committed.through().0, root.through.0)", "true"),
             ("a writerless boundary compares its fence with the fold",
              "self.require_prefix()?.consumed())?", "ImageEnd::Opened)?"),
-            ("a state is opened only where it took no record", "_ if self.opened == at => ImageEnd::Opened,", "_ if true => ImageEnd::Opened,"),
+            ("the opened cursor is evidence only for its exact position",
+             "self.consumed.as_ref().filter(|end| end.through() == at).cloned()", "self.consumed.clone()"),
+            ("the opened cursor is evidence only for its exact position",
+             "state.consumed = Some(root.cursor().clone());", "state.consumed = None;"),
             ("the writer's own group moves the fold over the packets a quorum acknowledged",
              "state.stand_on_acknowledged(&self.packets)\n    }", "Ok(())\n    }"),
         ):
