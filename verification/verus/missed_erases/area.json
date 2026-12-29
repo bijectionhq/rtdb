@@ -13,6 +13,9 @@
     "rust/crates/fold-core/src/erasure/mask.rs"
   ],
   "required_functions": {
+    "proof::missed_step::an_earlier_one_respects_it_too": "rust/crates/fold-core/src/erasure/missed_step.rs",
+    "proof::missed_step::an_earlier_one_respects_the_list_too": "rust/crates/fold-core/src/erasure/missed_step.rs",
+    "proof::missed_step::a_longer_list_lists_it_too": "rust/crates/fold-core/src/erasure/missed_step.rs",
     "proof::missed_step::earlier_of": "rust/crates/fold-core/src/erasure/missed_step.rs",
     "proof::missed_step::mark_span": "rust/crates/fold-core/src/erasure/missed_step.rs",
     "proof::missed_step::never": "rust/crates/fold-core/src/erasure/missed_step.rs",
@@ -26,6 +29,58 @@
     "proof::laws::masks_that_miss_nothing_stop_nothing": "verification/verus/missed_erases/laws.rs"
   },
   "controls": {
+    "reverse_map_deadline_bound": {
+      "defect": "The map scan requires the entry deadline to precede the running minimum.",
+      "mutate": [{
+        "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+        "find": "assert(call_ensures(ask, (&key, &value), Ok::<Option<Timestamp>, Unrecorded>(said)) && no_later(now, said));",
+        "replace": "assert(call_ensures(ask, (&key, &value), Ok::<Option<Timestamp>, Unrecorded>(said)) && no_later(said, now));"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+        "function": "an_earlier_one_respects_it_too",
+        "category": "assertion failed"
+      }]
+    },
+    "reverse_list_deadline_bound": {
+      "defect": "The list scan requires the entry deadline to precede the running minimum.",
+      "mutate": [{
+        "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+        "find": "assert(call_ensures(ask, (&entry,), Ok::<Option<Timestamp>, Unrecorded>(said)) && no_later(now, said));",
+        "replace": "assert(call_ensures(ask, (&entry,), Ok::<Option<Timestamp>, Unrecorded>(said)) && no_later(said, now));"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+        "function": "an_earlier_one_respects_the_list_too",
+        "category": "assertion failed"
+      }]
+    },
+    "forget_held_span_start": {
+      "defect": "Extending the span map turns a retained lower bound into an unbounded start.",
+      "mutate": [{
+        "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+        "find": "said matches Some(span) ==> now.contains_key(span)));",
+        "replace": "said matches Some(span) ==> now.contains_key((None::<Timestamp>, span.1))));"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+        "function": "a_longer_list_lists_it_too",
+        "category": "assertion failed"
+      }]
+    },
+    "identify_spans_by_end_alone": {
+      "defect": "Two spans with the same end but different starts compare equal.",
+      "mutate": [{
+        "file": "verification/verus/missed_erases/laws.rs",
+        "find": "assert((a.0.cmp_spec(&b.0) == std::cmp::Ordering::Equal) <==> a.0 == b.0);",
+        "replace": "assert((a.1.cmp_spec(&b.1) == std::cmp::Ordering::Equal) <==> a.0 == b.0);"
+      }],
+      "expect": [{
+        "file": "verification/verus/missed_erases/laws.rs",
+        "function": "spans_are_ordered",
+        "category": "assertion failed"
+      }]
+    },
     "the_timestamp_order_runs_backwards": {
       "defect": "The scan can miss an erase strictly between the two ends of a span.",
       "mutate": [
