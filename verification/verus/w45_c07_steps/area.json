@@ -18,6 +18,21 @@
     "proof::laws::no_limit_admits_an_empty_genesis": "verification/verus/w45_c07_steps/laws.rs"
   },
   "controls": {
+    "swap_start_fields": {
+      "defect": "Check the chain digest as the segment id and the id as the digest.",
+      "mutate": [{"file": "verification/verus/w45_c07_steps/laws.rs", "find": "start_shape(start_id, chain),", "replace": "start_shape(chain, start_id),"}],
+      "expect": [{"file": "verification/verus/w45_c07_steps/laws.rs", "function": "batch_and_start_ids_have_one_size", "category": "postcondition not satisfied"}]
+    },
+    "reverse_limit_order": {
+      "defect": "Assume lowering the genesis limit preserves every accepted batch.",
+      "mutate": [{"file": "verification/verus/w45_c07_steps/laws.rs", "find": "lower <= higher,", "replace": "higher <= lower,"}],
+      "expect": [{"file": "verification/verus/w45_c07_steps/laws.rs", "function": "a_higher_limit_keeps_every_batch", "category": "postcondition not satisfied"}]
+    },
+    "reject_one_byte_genesis": {
+      "defect": "Extend the empty genesis refusal to a one-byte genesis.",
+      "mutate": [{"file": "verification/verus/w45_c07_steps/laws.rs", "find": "!batch_shape(id, 0, limit)", "replace": "!batch_shape(id, 1, limit)"}],
+      "expect": [{"file": "verification/verus/w45_c07_steps/laws.rs", "function": "no_limit_admits_an_empty_genesis", "category": "postcondition not satisfied"}]
+    },
     "w45-c07-batch-empty-genesis": {
       "defect": "Admits a batch proof whose genesis is empty.",
       "mutate": [

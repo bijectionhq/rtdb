@@ -22,6 +22,26 @@
     "proof::laws::the_newest_declaration_stays": "verification/verus/w45_c10_steps/laws.rs"
   },
   "controls": {
+    "release_already_moved": {
+      "defect": "Release the old record even when it also names the new media.",
+      "mutate": [{"file": "verification/verus/w45_c10_steps/laws.rs", "find": "is Release <==> old && !moved,", "replace": "is Release <==> old,"}],
+      "expect": [{"file": "verification/verus/w45_c10_steps/laws.rs", "function": "only_the_old_record_is_released", "category": "postcondition not satisfied"}]
+    },
+    "confuse_old_with_moved": {
+      "defect": "Use the old-media flag to decide whether the move finished.",
+      "mutate": [{"file": "verification/verus/w45_c10_steps/laws.rs", "find": "planned(Some((true, old, record))) is Complete", "replace": "planned(Some((old, true, record))) is Complete"}],
+      "expect": [{"file": "verification/verus/w45_c10_steps/laws.rs", "function": "a_finished_move_stays_finished", "category": "postcondition not satisfied"}]
+    },
+    "join_capped_generation": {
+      "defect": "Treat a saturated display value as an exact generation match.",
+      "mutate": [{"file": "verification/verus/w45_c10_steps/laws.rs", "find": "version < i64::MAX ==>", "replace": "version <= i64::MAX ==>"}],
+      "expect": [{"file": "verification/verus/w45_c10_steps/laws.rs", "function": "a_shown_generation_joins_its_artefact", "category": "postcondition not satisfied"}]
+    },
+    "require_strict_display_order": {
+      "defect": "Require distinct displayed values even when both generations saturate.",
+      "mutate": [{"file": "verification/verus/w45_c10_steps/laws.rs", "find": "newer(a, b) ==> shown(a) <= shown(b)", "replace": "newer(a, b) ==> shown(a) < shown(b)"}],
+      "expect": [{"file": "verification/verus/w45_c10_steps/laws.rs", "function": "the_newest_declaration_stays", "category": "postcondition not satisfied"}]
+    },
     "w45-c10-domain-media-move-step": {
       "defect": "Refuses to release the old media that the move names.",
       "mutate": [

@@ -23,6 +23,31 @@
     "proof::laws::legs_at_zero_stay_so_in_front": "verification/verus/w45_c04_steps/laws.rs"
   },
   "controls": {
+    "omit_witness_prefix": {
+      "defect": "Compute the frame length as if the witness were absent.",
+      "mutate": [{"file": "verification/verus/w45_c04_steps/laws.rs", "find": "let carried = prefix_bytes(true);", "replace": "let carried = prefix_bytes(false);"}],
+      "expect": [{"file": "verification/verus/w45_c04_steps/laws.rs", "function": "a_counted_prefix_is_there_to_read", "category": "assertion failed"}]
+    },
+    "check_second_tag_byte": {
+      "defect": "Treat the second byte of the delivery tag as the zero byte.",
+      "mutate": [{"file": "verification/verus/w45_c04_steps/laws.rs", "find": "ensures tag >> 24u32 == 0,", "replace": "ensures tag >> 16u32 == 0,"}],
+      "expect": [{"file": "verification/verus/w45_c04_steps/laws.rs", "function": "a_delivery_opens_with_a_zero_byte", "category": "postcondition not satisfied"}]
+    },
+    "open_fixed_tag": {
+      "defect": "Check the delivery constant in place of the received tag.",
+      "mutate": [{"file": "verification/verus/w45_c04_steps/laws.rs", "find": "let opened = opens_delivery(tag);", "replace": "let opened = opens_delivery(0x0043_4847u32);"}],
+      "expect": [{"file": "verification/verus/w45_c04_steps/laws.rs", "function": "a_tag_with_another_first_byte_opens_no_delivery", "category": "assertion failed"}]
+    },
+    "exclude_moved_leg": {
+      "defect": "Look for a shifted offset only in the prefix before the moved leg.",
+      "mutate": [{"file": "verification/verus/w45_c04_steps/laws.rs", "find": "ensures !at_zero(starts),", "replace": "ensures !at_zero(starts.take(leg)),"}],
+      "expect": [{"file": "verification/verus/w45_c04_steps/laws.rs", "function": "one_moved_leg_moves_the_offsets", "category": "postcondition not satisfied"}]
+    },
+    "ignore_appended_leg": {
+      "defect": "Keep the original offsets without checking the appended leg.",
+      "mutate": [{"file": "verification/verus/w45_c04_steps/laws.rs", "find": "<==> at_zero(starts) && last == 0,", "replace": "<==> at_zero(starts),"}],
+      "expect": [{"file": "verification/verus/w45_c04_steps/laws.rs", "function": "legs_at_zero_stay_so_in_front", "category": "postcondition not satisfied"}]
+    },
     "w45-c04-prefix-bytes": {
       "defect": "Counts a prefix for a reply without a witness and none for a peer frame.",
       "mutate": [
