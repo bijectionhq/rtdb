@@ -3781,7 +3781,7 @@ fn noise(seed: u64, length: usize) -> Vec<u8> {
     bytes
 }
 
-fn place(row: u64) -> EntityId { EntityId::Binary(format!("place/{row:04}").into_bytes()) }
+fn place(row: u64) -> EntityId { EntityId::String(format!("place/{row:04}")) }
 
 fn put_noise(key: u8, rows: impl IntoIterator<Item = (u64, usize)>) -> GuardedWrite {
     let rows = rows.into_iter().map(|(row, length)| Row {
@@ -3802,18 +3802,18 @@ async fn ids_in_pages(writer: &WriterHandle, limit: usize, bytes: usize, pages: 
     use rtdb_storage_encoding::id::TypedRange;
     let head = writer.applied_head().await.unwrap().make_resident(&[table()]).await.unwrap();
     let limit = std::num::NonZeroUsize::new(limit).unwrap();
-    let (mut found, mut from) = (Vec::new(), Vec::new());
+    let (mut found, mut from) = (Vec::new(), String::new());
     for _ in 0..pages {
         let memory = rtdb_budget::memory::MemoryBudget::new(bytes);
         let mut admission = rtdb_catalog::Admission::read(&memory).unwrap();
-        let range = TypedRange::between(&EntityId::Binary(from.clone()), None).unwrap();
+        let range = TypedRange::between(&EntityId::String(from.clone()), None).unwrap();
         let page = seek_row_window(
             &head, &writer.buffers(), &table(), head.cut(), &range, false, limit, &mut RowWindowAllowance::new(limit), &mut admission,
         ).await.unwrap();
         let entries: Vec<_> = page.entries.into_iter().flatten().collect();
-        if let Some((EntityId::Binary(last), _)) = entries.last() {
+        if let Some((EntityId::String(last), _)) = entries.last() {
             from.clone_from(last);
-            from.push(0);
+            from.push('\0');
         }
         found.extend(entries.into_iter().filter(|(_, versions)| !versions.is_empty()).map(|(id, _)| id));
         if page.exhausted { break; }
@@ -4129,6 +4129,8 @@ async fn dropped_with_an_owed_erase_above_a_root(forked: bool)
         cell.child(DATABASE, at, root).await;
         assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
     }
+    rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(&rtdb_store::register::RegisterStore::new(cell.marks_space()))
+        .open_masking_mark("test", rtdb_store::register::Db(DATABASE)).await.unwrap();
     cell.marks.failing.store(true, Ordering::SeqCst);
     cell.at(2_000);
     cell.erase(&parent, erase(2, 1)).await.unwrap_err();

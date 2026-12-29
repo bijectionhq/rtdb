@@ -4371,7 +4371,8 @@ async fn a_plain_put_names_no_unit() {
     let mut request = put(20, 20, "carried");
     let RowEffect::Put { rows, .. } = &mut request.then.rows[0] else { unreachable!() };
     rows[0].cells.insert(rtdb_schema::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::list(vec![Value::Binary(UNIT.to_vec())])));
-    let refused = writer.apply_transaction(&request).await.unwrap_err();
+    let receipt = writer.apply_transaction(&request).await.unwrap();
+    let Outcome::Refused { error: refused } = receipt.outcome else { panic!("expected refusal: {receipt:?}") };
     let reserved = rtdb_storage_encoding::key_id::require_application_column(rtdb_schema::model::UNITS).unwrap_err();
     assert_eq!(refused.code, reserved.code);
 }

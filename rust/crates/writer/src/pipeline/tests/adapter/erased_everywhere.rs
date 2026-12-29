@@ -261,7 +261,10 @@ impl World {
                     match writer.apply_lineage_masks().await {
                         Ok(_) => break,
                         Err(error) if error.code == crate::errors::FAMILY_ERASE_UNRESOLVED
-                            && error.message.as_deref().is_some_and(|m| m.contains("rtdb.tx/erase-stamp-pending")) => continue,
+                            && error.message.as_deref().is_some_and(|m| m.contains("rtdb.tx/erase-stamp-pending")) => {
+                            cell.at(cell.time.load(Ordering::SeqCst) + 1_000);
+                            continue;
+                        }
                         Err(error) => panic!("apply_lineage_masks({db}) failed: {error:?}"),
                     }
                 }
@@ -277,7 +280,7 @@ impl World {
                     .collect_db(db).await.unwrap();
             }
             // Expire any key lease recorded by the collection pass above before reviewing images.
-            cell.at(cell.time.load(Ordering::SeqCst) + 60_000_000);
+            cell.at(cell.time.load(Ordering::SeqCst) + 120_000_000);
             cell.past_lease();
             for &issuer in &self.members {
                 // An erase of the root reaches every member. The entry with which a fork resolves it names the fork alone.
@@ -643,6 +646,7 @@ async fn the_receipt_of_an_erase_by_row_id_waits_for_a_model_that_a_fork_trained
     let stage = super::super::model_without_units(&child.head(), super::super::table(), Vec::new());
     child.writes().apply_router(epoch, &LedgerMark::empty(), rtdb_tx::request::Request::Router(stage), None).await.unwrap();
     child.forks().retained_root(None).await.unwrap();
+    end_idle_hold(&child).await;
 
     let position = world.cell.erase(&mut root, &super::super::erase(3, 1)).await.unwrap().basis.position();
     assert!(child.apply_lineage_masks().await.unwrap());

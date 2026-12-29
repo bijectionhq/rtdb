@@ -4216,6 +4216,8 @@ async fn a_derived_file_is_published_only_after_the_mark_of_the_erase_that_it_ap
     let marks = cell.storage.masking_marks().cloned().unwrap();
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().unwrap();
+    rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(&rtdb_store::register::RegisterStore::new(cell.marks_space()))
+        .open_masking_mark("test", rtdb_store::register::Db(DATABASE)).await.unwrap();
     cell.marks.failing.store(true, Ordering::SeqCst);
     assert!(cell.erase(&mut writer, &erase(2, 1)).await.unwrap_err().prior_use_unknown());
     let position = writer.state().transactions.owed_notice().unwrap().at().0;
@@ -5290,14 +5292,14 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
     use rtdb_unit_store::{errors::LINEAGE_UNLINKED, lineage};
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
+    let store = cell.store.as_ref();
+    let (pending, late, attempt) = (Uuid::from_u128(42), Uuid::from_u128(43), Uuid::from_u128(1));
+    lineage::open_birth_edge(store, DATABASE, pending, 0, attempt, i64::MAX, None).await.unwrap();
     let witness = cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
     cell.logs.record_loss(witness).await.unwrap();
     root_the_successor(&cell).await;
-    let store = cell.store.as_ref();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
     let reclamation = Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement);
-    let (pending, late, attempt) = (Uuid::from_u128(42), Uuid::from_u128(43), Uuid::from_u128(1));
-    lineage::open_birth_edge(store, DATABASE, pending, 0, attempt, i64::MAX, None).await.unwrap();
 
     assert_eq!(reclamation.release_lost(witness).await.unwrap_err(), LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::LineageHoldsRemain));
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
