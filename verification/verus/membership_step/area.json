@@ -43,6 +43,244 @@
     "proof::laws::a_process_waits_only_so_long": "verification/verus/membership_step/laws.rs"
   },
   "controls": {
+    "displaced_agent_restarts": {
+      "defect": "Plan a new advertisement after displacement.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "let current = RenewState::<u64>::Displaced;",
+          "replace": "let current = RenewState::<u64>::Starting;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "a_displaced_agent_plans_no_write_and_stays_displaced",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_ended_record": {
+      "defect": "Adopt an ended record when its node and instance still match.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "owns_record(same_node, same_instance, ended)",
+          "replace": "owns_record(same_node, same_instance, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "a_record_that_is_not_its_own_ends_a_process_for_good",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "renew_with_zero_tag": {
+      "defect": "Replace the active advertisement’s observed tag with zero before planning renewal.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "let current = RenewState::Active { tag, expires_at_millis: expires_at };\n    let plan",
+          "replace": "let current = RenewState::Active { tag: 0, expires_at_millis: expires_at };\n    let plan"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "an_advertising_agent_expects_its_own_tag",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "adopt_at_expiry": {
+      "defect": "Use the expiry as the observation time for a still-live record.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "renew_step(&current, now, prior_expiry, RenewWriteOutcome::ConflictOwnPresent { tag, expires_at_millis: expires_at });\n    assert(next == RenewState::Active",
+          "replace": "renew_step(&current, expires_at, prior_expiry, RenewWriteOutcome::ConflictOwnPresent { tag, expires_at_millis: expires_at });\n    assert(next == RenewState::Active"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "an_unexpired_own_record_is_adopted_live",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "expired_record_treated_as_deleted": {
+      "defect": "Forget the tag of an expired record by treating it as absent.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "RenewWriteOutcome::ConflictOwnPresent { tag, expires_at_millis: expires_at });\n    assert(match next",
+          "replace": "RenewWriteOutcome::ConflictAbsent);\n    assert(match next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "an_expired_own_record_lapses_with_its_tag",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "transport_error_erases_live_record": {
+      "defect": "Treat a transport failure as evidence that the live advertisement disappeared.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "RenewWriteOutcome::TransportError);\n    assert(next == RenewState::Active",
+          "replace": "RenewWriteOutcome::ConflictAbsent);\n    assert(next == RenewState::Active"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "a_transport_error_keeps_an_unexpired_advertisement",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "transport_error_forgets_expiry": {
+      "defect": "Omit the prior expiry when a renewal fails after the advertisement expires.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "Some(expires_at), RenewWriteOutcome::TransportError);\n    assert(next == RenewState::Lapsed",
+          "replace": "None, RenewWriteOutcome::TransportError);\n    assert(next == RenewState::Lapsed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "a_transport_error_lapses_an_expired_advertisement_at_its_expiry",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "install_without_current_version": {
+      "defect": "Install an older snapshot as though no current version existed.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "should_install_snapshot(Some(current), incoming)",
+          "replace": "should_install_snapshot(None, incoming)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "an_older_snapshot_never_replaces_a_newer_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reverse_refresh_comparison": {
+      "defect": "Swap the observation time and refresh deadline.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "is_snapshot_fresh(refresh_by, now)",
+          "replace": "is_snapshot_fresh(now, refresh_by)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "freshness_ends_at_the_refresh_deadline",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "absent_lookup_at_deadline": {
+      "defect": "Look for an absent writer at snapshot expiry instead of the current time.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "let status = lookup_by_writer_key(Some(snapshot), writer_key, now);",
+          "replace": "let status = lookup_by_writer_key(Some(snapshot), writer_key, snapshot.refresh_by_millis);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "a_fresh_snapshot_without_a_live_match_is_absent",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "check_node_at_epoch": {
+      "defect": "Check liveness at time zero and report the result as current.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "let status = lookup_by_node(Some(snapshot), &node, now);",
+          "replace": "let status = lookup_by_node(Some(snapshot), &node, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "live_is_an_unexpired_match_in_a_fresh_snapshot",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "fresh_lookup_loses_snapshot": {
+      "defect": "Discard the fresh snapshot for the node lookup.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "lookup_by_node(Some(snapshot), &node, now);\n    assert(!(by_key",
+          "replace": "lookup_by_node(None::<SnapshotView<'_, u64, u64>>, &node, now);\n    assert(!(by_key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "a_fresh_snapshot_is_never_unknown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unadvertised_process_inherits_expiry": {
+      "defect": "Give an unadvertised process the preceding advertisement’s expiry.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "entry_step(answer, None, now, waited, limit)",
+          "replace": "entry_step(answer, Some(until), now, waited, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "a_process_enters_only_while_its_advertisement_holds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reset_elapsed_media_wait": {
+      "defect": "Restart the elapsed wait at zero after the media wait limit is reached.",
+      "mutate": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "find": "entry_step(answer, until, now, waited, limit)",
+          "replace": "entry_step(answer, until, now, 0, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "a_process_waits_only_so_long",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "absent_record_displaces": {
       "defect": "A conflict on an absent (expired, deleted) record displaces the agent instead of rejoining (the pre-bd77185162 rule).",
       "mutate": [

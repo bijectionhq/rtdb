@@ -40,6 +40,227 @@
     "proof::laws::no_unknown_lane_is_interactive": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
+    "second_page_uses_refusal_handoff": {
+      "defect": "Handle a second page with no view as a refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "read_handoff::<V>(None, ReplyKind::Page)",
+          "replace": "read_handoff::<V>(None, ReplyKind::Refusal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "a_second_page_needs_another_view",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "charge_query_as_continuation": {
+      "defect": "Charge every query byte at the continuation rate.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "read_charge(whole - resumed, 0)",
+          "replace": "read_charge(whole - resumed, whole - resumed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "a_continuation_does_not_discount_the_query",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "assume_router_present": {
+      "defect": "Select the family service by reporting an unconfigured router as present.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "family_service(Some((service, false)))",
+          "replace": "family_service(Some((service, true)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "no_family_without_a_router",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "restart_ceiling_on_resume": {
+      "defect": "Treat a continuation as the opening call when choosing a ceiling.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "opening_ceiling(false, announced)",
+          "replace": "opening_ceiling(true, announced)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "a_continuation_does_not_arm_a_new_ceiling",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "refusal_drops_view": {
+      "defect": "Discard the refusal’s own view at handoff.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "read_handoff(Some(refusal), ReplyKind::Refusal)",
+          "replace": "read_handoff::<V>(None, ReplyKind::Refusal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "a_page_and_refusal_keep_their_own_views",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "database_supplies_writer_name": {
+      "defect": "Treat a database identifier as sufficient evidence of a writer name.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "recovery_request(database, named, epoch, challenge)",
+          "replace": "recovery_request(database, database, epoch, challenge)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "recovery_requires_a_named_writer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "client_marked_as_peer": {
+      "defect": "Mark a direct client call as relayed by a peer.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "carried(false, certificates, covers, takes, asks_cover)",
+          "replace": "carried(true, certificates, covers, takes, asks_cover)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "only_a_peer_certifies",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "certificate_implies_cover_request": {
+      "defect": "Treat every certificate request as a request for a signed cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "carried(relayed, certificates, covers, takes, false)",
+          "replace": "carried(relayed, certificates, covers, takes, takes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "a_signed_cut_was_asked_for",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "page_leaves_as_refusal": {
+      "defect": "Let an ungranted page leave under the refusal rule.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "leaves(granted, ReplyKind::Page)",
+          "replace": "leaves(granted, ReplyKind::Refusal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "a_page_leaves_under_its_grant",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "omit_epoch_on_parked_read": {
+      "defect": "Ignore the requested writer epoch when selecting the parked head.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "reads_parked(suspended, head, certified, true)",
+          "replace": "reads_parked(suspended, head, certified, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "a_read_at_an_epoch_wants_its_writer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "foreign_pool_treated_as_local": {
+      "defect": "Admit an unscoped cross-pool call as local.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "enters_scoped(true, false)",
+          "replace": "enters_scoped(false, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "another_pool_enters_by_scope_alone",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "deadline_gets_extra_tick": {
+      "defect": "Give a call one tick of work at its deadline.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "time_left(Some(0))",
+          "replace": "time_left(Some(1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "nothing_starts_at_the_deadline",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unknown_lane_treated_as_omitted": {
+      "defect": "Apply the interactive default to an explicitly unknown lane.",
+      "mutate": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "find": "lane_named(Some(None), repeated, 0u8)",
+          "replace": "lane_named(None, repeated, 0u8)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_call_step/laws.rs",
+          "function": "no_unknown_lane_is_interactive",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "unheld_page_treated_as_refusal": {
       "defect": "A later page without a grant gets through as a refusal.",
       "mutate": [
