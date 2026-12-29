@@ -54,6 +54,8 @@
     "proof::admission_step::attached_scope": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::uncancelled": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::release_receipt": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::replica_capability": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::replica_start": "rust/crates/session/src/admission/admission_step.rs",
     "proof::family_step::named_once": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i8_of": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i16_of": "rust/crates/tx-derive/src/family/family_step.rs",
@@ -90,6 +92,16 @@
     "proof::subscription_step::holds_records": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs"
   },
   "controls": {
+    "admission_step_replica_capability_defect": {
+      "defect": "Fall back to configured access for a capability from another cell.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Some((_, false)) => Err(()),", "replace": "Some((_, false)) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "replica_capability", "category": "postcondition not satisfied"}]
+    },
+    "admission_step_replica_start_defect": {
+      "defect": "Admit a cancelled replica read.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "if cancelled { Err(()) } else { Ok(()) }", "replace": "if !cancelled { Err(()) } else { Ok(()) }"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "replica_start", "category": "postcondition not satisfied"}]
+    },
     "release_detached_receipt": {
       "defect": "Return a successful write receipt even when the attachment check failed.",
       "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Err(reason) => Err(reason),", "replace": "Err(_) => Ok(receipt),"}],

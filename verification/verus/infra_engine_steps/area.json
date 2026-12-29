@@ -83,6 +83,21 @@
     "proof::session_state_step::submitted_position": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::commit_before_switch": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::write_key": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::unresolved_key": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::read_floor": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::setting_or": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::reported_read_only": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::start_unit": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::settings_change": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::image_gate": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::portable_floor": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::capture_check": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::own_identity": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::key_at_risk": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::placed_cut": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::snapshot_refused": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::manual_end": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::failure_observer": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::laws::sealer_precheck_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::verify_read_outcome_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::family_edges_limit_bounded": "verification/verus/infra_engine_steps/laws.rs",
@@ -91,6 +106,81 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "session_state_step_unresolved_key_defect": {
+      "defect": "Treat a resolved key as unresolved.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "matches!(scoped, Some(true))", "replace": "matches!(scoped, Some(false))"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "unresolved_key", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_read_floor_defect": {
+      "defect": "Discard the session floor when no transaction floor is pinned.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => session,", "replace": "None => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "read_floor", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_setting_or_defect": {
+      "defect": "Ignore an explicitly supplied setting.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(value) => value,", "replace": "Some(_) => default_value,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "setting_or", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_reported_read_only_defect": {
+      "defect": "Report the next mode while a transaction is open.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if txn_open { current } else { next }", "replace": "if txn_open { next } else { next }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "reported_read_only", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_start_unit_defect": {
+      "defect": "Restart a unit that already has a baseline.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "    !txn_open && !has_baseline\n", "replace": "    !txn_open\n"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "start_unit", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_settings_change_defect": {
+      "defect": "Allow a clock change during an open transaction.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if clock_changes && txn_open {", "replace": "if clock_changes && !txn_open {"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_change", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_image_gate_defect": {
+      "defect": "Permit image changes during an open transaction.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if txn_open { Err(()) } else { Ok(()) }", "replace": "if txn_open { Ok(()) } else { Ok(()) }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "image_gate", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_portable_floor_defect": {
+      "defect": "Expose a held floor without authorization.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if authorized { held } else { None }", "replace": "if authorized { None } else { held }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "portable_floor", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_capture_check_defect": {
+      "defect": "Skip checking a capture with a known floor.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "(Some(c), Some(f)) => Some((c, f)),", "replace": "(Some(_), Some(_)) => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "capture_check", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_own_identity_defect": {
+      "defect": "Elide another user's identity setting.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "    identity && same_user\n", "replace": "    identity\n"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "own_identity", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_key_at_risk_defect": {
+      "defect": "Forget an unresolved key when the settings name no key.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "    named || unresolved\n", "replace": "    named\n"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "key_at_risk", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_placed_cut_defect": {
+      "defect": "Discard a successfully placed floor.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Ok(cut) => cut,", "replace": "Ok(_) => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "placed_cut", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_snapshot_refused_defect": {
+      "defect": "Accept a held snapshot after a failed judgement.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(Err(_)) => true,", "replace": "Some(Err(_)) => false,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "snapshot_refused", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_manual_end_defect": {
+      "defect": "Permit explicit transaction completion in automatic mode.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if auto_commit { Err(()) } else { Ok(()) }", "replace": "if auto_commit { Ok(()) } else { Err(()) }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "manual_end", "category": "postcondition not satisfied"}]
+    },
+    "session_state_step_failure_observer_defect": {
+      "defect": "Retain the failure observer after a successful commit.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if committed { None } else { observer }", "replace": "observer"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "failure_observer", "category": "postcondition not satisfied"}]
+    },
     "retry_without_confirmation_status": {
       "defect": "Treat a confirmed write as an optimistic attempt when deciding whether to reopen.",
       "mutate": [{"file": "verification/verus/infra_engine_steps/laws.rs", "find": "should_retry_linearizable(confirmed_first, apply_failed, work_cancelled, confirm_reopen)", "replace": "should_retry_linearizable(false, apply_failed, work_cancelled, confirm_reopen)"}],

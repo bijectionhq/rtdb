@@ -57,6 +57,11 @@
     "proof::laws::only_definite_cancellation_drops_the_hint": "verification/verus/w17_c02_steps/laws.rs",
     "proof::client_step::minted_window": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::minted_horizon": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::elapsed_or_max": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::wait_floor_ns": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::retry_wait": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::ending_code": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::ending_message": "rust/crates/session/src/txn/client_step.rs",
     "proof::laws::events_have_one_order": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_split_scan_finds_the_same_first_output": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_split_scan_finds_the_same_last_output": "verification/verus/w17_c02_steps/laws.rs",
@@ -67,6 +72,31 @@
     "proof::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
   },
   "controls": {
+    "client_step_elapsed_or_max_defect": {
+      "defect": "Charge the entire retry budget even when elapsed time is known.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Some(delta) => delta,", "replace": "Some(_) => maximum,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "elapsed_or_max", "category": "postcondition not satisfied"}]
+    },
+    "client_step_wait_floor_ns_defect": {
+      "defect": "Ignore a supplied minimum wait.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Some(ns) => ns,", "replace": "Some(_) => 0,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "wait_floor_ns", "category": "postcondition not satisfied"}]
+    },
+    "client_step_retry_wait_defect": {
+      "defect": "Schedule a wait after retry permission is denied.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if allowed { Some(wait) } else { None }", "replace": "Some(wait)"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "retry_wait", "category": "postcondition not satisfied"}]
+    },
+    "client_step_ending_code_defect": {
+      "defect": "Report an uncertain timeout as a definite deadline failure.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Ending::CancelledInDoubt | Ending::LapsedInDoubt => uncertain,", "replace": "Ending::CancelledInDoubt => uncertain,\n        Ending::LapsedInDoubt => deadline,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ending_code", "category": "postcondition not satisfied"}]
+    },
+    "client_step_ending_message_defect": {
+      "defect": "Describe a timed out transaction of unknown fate as unapplied.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Ending::LapsedInDoubt => lapsed_unknown,", "replace": "Ending::LapsedInDoubt => lapsed,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ending_message", "category": "postcondition not satisfied"}]
+    },
     "hide_uncertain_cancellation_hint": {
       "defect": "Discard the previous wait on cancellation even when an earlier send can still apply.",
       "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if tells_wait(end) { hint } else { None }", "replace": "if tells_wait(end) && !matches!(end, Ending::CancelledInDoubt) { hint } else { None }"}],
