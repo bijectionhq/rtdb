@@ -651,7 +651,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "an answer ends at the history floor only where the head already refuses its cut": "async\\s+fn\\s+end_passed_answers\\(\\&self,\\s+in_force:\\s+u64\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?let\\s+readable\\s+=\\s+head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?first_surviving_version_at_or_after\\(\\&head,\\s+\\&self\\.buffers,\\s+readable\\)\\.await\\?\\s+\\.unwrap_or\\(head\\.cut\\(\\)\\.basis\\.version\\(\\)\\);(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?self\\.raise_answer_floor\\(in_force\\.min\\(first\\.0\\)\\)\\.await",
+        "an answer ends at the history floor only where the head already refuses its cut": "async\\s+fn\\s+end_passed_answers\\(\\&self,\\s+in_force:\\s+u64\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?let\\s+readable\\s+=\\s+head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?first_surviving_version_at_or_after\\(\\&head,\\s+\\&self\\.buffers,\\s+readable\\)\\.await\\?\\s+\\.unwrap_or\\(head\\.cut\\(\\)\\.basis\\.version\\(\\)\\);(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?self\\.raise_answer_floor\\(record_step::first_kept\\(in_force, first\\.0\\)\\)\\.await",
         "the writer judges no guard with an answer before that answer can be gone": "async fn raise_answer_floor\\(&self, floor: u64\\) -> Result<\\(\\)> \\{\\s*self\\.answer_floor\\.raise\\(floor\\);\\s*rtdb_reclaim_ledger::collection::CollectionRecords::new\\(&self\\.store\\)\\s*\\.raise_held_answer_floor\\(self\\.options\\.database, floor\\)\\.await"
       }
     },

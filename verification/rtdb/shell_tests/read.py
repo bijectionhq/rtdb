@@ -1960,7 +1960,7 @@ class ReadShellTests(ShellCase):
             ("a lease is announced under the generation of its reader and taken over only through that marker",
              "self.entropy.fill_bytes(random)", ("",)),
             ("an answer ends at the history floor only where the head already refuses its cut",
-             "in_force.min(first.0)", ("in_force",)),
+             "record_step::first_kept(in_force, first.0)", ("in_force",)),
             ("an answer ends at the history floor only where the head already refuses its cut",
              "&head, &self.buffers, readable)", ("&head, &self.buffers, head.cut().system_time)",)),
             ("every raise of the history floor ends the answers that it passed",

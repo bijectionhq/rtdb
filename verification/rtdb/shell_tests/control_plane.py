@@ -3802,7 +3802,7 @@ class ControlPlaneShellTests(ShellCase):
             ("restore-scales", "unseated fork restore admits versions through the folded inherited frontier",
              "let frontier = if let Some(inherited) = self.unwoken_version()? {", "let frontier = if let Some(inherited) = None {"),
             ("restore-scales", "the unseated fork is recognized by its empty log and exposes the inherited version",
-             "if meta.is_forked() && state.head == Lsn(0) {", "if meta.is_forked() {"),
+             "if step::unwoken_fork(meta.is_forked(), state.head.0) {", "if step::unwoken_fork(meta.is_forked(), 0) {"),
             ("restore-scales", "the unseated fork's no-op comparison uses the logical head",
              "order_step::at_head(version.0, self.restore_head()?.0)",
              "order_step::at_head(version.0, self.database.require_prefix()?.head.0)"),

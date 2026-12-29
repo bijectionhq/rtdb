@@ -3782,7 +3782,7 @@ class TransactionShellTests(ShellCase):
              '''let kind = required(mutation.kind, "a mutation's kind")?;''',
              ("let kind = mutation.kind.unwrap();",)),
             ("owner-single-log", "MB5 Home owns every window on the single-log line",
-             "hint.is_some_and(|hint| hint != HOME_OWNER)", ("false",)),
+             "step::accepts_owner(CellRange::ALL.overlaps(window), hint, HOME_OWNER)", ("step::accepts_owner(CellRange::ALL.overlaps(window), None, HOME_OWNER)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -2559,7 +2559,7 @@ class ProtocolsShellTests(ShellCase):
             ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",
              "let limit = through.min(home.cut().basis.version());", "let limit = through;"),
             ("SHARD-v2 §9 a partial cursor finishes the same commit before advancing",
-             "if partial && after <= limit { Some(after) }", "if partial && after <= limit { Some(limit) }"),
+             "step::page_cut(after.0, limit.0, partial)", "step::page_cut(after.0, limit.0, false)"),
             ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",
              "first.filter(|(version, _)| *version == cut)", "first.filter(|(version, _)| *version >= cut)"),
             ("SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame",
