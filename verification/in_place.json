@@ -116958,6 +116958,251 @@
           "replace": "pub fn is_full(&self) -> bool { self.rows.len() > self.limit }",
           "defect": "Reports room for another row at the exact page limit."
         },
+        "query_changes_coverage_through_zero": {
+          "function": "rtdb_query::changes::coverage::Coverage::through",
+          "file": "rust/crates/query/src/changes/coverage.rs",
+          "find": "pub fn through(self) -> u64 { self.through }",
+          "replace": "pub fn through(self) -> u64 { 0 }",
+          "defect": "Report the origin even after the page has advanced."
+        },
+        "query_changes_page_skips_unreturned_batches": {
+          "function": "rtdb_query::changes::coverage::Interval::page",
+          "file": "rust/crates/query/src/changes/coverage.rs",
+          "find": "Some(last) => last,",
+          "replace": "Some(_) => self.read,",
+          "defect": "Advance a stopped page to the read cursor instead of the last returned batch."
+        },
+        "query_changes_hold_judged_late": {
+          "function": "rtdb_query::changes::feed_hold_step::hold_judged_at",
+          "file": "rust/crates/query/src/changes/feed_hold_step.rs",
+          "find": "let _ = latest;\n    earliest",
+          "replace": "let _ = earliest;\n    latest",
+          "defect": "Expire a hold that still stands at the start of the clock interval."
+        },
+        "query_changes_inside_includes_cap": {
+          "function": "rtdb_query::changes::past_restore::PastRestore::inside",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
+          "find": "if after > cap { Some(Self { cap, at }) }",
+          "replace": "if after >= cap { Some(Self { cap, at }) }",
+          "defect": "Treat the restore cap itself as a cursor strictly past it."
+        },
+        "query_changes_restore_misses_final_erase": {
+          "function": "rtdb_query::changes::past_restore::PastRestore::new",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
+          "find": "if cap < erase.at && erase.at <= at {",
+          "replace": "if cap < erase.at && erase.at < at {",
+          "defect": "Skip a disqualifying erase at the inclusive restore endpoint."
+        },
+        "query_erase_earliest_end_empty_interval": {
+          "function": "rtdb_query::erase::dated_work::earliest_end::earliest_end",
+          "file": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
+          "find": "if until > lower { Some(until) }",
+          "replace": "if until >= lower { Some(until) }",
+          "defect": "Return an end equal to the lower bound for an empty interval."
+        },
+        "query_erase_ledger_ignores_closed": {
+          "function": "rtdb_query::erase::open_units::open_in_ledger",
+          "file": "rust/crates/query/src/erase/open_units.rs",
+          "find": "Ok(true) => return Err(Barred::Closed(unit)),",
+          "replace": "Ok(true) => {}",
+          "defect": "Continue past a unit the ledger reports as closed."
+        },
+        "query_erase_closing_succeeds": {
+          "function": "rtdb_query::erase::open_units::open_units",
+          "file": "rust/crates/query/src/erase/open_units.rs",
+          "find": "if closing(unit) { return Err(Barred::Closed(unit)); }",
+          "replace": "if closing(unit) { return Ok(()); }",
+          "defect": "Approve the whole batch on encountering a closing unit."
+        },
+        "query_atomic_add_excludes_maximum": {
+          "function": "rtdb_query::judge::atomic_add::checked",
+          "file": "rust/crates/query/src/judge/atomic_add.rs",
+          "find": "Some(next) if minimum <= next && next <= maximum => Some(next),",
+          "replace": "Some(next) if minimum <= next && next < maximum => Some(next),",
+          "defect": "Reject a representable sum exactly at the inclusive maximum."
+        },
+        "query_bounds_debits_zero_delta": {
+          "function": "rtdb_query::judge::bounds::debits::Changes::debits",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "out.push(Debit { group, max, delta });",
+          "replace": "out.push(Debit { group, max, delta: 0 });",
+          "defect": "Emit a zero balance change for a group with a nonzero debit."
+        },
+        "query_bounds_replace_adds_old_share": {
+          "function": "rtdb_query::judge::bounds::debits::Changes::replace",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "0i128.checked_sub(share.quantity)?",
+          "replace": "0i128.checked_add(share.quantity)?",
+          "defect": "Add the outgoing share to the group balance when replacing it."
+        },
+        "query_bounds_histories_first_zero_opening": {
+          "function": "rtdb_query::judge::bounds::debits::Histories::first",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "self.0[group].first(exposure)",
+          "replace": "self.0[group].first(0)",
+          "defect": "Miss a crossing caused by the opening exposure."
+        },
+        "query_bounds_histories_reverse_refusal": {
+          "function": "rtdb_query::judge::bounds::debits::Histories::record",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "self.0[debit.group].record(debit.max, debit.delta, refuses[i], at)?",
+          "replace": "self.0[debit.group].record(debit.max, debit.delta, !refuses[i], at)?",
+          "defect": "Record each debit with the opposite refusal rule."
+        },
+        "query_bounds_prefix_first_full_at_limit": {
+          "function": "rtdb_query::judge::bounds::prefix::Prefix::first",
+          "file": "rust/crates/query/src/judge/bounds/prefix.rs",
+          "find": "let full = exposure >= max;",
+          "replace": "let full = exposure > max;",
+          "defect": "Report a group at its exact limit as having room."
+        },
+        "query_bounds_prefix_total_peak": {
+          "function": "rtdb_query::judge::bounds::prefix::Prefix::total",
+          "file": "rust/crates/query/src/judge/bounds/prefix.rs",
+          "find": "fn total(&self) -> i128 { self.delta }",
+          "replace": "fn total(&self) -> i128 { self.high }",
+          "defect": "Return the peak balance change even after a later decrease."
+        },
+        "query_bounds_groups_end_keeps_key": {
+          "function": "rtdb_query::judge::bounds::rows::Groups::end",
+          "file": "rust/crates/query/src/judge/bounds/rows.rs",
+          "find": "self.0.remove(key);",
+          "replace": "let _ = self.0.get(key);",
+          "defect": "Leave the ended group open for its key."
+        },
+        "query_bounds_groups_enter_reuses_zero": {
+          "function": "rtdb_query::judge::bounds::rows::Groups::enter",
+          "file": "rust/crates/query/src/judge/bounds/rows.rs",
+          "find": "self.0.insert(key, group);",
+          "replace": "self.0.insert(key, 0);",
+          "defect": "Associate every newly opened key with group zero."
+        },
+        "query_bounds_groups_find_misses_open": {
+          "function": "rtdb_query::judge::bounds::rows::Groups::find",
+          "file": "rust/crates/query/src/judge/bounds/rows.rs",
+          "find": "found.copied()",
+          "replace": "None",
+          "defect": "Report an open key as absent after finding its group."
+        },
+        "query_bounds_sole_hides_duplicates": {
+          "function": "rtdb_query::judge::bounds::rows::sole",
+          "file": "rust/crates/query/src/judge/bounds/rows.rs",
+          "find": "if found.is_some() { return None; }",
+          "replace": "if found.is_some() { return Some(None); }",
+          "defect": "Report no active rows when a second active row is found."
+        },
+        "query_bounds_earliest_reverses_order": {
+          "function": "rtdb_query::judge::bounds::verdict::earliest",
+          "file": "rust/crates/query/src/judge/bounds/verdict.rs",
+          "find": "if precedes(&found[next], &found[at]) {",
+          "replace": "if precedes(&found[at], &found[next]) {",
+          "defect": "Replace the leading answer with one that follows it."
+        },
+        "query_bounds_gathered_accepts_unread": {
+          "function": "rtdb_query::judge::bounds::verdict::gathered",
+          "file": "rust/crates/query/src/judge/bounds/verdict.rs",
+          "find": "whole = false;",
+          "replace": "whole = true;",
+          "defect": "Return partial answers as complete despite unread keys."
+        },
+        "query_fold_guards_last_conflict": {
+          "function": "rtdb_query::judge::judge_step::fold_guards",
+          "file": "rust/crates/query/src/judge/judge_step.rs",
+          "find": "first_conflict = Some(earliest_conflict(first_conflict, at, index));",
+          "replace": "first_conflict = Some((at, index));",
+          "defect": "Let the last guard conflict displace an earlier competitor."
+        },
+        "query_same_commitment_presence_only": {
+          "function": "rtdb_query::judge::judge_step::same_commitment",
+          "file": "rust/crates/query/src/judge/judge_step.rs",
+          "find": "retained == Some(requested)",
+          "replace": "retained.is_some()",
+          "defect": "Accept a retained commitment whose bytes differ from the request."
+        },
+        "query_unchanged_suppresses_conflict": {
+          "function": "rtdb_query::judge::unchanged::unchanged_conflict",
+          "file": "rust/crates/query/src/judge/unchanged.rs",
+          "find": "Ok(conflict)",
+          "replace": "Ok(None)",
+          "defect": "Report no conflict even when a selected image changed after the guard basis."
+        },
+        "query_unique_counted_keeps_removed": {
+          "function": "rtdb_query::judge::unique::counted",
+          "file": "rust/crates/query/src/judge/unique.rs",
+          "find": "(true, false) => count.checked_sub(1),",
+          "replace": "(true, false) => Some(count),",
+          "defect": "Keep counting a member after its removal."
+        },
+        "query_first_woken_includes_basis": {
+          "function": "rtdb_query::judge::woken::first_woken",
+          "file": "rust/crates/query/src/judge/woken.rs",
+          "find": "if since < image.at && image.asked && image.read {",
+          "replace": "if since <= image.at && image.asked && image.read {",
+          "defect": "Wake the reader on the basis commit itself."
+        },
+        "query_index_seek_choices_singleton_width": {
+          "function": "rtdb_query::sections::index_seek::choices::choices",
+          "file": "rust/crates/query/src/sections/index_seek/choices.rs",
+          "find": "let next = extended(&out, counts[column]);",
+          "replace": "let next = extended(&out, 1);",
+          "defect": "Enumerate only choice zero for a column with multiple alternatives."
+        },
+        "query_index_seek_extended_past_width": {
+          "function": "rtdb_query::sections::index_seek::choices::extended",
+          "file": "rust/crates/query/src/sections/index_seek/choices.rs",
+          "find": "choice.push(value);",
+          "replace": "choice.push(width);",
+          "defect": "Append the exclusive column width as a choice index."
+        },
+        "query_leaf_walk_discards_heads": {
+          "function": "rtdb_query::sections::query::leaf_walk::begin_walk",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
+          "find": "let mut heads = heads;",
+          "replace": "let mut heads: Vec<Option<LeafHead<E>>> = Vec::new();",
+          "defect": "Start every walk as exhausted even when runs have live heads."
+        },
+        "query_registry_reads_accept_length_mismatch": {
+          "function": "rtdb_query::sections::query_witness::registry_reads::reads_what_is_named",
+          "file": "rust/crates/query/src/sections/query_witness/registry_reads.rs",
+          "find": "if sought.len() != noted.len() { return false; }",
+          "replace": "if sought.len() != noted.len() { return true; }",
+          "defect": "Accept a witness with missing or extra registry reads."
+        },
+        "query_registry_same_accepts_lesser": {
+          "function": "rtdb_query::sections::query_witness::registry_reads::same",
+          "file": "rust/crates/query/src/sections/query_witness/registry_reads.rs",
+          "find": "matches!(lex::compare(a, b), Ordering::Equal)",
+          "replace": "matches!(lex::compare(a, b), Ordering::Less)",
+          "defect": "Treat a lexicographically smaller registry key as equal."
+        },
+        "query_aggregate_stop_copy_extra_byte": {
+          "function": "rtdb_query::sections::read::aggregate_stop::copied",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
+          "find": "copy.extend_from_slice(bytes);",
+          "replace": "copy.extend_from_slice(bytes);\n    copy.push(0);",
+          "defect": "Append a zero byte to the copied aggregate boundary."
+        },
+        "query_held_windows_copy_doubled": {
+          "function": "rtdb_query::sections::read::held_windows::copied",
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "find": "copy.extend_from_slice(bytes);",
+          "replace": "copy.extend_from_slice(bytes);\n    copy.extend_from_slice(bytes);",
+          "defect": "Duplicate the bytes of a nonempty window boundary."
+        },
+        "query_text_chunk_led_at_resume": {
+          "function": "rtdb_query::sections::text::chunk_step::step",
+          "file": "rust/crates/query/src/sections/text/chunk_step.rs",
+          "find": "Step { end, take, led: at.resumed < at.consumed }",
+          "replace": "Step { end, take, led: at.resumed <= at.consumed }",
+          "defect": "Mark the chunk as led before consuming anything past the resume position."
+        },
+        "query_submit_distinct_index_zero": {
+          "function": "rtdb_query::submit::distinct::index",
+          "file": "rust/crates/query/src/submit/distinct.rs",
+          "find": "if index.insert(key, rest.len()).is_some() {",
+          "replace": "if index.insert(key, 0).is_some() {",
+          "defect": "Map every distinct key to the first input position."
+        },
         "query_observed_copy_is_empty": {
           "function": "rtdb_query::sections::ordered_merge::observed::copied",
           "file": "rust/crates/query/src/sections/ordered_merge/observed.rs",
