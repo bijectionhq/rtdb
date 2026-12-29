@@ -45,6 +45,7 @@
     "proof::laws::send_reply": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::pending_history": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::pending_settlement": "verification/verus/segment_boundary/laws.rs",
+    "proof::diagnostics::Diagnostics::default": "rust/crates/value/src/error/diagnostics.rs",
     "proof::diagnostics::Diagnostics::prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
     "proof::diagnostics::Diagnostics::mark_prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
     "proof::status::optional": "rust/crates/tx-contract/src/receipt_status/status.rs",
@@ -579,6 +580,23 @@
         {
           "file": "rust/crates/value/src/outcome.rs",
           "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fresh_diagnostics_doubt_prior_use": {
+      "defect": "Fresh diagnostics report uncertainty about an earlier use of the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "Self { retry_after: None, prior_use_unknown: false, busy_code: None }",
+          "replace": "Self { retry_after: None, prior_use_unknown: true, busy_code: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "function": "default",
           "category": "postcondition not satisfied"
         }
       ]

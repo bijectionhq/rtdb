@@ -1102,8 +1102,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/anomaly.rs",
-          "find": "Diagnostics { retry_after: None, prior_use_unknown: false,",
-          "replace": "Diagnostics { retry_after: None, prior_use_unknown: true,"
+          "find": "context: BTreeMap::new(), diagnostics }",
+          "replace": "context: BTreeMap::new(), diagnostics: Diagnostics { retry_after: None, prior_use_unknown: true, busy_code: None } }"
         }
       ],
       "expect": [

@@ -40,6 +40,7 @@
     "proof::table::overload_number": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::overload_of": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::copied": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::KindForm::default": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::kind_form": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::remedy_form": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::remedy_told": "rust/crates/wire/src/error_codec/table.rs",
@@ -453,6 +454,23 @@
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",
           "function": "overload_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_kind_invents_a_receipt": {
+      "defect": "An empty kind form reports a receipt at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Self { limit: None, overload: None, receipt_position: None, erased_unit: None }",
+          "replace": "Self { limit: None, overload: None, receipt_position: Some(0), erased_unit: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "default",
           "category": "postcondition not satisfied"
         }
       ]

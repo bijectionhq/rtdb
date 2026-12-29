@@ -249,13 +249,24 @@ pub fn overload_of(number: i32) -> Option<Overload> {
 
 
 /// The fields of an error that say its kind.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct KindForm {
     pub limit: Option<i32>,
     pub overload: Option<i32>,
     pub receipt_position: Option<u64>,
     pub erased_unit: Option<Vec<u8>>,
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the empty kind form.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for KindForm {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.limit is None, out.overload is None, out.receipt_position is None, out.erased_unit is None,
+    ))]
+    fn default() -> Self {
+        Self { limit: None, overload: None, receipt_position: None, erased_unit: None }
+    }
 }
 
 /// The fields of a remedy.

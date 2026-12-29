@@ -206,6 +206,15 @@ mod tests {
     use rtdb_value::error::OutcomeEffect as NativeEffect;
 
     #[test]
+    fn a_plain_fault_has_no_kind_payload_and_position_zero_is_explicit() {
+        let empty = table::KindForm::default();
+        assert_eq!(empty, table::KindForm { limit: None, overload: None, receipt_position: None, erased_unit: None });
+        assert_eq!(table::kind_form(&Kind::Fault(FaultKind::Internal)), empty);
+        let conflict = Kind::Conflict(ConflictKind::RetryUnverifiable { position: 0 });
+        assert_eq!(table::kind_form(&conflict), table::KindForm { receipt_position: Some(0), ..empty });
+    }
+
+    #[test]
     fn a_bare_number_reads_as_a_kind_that_leaves_under_it() {
         // 11, 6 and 15 have no kind of their own, and 9 says of a foreign server only that it failed.
         for number in [1, 2, 3, 4, 5, 7, 8, 10, 12, 13, 14, 16] {

@@ -175662,6 +175662,7 @@
         "rtdb_value::error::code::same_detail": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
         "rtdb_value::error::diagnostics::Diagnostics::mark_prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
+        "rtdb_value::error::diagnostics::Diagnostics::default": "rust/crates/value/src/error/diagnostics.rs",
         "rtdb_value::error::diagnostics::Diagnostics::prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
         "rtdb_value::error::diagnostics::Diagnostics::retry_after": "rust/crates/value/src/error/diagnostics.rs",
         "rtdb_value::error::diagnostics::Diagnostics::set_busy_code": "rust/crates/value/src/error/diagnostics.rs",
@@ -175907,6 +175908,13 @@
           "find": "Self::PinSettled | Self::CutPastHead { .. } | Self::KeyFromFuture | Self::PredecessorMoved => Repeat::AsItIs,",
           "replace": "Self::PinSettled | Self::CutPastHead { .. } | Self::KeyFromFuture => Repeat::AsItIs,\n            Self::PredecessorMoved => Repeat::WithOtherValues,",
           "defect": "Requires changed values even after the predecessor moves."
+        },
+        "fresh_diagnostics_doubt_prior_use": {
+          "function": "rtdb_value::error::diagnostics::Diagnostics::default",
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "Self { retry_after: None, prior_use_unknown: false, busy_code: None }",
+          "replace": "Self { retry_after: None, prior_use_unknown: true, busy_code: None }",
+          "defect": "Fresh diagnostics report uncertainty about an earlier use of the key."
         },
         "value_error_diagnostics_diagnostics_mark_prior_use_unknown": {
           "function": "rtdb_value::error::diagnostics::Diagnostics::mark_prior_use_unknown",
@@ -176365,8 +176373,8 @@
         "error_from_code_doubts_an_earlier_use": {
           "function": "rtdb_value::error::anomaly::Anomaly::from_code",
           "file": "rust/crates/value/src/error/anomaly.rs",
-          "find": "Diagnostics { retry_after: None, prior_use_unknown: false,",
-          "replace": "Diagnostics { retry_after: None, prior_use_unknown: true,"
+          "find": "context: BTreeMap::new(), diagnostics }",
+          "replace": "context: BTreeMap::new(), diagnostics: Diagnostics { retry_after: None, prior_use_unknown: true, busy_code: None } }"
         },
         "every_error_counts_as_refused": {
           "function": "rtdb_value::outcome::Outcome::of",
@@ -177648,6 +177656,7 @@
         "rtdb_wire::error_codec::table::effect_number": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::effect_told": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::grpc_code_number": "rust/crates/wire/src/error_codec/table.rs",
+        "rtdb_wire::error_codec::table::KindForm::default": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::kind_form": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::limit_number": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::limit_of": "rust/crates/wire/src/error_codec/table.rs",
@@ -178126,6 +178135,13 @@
           "find": "pub fn grpc_code_number(kind: &Kind, detail: Option<public::Detail>) -> i32 {\n    match kind {\n        Kind::Incorrect(_) => 3,",
           "replace": "pub fn grpc_code_number(kind: &Kind, detail: Option<public::Detail>) -> i32 {\n    match kind {\n        Kind::Incorrect(_) => 13,",
           "defect": "Reports an incorrect request as a fault of the server."
+        },
+        "empty_kind_invents_a_receipt": {
+          "function": "rtdb_wire::error_codec::table::KindForm::default",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Self { limit: None, overload: None, receipt_position: None, erased_unit: None }",
+          "replace": "Self { limit: None, overload: None, receipt_position: Some(0), erased_unit: None }",
+          "defect": "An empty kind form reports a receipt at position zero."
         },
         "an_erased_unit_tells_no_position": {
           "function": "rtdb_wire::error_codec::table::kind_form",

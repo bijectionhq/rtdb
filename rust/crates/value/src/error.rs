@@ -375,6 +375,13 @@ mod tests {
     }
 
     #[test]
+    fn fresh_refusals_have_no_retry_delay_doubt_or_busy_code() {
+        let blank = Diagnostics { retry_after: None, prior_use_unknown: false, busy_code: None };
+        assert_eq!(Diagnostics::default(), blank);
+        assert_eq!(Anomaly::from_code(TEST_EXHAUSTED, "busy").diagnostics, blank);
+    }
+
+    #[test]
     fn constructors_preserve_present_empty_and_absent_messages() {
         assert_eq!(Anomaly::from_code(TEST_FAULT, "").message.as_deref(), Some(""));
         for message in [None, Some(String::new()), Some("detail".into())] {

@@ -9,7 +9,7 @@ use vstd::prelude::*;
 /// `retry_after` sets the floor of a `Retry::Later` wait.
 /// Unknown prior use of a key requires resolution before retry.
 /// Limit and default outcome effect are facts of the kind.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Deserialize)))]
 pub struct Diagnostics {
     pub retry_after: Option<Duration>,
@@ -23,7 +23,24 @@ pub struct Diagnostics {
 verus! {
 impl Diagnostics {
     pub closed spec fn retry_after_spec(self) -> Option<Duration> { self.retry_after }
+
+    pub closed spec fn blank(self) -> bool {
+        self.retry_after is None && !self.prior_use_unknown && self.busy_code is None
+    }
+
+    pub(super) proof fn blank_fields(&self)
+        ensures self.blank() == (self.retry_after is None && !self.prior_use_unknown && self.busy_code is None),
+    {}
 }
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on fresh diagnostics.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Diagnostics {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.blank()))]
+    fn default() -> Self {
+        Self { retry_after: None, prior_use_unknown: false, busy_code: None }
+    }
 }
 
 impl Diagnostics {

@@ -97,8 +97,10 @@ impl Anomaly {
         let kind = code.kind.clone();
         #[cfg(verus_keep_ghost)]
         proof! { a_clone_is_of_one_kind(code.kind, kind); }
-        Self { kind, code, message: Some(message.worded()), context: BTreeMap::new(),
-            diagnostics: Diagnostics { retry_after: None, prior_use_unknown: false, busy_code: None } }
+        let diagnostics = Diagnostics::default();
+        #[cfg(verus_keep_ghost)]
+        proof! { diagnostics.blank_fields(); }
+        Self { kind, code, message: Some(message.worded()), context: BTreeMap::new(), diagnostics }
     }
 
     /// Adds what is known under `key`, leaving even an existing entry alone when nothing is known.
