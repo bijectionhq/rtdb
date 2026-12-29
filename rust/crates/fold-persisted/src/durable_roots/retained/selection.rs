@@ -3,10 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(not(all(verus_keep_ghost, fold_area)))]
 use rtdb_reclaim_ledger::collection::{PublishedRoot, RegisteredRoot};
-#[cfg(all(verus_keep_ghost, fold_area))]
-use crate::register::{PublishedRoot, RegisteredRoot};
 #[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 

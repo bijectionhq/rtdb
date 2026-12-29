@@ -33,6 +33,7 @@ use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
 use rtdb_keys::names::{KeyringId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_reclaim::decide_late_birth;
+use rtdb_scalar::big_endian as word;
 use rtdb_store::ObjectRead;
 use rtdb_store::register::{
     decode_envelope, encode_envelope, TaggedSettlement, WriteId,

@@ -12,8 +12,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::register::{CoveredRoot, ImageConstraint, RegisteredEntry, RegisteredRoot, RootRegister};
-use rtdb_value::big_endian as word;
+use super::{register::{CoveredRoot, ImageConstraint, RegisteredEntry, RegisteredRoot, RootRegister}, word};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

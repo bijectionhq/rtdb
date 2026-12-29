@@ -3,6 +3,7 @@
 extern crate self as logkeeper_contract;
 extern crate self as logkeeper_law;
 extern crate self as rtdb_log;
+extern crate self as rtdb_reclaim_ledger;
 extern crate self as rtdb_value;
 
 // The law is read from the immutable, common Logkeeper revision in
@@ -94,10 +95,8 @@ pub mod coord {
 
 #[path = "../../../../rust/crates/scalar/src/big_endian.rs"]
 mod head_word;
-/// The shipped words by their shipped name. `crate::big_endian` is the module of Logkeeper.
-mod scalar {
-    pub(crate) use crate::head_word as big_endian;
-}
+// Register encoding and validation use RTDB's words. Logkeeper owns `crate::big_endian`.
+use head_word as word;
 
 #[path = "../../../../rust/crates/reclaim/src/history.rs"]
 mod production;
@@ -157,7 +156,7 @@ mod projection;
 
 // Keep the ledger's public paths while the area mounts each leaf beside its laws.
 mod collection {
-    pub(crate) use crate::{edit::ParkAdmission, register::{Coverage, CoveredRoot, RegisteredRoot}};
+    pub(crate) use crate::{edit::ParkAdmission, register::{Coverage, CoveredRoot, PublishedRoot, RegisteredRoot}};
 }
 mod root_history {
     pub(crate) use crate::{coverage, coverage::RootHistory, projection, search};
