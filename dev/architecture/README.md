@@ -545,6 +545,7 @@ The writer takes a transaction that is already resolved.
 - `rtdb-erasure -> rtdb-gc` to carry out what collection decides.
   `rtdb-gc` may use Foundation, Storage and log, and receives the newest readable root position from `rtdb-erasure` without linking `rtdb-fold-persisted`.
 - `rtdb-erasure -> rtdb-writer-retention` uses the `standing` port to read the floor and phase of a database during collection.
+  Its tests request `test-support` for standing records in memory.
   It cannot enable the `storage` implementation.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence.
   It names no maintenance: both rewrite files through `rtdb-file-rewrite`, and it answers the ports `ErasureCoverage`, `SuccessorSource` and `DomainReclaim` of the Index band.

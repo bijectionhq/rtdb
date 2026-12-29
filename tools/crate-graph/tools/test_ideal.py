@@ -86,6 +86,12 @@ class Architecture(unittest.TestCase):
         features.clear()
         dep['features'].append('storage')
         self.assertTrue(ideal.port_feature_problems(packages))
+        dep.update(kind='dev', features=['test-support'])
+        self.assertEqual(ideal.inversions(packages), set())
+        self.assertEqual(ideal.port_feature_problems(packages), [])
+        dep['features'].append('storage')
+        self.assertTrue(ideal.port_feature_problems(packages))
+        self.assertFalse(ideal.permits('rtdb-erasure', 'rtdb-writer-retention', 'build'))
 
     def test_adapter_services_production_edges_reach_the_protocol_rule(self):
         packages = {name: package() for name in ideal.MAP}

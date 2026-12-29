@@ -476,7 +476,7 @@ def permits(src_crate, dst_crate, kind):
     if src == 'cell' and dst == 'keys-fs':
         return kind == 'dev'  # Regional recovery exercises real single-host custody.
     if src == 'erasure' and dst == 'writer-retention':
-        return kind == 'normal'  # Collection reads the standing port alone.
+        return kind in {'normal', 'dev'}  # Collection reads standings, tests supply them in memory.
     if points_upward(src_crate, dst_crate):
         return False
     if dst in BACKENDS:
@@ -530,12 +530,14 @@ def port_feature_problems(packages):
             continue
         for dep in package['dependencies']:
             dst = dep['name']
-            if dst == 'rtdb-local-log' and dep['kind'] == 'dev':
-                if set(dep.get('features', ())) != {'sim'}:
-                    problems.append(f'{src} must use rtdb-local-log/sim for its test log')
-                continue
             standing = (src, dst) == ('rtdb-erasure', 'rtdb-writer-retention')
-            if dep['kind'] == 'dev' or (dst != 'rtdb-log' and not standing):
+            if dep['kind'] == 'dev':
+                if dst == 'rtdb-local-log' and set(dep.get('features', ())) != {'sim'}:
+                    problems.append(f'{src} must use rtdb-local-log/sim for its test log')
+                if standing and set(dep.get('features', ())) != {'test-support'}:
+                    problems.append('rtdb-erasure tests may request only rtdb-writer-retention/test-support')
+                continue
+            if dst != 'rtdb-log' and not standing:
                 continue
             alias = dep.get('rename') or dep['name']
             requested = set(dep.get('features', ()))
