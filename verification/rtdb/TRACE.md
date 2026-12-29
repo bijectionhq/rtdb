@@ -958,7 +958,7 @@ The table says what is registered. A run record says what passed.
 | [`date_shift`](../verus/date_shift/area.json) | 8 | 9 | `rust/crates/lang/src/date_shift.rs` |
 | [`dated_file`](../verus/dated_file/area.json) | 22 | 21 | `rust/crates/format-keys/src/dated_file.rs`, `rust/crates/format/src/bloom/probe_step.rs`, `rust/crates/format/src/trie/reach_step.rs`, `rust/crates/format/src/trie/select_step.rs` |
 | [`decided_once`](../verus/decided_once/area.json) | 62 | 49 | `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/domain/src/retry_identity/ledger.rs`, `rust/crates/fold-persisted/src/witness.rs`, `rust/crates/storage-encoding/src/coord/cut.rs`, `rust/crates/tx-derive/src/model/granted.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/transact/held.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/row_step.rs`, `rust/crates/value/src/database/identity.rs` |
-| [`decimal20`](../verus/decimal20/area.json) | 11 | 5 | `rust/crates/scalar/src/decimal20.rs`, `rust/crates/scalar/src/lex.rs` |
+| [`decimal20`](../verus/decimal20/area.json) | 13 | 21 | `rust/crates/scalar/src/decimal20.rs`, `rust/crates/scalar/src/lex.rs` |
 | [`decimal_coefficient`](../verus/decimal_coefficient/area.json) | 15 | 15 | `rust/crates/scalar/src/native_order.rs`, `rust/crates/scalar/src/scalar_order.rs`, `rust/crates/storage-encoding/src/order/coefficient.rs`, `rust/crates/storage-encoding/src/order/key.rs` |
 | [`decimal_join`](../verus/decimal_join/area.json) | 2 | 3 | `rust/crates/storage-encoding/src/logical/decimal_join.rs` |
 | [`decimal_order`](../verus/decimal_order/area.json) | 27 | 31 | `rust/crates/scalar/src/decimal_order.rs` |

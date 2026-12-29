@@ -1,6 +1,7 @@
 {
   "summary": "A number of twenty decimal digits in the name of a stored object. parse accepts exactly the digits of a 64-bit number, one number has one spelling, and a store that lists objects by name lists them by the number that their names begin with.",
   "caller_sources": [
+    "rust/crates/unit-store/src/passthrough/root_name.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs",
     "rust/crates/unit-store/src/publication/claims.rs",
     "rust/crates/reclaim-ledger/src/collection.rs"
@@ -9,6 +10,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::written_position_reads_back": "verification/verus/decimal20/laws.rs",
+    "proof::laws::accepted_name_is_canonical": "verification/verus/decimal20/laws.rs",
     "proof::decimal20::room": "rust/crates/scalar/src/decimal20.rs",
     "proof::decimal20::extent_is_positive": "rust/crates/scalar/src/decimal20.rs",
     "proof::decimal20::number_order": "rust/crates/scalar/src/decimal20.rs",
@@ -22,6 +25,86 @@
     "proof::decimal20::encode": "rust/crates/scalar/src/decimal20.rs"
   },
   "controls": {
+    "drop_equal_positions": {
+      "defect": "Suppress a pair when two objects have the same position.",
+      "mutate": [{"file":"verification/verus/decimal20/laws.rs","find":"    Some((first, second))","replace":"    if first == second { None } else { Some((first, second)) }"}],
+      "expect": [{"file":"verification/verus/decimal20/laws.rs","function":"a_listing_by_name_is_a_listing_by_position","category":"postcondition not satisfied"}]
+    },
+    "repeat_first_position": {
+      "defect": "Report the first position twice even when the names differ.",
+      "mutate": [{"file":"verification/verus/decimal20/laws.rs","find":"    Some((first, second))","replace":"    Some((first, first))"}],
+      "expect": [{"file":"verification/verus/decimal20/laws.rs","function":"a_listing_by_name_is_a_listing_by_position","category":"postcondition not satisfied"}]
+    },
+    "invent_missing_positions": {
+      "defect": "Give malformed names a pair of zero positions.",
+      "mutate": [{"file":"verification/verus/decimal20/laws.rs","find":"(parse(here), parse(there)) else { return None; }","replace":"(parse(here), parse(there)) else { return Some((0, 0)); }"}],
+      "expect": [{"file":"verification/verus/decimal20/laws.rs","function":"a_listing_by_name_is_a_listing_by_position","category":"postcondition not satisfied"}]
+    },
+    "lose_high_digit": {
+      "defect": "Discard the leading digit before reading a written position.",
+      "mutate": [{"file":"verification/verus/decimal20/laws.rs","find":"parse(text.as_slice())","replace":"parse(&text.as_slice()[1..])"}],
+      "expect": [{"file":"verification/verus/decimal20/laws.rs","function":"written_position_reads_back","category":"postcondition not satisfied"}]
+    },
+    "rewrite_zero_as_one": {
+      "defect": "Normalize a valid zero position to one.",
+      "mutate": [{"file":"verification/verus/decimal20/laws.rs","find":"Some(encode(value))","replace":"Some(encode(if value == 0 { 1 } else { value }))"}],
+      "expect": [{"file":"verification/verus/decimal20/laws.rs","function":"accepted_name_is_canonical","category":"postcondition not satisfied"}]
+    },
+    "exclude_maximum": {
+      "defect": "Refuse the largest representable position.",
+      "mutate": [{"file":"rust/crates/scalar/src/decimal20.rs","find":"if value <= u64::MAX as u128 {","replace":"if value < u64::MAX as u128 {"}],
+      "expect": [{"file":"rust/crates/scalar/src/decimal20.rs","function":"parse","category":"postcondition not satisfied"}]
+    },
+    "reject_initial_zero": {
+      "defect": "Refuse padded numbers that start with zero.",
+      "mutate": [{"file":"rust/crates/scalar/src/decimal20.rs","find":"    let mut value = 0u128;","replace":"    if text[0] == b'0' { return None; }\n    let mut value = 0u128;"}],
+      "expect": [{"file":"rust/crates/scalar/src/decimal20.rs","function":"parse","category":"postcondition not satisfied"}]
+    },
+    "carry_in_base_eleven": {
+      "defect": "Accumulate the decimal digits in base eleven.",
+      "mutate": [{"file":"rust/crates/scalar/src/decimal20.rs","find":"value = value * 10 + (byte - b'0') as u128;","replace":"value = value * 11 + (byte - b'0') as u128;"}],
+      "expect": [{"file":"rust/crates/scalar/src/decimal20.rs","function":"parse","category":"invariant not satisfied at end of loop body"}]
+    },
+    "suffix_overrides_position": {
+      "defect": "Let the suffix alone decide the order of unequal positions.",
+      "mutate": [{"file":"verification/verus/decimal20/laws.rs","find":"    let i = choose|i: int|","replace":"    assert(lex::before(rest, other));\n    let i = choose|i: int|"}],
+      "expect": [{"file":"verification/verus/decimal20/laws.rs","function":"the_rest_of_a_name_follows","category":"assertion failed"}]
+    },
+    "last_digit_decides": {
+      "defect": "Ignore all more significant digits when ordering equal-width names.",
+      "mutate": [{"file":"rust/crates/scalar/src/decimal20.rs","find":"    lex::order(a, b);","replace":"    assert(a.len() > 0 ==> (lex::before(a, b) == (a.last() < b.last())));\n    lex::order(a, b);"}],
+      "expect": [{"file":"rust/crates/scalar/src/decimal20.rs","function":"number_order","category":"assertion failed"}]
+    },
+    "twenty_digits_fit_word": {
+      "defect": "Assume every twenty-digit decimal fits in a u64.",
+      "mutate": [{"file":"rust/crates/scalar/src/decimal20.rs","find":"    if size == 20 {","replace":"    assert(extent(size) <= u64::MAX);\n    if size == 20 {"}],
+      "expect": [{"file":"rust/crates/scalar/src/decimal20.rs","function":"room","category":"assertion failed"}]
+    },
+    "empty_width_has_no_capacity": {
+      "defect": "Exclude zero from the values represented at width zero.",
+      "mutate": [{"file":"rust/crates/scalar/src/decimal20.rs","find":"    if size > 0 { extent_is_positive(size - 1); }","replace":"    assert(size == 0 ==> extent(size) == 0);\n    if size > 0 { extent_is_positive(size - 1); }"}],
+      "expect": [{"file":"rust/crates/scalar/src/decimal20.rs","function":"extent_is_positive","category":"assertion failed"}]
+    },
+    "no_leading_padding": {
+      "defect": "Assume every positive value fills its entire field.",
+      "mutate": [{"file":"rust/crates/scalar/src/decimal20.rs","find":"        let text = digits(value, size);","replace":"        let text = digits(value, size);\n        assert(value > 0 ==> text[0] != 48);"}],
+      "expect": [{"file":"rust/crates/scalar/src/decimal20.rs","function":"digits_spell","category":"assertion failed"}]
+    },
+    "truncate_to_nineteen_digits": {
+      "defect": "Claim that nineteen decimal digits suffice for every u64.",
+      "mutate": [{"file":"rust/crates/scalar/src/decimal20.rs","find":"    digits_spell(value as int, 20);","replace":"    assert((value as int) < extent(19));\n    digits_spell(value as int, 20);"}],
+      "expect": [{"file":"rust/crates/scalar/src/decimal20.rs","function":"text_of_a_number","category":"assertion failed"}]
+    },
+    "drop_padding_in_canonical_name": {
+      "defect": "Treat the last nineteen bytes as the complete canonical spelling.",
+      "mutate": [{"file":"rust/crates/scalar/src/decimal20.rs","find":"    text_of_a_number(value);","replace":"    assert(text.drop_first() == digits(value as int, 20));\n    text_of_a_number(value);"}],
+      "expect": [{"file":"rust/crates/scalar/src/decimal20.rs","function":"one_text","category":"assertion failed"}]
+    },
+    "last_byte_reverses_prefix": {
+      "defect": "Allow a larger final byte to reverse an earlier difference.",
+      "mutate": [{"file":"rust/crates/scalar/src/lex.rs","find":"    let (x, y) = (a.drop_last(), b.drop_last());","replace":"    assert(a.last() > b.last() ==> before(b, a));\n    let (x, y) = (a.drop_last(), b.drop_last());"}],
+      "expect": [{"file":"rust/crates/scalar/src/lex.rs","function":"before_extends","category":"assertion failed"}]
+    },
     "two_positions_are_swapped": {
       "defect": "The positions of two names are told in the wrong order.",
       "mutate": [
