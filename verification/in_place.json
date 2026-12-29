@@ -183488,6 +183488,209 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "writer_erase_ignores_writer_hold": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::unmasked_erase_version",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "Some(held) => held,",
+          "replace": "Some(_) => reader_holds,",
+          "defect": "Use the reader's hold even when the writer supplies a newer decision."
+        },
+        "writer_fork_owes_resolved_at_cut": {
+          "function": "rtdb_writer::pipeline::fork::owed_step::outstanding",
+          "file": "rust/crates/writer/src/pipeline/fork/owed_step.rs",
+          "find": "            Some(first) => through < first,",
+          "replace": "            Some(first) => through <= first,",
+          "defect": "Keep an erase outstanding when its first resolution is exactly at the root cut."
+        },
+        "writer_replay_keeps_regression": {
+          "function": "rtdb_writer::pipeline::replay::kept::kept",
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "find": "Stopped::Regressed => Keeps::Fault,",
+          "replace": "Stopped::Regressed => Keeps::Prefix,",
+          "defect": "Retain a regressed prefix as a successful extension."
+        },
+        "writer_serves_foreign_database": {
+          "function": "rtdb_writer::pipeline::seat::mode::ServesNow::is_of",
+          "file": "rust/crates/writer/src/pipeline/seat/mode.rs",
+          "find": "self.token.database().same(database)",
+          "replace": "!self.token.database().same(database)",
+          "defect": "Recognize a serving token only for a different database."
+        },
+        "writer_writing_hides_occupant": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::writer",
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "Phase::Writing { occupant, .. } => Some(&occupant.writer),",
+          "replace": "Phase::Writing { .. } => None,",
+          "defect": "Hide the occupant's writer during the writing phase."
+        },
+        "writer_reuse_future_epoch": {
+          "function": "rtdb_writer::pipeline::seat::warm_prefix::reusable",
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "find": "warm.epoch > won.epoch",
+          "replace": "warm.epoch < won.epoch",
+          "defect": "Accept a warm prefix from a later writer epoch and reject an earlier one."
+        },
+        "writer_grant_past_lapse_limit": {
+          "function": "rtdb_writer::pipeline::turns::lapses::ends",
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "find": "Ends { group, ahead: LAPSE_GROUPS * group, grant: false }",
+          "replace": "Ends { group, ahead: LAPSE_GROUPS * group, grant: true }",
+          "defect": "Grant a turn with another full lapse group still waiting."
+        },
+        "writer_stamp_accepts_later_position": {
+          "function": "rtdb_writer::pipeline::writer::append::stamped::carries",
+          "file": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
+          "find": "Some(position) => position == at,",
+          "replace": "Some(position) => position <= at,",
+          "defect": "Accept a frame stamped beyond its assigned position."
+        },
+        "writer_unresolved_excludes_log_append": {
+          "function": "rtdb_writer::pipeline::writer::attempt_error::AttemptError::unresolved",
+          "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+          "find": "Self::Log(error) | Self::MayHold(error) => Self::MayHold(error),",
+          "replace": "Self::Log(error) | Self::MayHold(error) => Self::Log(error),",
+          "defect": "Classify an unresolved log failure as excluding the append."
+        },
+        "writer_prefix_waits_at_target": {
+          "function": "rtdb_writer::pipeline::writer::confirmed::prefix_step::Asked::answers",
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "if self.through < self.target { return if self.in_flight",
+          "replace": "if self.through <= self.target { return if self.in_flight",
+          "defect": "Withhold an immediate answer when the confirmed prefix reaches the target exactly."
+        },
+        "writer_turn_line_phantom_arrival": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::TurnLine::new",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "Self { entries: Vec::new(), arrivals: 0 }",
+          "replace": "Self { entries: Vec::new(), arrivals: 1 }",
+          "defect": "Count an arrival before the first publication enters the line."
+        },
+        "writer_turn_drain_discards_entries": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::TurnLine::drain",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "core::mem::swap(&mut self.entries, &mut out);\n        out",
+          "replace": "core::mem::swap(&mut self.entries, &mut out);\n        Vec::new()",
+          "defect": "Empty the publication line without returning its pending entries."
+        },
+        "writer_acknowledge_foreign_receipt": {
+          "function": "rtdb_writer::pipeline::writer::stages::answer::Answer::acknowledged",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "if !receipt.original_at(released.database().0, version) { return None; }",
+          "replace": "if receipt.original_at(released.database().0, version) { return None; }",
+          "defect": "Reject the released database's original receipt and let foreign receipts reach the position check."
+        },
+        "writer_body_equality_inverted": {
+          "function": "rtdb_writer::pipeline::writer::stages::binding::same_bytes",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+          "find": "    same\n",
+          "replace": "    !same\n",
+          "defect": "Report equal request bytes as different."
+        },
+        "writer_bind_missing_recorded_body": {
+          "function": "rtdb_writer::pipeline::writer::stages::binding::matches",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+          "find": "let Some(recorded) = staged.body else { return false; };",
+          "replace": "let Some(recorded) = staged.body else { return true; };",
+          "defect": "Bind a waiter to a staged request with no recorded body."
+        },
+        "writer_reject_repeated_ack": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::ConfirmedNow::acknowledge",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "acknowledged.0 <= self.group.through().0",
+          "replace": "acknowledged.0 < self.group.through().0",
+          "defect": "Reject acknowledgement at the serving group's already acknowledged end."
+        },
+        "writer_release_forgets_offset": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::Released::offset",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "self.group.offset()",
+          "replace": "0",
+          "defect": "Treat every released group as having equal versions and log positions."
+        },
+        "writer_release_includes_predecessor": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::Released::interval",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "Lsn(self.group.before().0.saturating_add(1))",
+          "replace": "self.group.before()",
+          "defect": "Start the released interval at the position preceding the group."
+        },
+        "writer_drain_loses_waiters": {
+          "function": "rtdb_writer::pipeline::writer::stages::queue::drain",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+          "find": "    Some((waiters, writes, through))\n",
+          "replace": "    Some((Vec::new(), writes, through))\n",
+          "defect": "Return drained writes without their corresponding waiters."
+        },
+        "writer_unique_accepts_partial_match": {
+          "function": "rtdb_writer::pipeline::writer::stages::reply::unique",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+          "find": "if same && original {",
+          "replace": "if same || original {",
+          "defect": "Count a receipt that matches only the retry key or only the original database and version."
+        },
+        "writer_sparse_allows_duplicate_slot": {
+          "function": "rtdb_writer::pipeline::writer::stages::sparse::check",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+          "find": "i > 0 && previous >= slot",
+          "replace": "i > 0 && previous > slot",
+          "defect": "Allow two consecutive receipts at the same slot."
+        },
+        "writer_sparse_loses_initial_gap": {
+          "function": "rtdb_writer::pipeline::writer::stages::sparse::slots",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+          "find": "Slots { pending, gap }",
+          "replace": "Slots { pending, gap: 0 }",
+          "defect": "Place the first pending receipt at the start of the interval even when slots precede it."
+        },
+        "writer_sparse_answers_wrong_key": {
+          "function": "rtdb_writer::pipeline::writer::stages::sparse::Slots::answer",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+          "find": "if super::reply::same_key(&row.key, requested)",
+          "replace": "if !super::reply::same_key(&row.key, requested)",
+          "defect": "Answer a sparse slot only for a different retry key."
+        },
+        "writer_unknown_hit_clears_conflict": {
+          "function": "rtdb_writer::speculation::conflict_window::window_step::receipt_conflict",
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,",
+          "defect": "Treat an unknown batch hit as proof that the receipt was untouched."
+        },
+        "writer_promotion_rejects_full_queue": {
+          "function": "rtdb_writer::speculation::promotion::pair",
+          "file": "rust/crates/writer/src/speculation/promotion.rs",
+          "find": "count > q.entries().len()",
+          "replace": "count >= q.entries().len()",
+          "defect": "Reject promotion when the frames cover the entire pending queue."
+        },
+        "writer_stamp_uses_granted_version": {
+          "function": "rtdb_writer::submitted::Append::stamp",
+          "file": "rust/crates/writer/src/submitted.rs",
+          "find": "(self.at, self.entry.epoch)",
+          "replace": "(Lsn(self.version.0), self.entry.epoch)",
+          "defect": "Stamp the append with its granted version in place of its log position."
+        },
+        "writer_promotion_uses_log_position": {
+          "function": "rtdb_writer::submitted::Append::promotion_entry",
+          "file": "rust/crates/writer/src/submitted.rs",
+          "find": "(self.at, self.version, &mut self.entry)",
+          "replace": "(self.at, Version(self.at.0), &mut self.entry)",
+          "defect": "Lend the log position as the granted version during promotion."
+        },
+        "writer_accept_off_line_frame": {
+          "function": "rtdb_writer::submitted::on_line",
+          "file": "rust/crates/writer/src/submitted.rs",
+          "find": "            return false;",
+          "replace": "            return true;",
+          "defect": "Accept the group on encountering a frame off the granted version line."
+        },
+        "writer_settle_ignores_record_mismatch": {
+          "function": "rtdb_writer::submitted::bind_settled",
+          "file": "rust/crates/writer/src/submitted.rs",
+          "find": "if !same { return None; }",
+          "replace": "if same { return None; }",
+          "defect": "Reject matching settled records and pass mismatches to interval binding."
+        },
         "writer_births_starts_at_issuer": {
           "function": "rtdb_writer::pipeline::cut_evidence::births_run::begin",
           "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
