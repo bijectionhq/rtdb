@@ -17780,9 +17780,11 @@
         "rtdb_cell::seal_history::page_step::begin": "rust/crates/cell/src/seal_history/page_step.rs",
         "rtdb_cell::seal_history::page_step::ends": "rust/crates/cell/src/seal_history/page_step.rs",
         "rtdb_cell::seal_history::page_step::follows": "rust/crates/cell/src/seal_history/page_step.rs",
+        "rtdb_cell::seal_history::page_step::packet_cursor_step": "rust/crates/cell/src/seal_history/page_step.rs",
         "rtdb_cell::seal_history::page_step::head_restore": "rust/crates/cell/src/seal_history/page_step.rs",
         "rtdb_cell::seal_history::page_step::restore_source": "rust/crates/cell/src/seal_history/page_step.rs",
         "rtdb_cell::seal_history::page_step::retired_at": "rust/crates/cell/src/seal_history/page_step.rs",
+        "rtdb_cell::seal_history::page_step::page_bounds_step": "rust/crates/cell/src/seal_history/page_step.rs",
         "rtdb_cell::seal_history::restore_walk::RestoreWalk::from": "rust/crates/cell/src/seal_history/restore_walk.rs",
         "rtdb_cell::seal_history::restore_walk::RestoreWalk::next": "rust/crates/cell/src/seal_history/restore_walk.rs",
         "rtdb_cell::seal_history::restore_walk::RestoreWalk::take": "rust/crates/cell/src/seal_history/restore_walk.rs",
@@ -17849,6 +17851,7 @@
         "rtdb_cell::lifecycle::seats::parking::parking_step::is_of_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
         "rtdb_cell::lifecycle::seats::wake::seating_step::after_write": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::seal_history::page_step::expects_packets": "rust/crates/cell/src/seal_history/page_step.rs",
+        "rtdb_cell::seal_history::page_step::page_start_step": "rust/crates/cell/src/seal_history/page_step.rs",
         "rtdb_cell::maintenance::executor::collection_step::awake_action": "rust/crates/cell/src/maintenance/executor/collection_step.rs",
         "rtdb_cell::lifecycle::seats::parking::parking_step::park_work": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
         "rtdb_cell::lifecycle::seats::parking::parking_step::opening_evidence": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
@@ -18422,6 +18425,20 @@
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
           "find": "Some(Some((true, true))) => AttachClaim::Own,",
           "replace": "Some(Some((_, true))) => AttachClaim::Own,"
+        },
+        "history_retires_from_end": {
+          "function": "rtdb_cell::seal_history::page_step::page_bounds_step",
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "if let Some(end) = retired_at(at, position)",
+          "replace": "if let Some(end) = retired_at(through, position)",
+          "defect": "A page straddling the retained floor escapes retirement."
+        },
+        "history_checks_only_last_boundary": {
+          "function": "rtdb_cell::seal_history::page_step::page_bounds_step",
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "Ok(Some((frame, ends(at, through))))",
+          "replace": "Ok(Some((frame, ends(through, through))))",
+          "defect": "A restore covering the caller’s held position goes unchecked."
         },
         "bridge_retires_floor_itself": {
           "function": "rtdb_cell::seal_history::page_step::retired_at",
@@ -24858,6 +24875,34 @@
           "find": "    root && through == 0\n}",
           "replace": "    root\n}",
           "defect": "A replacement that took writes passes for one that was only born."
+        },
+        "history_accepts_empty_archive": {
+          "function": "rtdb_cell::seal_history::page_step::page_start_step",
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "count == 0 && expects_packets(after, through, limit)",
+          "replace": "count == 0 && expects_packets(after, through, 0)",
+          "defect": "An empty archive page succeeds even when a packet was required."
+        },
+        "history_starts_at_end": {
+          "function": "rtdb_cell::seal_history::page_step::page_start_step",
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "{ None } else { Some(after) }",
+          "replace": "{ None } else { Some(through) }",
+          "defect": "The page cursor starts at the requested end instead of the anchor."
+        },
+        "history_advances_one_record": {
+          "function": "rtdb_cell::seal_history::page_step::packet_cursor_step",
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "if follows(at, first) { Some(last) } else { None }",
+          "replace": "if follows(at, first) { Some(first) } else { None }",
+          "defect": "The next packet is checked against the first record of a multi-record packet."
+        },
+        "history_crosses_packet_gap": {
+          "function": "rtdb_cell::seal_history::page_step::packet_cursor_step",
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "if follows(at, first) { Some(last) } else { None }",
+          "replace": "if at < first { Some(last) } else { None }",
+          "defect": "A gap in the middle of the page is accepted."
         },
         "an_empty_page_at_the_end_is_a_gap": {
           "function": "rtdb_cell::seal_history::page_step::expects_packets",

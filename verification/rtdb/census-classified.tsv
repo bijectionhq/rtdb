@@ -7048,10 +7048,10 @@ rust/crates/cell/src/residency.rs	unread_since	shell	thin wrapper delegating pur
 rust/crates/cell/src/residency.rs	wants_root	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 2 <= 8)
 rust/crates/cell/src/residency/held_driver.rs	posture	shell	translates the action selected by next_act into the exclusive driver's posture
 rust/crates/cell/src/residency/held_driver.rs	rank	shell	the request subscribes to no outside sources
-rust/crates/cell/src/seal_history.rs	check_kept	shell	Reads the floor and restore evidence for the boundaries selected by retired_at and ends.
+rust/crates/cell/src/seal_history.rs	check_kept	shell	Reads the floor and checks the restore frame and page boundaries selected by page_bounds_step.
 rust/crates/cell/src/seal_history.rs	observe	shell	Checks movement and routes a departed database according to Observed::left and the recorded departure.
 rust/crates/cell/src/seal_history.rs	packet_at	shell	Delegates to the archive cut lookup.
-rust/crates/cell/src/seal_history.rs	page	shell	projects the start position and checks the head before and after the read, including failures
+rust/crates/cell/src/seal_history.rs	page	shell	Checks retention before the archive read and again on success, then folds packet_cursor_step from page_start_step.
 rust/crates/cell/src/seal_history.rs	predecessor	shell	asks restore_marker for the exact version and maps a missing opening to Unsealable
 rust/crates/cell/src/seal_history.rs	restore_at	shell	Reads a restore opening and translates absence to Unsealable.
 rust/crates/cell/src/seal_history.rs	restore_chain	shell	opens the admitted head and dispatches begin and RestoreWalk under the same floor

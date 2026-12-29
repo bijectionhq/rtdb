@@ -15,15 +15,120 @@
     "proof::page_step::head_restore": "rust/crates/cell/src/seal_history/page_step.rs",
     "proof::page_step::begin": "rust/crates/cell/src/seal_history/page_step.rs",
     "proof::page_step::follows": "rust/crates/cell/src/seal_history/page_step.rs",
+    "proof::page_step::packet_cursor_step": "rust/crates/cell/src/seal_history/page_step.rs",
     "proof::page_step::expects_packets": "rust/crates/cell/src/seal_history/page_step.rs",
+    "proof::page_step::page_start_step": "rust/crates/cell/src/seal_history/page_step.rs",
     "proof::page_step::ends": "rust/crates/cell/src/seal_history/page_step.rs",
     "proof::laws::nothing_is_left_out": "verification/verus/history_page/laws.rs",
     "proof::laws::the_end_is_always_asked": "verification/verus/history_page/laws.rs",
     "proof::laws::a_marker_below_the_floor_is_taken": "verification/verus/history_page/laws.rs",
     "proof::page_step::retired_at": "rust/crates/cell/src/seal_history/page_step.rs",
+    "proof::page_step::page_bounds_step": "rust/crates/cell/src/seal_history/page_step.rs",
     "proof::page_step::marker_can_undo": "rust/crates/cell/src/seal_history/page_step.rs"
   },
   "controls": {
+    "history_retires_from_end": {
+      "defect": "A page straddling the retained floor escapes retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "if let Some(end) = retired_at(at, position)",
+          "replace": "if let Some(end) = retired_at(through, position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "page_bounds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_checks_only_last_boundary": {
+      "defect": "A restore covering the caller’s held position goes unchecked.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "Ok(Some((frame, ends(at, through))))",
+          "replace": "Ok(Some((frame, ends(through, through))))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "page_bounds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_advances_one_record": {
+      "defect": "The next packet is checked against the first record of a multi-record packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "if follows(at, first) { Some(last) } else { None }",
+          "replace": "if follows(at, first) { Some(first) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "packet_cursor_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_crosses_packet_gap": {
+      "defect": "A gap in the middle of the page is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "if follows(at, first) { Some(last) } else { None }",
+          "replace": "if at < first { Some(last) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "packet_cursor_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_accepts_empty_archive": {
+      "defect": "An empty archive page succeeds even when a packet was required.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "count == 0 && expects_packets(after, through, limit)",
+          "replace": "count == 0 && expects_packets(after, through, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "page_start_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_starts_at_end": {
+      "defect": "The page cursor starts at the requested end instead of the anchor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "{ None } else { Some(after) }",
+          "replace": "{ None } else { Some(through) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "page_start_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_ended_database_serves_its_own_restore": {
       "defect": "A database that ended is asked for its restore as if it lived.",
       "mutate": [

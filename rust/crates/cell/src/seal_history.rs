@@ -26,7 +26,7 @@ mod page_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore_walk;
 
-use page_step::{Begin, RestoreSource, begin, ends};
+use page_step::{Begin, RestoreSource, begin};
 use restore_walk::{Next, RestoreWalk};
 
 type Result<T> = std::result::Result<T, HistoryError<RouteGeneration>>;
@@ -73,12 +73,10 @@ impl SealHistoryRead {
         let packets = history.archive(&self.log, self.db).packets_after(after, through, max).await?;
         // The floor may have passed the page while the archive was read.
         self.check_kept(history, after, through).await?;
-        if packets.is_empty() && page_step::expects_packets(after.0, through.0, max) { return Err(HistoryError::Unsealable); }
-        let mut at = after;
-        for packet in &packets {
-            if !page_step::follows(at.0, packet.first().0) { return Err(HistoryError::Discontinuous); }
-            at = packet.last();
-        }
+        let start = page_step::page_start_step(after.0, through.0, max, packets.len()).ok_or(HistoryError::Unsealable)?;
+        packets.iter().try_fold(start, |at, packet| {
+            page_step::packet_cursor_step(at, packet.first().0, packet.last().0)
+        }).ok_or(HistoryError::Discontinuous)?;
         Ok(packets)
     }
 
@@ -96,14 +94,11 @@ impl SealHistoryRead {
     /// Refuses a page that begins below the floor or has an end that a restore undid.
     async fn check_kept(&self, history: &StoredSealHistory, after: Lsn, through: Lsn) -> Result<()> {
         let observed = self.observe().await?;
-        if let Some((floor, _)) = raised_floor(&self.log, &observed, Some(history)).await?
-            && let Some(end) = page_step::retired_at(after.0, floor.0)
-        {
-            return Err(HistoryError::Retired(end));
-        }
-        let Some(last) = observed.record.value.last_restore().committed else { return Ok(()) };
-        let last = history.restore_at(&self.log, self.db, Lsn(last.frame)).await?;
-        let asked = ends(after.0, through.0);
+        let floor = raised_floor(&self.log, &observed, Some(history)).await?.map(|(at, _)| at.0);
+        let restore = observed.record.value.last_restore().committed.map(|last| last.frame);
+        let Some((frame, asked)) = page_step::page_bounds_step(after.0, through.0, floor, restore)
+            .map_err(HistoryError::Retired)? else { return Ok(()) };
+        let last = history.restore_at(&self.log, self.db, Lsn(frame)).await?;
         for boundary in asked.first.into_iter().chain(asked.last).map(Lsn) {
             let version = self.version_at(history, boundary).await?;
             if let Some(mark) = self.undone(history, last.clone(), version).await? { return Err(HistoryError::Undone(mark)); }

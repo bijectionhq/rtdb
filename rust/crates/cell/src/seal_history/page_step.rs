@@ -100,6 +100,23 @@ pub(super) fn expects_packets(at: u64, through: u64, limit: usize) -> bool {
     at < through && limit > 0
 }
 
+/// Only an empty response to a nonempty request leaves the archive unable to supply a cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (count == 0 && after < through && limit > 0),
+    out is Some ==> out == Some(after),
+))]
+pub(super) fn page_start_step(after: u64, through: u64, limit: usize, count: usize) -> Option<u64> {
+    if count == 0 && expects_packets(after, through, limit) { None } else { Some(after) }
+}
+
+/// A whole packet advances the cursor to its last record, including when it crosses the requested end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if first == at + 1 { Some(last) } else { None },
+))]
+pub(super) fn packet_cursor_step(at: u64, first: u64, last: u64) -> Option<u64> {
+    if follows(at, first) { Some(last) } else { None }
+}
+
 /// The positions of a page that are asked whether a restore undid them.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -132,6 +149,30 @@ pub(super) fn ends(at: u64, through: u64) -> Ends {
     }
 }
 
+/// Retirement takes precedence over restore lookup, even for a database that has never been restored.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Err <==> (floor matches Some(end) && at < end),
+    out matches Err(end) ==> floor == Some(end),
+    out is Ok ==> match restore {
+        None => out == Ok(None),
+        Some(frame) => out == Ok(Some((frame, Ends {
+            first: if 0 < at < through { Some(at) } else { None },
+            last: if through > 0 { Some(through) } else { None },
+        }))),
+    },
+))]
+pub(super) fn page_bounds_step(
+    at: u64, through: u64, floor: Option<u64>, restore: Option<u64>,
+) -> Result<Option<(u64, Ends)>, u64> {
+    if let Some(position) = floor {
+        if let Some(end) = retired_at(at, position) { return Err(end); }
+    }
+    match restore {
+        Some(frame) => Ok(Some((frame, ends(at, through)))),
+        None => Ok(None),
+    }
+}
+
 /// An anchor at the requested end is valid even though the page is empty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at <= through)))]
 pub(super) fn anchor(at: u64, through: u64) -> bool {
@@ -141,6 +182,27 @@ pub(super) fn anchor(at: u64, through: u64) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_required_page_needs_a_packet_and_advances_by_whole_packets() {
+        assert_eq!(page_start_step(5, 6, 1, 0), None);
+        assert_eq!(page_start_step(5, 5, 1, 0), Some(5));
+        assert_eq!(page_start_step(5, 6, 0, 0), Some(5));
+        assert_eq!(page_start_step(5, 6, 1, 1), Some(5));
+        assert_eq!(packet_cursor_step(5, 6, 9), Some(9));
+        assert_eq!(packet_cursor_step(5, 5, 9), None);
+        assert_eq!(packet_cursor_step(5, 7, 9), None);
+        assert_eq!(packet_cursor_step(u64::MAX, 0, 1), None);
+    }
+
+    #[test]
+    fn a_retired_cursor_never_opens_a_restore() {
+        assert_eq!(page_bounds_step(5, 9, Some(6), None), Err(6));
+        assert_eq!(page_bounds_step(5, 9, Some(6), Some(11)), Err(6));
+        assert_eq!(page_bounds_step(5, 9, Some(5), None), Ok(None));
+        assert_eq!(page_bounds_step(5, 9, Some(5), Some(11)), Ok(Some((11, ends(5, 9)))));
+        assert_eq!(page_bounds_step(0, 9, None, Some(11)), Ok(Some((11, ends(0, 9)))));
+    }
 
     #[test]
     fn a_page_retires_only_before_the_physical_boundary_of_the_floor() {
