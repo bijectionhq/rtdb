@@ -25,7 +25,6 @@ uuid.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 crc32fast.workspace = true
-fs2.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
@@ -36,6 +35,9 @@ sha2.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 tracing.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+fs2.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "rt-multi-thread", "test-util"] }

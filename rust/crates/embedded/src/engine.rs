@@ -120,7 +120,7 @@ impl Engine {
         let (leaf, _) = MemoryBlobStore::new("embedded").open_with_retirement(
             ports.monotonic().clone(), ports.entropy().clone(), &StorageRoot::root(),
         )?;
-        let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), leaf, rings, PlaintextTier::Off)?;
+        let (units, _) = UnitStore::open_provider(std::path::Path::new(""), leaf, rings, PlaintextTier::Off)?;
         let units = Arc::new(units);
         let budget = memory_limit.clamp(rtdb_format::batch::MAX_LAYOUT_BYTES, MAX_IMAGE_LIMIT);
         let memory = MemoryBudget::new(budget);

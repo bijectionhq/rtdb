@@ -39,6 +39,9 @@ impl Worker {
     }
 
     fn start() -> io::Result<Self> {
+        #[cfg(target_arch = "wasm32")]
+        let runtime = Builder::new_current_thread().enable_all().build()?;
+        #[cfg(not(target_arch = "wasm32"))]
         let runtime = Builder::new_multi_thread().worker_threads(2).thread_name("rtdb-embedded").enable_all().build()?;
         let executor = {
             let _entered = runtime.enter();
@@ -64,23 +67,30 @@ impl Worker {
 
     fn run<T: Send + 'static, F: Future<Output = T>>(&self, work: impl FnOnce() -> F + Send + 'static) -> io::Result<T> {
         let stopped = || io::Error::other("the log's runtime stopped");
-        let handle = self.runtime.as_ref().ok_or_else(stopped)?.handle().clone();
-        #[cfg(feature = "sim")]
-        let stepped = self.stepped.clone();
-        let (reply, answer) = mpsc::sync_channel(1);
-        // Submission is synchronous. The reply channel joins the work even
-        // when this caller cannot poll a future. A panic closes the channel.
-        drop(self.executor.offload(Box::new(move || {
+        #[cfg(target_arch = "wasm32")]
+        {
+            return Ok(self.runtime.as_ref().ok_or_else(stopped)?.block_on(work()));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let handle = self.runtime.as_ref().ok_or_else(stopped)?.handle().clone();
             #[cfg(feature = "sim")]
-            if let Some(runtime) = stepped {
-                let result = runtime.block_on(work());
-                drop(runtime);
-                let _ = reply.send(result);
-                return;
-            }
-            let _ = reply.send(handle.block_on(work()));
-        })));
-        answer.recv().map_err(|_| stopped())
+            let stepped = self.stepped.clone();
+            let (reply, answer) = mpsc::sync_channel(1);
+            // Submission is synchronous. The reply channel joins the work even
+            // when this caller cannot poll a future. A panic closes the channel.
+            drop(self.executor.offload(Box::new(move || {
+                #[cfg(feature = "sim")]
+                if let Some(runtime) = stepped {
+                    let result = runtime.block_on(work());
+                    drop(runtime);
+                    let _ = reply.send(result);
+                    return;
+                }
+                let _ = reply.send(handle.block_on(work()));
+            })));
+            answer.recv().map_err(|_| stopped())
+        }
     }
 }
 

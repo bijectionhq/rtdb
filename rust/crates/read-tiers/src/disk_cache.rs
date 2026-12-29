@@ -16,6 +16,7 @@ use std::{
 };
 
 use bytes::Bytes;
+#[cfg(not(target_arch = "wasm32"))]
 use fs2::FileExt;
 use parking_lot::Mutex;
 use rtdb_blob::{
@@ -893,6 +894,7 @@ fn lock_file(path: &Path) -> Result<File> {
         .write(true)
         .open(path)
         .map_err(|error| Error::io(path, error))?;
+    #[cfg(not(target_arch = "wasm32"))]
     file.try_lock_exclusive()
         .map_err(|error| Error::io(path, error))?;
     Ok(file)
