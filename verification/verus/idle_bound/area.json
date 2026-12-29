@@ -520,6 +520,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "discard_keeper_rate_bound": {
+      "defect": "The converted clock bounds lose the keeper’s rate tolerance.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "pub(super) fn rtdb_bounds(bounds: logkeeper_law::ClockBounds) -> ClockBounds {\n    ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: bounds.max_rate_ppm }",
+          "replace": "pub(super) fn rtdb_bounds(bounds: logkeeper_law::ClockBounds) -> ClockBounds {\n    ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "function": "rtdb_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

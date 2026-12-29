@@ -135,7 +135,9 @@
     "proof::values_step::row_out_of_bounds": "rust/crates/columnar/src/values_step.rs",
     "proof::values_step::scalar_arrow_is_nullable": "rust/crates/columnar/src/values_step.rs",
     "proof::values_step::union_non_null_leg_count_valid": "rust/crates/columnar/src/values_step.rs",
-    "proof::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
+    "proof::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs",
+    "proof::index_step::table_mask_step": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+    "proof::index_step::section_version_hidden": "rust/crates/fold-persisted/src/live/state/index_step.rs"
   },
   "controls": {
     "fold-root-step-series-memory": {
@@ -1986,6 +1988,40 @@
         {
           "file": "rust/crates/columnar/src/values_step.rs",
           "function": "union_struct_count_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "require_both_rewrite_reasons": {
+      "defect": "A directly masked table without a unit column skips the rewrite.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+          "find": "if direct || unit_column {",
+          "replace": "if direct && unit_column {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+          "function": "table_mask_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_local_tombstone": {
+      "defect": "A local tombstone fails to hide a version without a lineage mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+          "find": "hidden || tombstoned",
+          "replace": "hidden"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+          "function": "section_version_hidden",
           "category": "postcondition not satisfied"
         }
       ]

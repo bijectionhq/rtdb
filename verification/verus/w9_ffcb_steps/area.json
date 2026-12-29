@@ -121,7 +121,8 @@
     "proof::write_step::stream_is_empty": "rust/crates/ipc/src/write_step.rs",
     "proof::write_step::stream_writer_mode": "rust/crates/ipc/src/write_step.rs",
     "proof::write_step::uncompressed_span_remaining": "rust/crates/ipc/src/write_step.rs",
-    "proof::write_step::uncompressed_spans_complete": "rust/crates/ipc/src/write_step.rs"
+    "proof::write_step::uncompressed_spans_complete": "rust/crates/ipc/src/write_step.rs",
+    "proof::table_step::probe_erased_key": "rust/crates/fold-persisted/src/live/state/table_step.rs"
   },
   "controls": {
     "annotated_float_leg": {
@@ -2024,6 +2025,23 @@
         {
           "file": "rust/crates/ipc/src/write_step.rs",
           "function": "stream_writer_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "probe_without_key": {
+      "defect": "An unkeyed rewrite probes an erased key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "keyed && !receipts && put",
+          "replace": "!receipts && put"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "function": "probe_erased_key",
           "category": "postcondition not satisfied"
         }
       ]

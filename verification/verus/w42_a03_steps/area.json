@@ -23,7 +23,8 @@
     "proof::laws::the_longest_silence_is_independent_of_bucket_order": "verification/verus/w42_a03_steps/laws.rs",
     "proof::laws::a_zero_reading_never_shortens_the_longest_silence": "verification/verus/w42_a03_steps/laws.rs",
     "proof::laws::equal_digits_name_equal_nibbles": "verification/verus/w42_a03_steps/laws.rs",
-    "proof::laws::equal_digit_pairs_name_equal_prefix_bytes": "verification/verus/w42_a03_steps/laws.rs"
+    "proof::laws::equal_digit_pairs_name_equal_prefix_bytes": "verification/verus/w42_a03_steps/laws.rs",
+    "proof::due_step::report_rank": "rust/crates/history/src/attachment/due/due_step.rs"
   },
   "controls": {
     "w42-a03-key-home-longer": {
@@ -107,6 +108,23 @@
         {
           "file": "rust/crates/history/src/attachment/due/due_step.rs",
           "function": "evidence_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_report_version": {
+      "defect": "Reports from different heads in one epoch receive the same rank.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/attachment/due/due_step.rs",
+          "find": "let rank = ((writer_epoch as u128) << 64) | head_version as u128;",
+          "replace": "let rank = (writer_epoch as u128) << 64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/attachment/due/due_step.rs",
+          "function": "report_rank",
           "category": "postcondition not satisfied"
         }
       ]

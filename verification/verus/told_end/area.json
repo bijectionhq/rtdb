@@ -33,7 +33,8 @@
     "proof::laws::only_an_end_exits_with_zero": "verification/verus/told_end/laws.rs",
     "proof::laws::an_end_elsewhere_exits_with_another_code": "verification/verus/told_end/laws.rs",
     "proof::laws::a_stated_place_is_found": "verification/verus/told_end/laws.rs",
-    "proof::laws::a_loss_preserves_its_successor": "verification/verus/told_end/laws.rs"
+    "proof::laws::a_loss_preserves_its_successor": "verification/verus/told_end/laws.rs",
+    "proof::told_end::terminal_look_step": "rust/crates/head-look/src/told_end.rs"
   },
   "controls": {
     "reported_kind_confuses_dropped_with_ended": {
@@ -491,6 +492,23 @@
         {
           "file": "rust/crates/head-look/src/told_end.rs",
           "function": "own_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_stated_end": {
+      "defect": "A terminal read reports an unborn head despite a stated end.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "Some(end) => HeadLook::Read(end),",
+          "replace": "Some(_) => HeadLook::Unborn,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "function": "terminal_look_step",
           "category": "postcondition not satisfied"
         }
       ]
