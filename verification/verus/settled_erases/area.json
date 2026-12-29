@@ -34,6 +34,10 @@
     "proof::laws::an_opening_reads_every_entry_that_is_not_settled": "verification/verus/settled_erases/laws.rs",
     "proof::laws::an_answer_about_named_rows_lacks_no_entry_that_was_asked": "verification/verus/settled_erases/laws.rs",
     "proof::roots::is_same": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::carried_empty": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::carried_step_push": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::carried_step_skip": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::carried_done": "rust/crates/erase-ledger/src/settled/roots.rs",
     "proof::roots::carried": "rust/crates/erase-ledger/src/settled/roots.rs",
     "proof::roots::NoOlderUploads::of": "rust/crates/erase-ledger/src/settled/roots.rs",
     "proof::roots::Kept::born": "rust/crates/erase-ledger/src/settled/roots.rs",
@@ -50,6 +54,66 @@
     "proof::laws::a_word_about_one_root_does_not_serve_another": "verification/verus/settled_erases/laws.rs"
   },
   "controls": {
+    "start_with_a_stale_root": {
+      "defect": "Let an empty review inherit one unexamined root.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/settled/roots.rs", "find": "requires roots.len() == 0,", "replace": "requires roots.len() <= 1,"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/settled/roots.rs", "function": "carried_empty", "category": "postcondition not satisfied"}]
+    },
+    "push_without_advancing_the_prefix": {
+      "defect": "Require the newly retained root to have appeared before the current reading.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/settled/roots.rs", "find": "carried_read(before, read, next, old),\n    ensures", "replace": "carried_read(before, read, next, old),\n    ensures\n        carried_kept(before, read, next, roots),"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/settled/roots.rs", "function": "carried_step_push", "category": "postcondition not satisfied"}]
+    },
+    "skip_an_admitted_root": {
+      "defect": "Skip a reviewed root without checking that the previous marker excluded it.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/settled/roots.rs", "find": "        !before.is_admitted(read[next]),\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/settled/roots.rs", "function": "carried_step_skip", "category": "postcondition not satisfied"}]
+    },
+    "finish_without_coverage": {
+      "defect": "Conclude that every admitted root was retained from the validity of retained roots alone.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/settled/roots.rs", "find": "requires carried_kept(before, read, read.len() as int, roots), carried_read(before, read, read.len() as int, roots),", "replace": "requires carried_kept(before, read, read.len() as int, roots),"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/settled/roots.rs", "function": "carried_done", "category": "postcondition not satisfied"}]
+    },
+    "reserve_an_extra_position": {
+      "defect": "Leave a gap after settlement even when the next position contains an unsettled erase.",
+      "mutate": [{"file": "verification/verus/settled_erases/laws.rs", "find": "ensures positions[i] > settled.through,", "replace": "ensures positions[i] > settled.through + 1,"}],
+      "expect": [{"file": "verification/verus/settled_erases/laws.rs", "function": "no_unsettled_erase_lies_below", "category": "postcondition not satisfied"}]
+    },
+    "repeat_the_sources_reading": {
+      "defect": "Read sources again in the images slot of a successful review.",
+      "mutate": [{"file": "verification/verus/settled_erases/laws.rs", "find": "after.passed(Step::Images, images)", "replace": "after.passed(Step::Sources, images)"}],
+      "expect": [{"file": "verification/verus/settled_erases/laws.rs", "function": "four_readings_in_their_order_finish_a_review", "category": "assertion failed"}]
+    },
+    "allow_the_family_turn": {
+      "defect": "Claim that the family reading is premature even after the images passed.",
+      "mutate": [{"file": "verification/verus/settled_erases/laws.rs", "find": "requires review.done() == 2,", "replace": "requires review.done() <= 3,"}],
+      "expect": [{"file": "verification/verus/settled_erases/laws.rs", "function": "the_family_is_read_after_the_images", "category": "assertion failed"}]
+    },
+    "ignore_missing_deadlines": {
+      "defect": "Use the ordinary family check when the entry would discard version deadlines.",
+      "mutate": [{"file": "verification/verus/settled_erases/laws.rs", "find": "second_reading(later, true)", "replace": "second_reading(later, false)"}],
+      "expect": [{"file": "verification/verus/settled_erases/laws.rs", "function": "a_fork_that_was_not_asked_keeps_the_times_of_the_entry", "category": "assertion failed"}]
+    },
+    "certify_one_more_erase": {
+      "defect": "Extend the root certificate to the first erase outside the reviewed prefix.",
+      "mutate": [{"file": "verification/verus/settled_erases/laws.rs", "find": "ensures clean_through(clean, id(root), n),", "replace": "ensures clean_through(clean, id(root), n), clean(id(root), n),"}],
+      "expect": [{"file": "verification/verus/settled_erases/laws.rs", "function": "an_admitted_root_is_clean", "category": "postcondition not satisfied"}]
+    },
+    "test_the_marker_instead_of_the_entry": {
+      "defect": "Decide whether to omit an unsettled entry using the settled position.",
+      "mutate": [{"file": "verification/verus/settled_erases/laws.rs", "find": "Some(root)), position);", "replace": "Some(root)), settled.through);"}],
+      "expect": [{"file": "verification/verus/settled_erases/laws.rs", "function": "an_opening_reads_every_entry_that_is_not_settled", "category": "assertion failed"}]
+    },
+    "reuse_the_old_mask_bound": {
+      "defect": "Check cached masks against their original root instead of the newly opened root.",
+      "mutate": [{"file": "verification/verus/settled_erases/laws.rs", "find": "let serves = still_serves(read, now);", "replace": "let serves = still_serves(read, read);"}],
+      "expect": [{"file": "verification/verus/settled_erases/laws.rs", "function": "a_word_about_one_root_does_not_serve_another", "category": "assertion failed"}]
+    },
+    "accept_a_repeated_position": {
+      "defect": "Advance settlement to a second entry at the same log position.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/retirement/window.rs", "find": "if position <= through { return None; }", "replace": "if position < through { return None; }"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/retirement/window.rs", "function": "following", "category": "postcondition not satisfied"}]
+    },
     "the_family_is_read_before_the_images": {
       "defect": "The family is read before the images, so a fork born in between is found by neither.",
       "mutate": [
