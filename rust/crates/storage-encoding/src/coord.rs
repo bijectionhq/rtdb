@@ -129,6 +129,13 @@ mod tests {
     }
 
     #[test]
+    fn the_default_log_position_starts_the_line() {
+        let start = Lsn::default();
+        assert_eq!(start.previous(), None);
+        assert_eq!(start.next(), Some(Lsn(1)));
+    }
+
+    #[test]
     fn a_step_past_either_end_of_a_line_is_none() {
         assert_eq!((Version(7).previous(), Version(7).next()), (Some(Version(6)), Some(Version(8))));
         assert_eq!((Version(0).previous(), Version(u64::MAX).next()), (None, None));

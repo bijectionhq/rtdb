@@ -51,6 +51,15 @@ mod timed_log_cutoff_tests {
 
 #[cfg(test)]
 #[test]
+fn even_the_earliest_event_must_be_shown_before_it_is_covered() {
+    let first = (rtdb_value::timestamp::Timestamp(i64::MIN), (0, 0));
+    let empty = NewestEvent::default();
+    assert!(!empty.covers(first));
+    assert!(empty.shown(first).covers(first));
+}
+
+#[cfg(test)]
+#[test]
 fn merged_rank_preserves_every_id_byte_and_the_page_tie_breakers() {
     for bit in 0..128 {
         let id = 1_u128 << bit;

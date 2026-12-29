@@ -6,9 +6,16 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TxId(pub i64);
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default transaction identifier.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for TxId {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == 0))]
+    fn default() -> Self { Self(0) }
+}
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]

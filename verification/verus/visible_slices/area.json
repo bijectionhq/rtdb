@@ -53,6 +53,7 @@
     "proof::gather::joined": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::shortened": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::event_order::is_before": "rust/crates/storage-encoding/src/time/event_order.rs",
+    "proof::event_order::NewestEvent::default": "rust/crates/storage-encoding/src/time/event_order.rs",
     "proof::event_order::NewestEvent::shown": "rust/crates/storage-encoding/src/time/event_order.rs",
     "proof::event_order::NewestEvent::covers": "rust/crates/storage-encoding/src/time/event_order.rs",
     "proof::laws::a_row_shows_its_timeline": "verification/verus/visible_slices/laws.rs",
@@ -90,6 +91,11 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "storage_time_event_order_default": {
+      "defect": "The default event tracker already covers the Unix epoch.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/time/event_order.rs", "find": "fn default() -> Self { Self(None) }", "replace": "fn default() -> Self { Self(Some((Timestamp(0), (0, 0)))) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/event_order.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "a_delete_seeks_a_visible_start": {
       "defect": "A delete crossing the left edge triggers a search for a put.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/visible/start.rs","find":"    put && from < window\n","replace":"    from < window\n"}],

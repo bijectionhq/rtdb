@@ -140681,6 +140681,7 @@
         "rtdb_storage_encoding::coord::cut_line::encode": "rust/crates/storage-encoding/src/coord/cut_line.rs",
         "rtdb_storage_encoding::coord::cut_line::order": "rust/crates/storage-encoding/src/coord/cut_line.rs",
         "rtdb_storage_encoding::coord::cut_line::same_log": "rust/crates/storage-encoding/src/coord/cut_line.rs",
+        "rtdb_storage_encoding::coord::line::Lsn::default": "rust/crates/storage-encoding/src/coord/line.rs",
         "rtdb_storage_encoding::coord::line::Lsn::next": "rust/crates/storage-encoding/src/coord/line.rs",
         "rtdb_storage_encoding::coord::line::Lsn::previous": "rust/crates/storage-encoding/src/coord/line.rs",
         "rtdb_storage_encoding::coord::terminal::SuspensionFence::told": "rust/crates/storage-encoding/src/coord/terminal.rs",
@@ -141099,6 +141100,7 @@
         "rtdb_storage_encoding::instant_text::instant::Instant::counts_its_nanoseconds": "rust/crates/storage-encoding/src/instant_text/instant.rs",
         "rtdb_storage_encoding::instant_text::instant::Instant::nanos": "rust/crates/storage-encoding/src/instant_text/instant.rs",
         "rtdb_storage_encoding::instant_text::instant::Instant::seconds": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+        "rtdb_storage_encoding::instant_text::instant::Instant::default": "rust/crates/storage-encoding/src/instant_text/instant.rs",
         "rtdb_storage_encoding::instant_text::instant::Instant::whole": "rust/crates/storage-encoding/src/instant_text/instant.rs",
         "rtdb_storage_encoding::instant_text::iso_step::admits_sign": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
         "rtdb_storage_encoding::instant_text::iso_step::civil_parts": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
@@ -141745,6 +141747,7 @@
         "rtdb_storage_encoding::position::key::TransactionKey::at_or_before": "rust/crates/storage-encoding/src/position/key.rs",
         "rtdb_storage_encoding::position::key::TransactionKey::from_version": "rust/crates/storage-encoding/src/position/key.rs",
         "rtdb_storage_encoding::position::key::TransactionKey::version": "rust/crates/storage-encoding/src/position/key.rs",
+        "rtdb_storage_encoding::position::key::TxId::default": "rust/crates/storage-encoding/src/position/key.rs",
         "rtdb_storage_encoding::position::key::TxId::from_version": "rust/crates/storage-encoding/src/position/key.rs",
         "rtdb_storage_encoding::position::key::same_tx_basis": "rust/crates/storage-encoding/src/position/key.rs",
         "rtdb_storage_encoding::position::position_step::at_or_before": "rust/crates/storage-encoding/src/position_step.rs",
@@ -141989,6 +141992,7 @@
         "rtdb_storage_encoding::tighter_limit::tighter_limit": "rust/crates/storage-encoding/src/tighter_limit.rs",
         "rtdb_storage_encoding::time::admission::uncertified_cutoff": "rust/crates/storage-encoding/src/time/admission.rs",
         "rtdb_storage_encoding::time::event_order::NewestEvent::covers": "rust/crates/storage-encoding/src/time/event_order.rs",
+        "rtdb_storage_encoding::time::event_order::NewestEvent::default": "rust/crates/storage-encoding/src/time/event_order.rs",
         "rtdb_storage_encoding::time::event_order::NewestEvent::shown": "rust/crates/storage-encoding/src/time/event_order.rs",
         "rtdb_storage_encoding::time::event_order::is_before": "rust/crates/storage-encoding/src/time/event_order.rs",
         "rtdb_storage_encoding::time::event_order::precedence": "rust/crates/storage-encoding/src/time/event_order.rs",
@@ -147380,6 +147384,34 @@
           "find": "Self::Integer(number) => ordered_instant(number),",
           "replace": "Self::Integer(number) => ordered_instant(!number),",
           "defect": "Order the bitwise complement of the integer."
+        },
+        "storage_coord_line_default": {
+          "function": "rtdb_storage_encoding::coord::line::Lsn::default",
+          "file": "rust/crates/storage-encoding/src/coord/line.rs",
+          "find": "fn default() -> Self { Self(0) }",
+          "replace": "fn default() -> Self { Self(1) }",
+          "defect": "The default log position skips zero."
+        },
+        "storage_position_key_default": {
+          "function": "rtdb_storage_encoding::position::key::TxId::default",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "fn default() -> Self { Self(0) }",
+          "replace": "fn default() -> Self { Self(-1) }",
+          "defect": "The default transaction identifier is negative."
+        },
+        "storage_instant_text_instant_default": {
+          "function": "rtdb_storage_encoding::instant_text::instant::Instant::default",
+          "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+          "find": "fn default() -> Self { Self::whole(0) }",
+          "replace": "fn default() -> Self { Self { seconds: 0, nanos: 1 } }",
+          "defect": "The default instant is one nanosecond past the Unix epoch."
+        },
+        "storage_time_event_order_default": {
+          "function": "rtdb_storage_encoding::time::event_order::NewestEvent::default",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
+          "find": "fn default() -> Self { Self(None) }",
+          "replace": "fn default() -> Self { Self(Some((Timestamp(0), (0, 0)))) }",
+          "defect": "The default event tracker already covers the Unix epoch."
         },
         "storage_id_iid_default": {
           "function": "rtdb_storage_encoding::id::iid::Iid::default",

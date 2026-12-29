@@ -53,8 +53,10 @@
     "proof::cut::TimedCut::frontier": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::database::Version::next": "rust/crates/value/src/database/identity.rs",
     "proof::database::Version::previous": "rust/crates/value/src/database/identity.rs",
+    "proof::line::Lsn::default": "rust/crates/storage-encoding/src/coord/line.rs",
     "proof::line::Lsn::next": "rust/crates/storage-encoding/src/coord/line.rs",
     "proof::line::Lsn::previous": "rust/crates/storage-encoding/src/coord/line.rs",
+    "proof::position::TxId::default": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::position::TxId::from_version": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::position::TransactionKey::from_version": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::position::TransactionKey::version": "rust/crates/storage-encoding/src/position/key.rs",
@@ -170,6 +172,16 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs"
   },
   "controls": {
+    "storage_position_key_default": {
+      "defect": "The default transaction identifier is negative.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "find": "fn default() -> Self { Self(0) }", "replace": "fn default() -> Self { Self(-1) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "storage_coord_line_default": {
+      "defect": "The default log position skips zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "find": "fn default() -> Self { Self(0) }", "replace": "fn default() -> Self { Self(1) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "two_claims_begin_at_one_ordinal": {
       "defect": "the second claim begins where the first one does",
       "mutate": [

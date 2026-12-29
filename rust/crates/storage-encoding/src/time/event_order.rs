@@ -44,9 +44,16 @@ fn is_before(left: Key, right: Key) -> bool {
 
 /// The newest of the events that it was shown.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct NewestEvent(Option<Key>);
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default event tracker.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for NewestEvent {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.newest() == None))]
+    fn default() -> Self { Self(None) }
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {

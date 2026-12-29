@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::instant::Instant::default": "rust/crates/storage-encoding/src/instant_text/instant.rs",
     "proof::instant::Instant::whole": "rust/crates/storage-encoding/src/instant_text/instant.rs",
     "proof::instant::Instant::at_second": "rust/crates/storage-encoding/src/instant_text/instant.rs",
     "proof::local_time::instants": "rust/crates/storage-encoding/src/order/local_time.rs",
@@ -29,6 +30,11 @@
     "proof::local_time::LocalTime::reading": "rust/crates/storage-encoding/src/order/local_time.rs"
   },
   "controls": {
+    "storage_instant_text_instant_default": {
+      "defect": "The default instant is one nanosecond past the Unix epoch.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/instant_text/instant.rs", "find": "fn default() -> Self { Self::whole(0) }", "replace": "fn default() -> Self { Self { seconds: 0, nanos: 1 } }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/instant_text/instant.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "nanoseconds_do_not_order": {
       "defect": "Two instants of one second tie.",
       "mutate": [

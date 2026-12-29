@@ -121,6 +121,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_default_transaction_id_matches_version_zero() {
+        assert_eq!(TxId::from_version(rtdb_value::database::Version(0)), Some(TxId::default()));
+    }
+
+    #[test]
     fn serving_prefix_joins_the_origin_and_attempt_in_wire_order() {
         let attempt = uuid::Uuid::from_bytes([7; 16]);
         let prefix = ServingPublication { origin: [3; 32], attempt }.prefix();

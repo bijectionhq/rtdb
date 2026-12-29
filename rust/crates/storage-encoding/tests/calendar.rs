@@ -1,6 +1,11 @@
 use rtdb_storage_encoding::{calendar::{CivilDate as Date, CivilDateTime as DateTime, MAX_EPOCH_DAY, MIN_EPOCH_DAY, NANOS_PER_DAY}, zone::{FixedOffset, ZoneId, TZDB_SHA256, TZDB_VERSION}, instant_text::Instant};
 
 #[test]
+fn the_default_instant_is_the_unix_epoch() {
+    assert_eq!(Instant::default(), Instant::parse_iso("1970-01-01T00:00:00Z").unwrap());
+}
+
+#[test]
 fn instant_and_local_clocks_agree_on_fraction_width_and_leading_zeroes() {
     use rtdb_storage_encoding::calendar::parse_iso_local_time;
 
