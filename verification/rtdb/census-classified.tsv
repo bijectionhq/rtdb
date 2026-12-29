@@ -24541,8 +24541,8 @@ rust/crates/query-operators/src/list_collection.rs	retain_ordered_list_span	shel
 rust/crates/query-operators/src/list_collection.rs	retain_view	shell	checks the view for compaction and excess backing using the charged and visible sizes
 rust/crates/query-operators/src/list_collection.rs	shared_source	shell	matches the exact row iterator and borrows the eligible source and scalar child
 rust/crates/query-operators/src/literals.rs	borrowed_cell	shell	Checks the non-null Arrow cell through cell_type_step and supplies the adopted reservation to singleton
-rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Projects plain Arrow parameters and supplies the declared type comparison to cell_type_step
-rust/crates/query-operators/src/literals.rs	bound_values_nulls	shell	Visits same-type parameter cells with cancellation and returns the null count from measure_cell under the signed offset limit.
+rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Projects plain Arrow parameters and supplies the field decode and parameter_type_step result to cell_type_step
+rust/crates/query-operators/src/literals.rs	bound_values_nulls	shell	Polls cancellation and supplies each Arrow candidate and lazy payload to bound_measure_step under the signed offset limit
 rust/crates/query-operators/src/literals.rs	cell_payload	shell	Reads validity before the Arrow UTF-8 or binary length and reports no variable payload for fixed width cells.
 rust/crates/query-operators/src/literals.rs	columns	shell	Projects the Arrow column count from page_at and applies page_extent for absent pages.
 rust/crates/query-operators/src/literals.rs	compatible_rows	shell	Feeds the Arrow layouts of each row to gather_row and gather_cell with cancellation
@@ -24560,7 +24560,7 @@ rust/crates/query-operators/src/literals.rs	pack_bound_values_column	shell	Suppl
 rust/crates/query-operators/src/literals.rs	pack_cells	shell	Supplies pack_step with the Arrow builders and settles the copy_bound estimate against actual array bytes
 rust/crates/query-operators/src/literals.rs	pending_columns	shell	Reserves scratch_bytes_step before probe_step and allocates the scratch capacity and input mode selected by pending_step
 rust/crates/query-operators/src/literals.rs	plain_field	shell	Supplies physical equality, extension metadata and the supported primitive kinds to plain_arrow
-rust/crates/query-operators/src/literals.rs	prepared_rows	shell	Prepares parameters in row order and compares the program result with the declared parameter type
+rust/crates/query-operators/src/literals.rs	prepared_rows	shell	Prepares parameters in row order and supplies the program result to parameter_type_step
 rust/crates/query-operators/src/literals.rs	rows	shell	Projects the Arrow row count from page_at and applies page_extent for absent pages.
 rust/crates/query-operators/src/literals.rs	same_pages	shell	Supplies the concrete source and ordered Arrow batch comparison to same_pages_step.
 rust/crates/query-operators/src/literals.rs	supports_literal_rows	shell	Supplies literal_support_step with gather_row membership checks and scalar_result_type for each column.
@@ -24776,7 +24776,7 @@ rust/crates/query-operators/src/runtime_schema.rs	operator_type	shell	Validates 
 rust/crates/query-operators/src/runtime_schema.rs	pair_schema	shell	Returns the body schema or combines both inputs through join or set typing
 rust/crates/query-operators/src/runtime_schema.rs	predicate_type	shell	Checks comparisons and IN membership, selects the pattern signature with like_step and keeps duration literal types
 rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	Grows the caller stack around relation_types_at
-rust/crates/query-operators/src/runtime_schema.rs	relation_types_at	shell	Supplies the schema callbacks to emit_child_step in physical order and passes retained children and aggregate types to emitted_step
+rust/crates/query-operators/src/runtime_schema.rs	relation_types_at	shell	Emits children in physical order through emit_child_step and retains aggregate types through emit_aggregate_step before assembling the node with emitted_step
 rust/crates/query-operators/src/runtime_schema.rs	replacement_type	shell	source_rule of the verified schema_step decides; compiles a pattern that stands in the plan
 rust/crates/query-operators/src/runtime_schema.rs	scalar_result_type	shell	Projects the result type from both FunctionCatalog::select_scalar outcomes
 rust/crates/query-operators/src/runtime_schema.rs	scan_schema	shell	Emits the declared, null or execution field chosen by scan_field_step and types the bounds and predicates.

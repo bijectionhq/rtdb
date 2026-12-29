@@ -173,7 +173,9 @@ fn bound_table_cell<'a>(expression: &Expr, execution: &'a ExpressionExecution) -
     let field = source.schema().fields().get(*index)?;
     if !plain_field(array, field) { return None; }
     literals_step::cell_type_step(array.is_valid(row), field.is_nullable(), || {
-        rtdb_columnar::from_field(field).map(|ty| Some(&ty) == execution.parameters.types().get(*index))
+        rtdb_columnar::from_field(field).map(|ty| {
+            literals_step::parameter_type_step(execution.parameters.types(), *index, |declared| &ty == declared)
+        })
     }).then_some((array, row))
 }
 
@@ -196,12 +198,9 @@ pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Expre
     for (index, row) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
         let candidate = cell(row).map(|(array, row)| ((array, row), array.data_type() == first.data_type()));
-        let Some((array, row)) = literals_step::gather_cell(candidate) else {
-            return Ok(None);
-        };
-        let Some(next) = literals_step::measure_cell(used, nulls, cell_payload(array, row), MeasureLimit::Offset) else {
-            return Ok(None);
-        };
+        let Some(next) = literals_step::bound_measure_step(used, nulls, candidate, |(array, row)| {
+            cell_payload(array, row)
+        }) else { return Ok(None); };
         (used, nulls) = next;
     }
     Ok(Some(nulls))
@@ -299,7 +298,9 @@ fn prepared_rows(rows: &[Vec<Expr>], execution: &ExpressionExecution) -> Result<
         for expression in row {
             let invocation = execution.prepare_expression(expression, &input, &scope)?;
             let Expr::Parameter { index, .. } = expression else { return Ok(false); };
-            if Some(invocation.result_type()) != execution.parameters.types().get(*index) { return Ok(false); }
+            if !literals_step::parameter_type_step(execution.parameters.types(), *index, |ty| invocation.result_type() == ty) {
+                return Ok(false);
+            }
         }
     }
     Ok(true)

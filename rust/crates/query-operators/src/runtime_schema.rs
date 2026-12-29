@@ -143,11 +143,8 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         SchemaRule::Source(source) => source_schema(source, physical.schema(), emitter)?,
         SchemaRule::Map(rule) => mapped_schema(rule, child()?, emitter)?,
         SchemaRule::Append(rule) => appended_schema(rule, child()?, emitter)?,
-        SchemaRule::Aggregate(groups, expressions) => {
-            let (schema, types) = aggregate_schema(groups, expressions, &child()?, emitter)?;
-            aggregates = Some(types);
-            schema
-        }
+        SchemaRule::Aggregate(groups, expressions) => schema_step::emit_aggregate_step(child(), &mut aggregates,
+            |input| aggregate_schema(groups, expressions, &input, emitter))?,
         SchemaRule::Pair(rule) => pair_schema(rule, child()?, child()?, physical.schema(), emitter)?,
         SchemaRule::Dependent(arguments, rule) => {
             let input = child()?;

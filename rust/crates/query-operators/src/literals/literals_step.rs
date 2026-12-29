@@ -266,6 +266,59 @@ pub(super) fn gather_cell<T>(candidate: Option<(T, bool)>) -> Option<T> {
     }
 }
 
+/// A missing or incompatible input declines the column without reading its payload.
+/// An admitted null consumes one validity slot and no offset space.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires candidate matches Some((cell, true)) ==> call_requires(read, (cell,)),
+    ensures match candidate {
+        Some((cell, true)) =>
+            (call_ensures(read, (cell,), None::<usize>)
+                && (out is Some <==> nulls < usize::MAX)
+                && (out matches Some((end, count)) ==> end == used && count == nulls + 1))
+            || (exists|size: usize| #[trigger] call_ensures(read, (cell,), Some(size))
+                && (out is Some <==> used + size <= i32::MAX && used + size <= usize::MAX)
+                && (out matches Some((end, count)) ==> end == used + size && count == nulls)),
+        _ => out is None,
+    },
+))]
+pub(super) fn bound_measure_step<T, F: FnOnce(T) -> Option<usize>>(
+    used: usize, nulls: usize, candidate: Option<(T, bool)>, read: F,
+) -> Option<(usize, usize)> {
+    let cell = gather_cell(candidate)?;
+    measure_cell(used, nulls, read(cell), MeasureLimit::Offset)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn bound_measure_distinguishes_declined_cells_from_nulls_and_empty_values() {
+    let full = i32::MAX as usize;
+    assert_eq!(bound_measure_step(0, 0, None::<(u8, bool)>, |_| panic!()), None);
+    assert_eq!(bound_measure_step(0, 0, Some((3, false)), |_| panic!()), None);
+    assert_eq!(bound_measure_step(full, 2, Some((3, true)), |_| None), Some((full, 3)));
+    assert_eq!(bound_measure_step(full, 2, Some((0, true)), Some), Some((full, 2)));
+    assert_eq!(bound_measure_step(full, 2, Some((1, true)), Some), None);
+    assert_eq!(bound_measure_step(full - 3, 2, Some((3, true)), Some), Some((full, 2)));
+}
+
+/// Decoded Arrow fields and prepared programs must agree with the same parameter slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < declared@.len() ==> call_requires(agrees, (&declared@[index as int],)),
+    ensures
+        index >= declared@.len() ==> !out,
+        index < declared@.len() ==> call_ensures(agrees, (&declared@[index as int],), out),
+))]
+pub(super) fn parameter_type_step<T, F: FnOnce(&T) -> bool>(declared: &[T], index: usize, agrees: F) -> bool {
+    index < declared.len() && agrees(&declared[index])
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn parameter_checks_use_the_declared_slot_and_decline_absent_slots() {
+    assert!(parameter_type_step(&[3, 5], 1, |ty| *ty == 5));
+    assert!(!parameter_type_step(&[3, 5], 0, |ty| *ty == 5));
+    assert!(!parameter_type_step(&[3, 5], 2, |_| panic!()));
+}
+
 /// Only rectangular literal rows can be checked for a common type in each column.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires width matches Some(n) ==> call_requires(rows, (n,)) &&

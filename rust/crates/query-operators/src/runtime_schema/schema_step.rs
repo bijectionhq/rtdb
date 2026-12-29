@@ -68,6 +68,41 @@ fn failed_children_leave_the_same_input_next() {
     assert_eq!(children, [2, 5]);
 }
 
+/// Retain the types paired with the emitted schema only after the aggregate succeeds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires input matches Ok(schema) ==> call_requires(emit, (schema,)),
+    ensures
+        input matches Err(error) ==> out == Err::<S, E>(error),
+        out is Err ==> *final(types) == *old(types),
+        input matches Ok(schema) ==> match out {
+            Ok(output) => match *final(types) {
+                Some(kept) => call_ensures(emit, (schema,), Ok::<(S, A), E>((output, kept))),
+                None => false,
+            },
+            Err(error) => call_ensures(emit, (schema,), Err::<(S, A), E>(error)),
+        },
+))]
+pub(super) fn emit_aggregate_step<S, A, E, F: FnOnce(S) -> Result<(S, A), E>>(
+    input: Result<S, E>, types: &mut Option<A>, emit: F,
+) -> Result<S, E> {
+    let (schema, emitted) = emit(input?)?;
+    *types = Some(emitted);
+    Ok(schema)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn aggregate_types_are_installed_only_with_their_output_schema() {
+    let mut types = Some(3);
+    assert_eq!(emit_aggregate_step(Err::<u8, _>(5), &mut types, |_| panic!()), Err(5));
+    assert_eq!(types, Some(3));
+    assert_eq!(emit_aggregate_step(Ok(7), &mut types, Err), Err(7));
+    assert_eq!(types, Some(3));
+    let mut types = None;
+    assert_eq!(emit_aggregate_step(Ok::<_, u8>(11), &mut types, |n| Ok((n + 1, n + 2))), Ok(12));
+    assert_eq!(types, Some(13));
+}
+
 /// Transfer the emitted children in physical order, keeping the aggregate types with their input.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if children@.len() == 0 {
