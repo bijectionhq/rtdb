@@ -94,6 +94,125 @@
     "proof::top_k_step::cutoff_step": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs"
   },
   "controls": {
+    "retention_requires_spare_row": {
+      "defect": "Reject a batch that retains every admitted row.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "assert(sources <= held <= end);",
+          "replace": "assert(sources <= held < end);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "retention_stays_below_arrival",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "retraction_drops_prior_contributions": {
+      "defect": "Reset the surviving contribution count to one after retraction.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "assert(survivor.count() == before.count());",
+          "replace": "assert(survivor.count() == 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "one_retraction_undoes_one_contribution",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "leaf_omits_component": {
+      "defect": "Reserve no component for the new leaf.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "assert(leaf == (retained + 2 <= limit));",
+          "replace": "assert(leaf == (retained + 1 <= limit));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "one_new_leaf_uses_one_component",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "adjacent_buckets_overlap": {
+      "defect": "Claim the previous bucket also covers a time in the next bucket.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "ensures !source_step::covers(start, source_step::bound(start, width), time),",
+          "replace": "ensures source_step::covers(start, source_step::bound(start, width), time),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "adjacent_buckets_do_not_share_a_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_includes_upper_endpoint": {
+      "defect": "Include the exclusive end of a recovery window.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "ensures source_step::covers(start, source_step::bound(start, width), start),",
+          "replace": "ensures source_step::covers(start, source_step::bound(start, width), (start + width) as i64),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "every_representable_window_includes_its_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "layout_accepts_one_count": {
+      "defect": "Accept the layout when only one count matches.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "<==> (objects == expected_objects && pages == expected_pages),",
+          "replace": "<==> (objects == expected_objects || pages == expected_pages),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "keyring_layout_reads_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "header_repeats_third_byte": {
+      "defect": "Repeat the third header byte in the fourth position.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "format_step::header(n).2, format_step::header(n).3) == n,",
+          "replace": "format_step::header(n).2, format_step::header(n).2) == n,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "keyring_header_reads_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reread_requires_the_same_position_broken": {
       "defect": "A reread reuses a judgement at a different position.",
       "mutate": [

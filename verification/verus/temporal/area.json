@@ -66,6 +66,329 @@
     "proof::valid_coverage::join_connected": "rust/crates/storage-encoding/src/valid_coverage.rs"
   },
   "controls": {
+    "erase_beyond_head": {
+      "defect": "Advance the captured head to include an unseen erasure.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "events::admit(21, true, 20, 20, 11, false)",
+          "replace": "events::admit(21, true, 20, 21, 11, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "later_erasure_applies_only_through_the_admission_head",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "masked_erase_reapplied": {
+      "defect": "Clear the history mask before visiting a second erasure.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "events::admit(21, true, 20, 21, 30, true)",
+          "replace": "events::admit(21, true, 20, 21, 30, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "already_erased_history_skips_later_coordinates_of_the_fold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "genesis_invents_head": {
+      "defect": "Use the erase time as a missing genesis head.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "events::admit_genesis(21, true, None)",
+          "replace": "events::admit_genesis(21, true, Some(21))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "genesis_admits_only_erases_at_or_before_its_seen_head",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "write_ignores_cap": {
+      "defect": "Substitute the successor of the cut for the tighter write cap.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "events::admit(20, false, 20, 20, 11, false)",
+          "replace": "events::admit(20, false, 20, 20, 21, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "the_exclusive_cap_filters_writes_and_preserves_cut_erasure",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "coordinate_precedes_itself": {
+      "defect": "Allow an identical coordinate to follow itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "assert(!admitted);",
+          "replace": "assert(admitted);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "a_repeated_coordinate_cannot_follow_itself",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "future_window_starts_at_cutoff": {
+      "defect": "Collapse a future window to an empty interval at the exclusive cutoff.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "assert(window == (20, 21));",
+          "replace": "assert(window == (21, 21));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "a_future_selector_projects_to_the_captured_chronon",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "floor_hides_next_version": {
+      "defect": "Exclude versions that survive one tick beyond the floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "assert(ended <= floor ==> !(began < window.1 && window.0 < ended));",
+          "replace": "assert(ended <= (floor as int) + 1 ==> !(began < window.1 && window.0 < ended));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "a_stored_version_that_ended_below_the_floor_is_never_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "slow_clock_keeps_observation": {
+      "defect": "Keep the stale clock reading below the cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "assert(time == 20);",
+          "replace": "assert(time == 19);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "a_slow_clock_still_reaches_the_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "recency_skips_middle": {
+      "defect": "Reuse the right cell ceiling when visiting the middle cell.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "events::recency_step(right_best, first, second, middle)",
+          "replace": "events::recency_step(right_best, first, second, right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "three_cell_recency_agrees_with_the_direct_maximum",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "touching_right_cell_overlaps": {
+      "defect": "Include the right cell when the query ends at the split.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "assert((last == 1) == (split < upper));",
+          "replace": "assert((last == 1) == (split <= upper));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "one_split_projects_the_ordered_overlaps",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "empty_query_takes_left_ceiling": {
+      "defect": "Read the left ceiling for an empty query exactly at the split.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "assert(system@[first as int] == Timestamp(if point < split { left } else { right }));",
+          "replace": "assert(system@[first as int] == Timestamp(if point <= split { left } else { right }));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "one_split_projects_an_empty_cell_at_every_position",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "absent_head_observed": {
+      "defect": "Project an absent genesis head as observed.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "find": "genesis_admits(time as int, erase, false, head as int)",
+          "replace": "genesis_admits(time as int, erase, true, head as int)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "function": "genesis_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "admission_code_drops_mask": {
+      "defect": "Report the unmasked admission code for masked events.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "find": "admission(time as int, erase, cut as int, seen as int, cap as int, masked)",
+          "replace": "admission(time as int, erase, cut as int, seen as int, cap as int, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "function": "admission_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "clock_ignores_cut": {
+      "defect": "Use the observed clock as its own lower bound.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "find": "basis::query_clock(observed, cut)",
+          "replace": "basis::query_clock(observed, observed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "function": "query_clock_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "recency_ignores_system_end": {
+      "defect": "Use the validity end in place of the system end.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "find": "events::recency_step(previous, valid_from, valid_to, system_to)",
+          "replace": "events::recency_step(previous, valid_from, valid_to, valid_to)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "function": "recency_bound_step_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "coordinate_ignores_previous_ordinal": {
+      "defect": "Compare the incoming ordinal with itself on a time tie.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "find": "ordering::precedes(time, ordinal, previous, previous_ordinal)",
+          "replace": "ordering::precedes(time, ordinal, previous, ordinal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "function": "coordinate_step_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "window_includes_cutoff": {
+      "defect": "Use the exclusive cutoff as the last included instant.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "find": "assert(observed.1 as int == window(cut as int, lo as int, hi as int));",
+          "replace": "assert(observed.1 as int == window(cutoff as int, lo as int, hi as int));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "function": "window_cap_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "clip_loses_span_end": {
+      "defect": "Collapse the covered span to its start when clipping a cell.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "find": "span_lo as int, span_hi as int));",
+          "replace": "span_lo as int, span_lo as int));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "function": "point_cell_clip_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "join_loses_right_extent": {
+      "defect": "Drop the right interval’s extension beyond its start.",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "find": "right_lo as int, right_hi as int));",
+          "replace": "right_lo as int, right_lo as int));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "function": "joined_coverage_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_split_names_the_first_cell": {
       "defect": "a split tells the first boundary as its own",
       "mutate": [

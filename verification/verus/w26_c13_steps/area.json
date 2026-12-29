@@ -62,6 +62,74 @@
     "proof::laws::spatial_and_staged_reservations_agree_on_overflow": "verification/verus/w26_c13_steps/laws.rs"
   },
   "controls": {
+    "released_seat_ignores_end": {
+      "defect": "Wake a released seat exactly when its standing has ended.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "find": "assert(after is Wake <==> !ended);",
+          "replace": "assert(after is Wake <==> ended);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "function": "a_released_seat_follows_standing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "park_error_overrides_act": {
+      "defect": "Give the parking failure precedence over the act failure.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "find": "assert(finished == Err(on_writer_step::Failure::Act(act)));",
+          "replace": "assert(finished == Err(on_writer_step::Failure::Park(park)));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "function": "the_act_error_precedes_a_park_error",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "malformed_without_selection": {
+      "defect": "Refuse an invalid expiry address even when unselected.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "find": "<==> expiry_step::selected(admitted) && !expiry_step::addressable(place, id)),",
+          "replace": "<==> !expiry_step::addressable(place, id)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "function": "only_a_selected_invalid_address_refuses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_rejects_full_width": {
+      "defect": "Reject an expiry place whose length exactly fits the field.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "find": "assert(taken is Err <==> (bytes > u16::MAX || width == 0));",
+          "replace": "assert(taken is Err <==> (bytes >= u16::MAX || width == 0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "function": "selected_expiry_keeps_its_address_or_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "w26_c13_writer_hygiene": {
       "defect": "A held seat skips hygiene.",
       "mutate": [
