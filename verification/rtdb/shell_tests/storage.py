@@ -406,9 +406,11 @@ class StorageShellTests(ShellCase):
             ("the half-open tenure keeps the endpoints and the keys of the accepted statements",
              "rtdb_storage_encoding::counter::next_u64(statement.through,", "rtdb_storage_encoding::counter::next_u64(through,"),
             ("the half-open tenure keeps the endpoints and the keys of the accepted statements",
-             "tenure.end = tenure.end.min(end);", "tenure.end = tenure.end.max(end);"),
+             "(tenure.start, tenure.end), (statement.first, end),", "(tenure.start, tenure.end), (statement.first, tenure.end),"),
             ("the half-open tenure keeps the endpoints and the keys of the accepted statements",
-             "start: statement.base,", "start: through,"),
+             "start: statement.first,", "start: through,"),
+            ("the half-open tenure keeps the endpoints and the keys of the accepted statements",
+             "record_step::tenure_result_step(proven, refused)", "record_step::tenure_result_step(proven, None)"),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 

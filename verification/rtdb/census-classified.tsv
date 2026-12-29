@@ -10179,7 +10179,7 @@ rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	of_verified	s
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	open	shell	the statement of the first accepted key whose signature verifies
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	record	shell	checks the statement and that readers accept the signer, then one signature and one witness write
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	signer	shell	returns the fixed key home refusal because a tenure reader holds no signer
-rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	tenure	shell	reads the exact witness key and joins the statements of the accepted keys
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	tenure	shell	Intersects the accepted spans with tenure_intersection and passes the result and last refusal to tenure_result_step.
 rust/crates/dr-recovery/src/memory.rs	regional_key_home	shell	builds the two regions of a test key home and opens each service over them
 rust/crates/effects/src/act.rs	ask	shell	stores the stop request in the shared atomic flag
 rust/crates/effects/src/act.rs	drop	shell	releases one waiting count when a watch is present

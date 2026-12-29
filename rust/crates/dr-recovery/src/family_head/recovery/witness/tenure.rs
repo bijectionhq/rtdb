@@ -181,9 +181,6 @@ impl WriterTenures for PoolTenures {
 
     async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure> {
         let recorded = self.witness.tenure_statements(&bucket.domain, bucket.database, epoch, through).await?;
-        if recorded.is_empty() {
-            return Err(Anomaly::from_code(KEY_HOME, "No writer tenure is recorded for the certified cut"));
-        }
         let mut proven = None::<Tenure>;
         let mut refused = None;
         for signed in &recorded {
@@ -211,6 +208,9 @@ impl WriterTenures for PoolTenures {
                 }),
             }
         }
-        proven.ok_or_else(|| refused.unwrap_or_else(|| fault("No recorded writer tenure proves the certified cut")))
+        record_step::tenure_result_step(proven, refused).map_err(|error| match error {
+            Some(error) => error,
+            None => Anomaly::from_code(KEY_HOME, "No writer tenure is recorded for the certified cut"),
+        })
     }
 }

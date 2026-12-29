@@ -450,3 +450,16 @@ pub(super) fn check_tenure(same_domain: bool, proven: u128, requested: u128, hol
         TenureCheck::Outside
     }
 }
+
+/// An accepted span stands despite other refusals.
+/// Without one, return the last refusal, or no error detail for an empty witness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    proven matches Some(span) ==> out == Ok(span),
+    proven is None ==> out == Err(refused),
+))]
+pub(super) fn tenure_result_step<T, E>(proven: Option<T>, refused: Option<E>) -> Result<T, Option<E>> {
+    match proven {
+        Some(span) => Ok(span),
+        None => Err(refused),
+    }
+}

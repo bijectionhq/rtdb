@@ -933,3 +933,13 @@ fn tenure_needs_the_entire_database_id_in_its_own_domain() {
     assert!(!tenure_named(false, database, database));
     assert!(!tenure_named(true, database, 9));
 }
+
+#[test]
+fn an_accepted_tenure_survives_other_refusals_and_an_empty_witness_has_no_refusal() {
+    use super::record_step::tenure_result_step;
+
+    assert_eq!(tenure_result_step(Some(7), Some(3)), Ok(7));
+    assert_eq!(tenure_result_step(Some(7), None::<u8>), Ok(7));
+    assert_eq!(tenure_result_step(None::<u8>, Some(3)), Err(Some(3)));
+    assert_eq!(tenure_result_step::<u8, u8>(None, None), Err(None));
+}

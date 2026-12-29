@@ -41722,6 +41722,7 @@
         "rtdb_dr_recovery::family_head::recovery::witness::authority_step::still_current": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::exposure_slot::gives_up": "rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::exposure_slot::naming": "rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_result_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_holds": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_intersection": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::statement_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
@@ -41771,6 +41772,13 @@
         "rtdb_dr_recovery::family_head::retired_floor::retirement_evidence": "rust/crates/dr-recovery/src/family_head/retired_floor.rs"
       },
       "controls": {
+        "dr-recovery_tenure_result_step": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_result_step",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "Some(span) => Ok(span),",
+          "replace": "Some(_span) => Err(refused),",
+          "defect": "Discard an accepted tenure when resolving the witness statements."
+        },
         "tenure_wrong_epoch": {
           "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_holds",
           "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
