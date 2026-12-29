@@ -33,6 +33,14 @@
     "proof::number::beside_double": "rust/crates/storage-encoding/src/order/number.rs",
     "proof::number::beside_decimal": "rust/crates/storage-encoding/src/order/number.rs",
     "proof::number::written": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::scalar_order::integers": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::scalar_order::floats": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::scalar_order::reversed": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::scalar_order::int_float": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::scalar_order::sizes": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::scalar_order::magnitudes": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::float_bits::is_nan": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
     "proof::number::number_step::product": "rust/crates/storage-encoding/src/order/number_step.rs",
     "proof::number::number_step::decimal_scale": "rust/crates/storage-encoding/src/order/number_step.rs",
     "proof::number::number_step::decided": "rust/crates/storage-encoding/src/order/number_step.rs",
@@ -227,6 +235,51 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "equal_integers_sort_first": {
+      "defect": "Equal integers compare strictly less.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "pub fn integers(left: i128, right: i128) -> Order {\n    if left < right {", "replace": "pub fn integers(left: i128, right: i128) -> Order {\n    if left <= right {"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "integers", "category": "postcondition not satisfied"}]
+    },
+    "float_keys_truncated": {
+      "defect": "Discarding the low key bit merges adjacent binary64 values.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "integers(float_bits::key(left) as i128, float_bits::key(right) as i128)", "replace": "integers((float_bits::key(left) >> 1) as i128, (float_bits::key(right) >> 1) as i128)"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "floats", "category": "postcondition not satisfied"}]
+    },
+    "reversal_breaks_ties": {
+      "defect": "Reversing a tied comparison produces a strict order.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "pub fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Greater,\n        Order::Equal => Order::Equal,", "replace": "pub fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Greater,\n        Order::Equal => Order::Greater,"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "reversed", "category": "postcondition not satisfied"}]
+    },
+    "negative_infinity_last": {
+      "defect": "An integer sorts below negative infinity.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "return if negative { Order::Greater } else { Order::Less };", "replace": "return Order::Less;"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "int_float", "category": "postcondition not satisfied"}]
+    },
+    "negative_zero_below_integer_zero": {
+      "defect": "Integer zero sorts above negative floating zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "return integers(integer, 0);", "replace": "return if negative && integer == 0 { Order::Greater } else { integers(integer, 0) };"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "int_float", "category": "postcondition not satisfied"}]
+    },
+    "wide_integer_tie_lost": {
+      "defect": "Equal unsigned magnitudes compare strictly greater.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "fn sizes(left: u128, right: u128) -> Order {\n    if left < right {\n        Order::Less\n    } else if left > right {", "replace": "fn sizes(left: u128, right: u128) -> Order {\n    if left < right {\n        Order::Less\n    } else if left >= right {"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "sizes", "category": "postcondition not satisfied"}]
+    },
+    "subunit_ties_zero": {
+      "defect": "A positive magnitude below one ties with zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "return if size == 0 { Order::Less } else { Order::Greater };", "replace": "return if size == 0 { Order::Equal } else { Order::Greater };"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "magnitudes", "category": "postcondition not satisfied"}]
+    },
+    "negative_nan_is_numeric": {
+      "defect": "NaN recognition misses NaNs with the sign bit set.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "bits & MAGNITUDE > INFINITE", "replace": "bits & SIGN == 0 && bits & MAGNITUDE > INFINITE"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "is_nan", "category": "postcondition not satisfied"}]
+    },
+    "negative_zero_key_collapsed": {
+      "defect": "The total order gives both signed zeros the positive zero key.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "if is_nan(bits) { u64::MAX } else if bits & SIGN == 0", "replace": "if is_nan(bits) { u64::MAX } else if bits == SIGN { SIGN } else if bits & SIGN == 0"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "key", "category": "postcondition not satisfied"}]
     },
     "fraction_written_as_binary_product": {
       "defect": "A fractional significand is multiplied by powers of two instead of five.",
