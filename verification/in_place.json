@@ -132422,6 +132422,216 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "storage_position_forgets_difference": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::a_difference_stays",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "ensures settled(steps, len) == settled(steps, at),",
+          "replace": "ensures settled(steps, len) == Ordering::Equal,",
+          "defect": "Turns a decisive prefix into a tie after scanning the remaining columns."
+        },
+        "storage_position_mirror_keeps_direction": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::a_mirrored_comparison",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "ensures settled(beside(keys, a, b), len) == reversed(settled(beside(keys, b, a), len)),",
+          "replace": "ensures settled(beside(keys, a, b), len) == settled(beside(keys, b, a), len),",
+          "defect": "Swapping rows preserves the direction of a strict comparison."
+        },
+        "storage_position_chain_excludes_ties": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::a_chained_comparison",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "settled(beside(keys, a, c), len) != Ordering::Less,",
+          "replace": "settled(beside(keys, a, c), len) == Ordering::Greater,",
+          "defect": "Requires a strict result even when both comparisons tie."
+        },
+        "storage_position_mutual_followers": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::no_two_rows_follow_each_other",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "ensures !follows(keys, ties, b, a),",
+          "replace": "ensures follows(keys, ties, b, a),",
+          "defect": "Makes each of two strictly ordered rows follow the other."
+        },
+        "storage_position_reversed_chain": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::a_later_row_follows",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "ensures follows(keys, ties, a, c),",
+          "replace": "ensures follows(keys, ties, c, a),",
+          "defect": "Reverses the endpoints when chaining two continuation steps."
+        },
+        "storage_position_reversed_indices": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::a_row_follows_every_earlier_one",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "ensures follows(keys, ties, rows[later], rows[at]),",
+          "replace": "ensures follows(keys, ties, rows[at], rows[later]),",
+          "defect": "Places an earlier row after a later cursor in a sorted sequence."
+        },
+        "storage_position_repeats_boundary": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::consecutive_pages_meet",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "ensures forall|i: int| 0 <= i < rows.len() ==> follows(keys, ties, #[trigger] rows[i], rows[last]) == (last < i),",
+          "replace": "ensures forall|i: int| 0 <= i < rows.len() ==> follows(keys, ties, #[trigger] rows[i], rows[last]) == (last <= i),",
+          "defect": "Repeats the previous page's last row on the next page."
+        },
+        "storage_position_ignores_start": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::a_sort_and_a_continuation_agree",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "&&& (started == Ordering::Greater) == comes_after(values, (place.0, Some(place.1)), (start.0, Some(start.1)))",
+          "replace": "&&& (started == Ordering::Greater) == comes_after(values, (place.0, Some(place.1)), (start.0, None))",
+          "defect": "Drops the start tie breaker from a continuation whose sort uses it."
+        },
+        "storage_position_omits_tie_width": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::a_written_position_reads_back",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "read_back((values + width(ties)) as int, values as int, !(ties is Row), ties is PlaceAndStart) == Some(ties)",
+          "replace": "read_back(values as int, values as int, !(ties is Row), ties is PlaceAndStart) == Some(ties)",
+          "defect": "Claims the reader recovers tie fields from the value columns alone."
+        },
+        "storage_keyset_discards_prefix": {
+          "function": "rtdb_storage_encoding::ordered_merge::keyset::an_early_difference_stays",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+          "find": "ensures between(keys, a, b) == settled(beside(keys, a, b), at),",
+          "replace": "ensures between(keys, a, b) == Ordering::Equal,",
+          "defect": "Equates keys that already differ inside their common width."
+        },
+        "storage_keyset_skips_final_step": {
+          "function": "rtdb_storage_encoding::ordered_merge::keyset::alike_steps_settle_alike",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+          "find": "ensures settled(one, len) == settled(other, len),",
+          "replace": "ensures settled(one, len) == settled(other, len - 1),",
+          "defect": "Skips the final comparison on one side even when it breaks a tie."
+        },
+        "storage_keyset_mirror_keeps_direction": {
+          "function": "rtdb_storage_encoding::ordered_merge::keyset::a_mirrored_position",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+          "find": "ensures between(keys, a, b) == reversed(between(keys, b, a)),",
+          "replace": "ensures between(keys, a, b) == between(keys, b, a),",
+          "defect": "Preserves the order when exchanging a key and its proper prefix."
+        },
+        "storage_keyset_one_tie_suffices": {
+          "function": "rtdb_storage_encoding::ordered_merge::keyset::a_chained_position",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+          "find": "== (between(keys, a, b) == Ordering::Equal && between(keys, b, c) == Ordering::Equal),",
+          "replace": "== (between(keys, a, b) == Ordering::Equal || between(keys, b, c) == Ordering::Equal),",
+          "defect": "Lets one tied pair erase the other pair's strict ordering."
+        },
+        "storage_keyset_mutual_precedence": {
+          "function": "rtdb_storage_encoding::ordered_merge::keyset::positions_are_ordered",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+          "find": "comes_first(keys, a, b) ==> !comes_first(keys, b, a),",
+          "replace": "comes_first(keys, a, b) ==> comes_first(keys, b, a),",
+          "defect": "Requires the longer key to precede its own proper prefix."
+        },
+        "storage_matching_rejects_pairing": {
+          "function": "rtdb_storage_encoding::order::matching::a_matching_is_one_kind",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures one_kind(ways, a, b) == (exists|to: Seq<int>, from: Seq<int>| #[trigger] matched(ways, a.members, b.members, to, from)),",
+          "replace": "ensures one_kind(ways, a, b) != (exists|to: Seq<int>, from: Seq<int>| #[trigger] matched(ways, a.members, b.members, to, from)),",
+          "defect": "Rejects unordered members exactly when a complete pairing exists."
+        },
+        "storage_matching_unequal_lengths": {
+          "function": "rtdb_storage_encoding::order::matching::members_that_tie",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures\n        a.len() == b.len(),",
+          "replace": "ensures\n        a.len() != b.len(),",
+          "defect": "Requires two lists that tie from the same offset to have different lengths."
+        },
+        "storage_matching_excludes_self": {
+          "function": "rtdb_storage_encoding::order::matching::a_value_is_with_itself",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures together(ways, a, a),",
+          "replace": "ensures !together(ways, a, a),",
+          "defect": "Excludes an admitted value from its own class."
+        },
+        "storage_matching_disallows_inverse": {
+          "function": "rtdb_storage_encoding::order::matching::sets_are_mutual",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures one_kind(ways, b, a),",
+          "replace": "ensures !one_kind(ways, b, a),",
+          "defect": "Rejects the inverse of a valid unordered matching."
+        },
+        "storage_matching_disallows_composition": {
+          "function": "rtdb_storage_encoding::order::matching::sets_carry",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures one_kind(ways, a, c),",
+          "replace": "ensures !one_kind(ways, a, c),",
+          "defect": "Separates sets whose members match through an intermediate set."
+        },
+        "storage_matching_false_suffix": {
+          "function": "rtdb_storage_encoding::order::matching::all_hold",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures (truth_from(equals, a, b, at) == Some(true))",
+          "replace": "ensures (truth_from(equals, a, b, at) == Some(false))",
+          "defect": "Returns false when every remaining pair compares true."
+        },
+        "storage_matching_group_length_mismatch": {
+          "function": "rtdb_storage_encoding::order::matching::members_are_grouped",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures grouped(equals, ways, a, b) == (a.members.len() == b.members.len()",
+          "replace": "ensures grouped(equals, ways, a, b) == (a.members.len() < b.members.len()",
+          "defect": "Requires the right group to have extra members."
+        },
+        "storage_matching_distinct_classes": {
+          "function": "rtdb_storage_encoding::order::matching::a_class_names_its_members",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures together(ways, a, b) == (class(ways, a) == class(ways, b)),",
+          "replace": "ensures together(ways, a, b) == (class(ways, a) != class(ways, b)),",
+          "defect": "Assigns matching values to distinct equivalence classes."
+        },
+        "storage_matching_permutation_preserves_positions": {
+          "function": "rtdb_storage_encoding::order::matching::rearranged",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures left.to_multiset() =~= right.to_multiset(),",
+          "replace": "ensures left =~= right,",
+          "defect": "Requires a permutation to preserve element positions."
+        },
+        "storage_matching_classes_keep_order": {
+          "function": "rtdb_storage_encoding::order::matching::a_matching_keeps_the_classes",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures classes(ways, a).to_multiset() =~= classes(ways, b).to_multiset(),",
+          "replace": "ensures classes(ways, a) =~= classes(ways, b),",
+          "defect": "Requires unordered matches to list their classes in the same order."
+        },
+        "storage_matching_misses_occurrence": {
+          "function": "rtdb_storage_encoding::order::matching::counted_once_more",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "all.to_multiset().count(all[at]) > all.take(at).to_multiset().count(all[at]),",
+          "replace": "all.to_multiset().count(all[at]) == all.take(at).to_multiset().count(all[at]),",
+          "defect": "Counts every occurrence in the prefix that excludes the current occurrence."
+        },
+        "storage_matching_reuses_taken_slot": {
+          "function": "rtdb_storage_encoding::order::matching::one_more_is_taken",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures taken(to.push(rest[place] as int), from.update(rest[place] as int, to.len() as int), rest.remove(place), many),",
+          "replace": "ensures taken(to.push(rest[place] as int), from.update(rest[place] as int, to.len() as int), rest, many),",
+          "defect": "Leaves the newly matched slot available for another member."
+        },
+        "storage_date_utc_gap": {
+          "function": "rtdb_storage_encoding::order::date_order::utc_shows_each_reading",
+          "file": "rust/crates/storage-encoding/src/order/date_order.rs",
+          "find": "local.skipped() is None,",
+          "replace": "local.skipped() is Some,",
+          "defect": "Treats a UTC reading as a skipped local time."
+        },
+        "storage_date_reversed_rungs": {
+          "function": "rtdb_storage_encoding::order::date_order::dates_follow_their_rungs",
+          "file": "rust/crates/storage-encoding/src/order/date_order.rs",
+          "find": "ensures settled_order(a, b) == Some(rungs(rung(a), rung(b))),",
+          "replace": "ensures settled_order(a, b) == Some(rungs(rung(b), rung(a))),",
+          "defect": "Orders distinct dates by comparing their positions in reverse."
+        },
+        "storage_date_tie_splits_places": {
+          "function": "rtdb_storage_encoding::order::date_order::dates_that_tie_have_one_place",
+          "file": "rust/crates/storage-encoding/src/order/date_order.rs",
+          "find": "ensures place_of(a) == place_of(b),",
+          "replace": "ensures place_of(a) != place_of(b),",
+          "defect": "Places tied dates at different positions."
+        },
+        "storage_date_exchange_fails": {
+          "function": "rtdb_storage_encoding::order::date_order::dates_of_one_zone_stand",
+          "file": "rust/crates/storage-encoding/src/order/date_order.rs",
+          "find": "exchanges(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b)),",
+          "replace": "!exchanges(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b)),",
+          "defect": "Denies reversal of the comparison when two dates in a steady zone exchange places."
+        },
         "storage_distinct_cuts": {
           "function": "rtdb_storage_encoding::algebra::cut::one_cut",
           "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
