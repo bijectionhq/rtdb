@@ -82,7 +82,19 @@
     "proof::keyed::oracle::membership_changes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::value_after": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::member_after": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "proof::keyed::oracle::size_agrees": "rust/crates/storage-encoding/src/keyed/oracle.rs"
+    "proof::keyed::oracle::size_agrees": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::retain_entry": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::filter_entries": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::retain_item": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::filter_items": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::put": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::update_set": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::try_insert": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::bump": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::discard_odd": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::discard_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::accepts_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::meets_threshold": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
     "a_probe_lends_the_clone_of_a_clone": {
@@ -1443,6 +1455,210 @@
         {
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "function": "size_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_retain_entry": {
+      "defect": "Retains only the removed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if retain_other(entry.0, key)",
+          "replace": "if !retain_other(entry.0, key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "retain_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_filter_entries": {
+      "defect": "Drops the surviving entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "assert(kept@ == other_entries(xs@, at as nat, key));\n        }\n    }\n    kept",
+          "replace": "assert(kept@ == other_entries(xs@, at as nat, key));\n        }\n    }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "filter_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_retain_item": {
+      "defect": "Retains only the removed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if retain_other(item, key)",
+          "replace": "if !retain_other(item, key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "retain_item",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_filter_items": {
+      "defect": "Drops the surviving items.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "assert(kept@ == other_items(xs@, at as nat, key));\n        }\n    }\n    kept",
+          "replace": "assert(kept@ == other_items(xs@, at as nat, key));\n        }\n    }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "filter_items",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_put": {
+      "defect": "Omits the replacement entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "replacement(key, value) { kept.push(entry); }",
+          "replace": "replacement(key, value) { let _ = entry; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_update_set": {
+      "defect": "Appends only duplicate items.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "else if !contains(items, item)",
+          "replace": "else if contains(items, item)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "update_set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_try_insert": {
+      "defect": "Reports the attempted value on collision.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "match previous { Some(v) => Err(*v), None => Ok(step) }\n}",
+          "replace": "match previous { Some(_) => Err(step), None => Ok(step) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "try_insert",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_bump": {
+      "defect": "Starts an absent counter at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some(v + 1), None => Some(1)",
+          "replace": "Some(v + 1), None => Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "bump",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_discard_odd": {
+      "defect": "Drops even values.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "v % 2 != 0 => None",
+          "replace": "v % 2 == 0 => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "discard_odd",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_discard_value": {
+      "defect": "Deletes unrelated values.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "v == target => None",
+          "replace": "v != target => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "discard_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_accepts_value": {
+      "defect": "Selects even values for an odd scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if odd { value % 2 != 0 }",
+          "replace": "if odd { value % 2 == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "accepts_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_meets_threshold": {
+      "defect": "Excludes the threshold itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    *value >= minimum\n}",
+          "replace": "    *value > minimum\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "meets_threshold",
           "category": "postcondition not satisfied"
         }
       ]

@@ -261,3 +261,160 @@ pub(super) fn size_agrees(before: usize, after: usize, was_present: bool, presen
         _ => before == after,
     }
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn other_entries(xs: Seq<(u32, u32)>, n: nat, key: u32) -> Seq<(u32, u32)>
+        recommends n <= xs.len(),
+        decreases n,
+    {
+        if n == 0 { Seq::empty() } else {
+            let prior = other_entries(xs, (n - 1) as nat, key);
+            if xs[n - 1].0 == key { prior } else { prior.push(xs[n - 1]) }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(kept)@ == (if entry.0 == key { old(kept)@ } else { old(kept)@.push(entry) }),
+))]
+fn retain_entry(kept: &mut Vec<(u32, u32)>, entry: (u32, u32), key: u32) {
+    if retain_other(entry.0, key) { kept.push(entry); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == other_entries(xs@, xs@.len(), key),
+))]
+fn filter_entries(xs: &[(u32, u32)], key: u32) -> Vec<(u32, u32)> {
+    let mut kept = Vec::new();
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant at <= xs.len(), kept@ == other_entries(xs@, at as nat, key),
+        decreases xs.len() - at,
+    ))]
+    while at < xs.len() {
+        retain_entry(&mut kept, xs[at], key);
+        at += 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal_with_fuel(other_entries, 2);
+            assert(kept@ == other_entries(xs@, at as nat, key));
+        }
+    }
+    kept
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn other_items(xs: Seq<u32>, n: nat, key: u32) -> Seq<u32>
+        recommends n <= xs.len(),
+        decreases n,
+    {
+        if n == 0 { Seq::empty() } else {
+            let prior = other_items(xs, (n - 1) as nat, key);
+            if xs[n - 1] == key { prior } else { prior.push(xs[n - 1]) }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(kept)@ == (if item == key { old(kept)@ } else { old(kept)@.push(item) }),
+))]
+fn retain_item(kept: &mut Vec<u32>, item: u32, key: u32) {
+    if retain_other(item, key) { kept.push(item); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == other_items(xs@, xs@.len(), key),
+))]
+fn filter_items(xs: &[u32], key: u32) -> Vec<u32> {
+    let mut kept = Vec::new();
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant at <= xs.len(), kept@ == other_items(xs@, at as nat, key),
+        decreases xs.len() - at,
+    ))]
+    while at < xs.len() {
+        retain_item(&mut kept, xs[at], key);
+        at += 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal_with_fuel(other_items, 2);
+            assert(kept@ == other_items(xs@, at as nat, key));
+        }
+    }
+    kept
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures ({
+        let kept = other_entries(entries@, entries@.len(), key);
+        out@ == match value { Some(v) => kept.push((key, v)), None => kept }
+    }),
+))]
+pub(super) fn put(entries: &[(u32, u32)], key: u32, value: Option<u32>) -> Vec<(u32, u32)> {
+    let mut kept = filter_entries(entries, key);
+    if let Some(entry) = replacement(key, value) { kept.push(entry); }
+    kept
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(items)@ == (if removing {
+        other_items(old(items)@, old(items)@.len(), item)
+    } else if old(items)@.contains(item) {
+        old(items)@
+    } else {
+        old(items)@.push(item)
+    }),
+))]
+pub(super) fn update_set(items: &mut Vec<u32>, item: u32, removing: bool) {
+    if removing {
+        *items = filter_items(items, item);
+    } else if !contains(items, item) {
+        items.push(item);
+    }
+}
+
+// Callbacks supplied to the adapters are independent of the list's expected results.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match previous { Some(v) => Err(*v), None => Ok(step) }),
+))]
+pub(super) fn try_insert(previous: Option<&u32>, step: u32) -> Result<u32, u32> {
+    match previous { Some(v) => Err(*v), None => Ok(step) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires previous is Some ==> previous->Some_0 < u32::MAX,
+    ensures out is Some, out->Some_0 == (match previous { Some(v) => v + 1, None => 1int }),
+))]
+pub(super) fn bump(previous: Option<u32>) -> Option<u32> {
+    match previous { Some(v) => Some(v + 1), None => Some(1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if previous is Some && previous->Some_0 % 2 == 1 { None } else { previous }),
+))]
+pub(super) fn discard_odd(previous: Option<u32>) -> Option<u32> {
+    match previous { Some(v) if v % 2 != 0 => None, _ => previous }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if previous == Some(target) { None } else { previous }),
+))]
+pub(super) fn discard_value(previous: Option<u32>, target: u32) -> Option<u32> {
+    match previous { Some(v) if v == target => None, _ => previous }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!odd || value % 2 == 1),
+))]
+pub(super) fn accepts_value(value: u32, odd: bool) -> bool {
+    if odd { value % 2 != 0 } else { true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (*value >= minimum),
+))]
+pub(super) fn meets_threshold(value: &i32, minimum: i32) -> bool {
+    *value >= minimum
+}
