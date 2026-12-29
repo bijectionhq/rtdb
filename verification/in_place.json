@@ -61704,6 +61704,279 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_dod_directory_short_entry": {
+          "function": "rtdb_format::dod::directory::laid_out_length",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "ensures each_has(parts(entries), 33), laid_out(entries).len() == 33 * entries.len(),",
+          "replace": "ensures each_has(parts(entries), 33), laid_out(entries).len() == 32 * entries.len(),",
+          "defect": "Counts only 32 bytes per directory entry."
+        },
+        "format_dod_directory_distinct_entries": {
+          "function": "rtdb_format::dod::directory::same_entry",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "requires entry_bytes(a) == entry_bytes(b),\n    ensures a == b,",
+          "replace": "requires entry_bytes(a) == entry_bytes(b),\n    ensures a != b,",
+          "defect": "Claims identical entry bytes decode to distinct entries."
+        },
+        "format_dod_directory_different_payloads": {
+          "function": "rtdb_format::dod::directory::one_reading",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "stored(a.0, a.1, a.2) == stored(b.0, b.1, b.2),\n    ensures a == b,",
+          "replace": "stored(a.0, a.1, a.2) == stored(b.0, b.1, b.2),\n    ensures a.2 != b.2,",
+          "defect": "Requires equal directory images to carry different payloads."
+        },
+        "format_dod_directory_prepend_entry": {
+          "function": "rtdb_format::dod::directory::one_more_entry",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "ensures laid_out(entries.push(next)) == laid_out(entries) + entry_bytes(next),",
+          "replace": "ensures laid_out(entries.push(next)) == entry_bytes(next) + laid_out(entries),",
+          "defect": "Places the appended entry before the existing directory."
+        },
+        "format_dod_page_discard_tail": {
+          "function": "rtdb_format::dod::page::read_written",
+          "file": "rust/crates/format/src/dod/page.rs",
+          "find": "ensures rows == expected, rest == tail,",
+          "replace": "ensures rows == expected, rest.len() == 0,",
+          "defect": "Requires a page read to consume the following bytes too."
+        },
+        "format_entity_history_directory_truncated_field": {
+          "function": "rtdb_format::entity_history::directory::field_at",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "from + width > input.len() ==> taken(input.skip(from), width) is None,",
+          "replace": "from + width > input.len() ==> taken(input.skip(from), width) is Some,",
+          "defect": "Accepts a field that extends past the input."
+        },
+        "format_entity_history_directory_ignore_offset": {
+          "function": "rtdb_format::entity_history::directory::an_entry_moves",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "ensures stands_at(range, bytes, at),",
+          "replace": "ensures stands_at(range, bytes, 0),",
+          "defect": "Locates every entry at the beginning of the directory."
+        },
+        "format_entity_history_directory_extra_range_byte": {
+          "function": "rtdb_format::entity_history::directory::a_laid_range_stands",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "ensures laid(range).len() == ENTRY_BYTES, stands_at(range, laid(range), 0),",
+          "replace": "ensures laid(range).len() == ENTRY_BYTES + 1, stands_at(range, laid(range), 0),",
+          "defect": "Adds a padding byte to the fixed range size."
+        },
+        "format_entity_history_directory_length_at_zero": {
+          "function": "rtdb_format::entity_history::directory::a_laid_root_stands",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "number32(laid_root(root).subrange(8, 12)) == root.length,",
+          "replace": "number32(laid_root(root).subrange(0, 4)) == root.length,",
+          "defect": "Reads the root length from the low bytes of its offset."
+        },
+        "format_event_unit_set_drop_units": {
+          "function": "rtdb_format::event::unit_set::units_read_back",
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "find": "ensures read(encoded(units)) == Some(units),",
+          "replace": "ensures read(encoded(units)) == Some(Seq::empty()),",
+          "defect": "Reads every encoded unit sequence as empty."
+        },
+        "format_event_unit_set_extra_byte": {
+          "function": "rtdb_format::event::unit_set::one_encoding",
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "find": "ensures read(bytes) matches Some(units) ==> encoded(units) == bytes,",
+          "replace": "ensures read(bytes) matches Some(units) ==> encoded(units) == bytes.push(0u8),",
+          "defect": "Appends a zero byte when re-encoding accepted units."
+        },
+        "format_event_unit_set_improper_order": {
+          "function": "rtdb_format::event::unit_set::ascending_units_are_proper",
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "find": "ascends_after(last, bytes) == (read(bytes) matches Some(units) && proper(units)",
+          "replace": "ascends_after(last, bytes) == (read(bytes) matches Some(units) && !proper(units)",
+          "defect": "Requires an ascending sequence to violate unit ordering."
+        },
+        "format_event_unit_set_omit_framing": {
+          "function": "rtdb_format::event::unit_set::one_more_unit",
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "find": "ensures encoded(units.push(unit)) == encoded(units) + framed(unit),",
+          "replace": "ensures encoded(units.push(unit)) == encoded(units) + unit,",
+          "defect": "Omits the length prefix of the appended unit."
+        },
+        "format_float_xor_bit_stream_narrow_collision": {
+          "function": "rtdb_format::float_xor::bit_stream::same_value",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a != b,",
+          "defect": "Claims equal bit sequences represent distinct narrow values."
+        },
+        "format_float_xor_value_stream_reject_fitting_bits": {
+          "function": "rtdb_format::float_xor::value_stream::fits_its_window",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "ensures super::window_step::narrow(bits, window),",
+          "replace": "ensures !super::window_step::narrow(bits, window),",
+          "defect": "Rejects bits that fit the window width."
+        },
+        "format_float_xor_value_stream_different_lengths": {
+          "function": "rtdb_format::float_xor::value_stream::one_stored_form",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a.len() != b.len(),",
+          "defect": "Requires two encodings of the same XOR stream to differ in length."
+        },
+        "format_series_pack_code_frame_bit_collision": {
+          "function": "rtdb_format::series_pack::code_frame::same_bytes",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "bit(a, at) == bit(b, at),\n    ensures a == b,",
+          "replace": "bit(a, at) == bit(b, at),\n    ensures a != b,",
+          "defect": "Claims equal-length byte strings differ despite matching at every bit."
+        },
+        "format_series_pack_code_frame_distinct_encodings": {
+          "function": "rtdb_format::series_pack::code_frame::one_form_of_codes",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "packs(a, codes, width), packs(b, codes, width),\n    ensures a == b,",
+          "replace": "packs(a, codes, width), packs(b, codes, width),\n    ensures a != b,",
+          "defect": "Requires two packings of identical codes at one width to differ."
+        },
+        "format_series_pack_code_frame_distinct_readings": {
+          "function": "rtdb_format::series_pack::code_frame::one_reading_of_codes",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "all_narrow(a, width), all_narrow(b, width),\n    ensures a == b,",
+          "replace": "all_narrow(a, width), all_narrow(b, width),\n    ensures a != b,",
+          "defect": "Claims the same packed bits decode to different narrow code sequences."
+        },
+        "format_series_pack_float_frame_reject_parts": {
+          "function": "rtdb_format::series_pack::float_frame::a_stored_frame_is_in_parts",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "ensures in_parts(page, frame, count),",
+          "replace": "ensures !in_parts(page, frame, count),",
+          "defect": "Denies the decomposition of a stored decimal frame."
+        },
+        "format_series_pack_float_frame_different_counts": {
+          "function": "rtdb_format::series_pack::float_frame::same_entries",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "(#[trigger] b[i]).0 <= u16::MAX,\n    ensures a == b,",
+          "replace": "(#[trigger] b[i]).0 <= u16::MAX,\n    ensures a.len() != b.len(),",
+          "defect": "Requires identical exception bytes to describe different entry counts."
+        },
+        "format_series_pack_float_frame_different_bases": {
+          "function": "rtdb_format::series_pack::float_frame::one_reading",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "a.e == b.e, a.f == b.f, a.width == b.width, a.base == b.base,",
+          "replace": "a.e == b.e, a.f == b.f, a.width == b.width, a.base != b.base,",
+          "defect": "Makes the same decimal page yield different bases."
+        },
+        "format_series_pack_float_frame_different_codes": {
+          "function": "rtdb_format::series_pack::float_frame::same_body",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "ensures a.codes@ == b.codes@, a.listed@ == b.listed@,",
+          "replace": "ensures a.codes@ != b.codes@, a.listed@ == b.listed@,",
+          "defect": "Requires equal frame bodies at the same width to disagree on codes."
+        },
+        "format_series_pack_float_frame_different_pages": {
+          "function": "rtdb_format::series_pack::float_frame::one_form",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "requires stores(a, frame, count), stores(b, frame, count),\n    ensures a == b,",
+          "replace": "requires stores(a, frame, count), stores(b, frame, count),\n    ensures a != b,",
+          "defect": "Claims two pages storing the same decimal frame must differ."
+        },
+        "format_series_pack_page_codes_repeat_first_row": {
+          "function": "rtdb_format::series_pack::page_codes::a_page_has_one_reading",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "ensures a[at] == b[at], at >= 1 ==> gap(a, at) == gap(b, at),",
+          "replace": "ensures a[at] == b[0], at >= 1 ==> gap(a, at) == gap(b, at),",
+          "defect": "Uses the first decoded row for every position."
+        },
+        "format_timeseries_block_frame_lose_tail": {
+          "function": "rtdb_format::timeseries::block_frame::a_stored_header_reads_back",
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "ensures header_in(written_header(header, tail)) == Some((header, tail)),",
+          "replace": "ensures header_in(written_header(header, tail)) == Some((header, Seq::empty())),",
+          "defect": "Drops the bytes following a stored header."
+        },
+        "format_timeseries_block_frame_append_padding": {
+          "function": "rtdb_format::timeseries::block_frame::a_header_has_one_stored_form",
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "ensures header_in(input) matches Some((header, tail)) ==> proper_header(header) && written_header(header, tail) == input,",
+          "replace": "ensures header_in(input) matches Some((header, tail)) ==> proper_header(header) && written_header(header, tail) == input.push(0u8),",
+          "defect": "Adds an unwritten padding byte to the reconstructed block."
+        },
+        "format_timeseries_block_shape_reject_fitting_header": {
+          "function": "rtdb_format::timeseries::block_shape::its_header_reads_back",
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "ensures header_in(written_header(header, after)) == Some((header, after)),",
+          "replace": "ensures header_in(written_header(header, after)) is None,",
+          "defect": "Rejects a header that fits the timestamp and column counts."
+        },
+        "format_timeseries_column_change_values": {
+          "function": "rtdb_format::timeseries::column::stored_columns_read_back",
+          "file": "rust/crates/format/src/timeseries/column.rs",
+          "find": "out matches Ok(read) && column.same_values(read),",
+          "replace": "out matches Ok(read) && !column.same_values(read),",
+          "defect": "Requires decoded values to differ from the stored column."
+        },
+        "format_timeseries_column_require_spare_byte": {
+          "function": "rtdb_format::timeseries::column::each_row_takes_a_byte",
+          "file": "rust/crates/format/src/timeseries/column.rs",
+          "find": "integers_in(input, rows, before) is Some ==> rows <= input.len(),",
+          "replace": "integers_in(input, rows, before) is Some ==> rows < input.len(),",
+          "defect": "Disallows integer columns that use exactly one byte per row."
+        },
+        "format_timeseries_column_store_omit_suffix": {
+          "function": "rtdb_format::timeseries::column_store::accepted_integers_are_canonical",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "values.len() == rows && input == written_integers(values, before) + after,",
+          "replace": "values.len() == rows && input == written_integers(values, before),",
+          "defect": "Omits the unread suffix when reconstructing the input."
+        },
+        "format_timeseries_column_store_extra_integer": {
+          "function": "rtdb_format::timeseries::column_store::integers_read_back",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "ensures integers_in(written_integers(values, before) + after, values.len(), before) == Some((values, after)),",
+          "replace": "ensures integers_in(written_integers(values, before) + after, values.len() + 1, before) == Some((values, after)),",
+          "defect": "Requests an extra integer while expecting the original rows and suffix."
+        },
+        "format_timeseries_column_store_include_start": {
+          "function": "rtdb_format::timeseries::column_store::lengths_read_back",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "ends_in(written_lengths(offsets) + after, (offsets.len() - 1) as nat, offsets[0]) == Some((offsets.skip(1), after)),",
+          "replace": "ends_in(written_lengths(offsets) + after, (offsets.len() - 1) as nat, offsets[0]) == Some((offsets, after)),",
+          "defect": "Counts the initial offset as a decoded cell end."
+        },
+        "format_timeseries_column_store_count_offsets": {
+          "function": "rtdb_format::timeseries::column_store::cells_read_back",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "ensures cells_in(written_lengths(offsets) + data, (offsets.len() - 1) as nat) == Some(cells_of(offsets, data)),",
+          "replace": "ensures cells_in(written_lengths(offsets) + data, offsets.len()) == Some(cells_of(offsets, data)),",
+          "defect": "Requests one cell per offset instead of one per interval."
+        },
+        "format_timeseries_column_values_skip_next": {
+          "function": "rtdb_format::timeseries::column_values::one_more_is_led",
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "find": "led(front.push(next), read) == led(front, led(seq![next], read)),",
+          "replace": "led(front.push(next), read) == led(front, read),",
+          "defect": "Drops the newly appended value from a successful read."
+        },
+        "format_timeseries_retraction_cut_unchanged_count": {
+          "function": "rtdb_format::timeseries::retraction_cut::inserted_ascends",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "ensures ascending(inserted(deltas, at, delta)), inserted(deltas, at, delta).len() == deltas.len() + 1,",
+          "replace": "ensures ascending(inserted(deltas, at, delta)), inserted(deltas, at, delta).len() == deltas.len(),",
+          "defect": "Leaves the delta count unchanged after insertion."
+        },
+        "format_timeseries_retraction_cut_break_order": {
+          "function": "rtdb_format::timeseries::retraction_cut::pushed_ascends",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "ensures ascending(deltas.push(delta)),",
+          "replace": "ensures !ascending(deltas.push(delta)),",
+          "defect": "Claims appending a newer version breaks strict order."
+        },
+        "format_timeseries_row_masks_reuse_prefix": {
+          "function": "rtdb_format::timeseries::row_masks::one_more_step",
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "ensures applied(op, first, deltas, count + 1, out),",
+          "replace": "ensures applied(op, first, deltas, count, out),",
+          "defect": "Assigns the new result to the prefix before the delta was applied."
+        },
+        "format_timeseries_row_masks_include_future": {
+          "function": "rtdb_format::timeseries::row_masks::the_seen_hide",
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "ensures hidden(deltas, names, cut) == among(deltas, names, seen),",
+          "replace": "ensures hidden(deltas, names, cut) == among(deltas, names, deltas.len() as int),",
+          "defect": "Lets retractions after the cut hide rows."
+        },
         "format_float_xor_bit_stream_excludes_full_byte": {
           "function": "rtdb_format::float_xor::bit_stream::placed_piece",
           "file": "rust/crates/format/src/float_xor/bit_stream.rs",
