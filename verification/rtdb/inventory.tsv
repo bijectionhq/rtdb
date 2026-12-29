@@ -11617,11 +11617,12 @@ rust/crates/typed-plan/src/algebra.rs	tighter_limit	verus	keep	r-w1-core	The tig
 rust/crates/typed-plan/src/algebra.rs	w17_c03_steps	verus	keep	r-w1-core	W17-C03: Pure decisions for operator properties, read times, recovery barriers, folded successor chains and the shared read cache. (w17_c03_steps)	inferred	active
 rust/crates/changes/src/interest/ordered_key.rs	interest_keys	verus	keep	r-w1-core	Equal held values have the same order in the interest index (interest_keys)	design	active
 rust/crates/changes/src/interest/ordered_key.rs	join_key	verus	keep	r-w1-core	Interest keys have a total and transitive order that agrees with equality (join_key)	design	active
-rust/crates/log/src/adapter_step.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active
-rust/crates/log/src/frame.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	inferred	active
-rust/crates/log/src/lib.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	inferred	active
-rust/crates/log/src/proof.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	inferred	active
-rust/crates/log/src/writer.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	inferred	active
+rust/crates/log/src/adapter_step.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	design	active
+rust/crates/log/src/frame.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	inferred	active
+rust/crates/log/src/lib.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	inferred	active
+rust/crates/log/src/packet.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	inferred	active
+rust/crates/log/src/proof.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	inferred	active
+rust/crates/log/src/writer.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	inferred	active
 rust/crates/reclaim-ledger/src/deadline.rs	log_retirement_row	verus	keep	r-w3-reclaim	A retired key and the last owed copy determine unreadability, and later passes preserve retirement (log_retirement_row)	inferred	active
 rust/crates/reclaim-ledger/src/deadline_step.rs	log_retirement_row	verus	keep	r-w3-reclaim	A retired key and the last owed copy determine unreadability, and later passes preserve retirement (log_retirement_row)	design	active
 rust/crates/typed-plan/src/planning.rs	plan_properties	verus	keep	r-w4-query	Section planning preserves admitted properties and hides data-dependent rejection reasons from restricted readers (plan_properties)	inferred	active
@@ -16515,12 +16516,12 @@ verification/verus/local_payload/laws.rs	-	verus	keep	r-w1-core	What a refusal o
 verification/verus/local_payload/laws.rs	local_payload	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
 verification/verus/local_payload/proof.rs	-	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
 verification/verus/local_payload/proof.rs	local_payload	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
-verification/verus/log_adapter_steps/area.json	-	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active
-verification/verus/log_adapter_steps/area.json	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active
-verification/verus/log_adapter_steps/laws.rs	-	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active
-verification/verus/log_adapter_steps/laws.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active
-verification/verus/log_adapter_steps/proof.rs	-	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active
-verification/verus/log_adapter_steps/proof.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active
+verification/verus/log_adapter_steps/area.json	-	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	design	active
+verification/verus/log_adapter_steps/area.json	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	design	active
+verification/verus/log_adapter_steps/laws.rs	-	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	design	active
+verification/verus/log_adapter_steps/laws.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	design	active
+verification/verus/log_adapter_steps/proof.rs	-	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	design	active
+verification/verus/log_adapter_steps/proof.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	design	active
 verification/verus/log_extent/area.json	-	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
 verification/verus/log_extent/area.json	log_extent	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
 verification/verus/log_extent/laws.rs	-	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
