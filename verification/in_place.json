@@ -149460,6 +149460,216 @@
         "rtdb_tx::record_codec::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs"
       },
       "controls": {
+        "replay_foreign_as_missing": {
+          "function": "rtdb_tx::replay::birth::opening",
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "else { Err(Unopened::Foreign) }",
+          "replace": "else { Err(Unopened::Missing) }",
+          "defect": "Reports a stored root from another log as missing."
+        },
+        "replay_anchor_at_zero": {
+          "function": "rtdb_tx::replay::chain::FrameChain::anchored",
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "Self { digest, through }",
+          "replace": "Self { digest, through: 0 }",
+          "defect": "Resets a published chain to position zero."
+        },
+        "replay_max_position_wraps": {
+          "function": "rtdb_tx::replay::chain::FrameChain::through",
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "fn through(&self) -> u64 { self.through }",
+          "replace": "fn through(&self) -> u64 { if self.through == u64::MAX { 0 } else { self.through } }",
+          "defect": "Reports the last representable chain position as zero."
+        },
+        "replay_later_chain_covers_earlier_cut": {
+          "function": "rtdb_tx::replay::chain::FrameChain::covering",
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "if through == self.through { Some(self.digest) }",
+          "replace": "if through <= self.through { Some(self.digest) }",
+          "defect": "Supplies a later digest for an earlier root cut."
+        },
+        "replay_wrong_position_matches": {
+          "function": "rtdb_tx::replay::chain::FrameChain::names",
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "if through != self.through { return false; }",
+          "replace": "if through != self.through { return true; }",
+          "defect": "Accepts a root at a different position without comparing digests."
+        },
+        "replay_phantom_charge": {
+          "function": "rtdb_tx::replay::charges::empty",
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "Charges { rows: VecDeque::new(), held: 0 }",
+          "replace": "Charges { rows: VecDeque::new(), held: 1 }",
+          "defect": "Charges one byte before any frame is retained."
+        },
+        "replay_bytes_as_count": {
+          "function": "rtdb_tx::replay::charges::Charges::bytes",
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "\n        self.held\n",
+          "replace": "\n        self.rows.len() as u64\n",
+          "defect": "Reports the number of records as their byte total."
+        },
+        "replay_prefix_as_total": {
+          "function": "rtdb_tx::replay::charges::Charges::leading",
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "\n        total\n",
+          "replace": "\n        self.held\n",
+          "defect": "Bills the entire retained run for a prefix."
+        },
+        "replay_count_as_bytes": {
+          "function": "rtdb_tx::replay::charges::Charges::len",
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "-> usize { self.rows.len() }",
+          "replace": "-> usize { self.held as usize }",
+          "defect": "Uses the retained byte total as a record count."
+        },
+        "replay_overflow_accepted": {
+          "function": "rtdb_tx::replay::charges::Charges::add",
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "self.held.checked_add(charge) else { return false; }",
+          "replace": "self.held.checked_add(charge) else { return true; }",
+          "defect": "Reports success when the new charge overflows the total."
+        },
+        "replay_restore_after_gap": {
+          "function": "rtdb_tx::replay::control_order::RestorePlace::agrees",
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "self.at - self.cut_end == 1 && capped",
+          "replace": "self.at - self.cut_end >= 1 && capped",
+          "defect": "Allows a restore beyond the immediate successor of the cut."
+        },
+        "replay_publish_at_plan": {
+          "function": "rtdb_tx::replay::control_order::follows_its_plan",
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "{ !cutting && planned < at }",
+          "replace": "{ !cutting && planned <= at }",
+          "defect": "Publishes a replacement at the position of its planning root."
+        },
+        "replay_frontier_excluded": {
+          "function": "rtdb_tx::replay::cut::covered",
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "matches!(frontier, Some(root) if position.0 <= root.0)",
+          "replace": "matches!(frontier, Some(root) if position.0 < root.0)",
+          "defect": "Replays the record already included at the root frontier."
+        },
+        "replay_pending_as_wrong_head": {
+          "function": "rtdb_tx::replay::cut::own",
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if pending { return Err(OwnError::Pending); }",
+          "replace": "if pending { return Err(OwnError::WrongHead); }",
+          "defect": "Blames a matching head for an unfinished transaction."
+        },
+        "replay_empty_boundary_opens": {
+          "function": "rtdb_tx::replay::cut::classify",
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "&& cut.through_tx().is_some() {",
+          "replace": "{",
+          "defect": "Treats an empty boundary just after the frontier as the opening cut."
+        },
+        "replay_deferred_parts_lost": {
+          "function": "rtdb_tx::replay::decided::Decided::later",
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "Self { decision, body: Body::Deferred(parts) }",
+          "replace": "Self { decision, body: Body::Sealed }",
+          "defect": "Discards deferred parts before encoding."
+        },
+        "replay_encoded_body_lost": {
+          "function": "rtdb_tx::replay::decided::Decided::encoded",
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "match encode(&decision) {\n            Ok(body) => Ok(Self { decision, body: Body::Encoded(body) }),",
+          "replace": "match encode(&decision) {\n            Ok(_body) => Ok(Self { decision, body: Body::Sealed }),",
+          "defect": "Marks a freshly encoded body as already handed out."
+        },
+        "replay_sealed_as_deferred": {
+          "function": "rtdb_tx::replay::decided::Decided::is_deferred",
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "matches!(&self.body, Body::Deferred(_))",
+          "replace": "matches!(&self.body, Body::Deferred(_) | Body::Sealed)",
+          "defect": "Requests encoding again after sealing."
+        },
+        "replay_hide_current_body": {
+          "function": "rtdb_tx::replay::decided::Decided::current",
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "match &self.body { Body::Encoded(body) => Some(body), _ => None }",
+          "replace": "match &self.body { Body::Encoded(_) => None, _ => None }",
+          "defect": "Hides a body that is still available."
+        },
+        "replay_discard_existing_body": {
+          "function": "rtdb_tx::replay::decided::Decided::materialized",
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "body => Ok(Self { decision, body }),",
+          "replace": "_ => Ok(Self { decision, body: Body::Sealed }),",
+          "defect": "Drops an existing encoded body during materialization."
+        },
+        "replay_seal_deferred_body": {
+          "function": "rtdb_tx::replay::decided::Decided::seal",
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "body => (None, Self { decision, body }),",
+          "replace": "_ => (None, Self { decision, body: Body::Sealed }),",
+          "defect": "Consumes deferred parts even though sealing returned no body."
+        },
+        "replay_conflict_accepted": {
+          "function": "rtdb_tx::replay::frame_index::Index::bind",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "Admission::Conflict => return false,",
+          "replace": "Admission::Conflict => return true,",
+          "defect": "Accepts a different digest at a resident position."
+        },
+        "replay_singleton_read_refused": {
+          "function": "rtdb_tx::replay::frame_index::Index::read",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "if first == 0 || last < first ||",
+          "replace": "if first == 0 || last <= first ||",
+          "defect": "Rejects a resident interval containing exactly one frame."
+        },
+        "replay_append_as_separate": {
+          "function": "rtdb_tx::replay::frame_index::admit",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "Some(i) if i == bytes.len() => Admission::Append,",
+          "replace": "Some(i) if i == bytes.len() => Admission::Separate,",
+          "defect": "Starts a separate run at the exact append point."
+        },
+        "replay_append_offset_missing": {
+          "function": "rtdb_tx::replay::frame_index::offset",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "if delta > (len / 32) as u64",
+          "replace": "if delta >= (len / 32) as u64",
+          "defect": "Rejects the byte offset immediately after the final digest."
+        },
+        "replay_retire_nothing": {
+          "function": "rtdb_tx::replay::frame_index::retain",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "    Some((first, skip))",
+          "replace": "    Some((first, 0))",
+          "defect": "Advances the retained base without retiring the preceding bytes."
+        },
+        "replay_exclude_last_digest": {
+          "function": "rtdb_tx::replay::frame_index::window",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "Some(&bytes[start..end + 32])",
+          "replace": "Some(&bytes[start..end])",
+          "defect": "Omits the last digest of an inclusive window."
+        },
+        "replay_equal_packet_behind": {
+          "function": "rtdb_tx::replay::packet::turn",
+          "file": "rust/crates/tx/src/replay/packet.rs",
+          "find": "Some(at) => if last < at { Turn::Behind }",
+          "replace": "Some(at) => if last <= at { Turn::Behind }",
+          "defect": "Treats a packet ending at the standing position as behind."
+        },
+        "replay_first_packet_refused": {
+          "function": "rtdb_tx::replay::packet::admits",
+          "file": "rust/crates/tx/src/replay/packet.rs",
+          "find": "None => true,",
+          "replace": "None => false,",
+          "defect": "Refuses a fully applied packet when there is no prior packet."
+        },
+        "replay_control_moves_cut": {
+          "function": "rtdb_tx::replay::quiet::moved",
+          "file": "rust/crates/tx/src/replay/quiet.rs",
+          "find": "\n    if moves_cut && before < at { at } else { before }",
+          "replace": "\n    if moves_cut || before < at { at } else { before }",
+          "defect": "Advances the decision cut for a control record."
+        },
         "candidate_step_column_name_valid_breaks_postcondition": {
           "function": "rtdb_tx::transact::candidate_step::column_name_valid",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
