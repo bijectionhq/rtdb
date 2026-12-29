@@ -9,6 +9,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::premise::premise_selected": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs",
+    "proof::premise::deadline_selected": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs",
+    "proof::posting_step::numbers_are_plain": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::tell": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
     "proof::recheck_step::Earlier::compare": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
     "proof::recheck_step::timed": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
     "proof::recheck_step::passed": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
@@ -27,6 +31,56 @@
     "proof::laws::what_no_page_judged_is_found": "verification/verus/witness_recheck/laws.rs"
   },
   "controls": {
+    "keeper_equality_waits": {
+      "defect": "A keeper floor exactly at the premise leaves the witness waiting.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs", "find": "pub fn premise_selected(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise <= lo,", "replace": "pub fn premise_selected(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise < lo,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs", "function": "premise_selected", "category": "postcondition not satisfied"}]
+    },
+    "both_clocks_must_pass": {
+      "defect": "A deadline now waits for both ordered progress and a keeper floor.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs", "find": "premise <= ordered || premise_selected(lower, premise)", "replace": "premise <= ordered && premise_selected(lower, premise)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs", "function": "deadline_selected", "category": "postcondition not satisfied"}]
+    },
+    "empty_postings_only": {
+      "defect": "Collecting a group of witnesses skips every nonempty set.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs", "find": "    found.sets.push(ids);\n", "replace": "    if ids.is_empty() { found.sets.push(ids); }\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs", "function": "tell", "category": "assertion failed"}]
+    },
+    "earlier_ids_are_not_searched": {
+      "defect": "A witness in the left subtree misses its deadline.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "find": "    passed(&node.left, ordered, lower, found);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "function": "passed", "category": "postcondition not satisfied"}]
+    },
+    "pruning_ignores_the_keeper": {
+      "defect": "The search skips an entire subtree whose earliest deadline only the keeper has reached.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "find": "Some(at) => !deadline_selected(ordered, lower, **at)", "replace": "Some(at) => !deadline_selected(ordered, None, **at)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "function": "passed", "category": "postcondition not satisfied"}]
+    },
+    "a_future_parent_is_reported": {
+      "defect": "A due descendant causes the search to report its parent before the parent's deadline.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "find": "if here { found.push(node.entry.id); }", "replace": "if here || !all_later { found.push(node.entry.id); }"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "function": "passed", "category": "postcondition not satisfied"}]
+    },
+    "uncertain_activity_only_rechecks_fresh_witnesses": {
+      "defect": "An uncertain page skips previously judged witnesses that are still live.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "find": "        tell(found, &r.live);", "replace": "        tell(found, &r.fresh);"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "function": "to_judge", "category": "postcondition not satisfied"}]
+    },
+    "a_known_page_skips_new_witnesses": {
+      "defect": "A page with known activity skips witnesses awaiting their first judgment.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "find": "    tell(found, &r.fresh);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "function": "to_judge", "category": "postcondition not satisfied"}]
+    },
+    "node_time_replaces_ordered_time": {
+      "defect": "The premise search misses ordered progress when the node clock trails it.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "find": "passed(&r.premises, ordered, lower, &mut found.ids);", "replace": "passed(&r.premises, woken, lower, &mut found.ids);"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "function": "to_judge", "category": "assertion failed"}]
+    },
+    "leaving_keeps_the_schedule": {
+      "defect": "Removing a witness leaves its premise and wake in the schedule.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "find": "    scheduled(r, id, None);\n    r.fresh.remove(&id);", "replace": "    r.fresh.remove(&id);"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs", "function": "leave", "category": "postcondition not satisfied"}]
+    },
     "the_later_time_stands_first": {
       "defect": "The tree keeps the latest time below each node.",
       "mutate": [

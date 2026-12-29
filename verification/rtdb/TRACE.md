@@ -2300,7 +2300,7 @@ The table says what is registered. A run record says what passed.
 | [`wire_rules`](../verus/wire_rules/area.json) | 59 | 64 | `rust/crates/wire/src/admission_rule.rs`, `rust/crates/wire/src/fields_rule.rs`, `rust/crates/wire/src/grpc/timeout_step.rs`, `rust/crates/wire/src/pool_rule.rs` |
 | [`witness_fence`](../verus/witness_fence/area.json) | 14 | 21 | `rust/crates/reclaim-ledger/src/held_answers/hold_run.rs`, `rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs`, `rust/crates/unit-store/src/ephemeral/fence_step.rs` |
 | [`witness_line`](../verus/witness_line/area.json) | 11 | 10 | `rust/crates/tx/src/transact/adapter_resolve/witness_line.rs` |
-| [`witness_recheck`](../verus/witness_recheck/area.json) | 16 | 12 | `rust/crates/adapter-services/src/protocol/interests/recheck_step.rs` |
+| [`witness_recheck`](../verus/witness_recheck/area.json) | 20 | 22 | `rust/crates/adapter-services/src/protocol/interests/posting_step.rs`, `rust/crates/adapter-services/src/protocol/interests/recheck_step.rs`, `rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs` |
 | [`witness_record`](../verus/witness_record/area.json) | 43 | 47 | `rust/crates/domain/src/witness_key/key.rs`, `rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs` |
 | [`witness_selection`](../verus/witness_selection/area.json) | 7 | 2 | `rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs` |
 | [`woken_reader`](../verus/woken_reader/area.json) | 3 | 3 | `rust/crates/query/src/judge/woken.rs` |
