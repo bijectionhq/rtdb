@@ -214,6 +214,25 @@ fn newest_replay_base_skips_overtaken_pending_root_under_random_diverge_erasure(
 }
 
 #[test]
+fn three_zone_disk_wipes_checkpoint_and_park_before_next_zone_wipe() {
+    let rec: Recording = concat!(
+        "dst-run/1\n",
+        "suite rtdb-cluster\n",
+        "steps 3\n",
+        "0 0 5 fault\n",
+        "0 2 1 fault site log_fresh_rounds_no_coalesce\n",
+        "1 0 5 fault\n",
+        "1 0 1 zone\n",
+        "2 0 3 fault\n",
+    )
+    .parse()
+    .unwrap();
+    let outcome = tell(&start, &rec.choices, rec.steps, &Allowed::default());
+    assert_eq!(outcome.broken, None, "{:?}", outcome.story);
+    assert!(outcome.story.len() >= 3, "{:?}", outcome.story);
+}
+
+#[test]
 fn the_same_choices_give_the_same_cluster() {
     let taken = |step, name: &'static str, option| Taken { step, name: name.into(), nth: 0, option };
     let choices = [

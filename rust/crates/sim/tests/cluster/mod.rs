@@ -1562,12 +1562,23 @@ impl Cluster {
                 features |= DistFeature::CompoundTripleDepthFaultCascadeConvergence.bit();
             }
 
-            // Kill node_b abruptly (leaving live keeper WAL state for the next step) and
-            // shut down control cleanly so zero runtime tasks remain.
+            // A step that replaced a keeper's disk checkpoints and parks cleanly so old segments that
+            // named the wiped store are retired before a later step may wipe another zone (Logkeeper
+            // operator rule: `f = 1` per live segment). Other steps kill `node_b` abruptly to keep
+            // an unparked live WAL tail across steps.
+            let wiped_disk = matches!(
+                mutation,
+                Some(FaultMutation::DelayQuorumPastLease | FaultMutation::BitflipUnflushedTail)
+            );
             drop(att_b);
             let mut life_b = node_b.lifecycle();
-            node_b.kill();
-            assert_eq!(life_b.stopped().await, HostExit::Killed);
+            if wiped_disk {
+                node_b.shutdown();
+                assert_eq!(life_b.stopped().await, HostExit::Drained);
+            } else {
+                node_b.kill();
+                assert_eq!(life_b.stopped().await, HostExit::Killed);
+            }
             node_b_task.await.unwrap().unwrap();
             control.shutdown();
             control_task.await.unwrap().unwrap();
