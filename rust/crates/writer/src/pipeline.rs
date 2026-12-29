@@ -73,7 +73,7 @@ pub use flush::Parked;
 use flush::FlushCut;
 use log_budget::{LogAppend, LogBudget, Short};
 pub use flush::page_cache;
-pub use writer::{PlannedPublisher, RegionExposure, WriterHandle, WriterStatus};
+pub use writer::{PlannedPublisher, WriterHandle, WriterStatus};
 
 pub(super) fn registered(
     publish: &rtdb_catalog::publish::RootPublish,
@@ -108,6 +108,8 @@ pub struct WriterOptions {
     pub standings: Arc<dyn rtdb_writer_retention::standing::Standings>,
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
+    /// The most bytes that the records above the installed root may hold. `None` bounds them by the policy of the cuts alone.
+    pub log_quota_bytes: Option<u64>,
     /// Durable bytes of open staged publications allowed for this database.
     pub staging_stock_bytes: u64,
     pub reservation_policy: crate::ReservationPolicy,
@@ -198,7 +200,7 @@ impl LogBudget {
 
 #[test]
 fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
-    let budget = LogBudget { byte_limit: Some(100), retained_bytes: 40, crowded: false, evidence_has_room: true, erasures_past_limit: 0 };
+    let budget = LogBudget { byte_limit: Some(100), retained_bytes: 40, evidence_has_room: true, erasures_past_limit: 0 };
     let next = budget.admit([10, 20].into_iter(), LogAppend::Client).unwrap();
     assert_eq!(next.retained_bytes, 70);
     assert_eq!(budget.admit([10, 25].into_iter(), LogAppend::Client).unwrap().retained_bytes, 75);
@@ -209,9 +211,9 @@ fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
     assert!(budget.admit([u64::MAX, 1].into_iter(), LogAppend::Client).is_err());
     let unlimited = LogBudget { byte_limit: None, ..budget };
     assert_eq!(unlimited.admit([1].into_iter(), LogAppend::Client).unwrap().retained_bytes, 41);
-    let full = LogBudget { byte_limit: None, retained_bytes: u64::MAX, crowded: false, evidence_has_room: true, erasures_past_limit: 0 };
+    let full = LogBudget { byte_limit: None, retained_bytes: u64::MAX, evidence_has_room: true, erasures_past_limit: 0 };
     assert!(full.admit([1].into_iter(), LogAppend::Flush).is_err());
-    let largest = LogBudget { byte_limit: Some(u64::MAX), retained_bytes: 0, crowded: false, evidence_has_room: true, erasures_past_limit: 0 };
+    let largest = LogBudget { byte_limit: Some(u64::MAX), retained_bytes: 0, evidence_has_room: true, erasures_past_limit: 0 };
     let ceiling = log_headroom::limit(u64::MAX, LogAppend::Client.rung());
     assert_eq!(largest.admit([ceiling].into_iter(), LogAppend::Client).unwrap().retained_bytes, ceiling);
     assert!(largest.admit([ceiling, 1].into_iter(), LogAppend::Client).is_err());
@@ -219,19 +221,8 @@ fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
 }
 
 #[test]
-fn crowded_keepers_refuse_only_what_can_wait() {
-    let crowded = LogBudget { byte_limit: Some(1 << 20), retained_bytes: 0, crowded: true, evidence_has_room: true, erasures_past_limit: 0 };
-    for refused in [LogAppend::Client, LogAppend::Erasure { records: 1 }, LogAppend::Deferrable] {
-        assert_eq!(crowded.admit([1].into_iter(), refused).err().unwrap().code, crate::errors::LOG_FLUSH_PRESSURE);
-    }
-    for owed in [LogAppend::Control, LogAppend::Settlement, LogAppend::Flush] {
-        assert_eq!(crowded.admit([1].into_iter(), owed).unwrap().retained_bytes, 1);
-    }
-}
-
-#[test]
 fn full_evidence_refuses_new_client_work_and_nothing_owed() {
-    let full = LogBudget { byte_limit: Some(1 << 20), retained_bytes: 0, crowded: false, evidence_has_room: false, erasures_past_limit: 0 };
+    let full = LogBudget { byte_limit: Some(1 << 20), retained_bytes: 0, evidence_has_room: false, erasures_past_limit: 0 };
     for refused in [LogAppend::Client, LogAppend::Deferrable] {
         assert_eq!(full.admit([1].into_iter(), refused).err().unwrap().code, crate::errors::EVIDENCE_FULL);
     }
@@ -261,8 +252,6 @@ struct Speculation {
     restore_time_fence: Timestamp,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
     idle_since: bijection_effects::Tick,
-    /// When the log last answered an append of this writer, or when it was seated.
-    answered: bijection_effects::Tick,
     hold_gate: Option<Arc<rtdb_unit_store::lineage::fork_fence::FenceGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,

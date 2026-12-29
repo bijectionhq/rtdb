@@ -13,7 +13,7 @@
 //!
 //! The phase itself moves only by the steps of [`cut_next`]: a cut begins its files in an idle slot
 //! ([`CutEvent::Begin`]), advances to or within the checkpoint that names them ([`CutEvent::Advance`]), hands off to a
-//! successor's files while its segments drop ([`CutEvent::Handoff`]), or retires ([`CutEvent::Retire`]). The writer run
+//! successor's files while the log is trimmed ([`CutEvent::Handoff`]), or retires ([`CutEvent::Retire`]). The writer run
 //! begins a cut only through an idle slot made by [`CutPhase::next`] at `Begin`, so a cut in flight is never replaced.
 //! Lean `RTDB.Writer.CutAdmission.checkpoint_follows_files` proves from these steps that every checkpoint a run reaches
 //! follows the files of its own cut: a files phase lies after the run's last idle phase.
@@ -66,7 +66,7 @@ pub(super) enum CutEvent {
     Begin,
     /// The cut's files or a checkpoint step finished, and a checkpoint step follows.
     Advance,
-    /// The cut's segment drop finished beside a successor that already began uploading its files.
+    /// The cut's trim finished beside a successor that already began uploading its files.
     Handoff,
     /// The cut is done, needed nothing more, failed or was aborted.
     Retire,

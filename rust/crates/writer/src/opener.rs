@@ -679,7 +679,7 @@ impl ReceiptDirectory {
     /// The receipt of a database that was lost, read from the successor this directory opened. `None` says that the
     /// surviving history has no receipt for the key. It says nothing about the part that was lost.
     pub async fn inherited(
-        &self, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32],
+        &self, chain: &[rtdb_reclaim_ledger::collection::ContinuedLoss], key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32],
         anchor: rtdb_storage_encoding::id::Place,
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {

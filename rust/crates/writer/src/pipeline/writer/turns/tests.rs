@@ -2,9 +2,9 @@ use rtdb_effects::actor::tla::{Tla, exclusive_transitions};
 
 use super::*;
 
-const SOURCES: [WriterSource; 15] = [
-    WriterSource::Revocations, WriterSource::Fences, WriterSource::IdleCut, WriterSource::Relief, WriterSource::SeedTurn,
-    WriterSource::Controls, WriterSource::Input, WriterSource::Cut, WriterSource::Ship, WriterSource::Shipped,
+const SOURCES: [WriterSource; 12] = [
+    WriterSource::Revocations, WriterSource::IdleCut, WriterSource::Relief, WriterSource::SeedTurn,
+    WriterSource::Controls, WriterSource::Input, WriterSource::Cut,
     WriterSource::Recovery, WriterSource::HoldLease, WriterSource::Expiry, WriterSource::Seeding, WriterSource::Reclaim,
 ];
 
@@ -91,15 +91,12 @@ impl Tla for WriterSource {
     fn tla(&self) -> String {
         match self {
             Self::Revocations => "revocations",
-            Self::Fences => "fences",
             Self::IdleCut => "idle_cut",
             Self::Relief => "relief",
             Self::SeedTurn => "seed_turn",
             Self::Input => "input",
             Self::Controls => "controls",
             Self::Cut => "cut",
-            Self::Ship => "ship",
-            Self::Shipped => "shipped",
             Self::Recovery => "recovery",
             Self::HoldLease => "hold_lease",
             Self::Expiry => "expiry",

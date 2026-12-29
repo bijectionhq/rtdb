@@ -87,8 +87,6 @@ pub enum WriterSource {
     Input,
     /// The end of a step of the cut in flight.
     Cut,
-    Ship,
-    Shipped,
     Recovery,
     HoldLease,
     Expiry,
@@ -221,7 +219,7 @@ impl ExclusiveCore for Turns {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Some == (*self matches Turns::Listening(gates) && gates.hears(source)),
-        out matches Some(place) ==> place <= 14,
+        out matches Some(place) ==> place <= 12,
         source is Controls ==> (out matches Some(place) ==> place == 5),
         source is Input ==> (out matches Some(place) ==> place == 6),
     ))]
@@ -231,22 +229,20 @@ impl ExclusiveCore for Turns {
         let (listens, place) = match source {
             WriterSource::Revocations => (true, 0),
             WriterSource::IdleCut => (idle, 2),
-            // Ahead of fresh writes: under pressure they would only be refused, and a due segment must end while there is
-            // still room for the cut and root that release it.
+            // Ahead of fresh writes: under pressure they would only be refused, and a root must be cut and
+            // trimmed while there is still room for its records.
             WriterSource::Relief => (idle, 3),
             // One page per turn ahead of fresh writes, so a busy writer still finishes a bound's seeding.
             WriterSource::SeedTurn => (gates.seed_due && !gates.pressure, 4),
             WriterSource::Controls => (true, 5),
             WriterSource::Input => (gates.admit(), 6),
             WriterSource::Cut => (!idle, 7),
-            WriterSource::Ship => (true, 8),
-            WriterSource::Shipped => (true, 9),
-            WriterSource::Recovery => (true, 10),
-            WriterSource::HoldLease => (true, 11),
-            WriterSource::Expiry => (true, 12),
-            WriterSource::Seeding => (!gates.pressure, 13),
+            WriterSource::Recovery => (true, 8),
+            WriterSource::HoldLease => (true, 9),
+            WriterSource::Expiry => (true, 10),
+            WriterSource::Seeding => (!gates.pressure, 11),
             // Last, so a page runs only while nothing else is ready.
-            WriterSource::Reclaim => (!gates.pressure, 14),
+            WriterSource::Reclaim => (!gates.pressure, 12),
         };
         if listens { Some(place) } else { None }
     }

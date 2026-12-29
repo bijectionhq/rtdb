@@ -58,14 +58,13 @@ pub(super) enum Attempt {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SpaceAct {
-    /// A flush cut, from its first record to its drop.
+    /// A flush cut, from its first record to its trim.
     Cut,
     /// The publication of a root over a raised floor.
     Publish,
-    Roll,
-    Drop,
-    /// The question to the keepers for their space.
-    Probe,
+    /// A root over records that left no live row.
+    Root,
+    Trim,
 }
 
 /// What the log still has for these acts to do, and what stands as it did when one of them was refused.
@@ -73,18 +72,14 @@ pub enum SpaceAct {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Left {
-    /// The log keeps a rolled segment.
-    pub(super) sealed: bool,
+    /// The newest root covers records that the log still holds.
+    pub(super) trims: bool,
     /// A cut was recorded and no root has published it.
     pub(super) cut: bool,
     /// Rows are in no root yet.
     pub(super) live: bool,
-    /// The writer still appends to the same segment.
-    pub(super) same_segment: bool,
     /// The newest root is the same.
     pub(super) same_root: bool,
-    /// The keepers have answered no append since.
-    pub(super) unanswered: bool,
 }
 
 /// What the writer keeps after an attempt, and whether an operator is told now.
@@ -144,7 +139,7 @@ pub(super) open spec fn is_known(told: Option<u64>, at: u64) -> bool { told matc
 
 }
 
-/// Whether a later attempt may succeed although nobody acts. `moved` says that the refusal names a head or a segment that
+/// Whether a later attempt may succeed although nobody acts. `moved` says that the refusal names a head or a generation that
 /// another step has replaced since.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (moved || may_change(*kind, detail))))]
 pub(super) fn passes(kind: &Kind, detail: Option<public::Detail>, moved: bool) -> bool {
@@ -167,21 +162,19 @@ pub(super) fn hears_why(stopped: bool, refused: &Kind) -> bool {
 }
 
 /// Whether the refusal of `act` still says something of the log. Other paths of the writer do the same work, and once it is done
-/// the refusal is over, whoever did it. A cut ends with the drop of the rolled segments, so one that is still there is its work.
+/// the refusal is over, whoever did it. A cut ends with the trim that its root lets it make, so one that is still owed is its work.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    act is Cut ==> out == (left.same_root && (left.cut || left.live || left.sealed)),
+    act is Cut ==> out == (left.same_root && (left.cut || left.live || left.trims)),
     act is Publish ==> out == left.cut,
-    act is Roll ==> out == left.same_segment,
-    act is Drop ==> out == left.sealed,
-    act is Probe ==> out == left.unanswered,
+    act is Root ==> out == left.same_root,
+    act is Trim ==> out == left.trims,
 ))]
 pub(super) fn stands(act: SpaceAct, left: Left) -> bool {
     match act {
-        SpaceAct::Cut => left.same_root && (left.cut || left.live || left.sealed),
+        SpaceAct::Cut => left.same_root && (left.cut || left.live || left.trims),
         SpaceAct::Publish => left.cut,
-        SpaceAct::Roll => left.same_segment,
-        SpaceAct::Drop => left.sealed,
-        SpaceAct::Probe => left.unanswered,
+        SpaceAct::Root => left.same_root,
+        SpaceAct::Trim => left.trims,
     }
 }
 
@@ -302,9 +295,9 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_stays_refused_until_its_rolled_segment_is_dropped() {
-        let left = |sealed, same_root| Left { sealed, cut: false, live: false, same_segment: true, same_root, unanswered: false };
-        assert!(stands(SpaceAct::Cut, left(true, true)), "nobody writes, and the segment is still there");
+    fn a_cut_stays_refused_until_its_root_trimmed_the_log() {
+        let left = |trims, same_root| Left { trims, cut: false, live: false, same_root };
+        assert!(stands(SpaceAct::Cut, left(true, true)), "nobody writes, and the covered records are still there");
         assert!(!stands(SpaceAct::Cut, left(false, true)));
         assert!(!stands(SpaceAct::Cut, left(true, false)));
     }

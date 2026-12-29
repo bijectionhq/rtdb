@@ -15,9 +15,6 @@ pub(super) struct LogBudget {
     pub(super) byte_limit: Option<u64>,
     /// The charges of every record the acknowledged prefix holds above the log floor, plus the groups prepared since.
     pub(super) retained_bytes: u64,
-    /// Too few keepers have space for a quorum. They refuse every append once little is left, and the writer still needs
-    /// what is left to publish and roll.
-    pub(super) crowded: bool,
     /// The evidence kept below the history floor is within its limit. Past it new client work waits, because the evidence
     /// answers retries and cannot go before their horizon. A retry of decided work appends nothing and is not held back.
     pub(super) evidence_has_room: bool,
@@ -40,7 +37,7 @@ pub(super) enum LogAppend {
     Control,
     /// Releases of fork, pin and lineage holds.
     Settlement,
-    /// The publication and cut records that let the keepers trim the retained log.
+    /// The publication and cut records that let the writer trim the retained log.
     Flush,
 }
 
@@ -49,7 +46,7 @@ pub(super) enum LogAppend {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Short {
-    /// A flush that lets the keepers trim the log.
+    /// A root that lets the writer trim the log.
     Log,
     /// The end of kept evidence.
     Evidence,
@@ -76,7 +73,7 @@ impl LogAppend {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl LogAppend {
-    /// The class of a group without client work, by what its first record holds. A record that lets the keepers trim the log goes
+    /// The class of a group without client work, by what its first record holds. A record that lets the writer trim the log goes
     /// under the highest ceiling whatever else it holds, and a setting waits only where the record holds nothing that is owed.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Flush == flush,
@@ -134,18 +131,15 @@ impl LogBudget {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         Ok(next) => {
             &&& bytes matches Some(sum) && stocked(self.byte_limit, self.retained_bytes, sum, append.on()) == Some(next.retained_bytes as int)
-            &&& append.waits() ==> !self.crowded && past == Some(next.erasures_past_limit)
+            &&& append.waits() ==> past == Some(next.erasures_past_limit)
             &&& !append.waits() ==> next.erasures_past_limit == self.erasures_past_limit
             &&& next.byte_limit == self.byte_limit
-            &&& next.crowded == self.crowded
             &&& next.evidence_has_room == self.evidence_has_room
         },
-        Err(Short::Evidence) => append.waits() && !self.crowded && past is None,
-        Err(Short::Log) => append.waits() && self.crowded
-            || !(bytes matches Some(sum) && stocked(self.byte_limit, self.retained_bytes, sum, append.on()) is Some),
+        Err(Short::Evidence) => append.waits() && past is None,
+        Err(Short::Log) => !(bytes matches Some(sum) && stocked(self.byte_limit, self.retained_bytes, sum, append.on()) is Some),
     }))]
     pub(super) fn taking(self, bytes: Option<u64>, past: Option<u64>, append: LogAppend) -> Result<Self, Short> {
-        if self.crowded && append.can_wait() { return Err(Short::Log); }
         let erasures_past_limit = if append.can_wait() {
             match past {
                 Some(count) => count,

@@ -1,8 +1,8 @@
 //! How often a checkpoint is prepared again, and when it closes intake.
 //!
 //! Fresh writes that move the head while a checkpoint is prepared send it back for another attempt. Its last search for
-//! what the checkpoint retains therefore runs with intake closed, so no write can displace it. A scan of dropped
-//! segments follows a published root, so no count refuses it. `verification/verus/cut_attempt` mounts this file.
+//! what the checkpoint retains therefore runs with intake closed, so no write can displace it. A trim of the
+//! log follows a published root, so no count refuses it. `verification/verus/cut_attempt` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -18,8 +18,8 @@ pub(super) enum CheckpointWork {
     Image,
     /// Searches for what the checkpoint retains.
     Retention,
-    /// Looks for the segments that the published root lets go.
-    Segments,
+    /// Archives and trims the records under the published root.
+    Trim,
 }
 
 /// Whether writes go on beside a checkpoint step.
@@ -38,7 +38,7 @@ verus! {
 
 /// The intake beside `work` at its `attempt`, counted from zero, or `None` where `limit` attempts were overtaken.
 pub(super) open spec fn intake_of(attempt: usize, limit: usize, work: CheckpointWork) -> Option<CutIntake> {
-    if attempt >= limit && !(work is Segments) {
+    if attempt >= limit && !(work is Trim) {
         None
     } else if attempt + 1 == limit && work is Retention {
         Some(CutIntake::FinalRetention)
@@ -57,7 +57,7 @@ pub(super) open spec fn closed(intake: CutIntake, finished: bool) -> bool {
 pub(super) fn checkpoint_intake(attempt: usize, limit: usize, work: CheckpointWork) -> Option<CutIntake> {
     let last = attempt < limit && limit - attempt == 1;
     match work {
-        CheckpointWork::Segments => Some(CutIntake::Concurrent),
+        CheckpointWork::Trim => Some(CutIntake::Concurrent),
         CheckpointWork::Image => if attempt < limit { Some(CutIntake::Concurrent) } else { None },
         CheckpointWork::Retention => if last {
             Some(CutIntake::FinalRetention)

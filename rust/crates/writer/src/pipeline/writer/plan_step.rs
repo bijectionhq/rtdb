@@ -60,19 +60,6 @@ pub(super) enum CutSchedule {
     IfDue,
 }
 
-/// Selects the continuation schedule when a cut ends: a pending log roll forces drain.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Drain <==> log_rolls_next,
-    out is IfDue <==> !log_rolls_next,
-))]
-pub(super) fn next_cut_schedule(log_rolls_next: bool) -> CutSchedule {
-    if log_rolls_next {
-        CutSchedule::Drain
-    } else {
-        CutSchedule::IfDue
-    }
-}
-
 /// Waiting derived publications force a cut step to drain instead of handing off.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !waiting_empty ==> out is Drain,
@@ -176,12 +163,6 @@ pub(super) fn router_overtaken_refused(is_erase: bool, ledger_overtaken: bool) -
     !is_erase && ledger_overtaken
 }
 
-/// Whether a pending reseal or a key refusal places the writer's active segment key in doubt.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (needs_reseal || key_refused)))]
-pub(super) fn key_in_doubt(needs_reseal: bool, key_refused: bool) -> bool {
-    needs_reseal || key_refused
-}
-
 /// Whether the flush flow window has reached zero and applies backpressure.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (window == 0)))]
 pub(super) fn flush_window_exhausted(window: usize) -> bool {
@@ -192,12 +173,6 @@ pub(super) fn flush_window_exhausted(window: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cut_none && policy_bytes_due)))]
 pub(super) fn settled_bytes_due(cut_none: bool, policy_bytes_due: bool) -> bool {
     cut_none && policy_bytes_due
-}
-
-/// Whether a failed segment shipment has stalled at its maximum backoff and reports an incident.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (failed && stalled)))]
-pub(super) fn reports_ship_stall(failed: bool, stalled: bool) -> bool {
-    failed && stalled
 }
 
 /// Only the exact request carried by the permit may use it on its home database.

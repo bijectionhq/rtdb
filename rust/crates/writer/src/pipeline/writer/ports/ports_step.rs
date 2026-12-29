@@ -1,4 +1,4 @@
-//! Pure Verus-verified local-head admission, exposure accounting, mask-refresh, and control-port
+//! Pure Verus-verified local-head admission, mask-refresh, and control-port
 //! decisions for `writer/src/pipeline/writer/ports.rs`.
 //!
 //! `verification/verus/w10_wte_steps` mounts this file and `rust/crates/writer` verifies it in place.
@@ -7,16 +7,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// How `WriterHandle::take_equivocation` resolves its settled actor reply alongside any captured report.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum EquivocationDisposition {
-    ReturnReport,
-    ReturnNone,
-    ReturnErr,
-}
 
 /// Whether `AfterCutControl::ForkImage` produces a filtered or shared child birth image.
 #[derive(Clone, Copy)]
@@ -63,16 +53,6 @@ pub fn local_head_covers_floors(position: u64, restorable_floor: u64, ack_positi
     position >= restorable_floor && position >= ack_position
 }
 
-/// Computes the exposed unbacked version lag `ack_version.saturating_sub(covered)`.
-#[cfg_attr(verus_keep_ghost, verus_spec(lag =>
-    ensures
-        (ack_version >= covered) ==> (lag == ack_version - covered),
-        (ack_version < covered) ==> (lag == 0),
-))]
-pub fn region_exposure_versions(ack_version: u64, covered: u64) -> u64 {
-    if ack_version >= covered { ack_version - covered } else { 0 }
-}
-
 /// Whether `WriterHandle::committed_masks` can refresh directly off the live snapshot without queueing.
 #[cfg_attr(verus_keep_ghost, verus_spec(live =>
     ensures
@@ -80,23 +60,6 @@ pub fn region_exposure_versions(ack_version: u64, covered: u64) -> u64 {
 ))]
 pub fn masks_use_live_snapshot(input_closed: bool, has_snapshot: bool, is_live: bool) -> bool {
     !input_closed && has_snapshot && is_live
-}
-
-/// Resolves `take_equivocation`: a captured report wins over any actor error; otherwise reflect `settled_ok`.
-#[cfg_attr(verus_keep_ghost, verus_spec(disp =>
-    ensures
-        has_report ==> (disp is ReturnReport),
-        (!has_report && settled_ok) ==> (disp is ReturnNone),
-        (!has_report && !settled_ok) ==> (disp is ReturnErr),
-))]
-pub fn equivocation_disposition(has_report: bool, settled_ok: bool) -> EquivocationDisposition {
-    if has_report {
-        EquivocationDisposition::ReturnReport
-    } else if settled_ok {
-        EquivocationDisposition::ReturnNone
-    } else {
-        EquivocationDisposition::ReturnErr
-    }
 }
 
 /// Selects filtered vs shared child birth for `AfterCutControl::ForkImage`.

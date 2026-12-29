@@ -1,6 +1,6 @@
 //! Tells an operator of a log that gives no space back.
 //!
-//! A writer frees its log with a cut, the publication of a root, a roll and the drop of a rolled segment. Where one of them is
+//! A writer frees its log with a cut, the publication of a root, and a trim of what the root covers. Where one of them is
 //! refused again and again, the writer serves on until the log is full, and then refuses every write. So each of them is judged
 //! by the rule for a recovery ([`lasting`]): a refusal that no later attempt changes is told at the first one, and one that does
 //! not end is told by the timer beside the turns of the writer. A refusal is over once nothing is left for its act to do.
@@ -18,9 +18,7 @@ pub(in crate::pipeline) use lasting::SpaceAct;
 /// Where the log stood when an act began or was refused.
 #[derive(Clone, Copy)]
 struct Place {
-    segment: Lsn,
     root: Option<Lsn>,
-    answered: bijection_effects::Tick,
 }
 
 struct Mark {
@@ -101,9 +99,8 @@ pub(in crate::pipeline) fn act_of(step: Relief) -> Option<SpaceAct> {
     match step {
         Relief::Publish => Some(SpaceAct::Publish),
         Relief::Cut => Some(SpaceAct::Cut),
-        Relief::Roll => Some(SpaceAct::Roll),
-        Relief::Drop => Some(SpaceAct::Drop),
-        Relief::Probe => Some(SpaceAct::Probe),
+        Relief::Root => Some(SpaceAct::Root),
+        Relief::Trim => Some(SpaceAct::Trim),
         Relief::Measure => None,
     }
 }
@@ -129,22 +126,16 @@ impl WriterCore {
     pub(in crate::pipeline) fn settle_space(&self) {
         let mut acts = self.space_watch.acts();
         if acts.is_empty() { return; }
-        let (Some(now), Some(state), Some(seat)) = (self.space_place(), self.seat.phase.prefix(), self.db_log.seat()) else { return };
-        let sealed = !seat.stand().tail.is_empty();
+        let (Some(now), Some(state)) = (self.space_place(), self.seat.phase.prefix()) else { return };
+        let trims = state.newest_root().is_some_and(|root| root.root_publish.through >= state.floor);
         let live = state.transactions.head().live().latest_completed_tx().is_some();
         acts.retain(|act, mark| space_step::keep_mark(space_step::running(&mark.activity), lasting::stands(*act, Left {
-            sealed, cut: state.cut.is_some(), live,
-            same_segment: mark.place.segment == now.segment, same_root: mark.place.root == now.root,
-            unanswered: mark.place.answered == now.answered,
+            trims, cut: state.cut.is_some(), live, same_root: mark.place.root == now.root,
         })));
     }
 
     fn space_place(&self) -> Option<Place> {
-        Some(Place {
-            segment: self.db_log.seat()?.stand().segment.genesis.base,
-            root: self.seat.phase.prefix()?.newest_root().map(|root| root.at),
-            answered: self.seat.phase.writer()?.answered,
-        })
+        Some(Place { root: self.seat.phase.prefix()?.newest_root().map(|root| root.at) })
     }
 
     fn judge_space(&self, act: SpaceAct, refused: Option<&Anomaly>) {
@@ -173,7 +164,7 @@ impl RecoveryWatcher {
 
     /// The code of the refusal goes into the line, and not its text, which can quote a row.
     fn tell_space(&self, act: SpaceAct, refused: &Anomaly, lasted_ns: u64) {
-        let advice = advice(refused, "Look at the keepers, the object store and the key home, and at the load of the node: \
+        let advice = advice(refused, "Look at the log, the object store and the key home, and at the load of the node: \
             the writer goes on by itself once they answer");
         self.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::LOG_SPACE_REFUSED_TOTAL, crate::errors::LOG_SPACE_REFUSED.name,
@@ -203,7 +194,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_roll_that_is_refused_for_good_is_told_at_once_and_a_full_log_names_it() {
+    async fn a_trim_that_is_refused_for_good_is_told_at_once_and_a_full_log_names_it() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let db = cell.writer(DATABASE, 1).await;
@@ -212,24 +203,24 @@ mod tests {
         let hears = |refused| told_why(refused, db.recovery_watch.told(), db.space_watch.told());
 
         let busy = Anomaly::from_code(crate::errors::CUT_IN_PROGRESS, "busy");
-        db.note_space(SpaceAct::Drop, Some(&busy));
+        db.note_space(SpaceAct::Publish, Some(&busy));
         assert_eq!(told(), 0, "a refusal that passes is not told at once");
         assert_eq!(hears(full()), full());
 
-        let damaged = Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "a frame that does not verify");
-        for _ in 0..2 { db.note_space(SpaceAct::Roll, Some(&damaged)); }
+        let damaged = Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "a frame that does not verify");
+        for _ in 0..2 { db.note_space(SpaceAct::Trim, Some(&damaged)); }
         let incidents = cell.incidents.take();
         let [incident] = incidents.as_slice() else { panic!("one incident, not one for each attempt: {incidents:?}") };
         assert_eq!((incident.kind, incident.database.clone()), (crate::incidents::LOG_SPACE_REFUSED_TOTAL, Some(DATABASE.to_string())));
-        assert!(incident.detail.starts_with(rtdb_log::errors::CUT_EVIDENCE.name) && !incident.detail.contains("does not verify"));
+        assert!(incident.detail.starts_with(rtdb_log::errors::LOG_CORRUPTED.name) && !incident.detail.contains("does not verify"));
 
         let heard = hears(full());
         assert_eq!((heard.code.clone(), heard.effect()), (crate::errors::WRITES_STOPPED, OutcomeEffect::NotApplied));
-        assert_eq!(heard.context.get("cause").and_then(|cause| cause.as_str()), Some(rtdb_log::errors::CUT_EVIDENCE.name));
+        assert_eq!(heard.context.get("cause").and_then(|cause| cause.as_str()), Some(rtdb_log::errors::LOG_CORRUPTED.name));
         assert_eq!(hears(no_writer()).code, rtdb_log::errors::NO_WRITER, "the writer serves");
         db.note_space(SpaceAct::Cut, None);
-        assert!(db.space_watch.told().is_some(), "a cut that succeeds says nothing of the roll");
-        db.note_space(SpaceAct::Roll, None);
+        assert!(db.space_watch.told().is_some(), "a cut that succeeds says nothing of the trim");
+        db.note_space(SpaceAct::Trim, None);
         assert_eq!(hears(full()), full());
     }
 
@@ -238,7 +229,7 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
-        let damaged = Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "a frame that does not verify");
+        let damaged = Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "a frame that does not verify");
         let stays = |db: &WriterCore, act| {
             db.space_watch.over();
             db.note_space(act, Some(&damaged));
@@ -246,13 +237,10 @@ mod tests {
             db.settle_space();
             db.space_watch.told().is_some()
         };
-        assert!(!stays(&db, SpaceAct::Drop), "no rolled segment is left");
+        assert!(!stays(&db, SpaceAct::Trim), "no root covers a record that the log holds");
         assert!(!stays(&db, SpaceAct::Publish), "no cut waits for a root");
-        assert!(stays(&db, SpaceAct::Roll), "the writer still appends to that segment");
-        assert!(stays(&db, SpaceAct::Probe), "no append was answered since");
+        assert!(stays(&db, SpaceAct::Root), "the newest root is the same");
         db.apply_transaction(&crate::pipeline::tests::put(1, 1, "row")).await.unwrap();
-        db.settle_space();
-        assert!(db.space_watch.told().is_none(), "the keepers took a write");
         assert!(stays(&db, SpaceAct::Cut), "the row is in no root");
         db.flush_writer().flush().await.unwrap();
         db.settle_space();
@@ -283,8 +271,8 @@ mod tests {
         db.note_space(SpaceAct::Cut, None);
         assert!(hangs(300).await.is_err());
         assert_eq!((told(), db.space_watch.told().is_none()), (2, true));
-        db.begin_space(SpaceAct::Drop);
-        db.space_watch.stopped(SpaceAct::Drop);
+        db.begin_space(SpaceAct::Trim);
+        db.space_watch.stopped(SpaceAct::Trim);
         assert!(hangs(300).await.is_err());
         assert_eq!(told(), 2);
     }

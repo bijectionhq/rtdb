@@ -17,15 +17,15 @@ use super::cut_attempt::closed;
 /// The step of a cut that runs. `E` is the append authority that it captured, `F` the upload of its files and `C` a step of
 /// its checkpoint.
 ///
-/// The actor owns all workers through cancellation, including a successor upload that runs beside its predecessor's scan of
-/// segments.
+/// The actor owns all workers through cancellation, including a successor upload that runs beside its predecessor's trim of
+/// the log.
 pub(super) enum CutTask<E, F, C> {
     Files { epoch: E, task: F },
     Checkpoint { epoch: E, task: C, intake: CutIntake },
 }
 
 /// What a finished cut step leads to, named by its step of the cut machine: the next checkpoint step, the successor's files
-/// after a segment drop, or nothing.
+/// after a trim, or nothing.
 pub(super) enum CutStep<T> {
     Advance(T),
     Handoff(T),

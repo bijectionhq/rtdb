@@ -31,20 +31,6 @@ pub(super) enum Told {
     Failed,
 }
 
-/// The most batches that a writer has in flight at one time.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-const DEEPEST: usize = 4;
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// The batches in flight for a log that takes `asked` of them: one at least, and no more than the writer keeps.
-pub(super) open spec fn depth(asked: int) -> int {
-    if asked < 1 { 1 } else if asked > 4 { 4 } else { asked }
-}
-
-}
-
 /// What follows a page. `appended` is its answer, or `None` where it failed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Cut <==> appended == Some(true),
@@ -85,17 +71,4 @@ pub(super) fn told(gone: bool, ended: bool) -> Told {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> lease <= waited))]
 pub(super) fn offers_again(waited: u128, lease: u128) -> bool {
     waited < lease
-}
-
-/// How many batches the writer has in flight, by what its log takes. Without a seated log it is one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    1 <= out <= 4,
-    asked matches Some(asked) ==> out == depth(asked as int),
-    asked is None ==> out == 1,
-))]
-pub(super) fn batches_in_flight(asked: Option<usize>) -> usize {
-    match asked {
-        Some(asked) => if asked < 1 { 1 } else if asked > DEEPEST { DEEPEST } else { asked },
-        None => 1,
-    }
 }

@@ -1,4 +1,4 @@
-//! What the writer decides from facts that it holds: whom it wakes, what its head witnesses, and which orders are plain.
+//! What the writer decides from facts that it holds: what its head witnesses, and which orders are plain.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -14,24 +14,6 @@ pub open spec fn after(retired_at: u64, erased_at: u64) -> bool {
     (retired_at as int) > (erased_at as int)
 }
 
-}
-
-/// Whether residency hears of a change of the seat. A seat that needed a reseal before already woke it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    moved ==> out,
-    !moved ==> (out <==> needs_reseal && !needed_reseal),
-))]
-pub(super) fn wakes_residency(needs_reseal: bool, needed_reseal: bool, moved: bool) -> bool {
-    moved || (needs_reseal && !needed_reseal)
-}
-
-/// The most records that one append takes under the limits of the log and of a seal.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <= log && out <= seal,
-    out == log || out == seal,
-))]
-pub(super) fn append_records(log: usize, seal: usize) -> usize {
-    if log < seal { log } else { seal }
 }
 
 /// Whether every model that an erase names has a lifecycle row. `found` counts models that it names.
@@ -122,13 +104,6 @@ pub(super) fn flush_for_erase(erases: bool, unpublished_overload: bool) -> bool 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (end <= retired),
-))]
-pub(super) fn shipment_retired(end: u64, retired: u64) -> bool {
-    end <= retired
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (home && by_key),
 ))]
 pub(super) fn home_key_lookup(home: bool, by_key: bool) -> bool {
@@ -142,13 +117,6 @@ pub(super) fn pin_enrollment(original: Option<u64>, current: u64) -> u64 {
     match original { Some(at) => at, None => current }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (observation != Some(false)),
-))]
-pub(super) fn possibly_fenced(observation: Option<bool>) -> bool {
-    match observation { Some(fenced) => fenced, None => true }
-}
-
 #[cfg(test)]
 mod admission_tests {
     use super::*;
@@ -158,9 +126,6 @@ mod admission_tests {
         assert!(snapshot_safe(true, None));
         assert!(!snapshot_safe(false, None));
         assert!(!snapshot_safe(true, Some(0)));
-        assert!(possibly_fenced(None));
-        assert!(possibly_fenced(Some(true)));
-        assert!(!possibly_fenced(Some(false)));
     }
 
     #[test]
@@ -171,9 +136,7 @@ mod admission_tests {
     }
 
     #[test]
-    fn retirement_includes_the_last_segment_and_renewal_keeps_the_first_pin() {
-        assert!(shipment_retired(8, 8));
-        assert!(!shipment_retired(9, 8));
+    fn renewal_keeps_the_first_pin() {
         assert_eq!(pin_enrollment(Some(0), 8), 0);
         assert_eq!(pin_enrollment(None, 8), 8);
     }

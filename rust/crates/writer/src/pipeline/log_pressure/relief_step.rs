@@ -1,7 +1,8 @@
-//! The next step that releases retained log, from ten facts of the log.
+//! The next step that releases retained log, from seven facts of the log.
 //!
 //! `verification/verus/log_relief` mounts this file; the link area `log_relief` proves [`relief`]'s contract, `next_step`,
 //! equal to Lean `RTDB.Writer.LogRelief.relief`, whose laws say that the path ends and what it releases.
+//! A trim lets go of what the newest root covers, so a record above that root holds its bytes until another root covers it.
 
 #![allow(unexpected_cfgs)]
 
@@ -16,13 +17,12 @@ use vstd::prelude::*;
 pub enum Relief {
     /// Upload and publish the pending cut.
     Publish,
-    /// Cut the live rows, so their root is published before the roll.
+    /// Cut the live rows, so that a root covers them.
     Cut,
-    Roll,
-    /// Drop the sealed segments a root covers.
-    Drop,
-    /// Append a Beacon to learn whether the keepers still lack space: only an append's answer says so.
-    Probe,
+    /// Publish a root over records that left no live row.
+    Root,
+    /// Archive what the newest root covers, and trim the log to it.
+    Trim,
     /// Measure the evidence kept below the history floor. It releases no log, so it comes after every step that does, and
     /// [`relief`] never answers it.
     Measure,
@@ -32,56 +32,44 @@ pub enum Relief {
 #[derive(Clone, Copy)]
 // lean-link: log_relief
 pub struct LoadFacts {
-    /// The active segment holds a record that is not upkeep.
+    /// A record above the newest root is not upkeep.
     pub work: bool,
-    /// A sealed segment is still retained below the active one.
-    pub sealed: bool,
+    /// The newest root covers records that the log still holds.
+    pub trims: bool,
     /// A cut awaits its root.
     pub cut: bool,
     /// Some applied row is in no file.
     pub live: bool,
-    /// The newest root covers the head at which pressure was noted.
-    pub flushed: bool,
-    /// Too few keepers have space left.
-    pub crowded: bool,
+    /// An append was refused for want of space.
     pub noted: bool,
-    /// The active segment holds the bytes at which it comes due.
+    /// The records above the newest root hold the bytes at which another root comes due.
     pub full: bool,
-    /// The active segment holds enough of the quota for an early roll to help.
+    /// They hold enough of the quota for an early root to help.
     pub share: bool,
-    /// The whole log holds the bytes at which one segment comes due.
+    /// The whole log holds the bytes at which a root comes due.
     pub heavy: bool,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-// lean-link: log_relief
-pub open spec fn pressed(load: LoadFacts) -> bool { load.noted || load.crowded }
-
-/// The segment alone holds its share of the quota. A segment of upkeep never comes due, however small the quota, or each
-/// roll would call for the next.
+/// The records above the newest root alone hold their share of the quota. Upkeep never comes due, however small the quota,
+/// or the records of each root would call for the next one.
 // lean-link: log_relief
 pub open spec fn due(load: LoadFacts) -> bool { load.work && load.full }
 
-/// Rolling early would release something. Full keepers are filled by many small logs, so there any work counts.
+/// An early root would release something.
 // lean-link: log_relief
-pub open spec fn worth(load: LoadFacts) -> bool { load.work && (load.crowded || load.share) }
+pub open spec fn worth(load: LoadFacts) -> bool { load.work && load.share }
 
 // lean-link: log_relief = RTDB.Writer.LogRelief.relief
 pub open spec fn next_step(load: LoadFacts) -> Option<Relief> {
     if load.cut {
-        if pressed(load) || due(load) || load.sealed { Some(Relief::Publish) } else { None }
-    } else if pressed(load) && (due(load) || worth(load)) && load.live && !load.flushed {
-        Some(Relief::Cut)
-    } else if due(load) {
-        Some(Relief::Roll)
-    } else if load.sealed && (pressed(load) || load.heavy) {
-        Some(Relief::Drop)
-    } else if pressed(load) && worth(load) {
-        Some(Relief::Roll)
-    } else if load.crowded {
-        Some(Relief::Probe)
+        if load.noted || due(load) || load.trims { Some(Relief::Publish) } else { None }
+    } else if load.trims && (load.noted || load.heavy) {
+        Some(Relief::Trim)
+    } else if due(load) || (load.noted && worth(load)) {
+        if load.live { Some(Relief::Cut) } else { Some(Relief::Root) }
     } else {
         None
     }
@@ -92,162 +80,110 @@ pub open spec fn next_step(load: LoadFacts) -> Option<Relief> {
 /// The next step, or `None` when the log needs none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == next_step(load)))]
 pub fn relief(load: LoadFacts) -> Option<Relief> {
-    let pressed = load.noted || load.crowded;
     let due = load.work && load.full;
-    let early = pressed && load.work && (load.crowded || load.share);
     if load.cut {
-        // A roll would supersede this cut and discard its upload, and its root may be what the drop needs.
-        return if pressed || due || load.sealed { Some(Relief::Publish) } else { None };
+        // Another root would supersede this cut and discard its upload.
+        return if load.noted || due || load.trims { Some(Relief::Publish) } else { None };
     }
-    if pressed && (due || early) && load.live && !load.flushed { return Some(Relief::Cut); }
-    if due { return Some(Relief::Roll); }
-    if load.sealed && (pressed || load.heavy) { return Some(Relief::Drop); }
-    if early { return Some(Relief::Roll); }
-    if load.crowded { Some(Relief::Probe) } else { None }
+    if load.trims && (load.noted || load.heavy) { return Some(Relief::Trim); }
+    if due || (load.noted && load.work && load.share) {
+        return if load.live { Some(Relief::Cut) } else { Some(Relief::Root) };
+    }
+    None
 }
 
 /// Nothing is left that this writer could release.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!load.cut && !load.sealed && !due(load) && !worth(load)),
+    ensures out == (!load.cut && !load.trims && !due(load) && !worth(load)),
 ))]
 pub fn exhausted(load: LoadFacts) -> bool {
-    !load.cut && !load.sealed && !(load.work && (load.full || load.crowded || load.share))
+    !load.cut && !load.trims && !(load.work && (load.full || load.share))
 }
 
-/// Whether the pressure noted at `noted` retained bytes is over, with `retained` bytes held now. Full keepers keep it.
+/// Whether the pressure noted at `noted` retained bytes is over, with `retained` bytes held now.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!load.crowded && (retained < noted || (!load.cut && !load.sealed && !due(load) && !worth(load)))),
+    ensures out == (retained < noted || (!load.cut && !load.trims && !due(load) && !worth(load))),
 ))]
 pub fn relieved(noted: u64, retained: u64, load: LoadFacts) -> bool {
-    !load.crowded && (retained < noted || exhausted(load))
+    retained < noted || exhausted(load)
 }
 
-/// Whether the question of a quiet writer goes ahead of the step the log asks for. `due` says that its time has come.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (asked is None || (asked == Some(Relief::Measure) && due)),
-))]
-pub fn quiet_probe_goes(asked: Option<Relief>, due: bool) -> bool {
-    match asked {
-        None => true,
-        Some(Relief::Measure) => due,
-        Some(_) => false,
-    }
+/// The bytes at which records come due for a root, in a log that may hold `quota` bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out >= 1, quota >= 4 ==> out == quota / 4))]
+pub fn due_bytes(quota: u64) -> u64 {
+    if quota >= 4 { quota / 4 } else { 1 }
 }
 
-/// Without a quota any work counts. Even a tiny quota needs a nonempty segment.
+/// Without a quota any work counts. Even a tiny quota needs a byte that no root covers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (match quota {
         None => true,
-        Some(bytes) => segment > 0 && segment >= bytes / 16,
+        Some(bytes) => uncovered > 0 && uncovered >= bytes / 16,
     }),
 ))]
 // lean-link: log_relief = RTDB.Writer.LogRelief.hasShare
-pub fn has_share(segment: u64, quota: Option<u64>) -> bool {
+pub fn has_share(uncovered: u64, quota: Option<u64>) -> bool {
     match quota {
         None => true,
-        Some(bytes) => segment != 0 && segment >= bytes / 16,
+        Some(bytes) => uncovered != 0 && uncovered >= bytes / 16,
     }
 }
 
-/// Looking past the pending cut does not establish that the newest live rows were flushed.
+/// A trim changes the lower endpoint of the count and a root changes its upper endpoint.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == next_step(LoadFacts { cut: load.cut && !after_cut, ..load }),
-))]
-pub fn projected_relief(load: LoadFacts, after_cut: bool) -> Option<Relief> {
-    if after_cut {
-        relief(LoadFacts { cut: false, ..load })
-    } else {
-        relief(load)
-    }
-}
-
-/// A drop changes the lower endpoint of the count and a roll changes its upper endpoint.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (if saved_floor == floor && saved_base == base { Some(bytes) } else { None }),
+    ensures out == (if saved_floor == floor && saved_end == end { Some(bytes) } else { None }),
 ))]
 // lean-link: log_relief = RTDB.Writer.LogRelief.cachedBelow
-pub fn cached_below(saved_floor: u64, saved_base: u64, bytes: u64, floor: u64, base: u64) -> Option<u64> {
-    if floor != saved_floor || base != saved_base { None } else { Some(bytes) }
+pub fn cached_below(saved_floor: u64, saved_end: u64, bytes: u64, floor: u64, end: u64) -> Option<u64> {
+    if floor != saved_floor || end != saved_end { None } else { Some(bytes) }
 }
 
-/// Retained bytes below the active base cannot make the active segment due.
+/// The bytes that no root covers. Covered bytes cannot make another root due.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        below <= retained ==> out + below == retained,
-        below > retained ==> out == 0,
+        covered <= retained ==> out + covered == retained,
+        covered > retained ==> out == 0,
 ))]
-pub fn segment_bytes(retained: u64, below: u64) -> u64 {
-    if below <= retained { retained - below } else { 0 }
+pub fn uncovered_bytes(retained: u64, covered: u64) -> u64 {
+    if covered <= retained { retained - covered } else { 0 }
 }
 
-/// The same inclusive boundary governs watching a segment, rolling it, and dropping sealed bytes.
+/// The same inclusive boundary governs watching the uncovered records, their root, and the trim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (threshold matches Some(limit) && limit <= bytes),
 ))]
-// lean-link: log_relief = RTDB.Writer.LogRelief.reachesRoll
-pub fn reaches_roll(bytes: u64, threshold: Option<u64>) -> bool {
+// lean-link: log_relief = RTDB.Writer.LogRelief.reachesDue
+pub fn reaches_due(bytes: u64, threshold: Option<u64>) -> bool {
     match threshold {
         Some(limit) => bytes >= limit,
         None => false,
     }
 }
 
-/// Inspect the active segment for work whenever pressure or its own size can call for a roll.
+/// Inspect the uncovered records for work whenever pressure or their size can call for a root.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (noted || (threshold matches Some(limit) && segment >= limit)),
+    ensures out == (noted || (threshold matches Some(limit) && uncovered >= limit)),
 ))]
-// lean-link: log_relief = RTDB.Writer.LogRelief.watchesSegment
-pub fn watches_segment(noted: bool, segment: u64, threshold: Option<u64>) -> bool {
-    noted || reaches_roll(segment, threshold)
+// lean-link: log_relief = RTDB.Writer.LogRelief.watchesUncovered
+pub fn watches_uncovered(noted: bool, uncovered: u64, threshold: Option<u64>) -> bool {
+    noted || reaches_due(uncovered, threshold)
 }
 
-/// Reuse both the deadline and the pause only for the same step, segment, floor and published root.
+/// Reuse both the deadline and the pause only for the same step, floor and published root.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if same_step && previous == current { Some(run) } else { None }),
 ))]
 // lean-link: log_relief = RTDB.Writer.LogRelief.retryRun
 pub fn retry_run<T>(
-    run: T, same_step: bool, previous: (u64, u64, Option<u64>), current: (u64, u64, Option<u64>),
+    run: T, same_step: bool, previous: (u64, Option<u64>), current: (u64, Option<u64>),
 ) -> Option<T> {
-    if !same_step || previous.0 != current.0 || previous.1 != current.1 { return None; }
-    let unchanged = match (previous.2, current.2) {
+    if !same_step || previous.0 != current.0 { return None; }
+    let unchanged = match (previous.1, current.1) {
         (None, None) => true,
         (Some(old), Some(new)) => old == new,
         (Some(_), None) | (None, Some(_)) => false,
     };
     if unchanged { Some(run) } else { None }
-}
-
-/// A projected roll blocks starting another cut only once its retry deadline has arrived.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (step == Relief::Roll && elapsed),
-))]
-// lean-link: log_relief = RTDB.Writer.LogRelief.rollReady
-pub fn roll_ready(step: Relief, elapsed: bool) -> bool {
-    matches!(step, Relief::Roll) && elapsed
-}
-
-/// Pressure remains uncovered until a published root reaches the noted head.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (match noted {
-        None => true,
-        Some(head) => published matches Some(at) && head <= at,
-    }),
-))]
-// lean-link: log_relief = RTDB.Writer.LogRelief.pressureFlushed
-pub fn pressure_flushed(noted: Option<u64>, published: Option<u64>) -> bool {
-    match (noted, published) {
-        (None, _) => true,
-        (Some(head), Some(at)) => at >= head,
-        (Some(_), None) => false,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (sealed || active_work),
-))]
-pub(super) fn quiet_work(sealed: bool, active_work: bool) -> bool {
-    sealed || active_work
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
