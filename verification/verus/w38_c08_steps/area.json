@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the route of a client session, the second copies of its reads, a lost page of the deadline index and the netted corpus of a commit.",
+  "summary": "Session routing, hedged reads and the netted corpus of a commit.",
   "caller_sources": [
     "rust/crates/client/src/hedge.rs",
     "rust/crates/client/src/session.rs",
@@ -239,13 +239,21 @@
         }
       ]
     },
-    "w38_c08_lost_page_is_lost": {
-      "defect": "Calls a page lost when the head can not be read.",
+    "delayed_answer_must_advance_route": {
+      "defect": "Requires a strictly newer route even for a delayed answer.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w38_c08_steps/laws.rs",
+          "find": "latest(Some(held), named) >= held",
+          "replace": "latest(Some(held), named) > held"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w38_c08_steps/laws.rs",
+          "function": "a_bound_never_goes_back",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w38_c08_corpus_signed_length": {

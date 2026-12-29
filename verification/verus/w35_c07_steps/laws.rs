@@ -1,4 +1,4 @@
-//! Composition laws for claimed appends, the misses of a round of reads and the ranks of ordered indexes.
+//! Composition laws for read misses and ordered index ranks.
 
 use crate::{adapter_resolve_w35_step, seek_w35_step};
 use vstd::prelude::*;

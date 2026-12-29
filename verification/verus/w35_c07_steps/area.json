@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for claimed appends, closed deadline logs, statement snapshots, receipt retention, range access and ordered record entries.",
+  "summary": "Statement snapshots, receipt retention, range access and ordered record entries.",
   "caller_sources": [
-    "rust/crates/embedded/src/decision_log.rs",
     "rust/crates/session/src/session.rs",
     "rust/crates/tx/src/transact/adapter_resolve.rs",
     "rust/crates/query/src/sections/index_seek.rs",
@@ -21,16 +20,29 @@
     "proof::seek_w35_step::course": "rust/crates/query/src/sections/index_seek/seek_w35_step.rs",
     "proof::seek_w35_step::range_rank": "rust/crates/query/src/sections/index_seek/seek_w35_step.rs",
     "proof::seek_w35_step::leading_fields": "rust/crates/query/src/sections/index_seek/seek_w35_step.rs",
-    "proof::record_reader_w35_step::is_ordered": "rust/crates/storage-encoding/src/record_reader_w35_step.rs"
+    "proof::record_reader_w35_step::is_ordered": "rust/crates/storage-encoding/src/record_reader_w35_step.rs",
+    "proof::laws::a_read_of_the_write_comes_first": "verification/verus/w35_c07_steps/laws.rs",
+    "proof::laws::a_passed_miss_leaves_another": "verification/verus/w35_c07_steps/laws.rs",
+    "proof::laws::a_shorter_key_is_asked_first": "verification/verus/w35_c07_steps/laws.rs",
+    "proof::laws::a_pinned_field_outweighs_the_rest": "verification/verus/w35_c07_steps/laws.rs",
+    "proof::laws::an_order_names_a_field": "verification/verus/w35_c07_steps/laws.rs"
   },
   "controls": {
-    "w35_c07_deadline_is_closed": {
-      "defect": "Gives a segment that still grows an end.",
+    "extra_pinned_fields_ignored": {
+      "defect": "Discards the extra pinned fields before comparing index ranks.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w35_c07_steps/laws.rs",
+          "find": "rank_of(many, bounded, long)",
+          "replace": "rank_of(few, bounded, long)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w35_c07_steps/laws.rs",
+          "function": "a_pinned_field_outweighs_the_rest",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w35_c07_session_selects_snapshot": {
