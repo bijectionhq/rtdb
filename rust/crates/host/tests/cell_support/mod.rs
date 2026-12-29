@@ -498,7 +498,7 @@ impl Cell {
         );
         let registers = self.registers.clone().with_peers(Arc::new(other_pools));
         let own_log = logs.of(&pool).await?;
-        let (opener, collection, jobs, keyrings) = self.domain(&registers, &memory, &pool, &node_id, own_log.clone(), parent_roots, incidents.clone()).await?;
+        let (opener, collection, jobs, keyrings) = self.domain(&registers, &memory, &pool, &node_id, own_log.clone(), Arc::clone(&parent_roots), incidents.clone()).await?;
         let databases = Arc::new(DomainDatabases { opener, collection, jobs, membership: Arc::clone(&membership) });
         let mut pgwire_listener = network.bind("[::1]:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
         let pgwire = pgwire_listener.local_addr().as_tcp()
@@ -532,7 +532,7 @@ impl Cell {
             wall: Arc::clone(effects.wall()),
             identity: identity.clone(),
             registers,
-            logs,
+            logs: rtdb_cell_registers::pool_logs::LifecycleLogs { pools: logs, parent_roots: Some(parent_roots) },
             databases: Arc::clone(&databases) as Arc<dyn WriterDatabases>,
             disposal,
             opened,
@@ -572,7 +572,7 @@ impl Cell {
             });
         }
         let handler = Arc::new(NodeHandler {
-            node: Arc::clone(&agent) as Arc<dyn peer::PeerNode>,
+            node: Arc::clone(&agent) as Arc<dyn peer::node::PeerNode>,
             records: self.registers.control_records(),
             wall: Arc::clone(effects.wall()),
             extension_protocols: vec![Arc::new(peer::idle_owner::IdleOwnerProtocol::new(Arc::clone(&agent), rtdb_adapter_services::idle_owner::MarkTransport::new(&rtdb_budget::memory::MemoryBudget::new(64 << 20))))],

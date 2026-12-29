@@ -255,7 +255,7 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
     session.execute_control(&parse("BEGIN"), &[], &token).await.unwrap();
     let preparation = session.prepare_statement_read(None, &token).await.unwrap();
     let binding = preparation.binding();
-    let prepared = binding.prepare(rtdb_session::statement::StatementOptions::in_public(), "SELECT 1 AS pending_value", session.shared_plans()).unwrap();
+    let prepared = binding.prepare(rtdb_session::StatementOptions::in_public(), "SELECT 1 AS pending_value", session.shared_plans()).unwrap();
     let schema = binding.result_schema(&prepared, &[]).unwrap();
     assert_eq!(schema.schema().fields()[0].name, "pending_value");
     drop(preparation);
@@ -855,7 +855,7 @@ async fn a_wire_read_is_traced_through_the_nodes_tracer() {
     let placed = Placed::start(NodeServices { tracer: Some(tracer.clone()), ..local() }).await;
     let cancellation = CancellationToken::new();
     let read = placed.node.admit_wire_statement("rtdb", placed::principal().await.as_ref(), false, &cancellation).await.unwrap();
-    let prepared = read.binding().prepare(rtdb_session::statement::StatementOptions::in_public(), "SELECT 7 AS wire_traced", None).unwrap();
+    let prepared = read.binding().prepare(rtdb_session::StatementOptions::in_public(), "SELECT 7 AS wire_traced", None).unwrap();
     let mut cursor = read.execute(&prepared, Vec::new()).await.unwrap();
     while cursor.next_batch().await.unwrap().is_some() {}
     drop(cursor);

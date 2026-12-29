@@ -216,7 +216,7 @@ rtdb-cell-records.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-adapter-feeds = { workspace = true, features = ["test-support"] }
 rtdb-guidance.workspace = true
-rtdb-index.workspace = true
+rtdb-index = { workspace = true, features = ["sim"] }
 rtdb-buggify = { workspace = true, features = ["deterministic"] }
 prost.workspace = true
 rtdb-query = { workspace = true, features = ["test-support"] }

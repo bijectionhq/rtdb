@@ -1232,7 +1232,7 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
         image_through: Some(parked_through(&first, db).await),
     };
     let raised = first.registers().control_records().retain(first.acts().cell(), &parked.record, raise).await.unwrap();
-    assert!(matches!(raised, Recorded::Written(CasOutcome::Applied(_))));
+    assert!(matches!(raised, Recorded::Written(rtdb_store::register::CasOutcome::Applied(_))));
     let raised = observed(&first, db).await;
 
     cell.move_to(db, "orders", &second).await.unwrap();
@@ -1479,7 +1479,7 @@ async fn seat_outside(node: &Node, db: Db, prior: &Observed) -> rtdb_value::erro
     let opened_at = log.tip(id).await.map_err(StorageRefusal::anomaly)?;
     let seat = SeatedWriter::new(rtdb_store::register::NodeId::new(node.identity().node().to_string()), node.writer_key(), epoch, opened_at);
     match node.registers().control_records().seat_writer(node.acts().cell(), &prior.record, &Opening { seat, birth: None }).await? {
-        Recorded::Written(CasOutcome::Applied(_)) => Ok(epoch.0),
+        Recorded::Written(rtdb_store::register::CasOutcome::Applied(_)) => Ok(epoch.0),
         Recorded::Written(_) | Recorded::Stands => Err(StorageRefusal::Changed.anomaly()),
     }
 }
