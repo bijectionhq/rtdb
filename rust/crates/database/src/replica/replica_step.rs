@@ -111,6 +111,21 @@ pub fn publish_follows_tail(ended: bool, has_fault: bool) -> bool {
     !ended && !has_fault
 }
 
+/// Loss of any notifications overrides the latest retained batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> skipped == 0,
+    out matches Some(count) ==> count == skipped,
+))]
+pub(super) fn burst_lag(skipped: u64) -> Option<u64> {
+    if skipped == 0 { None } else { Some(skipped) }
+}
+
+/// A missing mask warrants another ledger read only while the replica can still publish.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> due && !ended))]
+pub(super) fn refresh_masks_due(due: bool, ended: bool) -> bool {
+    due && !ended
+}
+
 /// Whether a certified position strictly advances the watch high-water mark.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> position > highest,
@@ -144,7 +159,22 @@ pub(super) fn pushed_step<E>(read: Result<(), E>, regressed: bool) -> Result<boo
 
 #[cfg(test)]
 mod push_tests {
-    use super::pushed_step;
+    use super::{burst_lag, pushed_step, refresh_masks_due};
+
+    #[test]
+    fn a_lag_preserves_even_a_saturated_count() {
+        assert_eq!(burst_lag(0), None);
+        assert_eq!(burst_lag(1), Some(1));
+        assert_eq!(burst_lag(u64::MAX), Some(u64::MAX));
+    }
+
+    #[test]
+    fn an_ended_replica_never_refreshes_masks() {
+        assert!(refresh_masks_due(true, false));
+        assert!(!refresh_masks_due(false, false));
+        assert!(!refresh_masks_due(true, true));
+        assert!(!refresh_masks_due(false, true));
+    }
 
     #[test]
     fn only_a_recoverable_push_failure_asks_for_the_head() {

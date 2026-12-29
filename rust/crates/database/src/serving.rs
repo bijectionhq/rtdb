@@ -52,7 +52,7 @@ type TypedCut = cut_step::TypedCut<bijection_effects::Tick>;
 /// The frame of `packet` that made version `position`, with its place in the log. A later control frame repeats the version.
 fn cut_frame(packet: &CommittedPacket, position: u64) -> Result<(Lsn, &Frame)> {
     (packet.first().0..=packet.last().0).map(Lsn).zip(packet.frames())
-        .find(|(_, frame)| frame.cut.version().0 == position)
+        .find(|(_, frame)| cut_step::opens_version(frame.cut.version().0, position))
         .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "The packet that opens a cut does not hold its frame")
             .with_context("position", position.into()))
 }

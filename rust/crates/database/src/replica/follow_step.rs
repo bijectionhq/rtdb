@@ -56,6 +56,7 @@ pub(super) enum TurnEnd {
     out is Ends <==> !written,
     out is Follows <==> written && !failed,
     out is Faulted <==> written && failed && regressed,
+    out is ReadsAgain <==> written && failed && !regressed,
 ))]
 pub(super) fn turn_end(written: bool, failed: bool, regressed: bool) -> TurnEnd {
     if !written {
@@ -69,6 +70,25 @@ pub(super) fn turn_end(written: bool, failed: bool, regressed: bool) -> TurnEnd 
     }
 }
 
+/// Only an uninterrupted quiet tail carries its previous pause into the next look.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if grew { None } else { tail }),
+))]
+pub(super) fn quiet_pause(tail: Option<u64>, grew: bool) -> Option<u64> {
+    if grew { None } else { tail }
+}
+
+/// A failed query gives no evidence that the writer has gone away.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> observed == Some(false),
+))]
+pub(super) fn writer_may_remain(observed: Option<bool>) -> bool {
+    match observed {
+        Some(writing) => writing,
+        None => true,
+    }
+}
+
 /// The pause in milliseconds before the next look for what was not there at the last one, after a pause of `before`. It doubles
 /// from `first` up to `most`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -76,7 +96,11 @@ pub(super) fn turn_end(written: bool, failed: bool, regressed: bool) -> TurnEnd 
     ensures
         0 < out <= most,
         before is None ==> out == first,
-        before matches Some(before) ==> out == most || out == 2 * before,
+        before matches Some(previous) ==> out == (if previous == 0 || 2 * previous > most {
+            most as int
+        } else {
+            2 * previous
+        }),
 ))]
 pub(super) fn next_pause(before: Option<u64>, first: u64, most: u64) -> u64 {
     match before {
@@ -105,6 +129,23 @@ mod tests {
         assert_eq!(turn_end(true, true, true), TurnEnd::Faulted);
         assert_eq!(turn_end(true, true, false), TurnEnd::ReadsAgain);
         assert_eq!(turn_end(true, false, false), TurnEnd::Follows);
+    }
+
+    #[test]
+    fn only_a_quiet_tail_reuses_its_pause() {
+        assert_eq!(quiet_pause(None, false), None);
+        assert_eq!(quiet_pause(Some(50), true), None);
+        assert_eq!(quiet_pause(Some(50), false), Some(50));
+        assert_eq!(next_pause(Some(0), 1, 7), 7);
+        assert_eq!(next_pause(Some(3), 1, 7), 6);
+        assert_eq!(next_pause(Some(4), 1, 7), 7);
+    }
+
+    #[test]
+    fn a_failed_query_does_not_end_the_replica() {
+        assert!(writer_may_remain(None));
+        assert!(writer_may_remain(Some(true)));
+        assert!(!writer_may_remain(Some(false)));
     }
 
     #[test]

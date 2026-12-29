@@ -36092,6 +36092,8 @@
         "rtdb_database::held_read::local_cut_step::local_head": "rust/crates/database/src/local_cut_step.rs",
         "rtdb_database::read::read_step::follows_no_further": "rust/crates/database/src/read/read_step.rs",
         "rtdb_database::replica::answer::answer": "rust/crates/database/src/replica/answer.rs",
+        "rtdb_database::replica::follow_step::writer_may_remain": "rust/crates/database/src/replica/follow_step.rs",
+        "rtdb_database::replica::follow_step::quiet_pause": "rust/crates/database/src/replica/follow_step.rs",
         "rtdb_database::replica::follow_step::next_pause": "rust/crates/database/src/replica/follow_step.rs",
         "rtdb_database::replica::follow_step::notice": "rust/crates/database/src/replica/follow_step.rs",
         "rtdb_database::replica::follow_step::turn_end": "rust/crates/database/src/replica/follow_step.rs",
@@ -36099,6 +36101,8 @@
         "rtdb_database::replica::last_seen::plaintext_hold_step::looks_at_end": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
         "rtdb_database::replica::last_seen::plaintext_hold_step::redates": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
         "rtdb_database::replica::publication::publication": "rust/crates/database/src/replica/publication.rs",
+        "rtdb_database::replica::replica_step::refresh_masks_due": "rust/crates/database/src/replica/replica_step.rs",
+        "rtdb_database::replica::replica_step::burst_lag": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::pushed_step": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::applied_head_admits": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::claimed_covers_position": "rust/crates/database/src/replica/replica_step.rs",
@@ -36111,6 +36115,7 @@
         "rtdb_database::replica::replica_step::push_feed_capacity": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::replica_following": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::wait_cut_ready": "rust/crates/database/src/replica/replica_step.rs",
+        "rtdb_database::serving::cut_step::opens_version": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::TypedCut::exact": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::TypedCut::of_replica": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::TypedCut::requested": "rust/crates/database/src/serving/cut_step.rs",
@@ -36166,6 +36171,104 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "database_followed": {
+          "function": "rtdb_database::head_source::Source::followed",
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "Self::Followed(followed) => Some(followed),",
+          "replace": "Self::Followed(_) => None,",
+          "defect": "Hides the replica behind a followed source."
+        },
+        "database_publication": {
+          "function": "rtdb_database::replica::publication::publication",
+          "file": "rust/crates/database/src/replica/publication.rs",
+          "find": "if folded == claimed && (stands || !follows) {",
+          "replace": "if folded == claimed || (stands || !follows) {",
+          "defect": "Publishes a different position under an existing claim."
+        },
+        "database_exact": {
+          "function": "rtdb_database::serving::cut_step::TypedCut::exact",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "Self::Head | Self::AtLeast(..) => None,",
+          "replace": "Self::Head | Self::AtLeast(..) => Some(0),",
+          "defect": "Pins a head or lower bound to version zero."
+        },
+        "database_may_leave": {
+          "function": "rtdb_database::serving::delivery_step::may_leave",
+          "file": "rust/crates/database/src/serving/delivery_step.rs",
+          "find": "} else if !current {",
+          "replace": "} else if current {",
+          "defect": "Releases an answer after attachment replacement."
+        },
+        "database_idle": {
+          "function": "rtdb_database::view_cache::turns::Turns::idle",
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "next_id: 0, running: false, waiting: None",
+          "replace": "next_id: 0, running: true, waiting: None",
+          "defect": "Marks a new refresh queue as busy."
+        },
+        "database_enter": {
+          "function": "rtdb_database::view_cache::turns::Turns::enter",
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "extra: open.extra || extra",
+          "replace": "extra: open.extra && extra",
+          "defect": "Drops an extra request when only one joiner asks for it."
+        },
+        "database_drop_unheard": {
+          "function": "rtdb_database::view_cache::turns::Turns::drop_unheard",
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "if unheard { self.waiting = None; }",
+          "replace": "if !unheard { self.waiting = None; }",
+          "defect": "Discards a waiting round with a listener."
+        },
+        "database_land": {
+          "function": "rtdb_database::view_cache::turns::Turns::land",
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "self.running = false;",
+          "replace": "self.running = true;",
+          "defect": "Leaves a completed refresh running."
+        },
+        "database_quiet_pause_boundary": {
+          "function": "rtdb_database::replica::follow_step::quiet_pause",
+          "file": "rust/crates/database/src/replica/follow_step.rs",
+          "find": "if grew { None } else { tail }\n}",
+          "replace": "if grew { tail } else { None }\n}",
+          "defect": "Carries a long pause across new log activity."
+        },
+        "database_writer_may_remain_boundary": {
+          "function": "rtdb_database::replica::follow_step::writer_may_remain",
+          "file": "rust/crates/database/src/replica/follow_step.rs",
+          "find": "Some(writing) => writing,\n        None => true,",
+          "replace": "Some(writing) => writing,\n        None => false,",
+          "defect": "Ends a replica on a failed writer query."
+        },
+        "database_burst_lag_boundary": {
+          "function": "rtdb_database::replica::replica_step::burst_lag",
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "if skipped == 0 { None } else { Some(skipped) }",
+          "replace": "if skipped <= 1 { None } else { Some(skipped) }",
+          "defect": "Loses a single skipped notification."
+        },
+        "database_refresh_masks_due_boundary": {
+          "function": "rtdb_database::replica::replica_step::refresh_masks_due",
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "    due && !ended\n}",
+          "replace": "    due || !ended\n}",
+          "defect": "Refreshes masks after the replica has ended."
+        },
+        "database_opens_version_boundary": {
+          "function": "rtdb_database::serving::cut_step::opens_version",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "    version == requested\n}",
+          "replace": "    version >= requested\n}",
+          "defect": "Accepts a later frame for an earlier cut."
+        },
+        "database_next_pause_boundary": {
+          "function": "rtdb_database::replica::follow_step::next_pause",
+          "file": "rust/crates/database/src/replica/follow_step.rs",
+          "find": "Some(0) => most,",
+          "replace": "Some(0) => first,",
+          "defect": "Resets a zero pause to the first delay instead of the ceiling."
+        },
         "a_follower_confirms_an_instant": {
           "function": "rtdb_database::head_choice::instant_head",
           "file": "rust/crates/database/src/head_choice.rs",

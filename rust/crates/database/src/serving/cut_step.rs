@@ -108,6 +108,12 @@ pub(super) fn page_end_at_birth(born: Option<u64>, after: u64, within_commit: bo
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> 1 <= position <= head))]
 pub(super) fn can_be_recorded(position: u64, head: u64) -> bool { position != 0 && position <= head }
 
+/// A frame can open only the requested version, even if its packet covers a later one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> version == requested))]
+pub(super) fn opens_version(version: u64, requested: u64) -> bool {
+    version == requested
+}
+
 /// Whether the packet of a tip through `held` answers for the version `covers`, so that the writer shows no new one. Its proof
 /// stays true whatever the writer commits later, and after the node lost the database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (held matches Some(through) && covers <= through)))]
@@ -145,6 +151,14 @@ mod tests {
         let end = |after, within| page_end_at_birth(Some(5), after, within);
         assert_eq!((end(4, false), end(5, true), end(5, false), end(6, true)), (Some(5), Some(5), None, None));
         assert_eq!(page_end_at_birth(None, 0, true), None);
+    }
+
+    #[test]
+    fn only_the_first_matching_frame_opens_the_cut() {
+        let versions = [4, 5, 5, 6];
+        let first = |at| versions.iter().position(|v| opens_version(*v, at));
+        assert_eq!(first(5), Some(1));
+        assert_eq!(first(7), None);
     }
 
     #[test]

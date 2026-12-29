@@ -237,10 +237,9 @@ impl PushSubscription {
 }
 
 fn coalesced_push_recv(total_skipped: u64, latest: PushBatchNotification) -> PushRecv {
-    if total_skipped > 0 {
-        PushRecv::Lagged { skipped: total_skipped }
-    } else {
-        PushRecv::Batch(latest)
+    match replica_step::burst_lag(total_skipped) {
+        Some(skipped) => PushRecv::Lagged { skipped },
+        None => PushRecv::Batch(latest),
     }
 }
 
@@ -416,10 +415,11 @@ enum NextLook {
 impl NextLook {
     /// The look after a read that reached the end, which moved on if `grew`.
     fn after(self, grew: bool, now: Tick) -> Self {
-        let before = match self {
-            Self::Tail { pause, .. } if !grew => Some(pause),
-            Self::Tail { .. } | Self::Retry(_) => None,
+        let tail = match self {
+            Self::Tail { pause, .. } => Some(pause),
+            Self::Retry(_) => None,
         };
+        let before = follow_step::quiet_pause(tail, grew);
         let pause = next_pause(before, LOOK_AGAIN_FIRST, LOOK_AGAIN_MOST);
         Self::Tail { at: now.saturating_add(Duration::from_millis(pause)), pause }
     }
@@ -439,10 +439,8 @@ enum Reached {
 
 /// Whether the log that `follower` reads still has a writer. Only an answer of the log says that it has none.
 async fn is_written(follower: &Follower) -> bool {
-    match follower.log().state(follower.codec().database_id()).await {
-        Ok(state) => matches!(state, Some(State::Writing(_))),
-        Err(_) => true,
-    }
+    let observed = follower.log().state(follower.codec().database_id()).await;
+    follow_step::writer_may_remain(observed.ok().map(|state| matches!(state, Some(State::Writing(_)))))
 }
 
 /// The replica folded an erase that its masks lack. Whether it did follows from the two positions and never from this value,
@@ -503,7 +501,7 @@ impl Replica {
         }
         let due = self.held_back.is_none_or(|held| held.ask_at <= self.monotonic.now());
         // An ended replica shows nothing new, and its holder opens the database afresh.
-        if !due || self.ended { return true; }
+        if !replica_step::refresh_masks_due(due, self.ended) { return true; }
         self.refresh_missing_masks().await;
         if !unmasked(&self.follower, &self.services) {
             self.held_back = None;

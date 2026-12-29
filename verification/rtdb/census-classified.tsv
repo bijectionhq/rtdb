@@ -9120,20 +9120,22 @@ rust/crates/crypto/src/symmetric.rs	seal_in_place_append_tag	shell	thin FFI wrap
 rust/crates/crypto/src/symmetric.rs	sign	shell	thin FFI wrapper over aws-lc-rs HMAC-SHA256 sign
 rust/crates/crypto/src/symmetric.rs	update	shell	thin FFI wrapper updating aws-lc-rs HMAC-SHA256 streaming context
 rust/crates/crypto/src/symmetric.rs	verify	shell	subtle compares the finished HMAC-SHA256 tag in constant time
+rust/crates/database/src/adapter.rs	adapter_answer	shell	Projects the receipt fields into the adapter result, preserving the reservation guard.
 rust/crates/database/src/adapter.rs	adapter_cut_evidence	shell	asks the followed replica for the frame of one position where there is one, else the writer
 rust/crates/database/src/adapter.rs	adapter_handoff	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	adapter_scope	shell	asks the reader about the epoch and the pool where there is one, else the writer
 rust/crates/database/src/adapter.rs	adapter_submit	shell	Supplies the default reservation turn and submit options with no extra work or expected incarnation.
 rust/crates/database/src/adapter.rs	adapter_submit_ordered	shell	Passes the caller's turn, work, options and expected incarnation to the writer and projects the receipt alongside its seal.
-rust/crates/database/src/adapter.rs	adapter_tip_seal	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	adapter_writer	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	ancestor_erase_status	shell	finds the ancestor that holds the position and asks inherited_erase for its state
 rust/crates/database/src/adapter.rs	answers	shell	asks whether the ordinals hold the one asked for; adapter_step::answers_ordinal decides
 rust/crates/database/src/adapter.rs	arm_archive_review	shell	Registers the archive review for the issuer and position on the site’s reporter when one is installed.
 rust/crates/database/src/adapter.rs	collect_purged	shell	Passes receipt state and both database identities to collection_due and arms its returned reporter.
+rust/crates/database/src/adapter.rs	committed_tip	shell	Forwards the committed tip request to the writer adapter_tip_seal port.
 rust/crates/database/src/adapter.rs	entry_answer	shell	asks whether the entry holds the ordinal; adapter_step::is_recorded decides
 rust/crates/database/src/adapter.rs	entry_state	shell	reads the live status of an entry, and once more what is kept where that fails
 rust/crates/database/src/adapter.rs	erase_status	shell	reads the live status; adapter_step::teller decides who else answers for the position
+rust/crates/database/src/adapter.rs	erasure_records	shell	Borrows the erase site store, domain, database and masking marks for ErasureRecords.
 rust/crates/database/src/adapter.rs	inherited_erase	shell	reads the records of the issuer and its births; kept_state gives the state
 rust/crates/database/src/adapter.rs	kept_state	shell	reads what the records keep of one position and passes each kind of answer on
 rust/crates/database/src/adapter.rs	last_word	shell	Returns the retired state when answers accepts the requested ordinal.
@@ -9263,23 +9265,28 @@ rust/crates/database/src/read_progress.rs	require_family_unchanged	shell	thin or
 rust/crates/database/src/replica.rs	admits	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	admitted	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	advance_hint	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	after	shell	Passes the previous tail delay and progress to quiet_pause and schedules the next_pause deadline.
 rust/crates/database/src/replica.rs	answer_at	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	applied	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	applied_frontier	shell	takes the frontier of the head that head gives; open callees: head (this file)
 rust/crates/database/src/replica.rs	at	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	behind	shell	Attaches the requested and applied positions to the fixed BASIS_AHEAD refusal.
 rust/crates/database/src/replica.rs	catch_up	shell	Uses pushed_step to propagate regression and falls through to a fresh head read only after a recoverable push failure or no eligible push.
 rust/crates/database/src/replica.rs	claim_lapsed	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
-rust/crates/database/src/replica.rs	coalesced_push_recv	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	coalesced_push_recv	shell	Maps burst_lag to the skipped count or delivers the latest batch.
+rust/crates/database/src/replica.rs	confirmed	shell	Verifies the packet through the log and reads its terminal frame or reports an integrity fault.
 rust/crates/database/src/replica.rs	covers	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	cut_evidence	shell	sends one command and waits for its reply
 rust/crates/database/src/replica.rs	cut_position	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	default	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	erasure_fingerprint	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	head	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
-rust/crates/database/src/replica.rs	holds_back	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	holds_back	shell	Samples missing masks and the clock, then uses refresh_masks_due and next_pause to schedule ledger reads.
+rust/crates/database/src/replica.rs	is_written	shell	Projects the log query into writer_may_remain, preserving query failure as an unknown observation.
 rust/crates/database/src/replica.rs	keep	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	let_go	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	new	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	none	shell	Constructs the unloaded head at position zero without an opening or fault.
 rust/crates/database/src/replica.rs	of	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	progress	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	promote	shell	sends one command and waits for its reply
@@ -9299,6 +9306,7 @@ rust/crates/database/src/replica.rs	subscribe	shell	subscribes once to the chann
 rust/crates/database/src/replica.rs	subscriber_count	shell	reads the receiver count of the channel
 rust/crates/database/src/replica.rs	try_coalesce_after	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	unmasked	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	verdict	shell	Maps each notice verdict to its public variant and carries the notified LSN for a fetch.
 rust/crates/database/src/replica.rs	withheld	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica/last_seen.rs	holds	shell	asks within about the configured hold on the supplied clock
 rust/crates/database/src/replica/last_seen.rs	new	shell	checks the hold and look interval with owner_fits before storing the start and duration
@@ -9309,6 +9317,7 @@ rust/crates/database/src/replica/last_seen.rs	within	shell	passes the suspend-aw
 rust/crates/database/src/serving.rs	adapter_changes	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_changes_progress	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_clear_feed	shell	Rechecks the family mask or passes the current descent to own_log_tells_every_erase before requiring region authority and clearing the page.
+rust/crates/database/src/serving.rs	adapter_cut_evidence	shell	Runs the handle evidence lookup for the supplied position under caller cancellation.
 rust/crates/database/src/serving.rs	adapter_cut_opening	shell	passes the position to the handle; open callees: read_cut_opening (database/src/adapter.rs)
 rust/crates/database/src/serving.rs	adapter_definition	shell	reads the definition at the linearizable head
 rust/crates/database/src/serving.rs	adapter_feed_definition	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -9329,11 +9338,10 @@ rust/crates/database/src/serving.rs	adapter_read_speculative	shell	thin serving 
 rust/crates/database/src/serving.rs	adapter_read_speculative_columnar_bounded	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_read_speculative_mode	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_scope	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	adapter_signed_tip	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	adapter_signed_tip	shell	Checks the cached packet with tip_answers and retains a newly returned writer packet when present.
 rust/crates/database/src/serving.rs	adapter_submit	shell	Forwards the cancellation token and default options with no extra work or expected incarnation.
 rust/crates/database/src/serving.rs	adapter_submit_ordered	shell	Runs the handle submission under serve_keyed with a default turn and the supplied work, options and expected incarnation.
 rust/crates/database/src/serving.rs	adapter_submit_writer	shell	passes the call to the writer; open callees: bind_submit_writer (writer/src/pipeline/writer.rs)
-rust/crates/database/src/serving.rs	adapter_tip_seal	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	adapter_trusted_time	shell	takes the writer's keeper time source and asks it for the lower bound of one fresh round
 rust/crates/database/src/serving.rs	adapter_wait_applied	shell	Waits for the family baseline or a feed_window wake and probes each remaining window for local and routed touches.
 rust/crates/database/src/serving.rs	adapter_wait_floor_raised	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -9360,6 +9368,8 @@ rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of t
 rust/crates/database/src/serving.rs	check_speculative_read_gate	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	check_typed_read_versions	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	clear_erased_since	shell	check_erased_since decides; its region is the clearance
+rust/crates/database/src/serving.rs	committed_tip	shell	Runs the handle tip lookup under caller cancellation.
+rust/crates/database/src/serving.rs	cut_frame	shell	Pairs frames with log positions in order and returns the first opens_version match or a cut evidence refusal.
 rust/crates/database/src/serving.rs	erase_status	shell	cut_step::can_be_recorded decides; reads the erase and hands an inherited one to inherited_erase_status
 rust/crates/database/src/serving.rs	execute_typed_read_queries	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	explicit_ceilings	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -9367,6 +9377,7 @@ rust/crates/database/src/serving.rs	feed_router_places	shell	passes the position
 rust/crates/database/src/serving.rs	feed_window	shell	Combines the ordering position and captured cut with feed_frontier and checks FeedWait and premise_reached before advancing the watched window.
 rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	inherited_erase_status	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	inherited_page_end	shell	Passes the inherited birth version and cursor to page_end_at_birth.
 rust/crates/database/src/serving.rs	into_outcome	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	into_read	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	is_writer	shell	thin serving wrapper delegating pure decisions to serving_step
