@@ -148,32 +148,32 @@
     },
     "wrong_digit": {
       "defect": "Extends a short number with ones.",
-      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "        0\n    }\n}", "replace": "        1\n    }\n}"}],
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "            if at > digits@.len() { lemma_pow2_strictly_increases(32 * digits@.len(), 32 * at as nat); }\n        }\n        0\n    }\n}", "replace": "            if at > digits@.len() { lemma_pow2_strictly_increases(32 * digits@.len(), 32 * at as nat); }\n        }\n        1\n    }\n}"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "digit", "category": "postcondition not satisfied"}]
     },
     "wrong_at_least": {
       "defect": "Reverses the comparison of the two numbers.",
-      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    ge\n}", "replace": "    !ge\n}"}],
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "        below_next_digit(right.held@, right.held@.len());\n    }\n    ge\n}", "replace": "        below_next_digit(right.held@, right.held@.len());\n    }\n    !ge\n}"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "at_least", "category": "postcondition not satisfied"}]
     },
     "wrong_append": {
       "defect": "Writes a zero in place of the appended digit.",
-      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "held.push(next);", "replace": "held.push(0u32);"}],
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "let ghost before = held@;\n    held.push(next);", "replace": "let ghost before = held@;\n    held.push(0u32);"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "append", "category": "postcondition not satisfied"}]
     },
     "wrong_doubled": {
       "defect": "Drops the high carry on doubling.",
-      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "append(&mut digits, carry as u32);", "replace": "append(&mut digits, 0);"}],
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "carry = high;\n        at += 1;\n    }\n    append(&mut digits, carry as u32);", "replace": "carry = high;\n        at += 1;\n    }\n    append(&mut digits, 0);"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "doubled", "category": "postcondition not satisfied"}]
     },
     "wrong_shifted": {
       "defect": "Returns the input after shifting it.",
-      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    out\n}", "replace": "    of_halves(n.held.as_slice())\n}"}],
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "        out = doubled(&out);\n        done += 1;\n    }\n    out\n}", "replace": "        out = doubled(&out);\n        done += 1;\n    }\n    of_halves(n.held.as_slice())\n}"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "shifted", "category": "postcondition not satisfied"}]
     },
     "wrong_difference": {
       "defect": "Discards the digits of the difference.",
-      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    Wide { held: digits }\n}\n\n/// Divide", "replace": "    Wide { held: Vec::new() }\n}\n\n/// Divide"}],
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "        if borrow == 1 { assert(false); }\n    }\n    Wide { held: digits }\n}", "replace": "        if borrow == 1 { assert(false); }\n    }\n    Wide { held: Vec::new() }\n}"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "difference", "category": "postcondition not satisfied"}]
     },
     "wrong_split": {
@@ -183,22 +183,22 @@
     },
     "wrong_quotient": {
       "defect": "Reports a zero quotient for every input.",
-      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    q\n}", "replace": "    0\n}"}],
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "        lemma_fundamental_div_mod_converse(number(*n) as int, number(*by) as int, q as int, number(r) as int);\n    }\n    q\n}", "replace": "        lemma_fundamental_div_mod_converse(number(*n) as int, number(*by) as int, q as int, number(r) as int);\n    }\n    0\n}"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "quotient", "category": "postcondition not satisfied"}]
     },
     "wrong_remainder": {
       "defect": "Returns the whole dividend as the remainder.",
-      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    r\n}", "replace": "    of_halves(n.held.as_slice())\n}"}],
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "        lemma_fundamental_div_mod_converse(number(*n) as int, number(*by) as int, q as int, number(r) as int);\n    }\n    r\n}", "replace": "        lemma_fundamental_div_mod_converse(number(*n) as int, number(*by) as int, q as int, number(r) as int);\n    }\n    of_halves(n.held.as_slice())\n}"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "remainder", "category": "postcondition not satisfied"}]
     },
     "wrong_of_halves": {
       "defect": "Discards every input digit.",
-      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    Wide { held }", "replace": "    Wide { held: Vec::new() }"}],
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    proof { below_next_digit(halves@, halves@.len()); }\n    Wide { held }", "replace": "    proof { below_next_digit(halves@, halves@.len()); }\n    Wide { held: Vec::new() }"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "of_halves", "category": "postcondition not satisfied"}]
     },
     "wrong_of": {
       "defect": "Converts every 128-bit input to zero.",
-      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    of_halves(&digits)", "replace": "    of_halves(&[0u32; 4])"}],
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "        assert(low_halves(digits@, 4) == n);\n    }\n    of_halves(&digits)", "replace": "        assert(low_halves(digits@, 4) == n);\n    }\n    of_halves(&[0u32; 4])"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "of", "category": "postcondition not satisfied"}]
     },
     "a_rest_above_half_is_a_half": {
@@ -223,8 +223,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs",
-          "find": "    of_halves(halves.as_slice())\n",
-          "replace": "    halves.clear();\n    of_halves(halves.as_slice())\n"
+          "find": "            one_more_limb_in_halves(halves@, limbs@, at as nat);\n        }\n        at += 1;\n    }\n    of_halves(halves.as_slice())\n",
+          "replace": "            one_more_limb_in_halves(halves@, limbs@, at as nat);\n        }\n        at += 1;\n    }\n    halves.clear();\n    of_halves(halves.as_slice())\n"
         }
       ],
       "expect": [
@@ -257,8 +257,8 @@
       "mutate": [
         {
           "file": "verification/verus/exact_sum/laws.rs",
-          "find": "    state\n}",
-          "replace": "    { let _ = state; LinearSum::empty() }\n}"
+          "find": "    proof { assert(changes@.take(at as int) =~= changes@); }\n    state\n}",
+          "replace": "    proof { assert(changes@.take(at as int) =~= changes@); }\n    { let _ = state; LinearSum::empty() }\n}"
         }
       ],
       "expect": [
@@ -274,8 +274,8 @@
       "mutate": [
         {
           "file": "verification/verus/exact_sum/laws.rs",
-          "find": "    out\n}",
-          "replace": "    { let _ = out; LinearSum::empty() }\n}"
+          "find": "        if tally(first@ + second@).fits() { a_state_holds_its_totals(out, tally(first@ + second@)); }\n    }\n    out\n}",
+          "replace": "        if tally(first@ + second@).fits() { a_state_holds_its_totals(out, tally(first@ + second@)); }\n    }\n    { let _ = out; LinearSum::empty() }\n}"
         }
       ],
       "expect": [
@@ -291,8 +291,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs",
-          "find": "    nearest(kept, place as u32, rest)\n",
-          "replace": "    { let _ = nearest(kept, place as u32, rest); 0 }\n"
+          "find": "        kept_bits(n * pow2(up as nat), d, kept as int, rest, place as nat, high as nat);\n    }\n    nearest(kept, place as u32, rest)\n",
+          "replace": "        kept_bits(n * pow2(up as nat), d, kept as int, rest, place as nat, high as nat);\n    }\n    { let _ = nearest(kept, place as u32, rest); 0 }\n"
         }
       ],
       "expect": [
@@ -410,8 +410,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/answer.rs",
-          "find": "                sum.add_integer(integer);\n",
-          "replace": ""
+          "find": "                let mut sum = fraction.copied();\n                sum.add_integer(integer);\n                Chosen::Exact(sum)",
+          "replace": "                let mut sum = fraction.copied();\n                Chosen::Exact(sum)"
         }
       ],
       "expect": [
@@ -500,8 +500,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/answer.rs",
-          "find": "}\n        with_sign(negative, near)",
-          "replace": "}\n        0"
+          "find": "                implies signed(self.limbs@) == tally.sum by { super::state::the_limbs_hold_the_sum(*self, tally); }\n        }\n        with_sign(negative, near)",
+          "replace": "                implies signed(self.limbs@) == tally.sum by { super::state::the_limbs_hold_the_sum(*self, tally); }\n        }\n        0"
         }
       ],
       "expect": [
@@ -721,8 +721,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/digits.rs",
-          "find": "    Some((digits, at))\n",
-          "replace": "    { let _ = (digits, at); None }\n"
+          "find": "        one_division(pow2(at as nat) as int, odd, 0, joined(digits@), past);\n    }\n    Some((digits, at))\n",
+          "replace": "        one_division(pow2(at as nat) as int, odd, 0, joined(digits@), past);\n    }\n    { let _ = (digits, at); None }\n"
         }
       ],
       "expect": [
@@ -772,8 +772,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs",
-          "find": "    moved as u64\n}",
-          "replace": "    { let _ = moved; 0 }\n}"
+          "find": "        assert(shows(limbs@, position as nat, above, moved as u64));\n    }\n    moved as u64\n}",
+          "replace": "        assert(shows(limbs@, position as nat, above, moved as u64));\n    }\n    { let _ = moved; 0 }\n}"
         }
       ],
       "expect": [
@@ -789,8 +789,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
-          "find": "self.add_bits(word, weight);",
-          "replace": "self.add_bits(word & 0x7fff_ffff_ffff_ffff, weight);"
+          "find": "let word = encode(value);\n        self.add_bits(word, weight);",
+          "replace": "let word = encode(value);\n        self.add_bits(word & 0x7fff_ffff_ffff_ffff, weight);"
         }
       ],
       "expect": [
@@ -806,8 +806,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
-          "find": "self.add_bits(bits, weight);",
-          "replace": "self.add_bits(bits, if weight < 0 { 0 } else { weight });"
+          "find": "let bits = encode(value);\n        self.add_bits(bits, weight);",
+          "replace": "let bits = encode(value);\n        self.add_bits(bits, if weight < 0 { 0 } else { weight });"
         }
       ],
       "expect": [
