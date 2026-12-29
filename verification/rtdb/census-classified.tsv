@@ -9671,7 +9671,6 @@ rust/crates/domain/src/birth_terms/statement_text.rs	from_slice	shell	Converts t
 rust/crates/domain/src/birth_terms/statement_text.rs	try_from	shell	Maps failures from fixed::decode_bytes and BirthStatement::new to the same statement wording.
 rust/crates/domain/src/cell.rs	of	shell	one-placer checks that the place and the same iid reach both prefix checking and cell routing
 rust/crates/domain/src/cell.rs	of_row	shell	Returns Home for the home placement class and otherwise maps the optional RowIids::of result to its cell.
-rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an absent KeyHashRange from new to its decode error
 rust/crates/domain/src/claim/footprint.rs	encoded_len	shell	claim-reads checks that the JSON is written whole before its length is taken
 rust/crates/domain/src/claim/footprint.rs	finish_footprint	shell	Measures the precise set and, only on failure, its table projection. claim_step::bounded selects the footprint.
 rust/crates/domain/src/claim/footprint.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits

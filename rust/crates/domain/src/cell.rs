@@ -67,16 +67,30 @@ impl Cell {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TryFrom<(u32, u64)> for KeyHashRange {
     type Error = &'static str;
 
-    fn try_from((start, end): (u32, u64)) -> std::result::Result<Self, Self::Error> {
-        Self::new(start, end).ok_or("The hash range is outside the placement coordinate")
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> bounds.0 < bounds.1 && bounds.1 <= 0x1_0000_0000,
+        out matches Ok(range) ==> range.stands() && range.low() == bounds.0 && range.high() == bounds.1,
+    ))]
+    fn try_from(bounds: (u32, u64)) -> std::result::Result<Self, Self::Error> {
+        match Self::new(bounds.0, bounds.1) {
+            Some(range) => Ok(range),
+            None => Err("The hash range is outside the placement coordinate"),
+        }
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl KeyHashRange {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == self.low(), out.1 == self.high()))]
+    fn into_bounds(self) -> (u32, u64) { (self.start(), self.end()) }
+}
+
 impl From<KeyHashRange> for (u32, u64) {
-    fn from(range: KeyHashRange) -> Self { (range.start(), range.end()) }
+    fn from(range: KeyHashRange) -> Self { range.into_bounds() }
 }
 
 impl CellRange {

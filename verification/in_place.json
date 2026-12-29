@@ -42217,6 +42217,11 @@
         "rtdb_domain::cell::hash_range::KeyHashRange::in_place": "rust/crates/domain/src/cell/hash_range.rs",
         "rtdb_domain::cell::hash_range::KeyHashRange::new": "rust/crates/domain/src/cell/hash_range.rs",
         "rtdb_domain::cell::hash_range::KeyHashRange::start": "rust/crates/domain/src/cell/hash_range.rs",
+        "rtdb_domain::cell::hash_range::KeyHashRange::into_bounds": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::hash_range::KeyHashRange::try_from": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell_account::AccountId::try_from": "rust/crates/domain/src/cell_account.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::from_perpetual": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::from_bounded": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::cell::interval::CellRange::checked": "rust/crates/domain/src/cell.rs",
         "rtdb_domain::cell::interval::CellRange::checked_end": "rust/crates/domain/src/cell.rs",
         "rtdb_domain::cell::interval::CellRange::contains": "rust/crates/domain/src/cell/ownership.rs",
@@ -45179,6 +45184,36 @@
           "find": "        Some(_) => (None, None),",
           "replace": "        Some(_) => (covered, census_us),",
           "defect": "Brings a region back to a version that an open erase may not have reached."
+        },
+        "hash_range_truncates_upper_bound": {
+          "function": "rtdb_domain::cell::hash_range::KeyHashRange::into_bounds",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "(self.start(), self.end())",
+          "replace": "(self.start(), 0)"
+        },
+        "hash_range_ignores_lower_bound": {
+          "function": "rtdb_domain::cell::hash_range::KeyHashRange::try_from",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "Self::new(bounds.0, bounds.1)",
+          "replace": "Self::new(0, bounds.1)"
+        },
+        "account_decode_substitutes_name": {
+          "function": "rtdb_domain::cell_account::AccountId::try_from",
+          "file": "rust/crates/domain/src/cell_account.rs",
+          "find": "Self::parse(account.as_str())",
+          "replace": "Self::parse(\"a\")"
+        },
+        "perpetual_conversion_replaces_payload": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::from_perpetual",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::Perpetual(value)\n    }",
+          "replace": "match PerpetualIdentity::from_digest([1; 32]) { Ok(other) => Self::Perpetual(other), Err(_) => Self::Perpetual(value) }\n    }"
+        },
+        "bounded_conversion_replaces_horizon_and_nonce": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::from_bounded",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::Bounded(value)\n    }",
+          "replace": "match BoundedIdentity::minted(Timestamp(0), [1; 16]) { Ok(other) => Self::Bounded(other), Err(_) => Self::Bounded(value) }\n    }"
         },
         "a_cell_bound_uses_the_first_place": {
           "function": "rtdb_domain::cell::interval::CellRange::checked_end",

@@ -209,13 +209,13 @@ impl Ord for RetryIdentity {
 
 impl From<PerpetualIdentity> for RetryIdentity {
     fn from(value: PerpetualIdentity) -> Self {
-        Self::Perpetual(value)
+        Self::from_perpetual(value)
     }
 }
 
 impl From<BoundedIdentity> for RetryIdentity {
     fn from(value: BoundedIdentity) -> Self {
-        Self::Bounded(value)
+        Self::from_bounded(value)
     }
 }
 
@@ -227,17 +227,31 @@ impl RetryIdentity {
 
     /// Constructs a perpetual retry identity from 16..=63 payload bytes with at least one nonzero byte.
     pub fn perpetual(payload: impl AsRef<[u8]>) -> Result<Self> {
-        PerpetualIdentity::new(payload).map(Self::Perpetual)
+        PerpetualIdentity::new(payload).map(Self::from_perpetual)
     }
 
     /// Constructs a bounded retry identity from a nonnegative `horizon` and 16..=56 nonce bytes with at least one nonzero byte.
     pub fn bounded(horizon: Timestamp, nonce: impl AsRef<[u8]>) -> Result<Self> {
-        BoundedIdentity::new(horizon, nonce).map(Self::Bounded)
+        BoundedIdentity::new(horizon, nonce).map(Self::from_bounded)
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RetryIdentity {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == Self::Perpetual(value), out.wire() == value.wire(),
+    ))]
+    fn from_perpetual(value: PerpetualIdentity) -> Self {
+        Self::Perpetual(value)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == Self::Bounded(value), out.wire() == value.wire(),
+    ))]
+    fn from_bounded(value: BoundedIdentity) -> Self {
+        Self::Bounded(value)
+    }
+
     /// Constructs a perpetual retry identity from a non-zero 32-byte digest.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> ledger::nonzero(digest@),
@@ -246,7 +260,7 @@ impl RetryIdentity {
     ))]
     pub fn perpetual_digest(digest: [u8; 32]) -> Result<Self> {
         match PerpetualIdentity::from_digest(digest) {
-            Ok(key) => Ok(Self::Perpetual(key)),
+            Ok(key) => Ok(Self::from_perpetual(key)),
             Err(error) => Err(error),
         }
     }

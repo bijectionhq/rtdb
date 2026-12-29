@@ -46,10 +46,16 @@ impl AccountId {
     pub fn as_str(&self) -> &str { self.0.as_str() }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TryFrom<String> for AccountId {
     type Error = Anomaly;
 
-    fn try_from(account: String) -> Result<Self> { Self::parse(&account) }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> account_id(encode_utf8(account@)),
+        out matches Ok(id) ==> id.text() == account@,
+        out matches Err(refusal) ==> refusal.raised_by(rtdb_value::errors::ACCOUNT_ID) && refusal.message is Some,
+    ))]
+    fn try_from(account: String) -> Result<Self> { Self::parse(account.as_str()) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
