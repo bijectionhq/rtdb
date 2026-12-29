@@ -69,7 +69,7 @@ theorem epoch_view_iff (observed expected : Nat) :
 
 /-- A read of one epoch with expectation `e`: the history view `v` reads the
 epoch at its cut, and the expectation's view admits what it read. -/
-def fresh {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
+def fresh {E : Type} (F : Datum.Fold.Fold E Nat) (at_ : E → Nat)
     (v : Logkeeper.Catalog.CutView.View) (e : Nat) (s : List E) : Bool :=
   match Logkeeper.Catalog.CutView.read F at_ v s with
   | some observed => Logkeeper.Catalog.CutView.admitted ⟨observed, e, e⟩
@@ -77,7 +77,7 @@ def fresh {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
 
 /-- The complete observation for a supported checked coordinate. The
 captured history must answer, and it must answer this particular epoch. -/
-theorem fresh_read_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
+theorem fresh_read_iff {E : Type} (F : Datum.Fold.Fold E Nat) (at_ : E → Nat)
     (v : Logkeeper.Catalog.CutView.View) (e : Nat) (s : List E) :
     fresh F at_ v e s = true ↔ Logkeeper.Catalog.CutView.read F at_ v s = some e := by
   unfold fresh
@@ -87,7 +87,7 @@ theorem fresh_read_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → N
 
 /-- **Freshness is one composition**: a read is fresh exactly when the history
 view admits its cut and the epoch it reads there is the expected one. -/
-theorem fresh_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
+theorem fresh_iff {E : Type} (F : Datum.Fold.Fold E Nat) (at_ : E → Nat)
     (v : Logkeeper.Catalog.CutView.View) (e : Nat) (s : List E) :
     fresh F at_ v e s = true ↔ (v.floor ≤ v.cut ∧ v.cut ≤ v.head) ∧ F.readCut at_ v.cut s = e := by
   rw [fresh_read_iff, Logkeeper.Catalog.CutView.read_eq_some_iff]
@@ -95,7 +95,7 @@ theorem fresh_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
 /-- At fixed table, scope and authority, a cache can replace the source
 for every equality check exactly when it preserves the optional epoch.
 This is about the hit bit alone, not the reason for a miss. -/
-theorem substitute_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
+theorem substitute_iff {E : Type} (F : Datum.Fold.Fold E Nat) (at_ : E → Nat)
     (v w : Logkeeper.Catalog.CutView.View) (s t : List E) :
     (∀ e, fresh F at_ v e s = true ↔ fresh F at_ w e t = true) ↔
       Logkeeper.Catalog.CutView.read F at_ v s = Logkeeper.Catalog.CutView.read F at_ w t := by
@@ -115,7 +115,7 @@ theorem substitute_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → N
 that register, including refusal details. The applied cut must cover the
 entire retained suffix. The caller supplies the same base interpretation,
 ancestry and checker on both sides. -/
-theorem head_reuse {E M Q A : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → Nat)
+theorem head_reuse {E M Q A : Type} (F : Datum.Fold.Fold E M) (at_ : E → Nat)
     (v : Logkeeper.Catalog.CutView.View) (s : List E)
     (lo : v.floor ≤ v.cut) (hi : v.cut ≤ v.head)
     (covered : ∀ e ∈ s, at_ e ≤ v.cut)
@@ -130,7 +130,7 @@ theorem head_reuse {E M Q A : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → N
 
 /-- Visibility may shrink to a common subset, including a set with holes.
 A newly visible cut requires separate evidence. -/
-theorem restrict_visibility {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → Nat)
+theorem restrict_visibility {E M : Type} (F : Datum.Fold.Fold E M) (at_ : E → Nat)
     {wide narrow : Nat → Bool} (sub : ∀ c, narrow c = true → wide c = true)
     {s t : List E}
     (same : Logkeeper.Catalog.Factors.Equivalent
@@ -144,7 +144,7 @@ theorem restrict_visibility {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E 
   | true => simpa [Logkeeper.Catalog.CutView.readIn, h, sub c h] using eq
 
 theorem widening_distinguishes :
-    let F := Logkeeper.Fold.tally (fun _ : Nat => 1)
+    let F := Datum.Fold.tally (fun _ : Nat => 1)
     let read := Logkeeper.Catalog.CutView.readIn F id
     Logkeeper.Catalog.Factors.Equivalent
       (fun log c => read (fun k => k == 2) c log) [1] [2] ∧
@@ -161,7 +161,7 @@ theorem widening_distinguishes :
 both miss epoch two. Only the former hits epoch one. Raising the floor
 past the same cut also loses the hit, even on identical events. -/
 theorem one_miss_is_insufficient :
-    let F := Logkeeper.Fold.tally (fun _ : Nat => 1)
+    let F := Datum.Fold.tally (fun _ : Nat => 1)
     let v : Logkeeper.Catalog.CutView.View := ⟨1, 0, 2⟩
     fresh F id v 2 [1] = false ∧ fresh F id v 2 [] = false ∧
     fresh F id v 1 [1] = true ∧ fresh F id v 1 [] = false ∧
@@ -170,7 +170,7 @@ theorem one_miss_is_insufficient :
 
 /-- A stricter history floor only refuses more (`Catalog.CutView.stricter_floor`):
 where the stricter view still answers, both read the same epoch. -/
-theorem fresh_stricter_floor {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
+theorem fresh_stricter_floor {E : Type} (F : Datum.Fold.Fold E Nat) (at_ : E → Nat)
     {v w : Logkeeper.Catalog.CutView.View} (cut : w.cut = v.cut) (head : w.head = v.head)
     (le : v.floor ≤ w.floor) (e : Nat) (s : List E)
     (h : (Logkeeper.Catalog.CutView.read F at_ w s).isSome = true) :

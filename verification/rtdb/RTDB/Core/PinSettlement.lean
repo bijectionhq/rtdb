@@ -1,7 +1,7 @@
 import Std
 import RTDB.Core.Bounds
-import Logkeeper.Settlement
-import Logkeeper.Lease
+import Datum.Settlement
+import Datum.Lease
 
 set_option autoImplicit false
 
@@ -34,7 +34,7 @@ the holder abandoned it). Each arming names its request's fence (`PinSettling::f
 lower bound, and every request an armed pin names whose fence the folded bound has reached is settled as `refuse` settles
 it (`Retention::expire_pins`, `settle_past_fence`). An arming whose fence has already passed is refused at `place`
 (`check_arm`). `armed_waits_only_until_its_fence`: after any witness fold, no armed pin is past its fence. So an armed
-pin is a `Logkeeper.Settlement` waiting record, decided kept or released by its request's evidence and never left to its
+pin is a `Datum.Settlement` waiting record, decided kept or released by its request's evidence and never left to its
 own expiry. `fence_settled_never_recorded`: once the fence settled `r`, no attempt of `r` applies while the freed
 placement would still hold. `clock_keeps_settled`: a fence settles only pins whose current arming names a request past
 it, so a pin its request's receipt recorded is never freed by a fence; `place_never_rearms_a_placement` and
@@ -554,7 +554,7 @@ theorem place_past_fence_refused (s : State) (p : Pin) (armed : p.settling.isSom
     (step s (.place p)).2 = .refused := by
   simp [step, armed, (RTDB.Log.Contract.passedAt_iff _ _).mpr past]
 
-/-! ## The request's settlement is a `Logkeeper.Settlement` verdict
+/-! ## The request's settlement is a `Datum.Settlement` verdict
 
 A request's receipt is its settlement: `pending` until a fresh attempt is folded, then `decided` whether it applied,
 never rewritten (`step_receipt`). An `Answer` is one event's reply, not the request's verdict: `replayed b` re-reads the
@@ -564,7 +564,7 @@ see (`freed_placement_never_recorded`): without it, the request's history would 
 `decided true`, which the order joins to `revoked`. -/
 
 /-- The request's settlement in the shared order. -/
-def State.verdict (s : State) (r : Req) : _root_.Logkeeper.Settlement.Verdict Bool :=
+def State.verdict (s : State) (r : Req) : _root_.Datum.Settlement.Verdict Bool :=
   match s.receipts.lookup r with
   | some b => .decided b
   | none => .pending
@@ -572,20 +572,20 @@ def State.verdict (s : State) (r : Req) : _root_.Logkeeper.Settlement.Verdict Bo
 /-- No event lowers a request's settlement (`Settlement.Writer.lines_mono`); a decided request stays decided the same
 way (`step_receipt`). -/
 theorem verdict_mono (s : State) (e : Event) (r : Req) :
-    _root_.Logkeeper.Settlement.Verdict.le (s.verdict r) ((step s e).1.verdict r) := by
+    _root_.Datum.Settlement.Verdict.le (s.verdict r) ((step s e).1.verdict r) := by
   cases h : s.receipts.lookup r with
   | none =>
     simp only [State.verdict, h]
-    exact _root_.Logkeeper.Settlement.Verdict.pending_le _
+    exact _root_.Datum.Settlement.Verdict.pending_le _
   | some b =>
     simp only [State.verdict, h, step_receipt s e r b h]
-    exact _root_.Logkeeper.Settlement.Verdict.le_refl _
+    exact _root_.Datum.Settlement.Verdict.le_refl _
 
 theorem run_verdict_mono (s : State) (es : List Event) (r : Req) :
-    _root_.Logkeeper.Settlement.Verdict.le (s.verdict r) ((run s es).verdict r) := by
+    _root_.Datum.Settlement.Verdict.le (s.verdict r) ((run s es).verdict r) := by
   induction es generalizing s with
-  | nil => exact _root_.Logkeeper.Settlement.Verdict.le_refl _
-  | cons e es ih => exact _root_.Logkeeper.Settlement.Verdict.le_trans (verdict_mono s e r) (ih _)
+  | nil => exact _root_.Datum.Settlement.Verdict.le_refl _
+  | cons e es ih => exact _root_.Datum.Settlement.Verdict.le_trans (verdict_mono s e r) (ih _)
 
 /-- At the fence the holder loses permission exactly when settlement becomes possible. -/
 theorem fence_is_lease_end (lo : Time) (p : Pin) :

@@ -2,8 +2,8 @@ import Std
 import RTDB.Writer.RootLife
 import RTDB.Writer.Window
 import RTDB.Log.Contract
-import Logkeeper.Fold
-import Logkeeper.Settlement
+import Datum.Fold
+import Datum.Settlement
 
 /-!
 # The writer model
@@ -495,7 +495,7 @@ entry, discharged once for every event of the alphabet.
 Execution folds the events in order.
 Replay stops at the first rejection, so a refused prefix refuses every extension.
 The verdict a recovery retry reads is
-`Logkeeper.Settlement.Verdict Kept`: no settlement yet, the claim settled with the
+`Datum.Settlement.Verdict Kept`: no settlement yet, the claim settled with the
 seat kept (`Seat::recover_append` `Recovered`), or the tenure revoked by fence
 evidence; once revoked, nothing but a new claim moves the writer (`fence_final`).
 
@@ -519,7 +519,7 @@ prunes. Equal roots are equal digests (X-1, premise ledger of `spec/rtdb.allium`
 Catalog mutations, sketch pages and time and lease floors are not modelled here;
 `NativeHistory` binds them over the recorded frames. A lost reply leaves the writer recovering, and recovery settles the
 interrupted claim from the log (`Seat::recover_append`, `Seat::install_settled`,
-Logkeeper `Settlement.Append.settle`), so the writer goes on from what the log holds.
+`Datum.Settlement.Append.settle`), so the writer goes on from what the log holds.
 -/
 
 namespace RTDB.System.Multi.Schedule
@@ -947,11 +947,11 @@ inductive Kept where
   | kept
   deriving DecidableEq, Repr
 
-/-- The outcome of one recovery attempt in the shared settlement order (`Logkeeper.Settlement.Verdict`):
+/-- The outcome of one recovery attempt in the shared settlement order (`Datum.Settlement.Verdict`):
     `pending` is silence (no settlement read yet, `Ok(None)` or an unknown error), `decided` settles the
     interrupted claim from the log with the seat kept, and `revoked` is positive fence evidence, which revokes the
     tenure every decision of this incarnation rests on. -/
-abbrev Recovery := _root_.Logkeeper.Settlement.Verdict Kept
+abbrev Recovery := _root_.Datum.Settlement.Verdict Kept
 
 /-- The phase a recovering writer's retry leaves at each verdict: it waits on `pending`, serves on a decision and
     withdraws on the top. -/
@@ -2689,12 +2689,12 @@ theorem fence_stranded :
 
 /-- The settlement top is needed: read as one more decision, the fence evidence of `fencedRecovery` would serve the
     writer again; as `revoked` it withdraws it, and `revoked` is above every decision
-    (`Logkeeper.Settlement.Verdict.le_revoked`), so a fence never retracts to serving. -/
+    (`Datum.Settlement.Verdict.le_revoked`), so a fence never retracts to serving. -/
 theorem flat_fence :
     (exec fixed init [.interrupt, tx, .retry (.decided .kept)]).phase = .serving ∧
       (exec fixed init fencedRecovery).phase = .withdrawn ∧
-      _root_.Logkeeper.Settlement.Verdict.le (.decided Kept.kept : Recovery) .revoked ∧
-      ¬ _root_.Logkeeper.Settlement.Verdict.le (.revoked : Recovery) (.decided Kept.kept) := by
+      _root_.Datum.Settlement.Verdict.le (.decided Kept.kept : Recovery) .revoked ∧
+      ¬ _root_.Datum.Settlement.Verdict.le (.revoked : Recovery) (.decided Kept.kept) := by
   decide
 
 /-- Countermodel for `fence_final`: before `7b1fb9d5c8` a fenced recovery stays recovering, a client write re-arms

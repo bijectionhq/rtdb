@@ -56,9 +56,9 @@ theorem keeper_witness_bounds_call_time
   obtain ⟨lower, upper⟩ := shared.witnessed_round_sound verified
   constructor <;> omega
 
-open Logkeeper.WitnessedTime in
-/-- X-7's carriers (`WitnessIsALowerBound`, `WitnessIsAnUpperBound`) for one verified round, as Logkeeper's
-witnessed-time `Bounds` (`Discharge.online_bounds`). -/
+open Datum.WitnessedTime in
+/-- X-7's carriers (`WitnessIsALowerBound`, `WitnessIsAnUpperBound`) for one verified round, as
+`Datum.WitnessedTime.Witness.Bounds` (`Discharge.online_bounds`). -/
 theorem keeper_round_bounds
     {params : Params} {env : Environment}
     (shared : Assumptions params env)
@@ -66,7 +66,7 @@ theorem keeper_round_bounds
     canon.Bounds (Discharge.ofOnline sample.witnessed) sample.origin sample.finished :=
   Discharge.online_bounds sample.selected (shared.aKeeperTime sample verified) sample.derived
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- A schedule `rtdb_log::KeeperTime` can produce: every fresh witness is a verified round, consumed after it finished.
 Rounds may overlap, finish out of order and share one retained floor across clones; host clock ticks carry any reading. -/
 def KeeperSchedule (env : Environment) : Int → List (Int × Event Witness) → Prop
@@ -80,7 +80,7 @@ def KeeperSchedule (env : Environment) : Int → List (Int × Event Witness) →
         | _ => True) ∧
       KeeperSchedule env now rest
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 theorem keeperSchedule_honest
     {params : Params} {env : Environment} (shared : Assumptions params env) :
     ∀ (t : Int) (sched : List (Int × Event Witness)), KeeperSchedule env t sched → Honest canon t sched
@@ -94,7 +94,7 @@ theorem keeperSchedule_honest
     | drift => trivial
     | tick _ => trivial
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- **`KeeperTime` lapses soundly for every schedule.** Replaces the retained-floor mirror of `SafeLowerBound.maxFloor`:
 after any interleaving of verified rounds, retained floors (`meet ∘ forget`, `refusingAdvance_eq_meet`) and host
 clock ticks, a deadline judged past (`logkeeper_law::judge_witness`, Verus area `witnessed_time`) has been reached at
@@ -106,13 +106,13 @@ theorem keeper_time_lapse_sound
     deadline ≤ lastTime t₀ sched :=
   passed_true_at_decision canon_laws sched t₀ deadline (keeperSchedule_honest shared t₀ sched schedule) passed
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- **An armed wait lapses no earlier than its length after its first round began.** `rtdb_log::seat`'s
 `UNDECIDED_WAIT`: the deadline is armed on the first `Undecided` round's ceiling (`WitnessedDeadline::after`,
 `arm_deadline`) and a fence waits for `judge_witness` to say `Past` on a later round. By `ArmSound` and
 `judge_past_sound` over both rounds' X-7 `Bounds`, the later round ended at least `wait` after the first began, for
 every value of `wait`: the constant decides when the fence comes (liveness), never whether it is sound. Countermodel:
-Logkeeper `Independence.independent_armSound` (`earlyArm`, armed one microsecond early). -/
+`Datum.WitnessedTime.Independence.independent_armSound` (`earlyArm`, armed one microsecond early). -/
 theorem armed_wait_lapses_after_its_length
     {params : Params} {env : Environment} (shared : Assumptions params env)
     {first later : KeeperRound} (firstVerified : first ∈ env.keeperRounds) (laterVerified : later ∈ env.keeperRounds)
@@ -130,7 +130,7 @@ def refusingAdvance (retained : Option Int) (lo hi : Int) : Option (Int × Int) 
   let merged := match retained with | some r => max r lo | none => lo
   if hi < merged then none else some (merged, hi)
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- Where it answers, it is `meet (forget retained) fresh`. -/
 theorem refusingAdvance_eq_meet (retained : Option Int) (lo hi m h : Int)
     (hok : refusingAdvance retained lo hi = some (m, h)) :
@@ -138,7 +138,7 @@ theorem refusingAdvance_eq_meet (retained : Option Int) (lo hi m h : Int)
   rw [canon_meet_forget]
   cases retained <;> simp only [refusingAdvance] at hok <;> split at hok <;> cases hok <;> rfl
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- Two honest, overlapping rounds: `A` spans `[0, 10]` and is witnessed `(9, 1)`; `B` spans `[1, 12]` and is witnessed
 `(2, 2)`. `A` finishes first and is retained; `B` is then refused, although the meet of the two is true of their hull.
 The refusal is a false clock-fault alarm (liveness), never needed for safety. -/
@@ -149,7 +149,7 @@ theorem refusingAdvance_refuses_honest_overlap :
     (Witness.meet (Witness.forget ⟨some 9, some 1⟩) ⟨some 2, some 2⟩).Bounds 0 12 := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> decide
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- `rtdb_log::time::advance_retained`, total (linked by `RTDB.Link.keeper_advance`): the retained floor survives drift and meets the fresh round's directional
 interval `[lo, hi]`; when the merged floor passes `hi` the ceiling rises to it, keeping `Witnessed`'s `lower ≤ upper`
 (which the writer's witnessed grant, `check_not_before`, fork birth times and the decision frame rely on). It replaces the
@@ -158,7 +158,7 @@ def keeperAdvance (retained : Option Int) (lo hi : Int) : Int × Int :=
   let merged := match retained with | some r => max r lo | none => lo
   (merged, max hi merged)
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- Its floor is the rule's `meet (forget retained) fresh`, so `passed` judges exactly as `canon` does. -/
 theorem keeperAdvance_floor (retained : Option Int) (lo hi : Int) :
     (canon.meet (canon.forget ⟨retained, none⟩) ⟨some lo, some hi⟩).floor = some (keeperAdvance retained lo hi).1 := by
@@ -168,7 +168,7 @@ theorem keeperAdvance_ordered (retained : Option Int) (lo hi : Int) :
     (keeperAdvance retained lo hi).1 ≤ (keeperAdvance retained lo hi).2 :=
   Int.le_max_right _ _
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- Sound on the hull: a retained floor true of an earlier span and a fresh round true of its own span give an answer
 true of both spans' hull, however the rounds overlap or order their finishes. Raising the ceiling only weakens it. -/
 theorem keeperAdvance_bounds {retained : Option Int} {lo hi b₀ e₀ b e : Int}
@@ -182,7 +182,7 @@ theorem keeperAdvance_bounds {retained : Option Int} {lo hi b₀ e₀ b e : Int}
   obtain rfl := Option.some.inj hu
   exact Int.le_trans (meet.2 hi rfl) (Int.le_max_left _ _)
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- The origin handed to a relay or an empty Head starts after the request,
 even when the winning retained floor came from an earlier opening. The hull
 alone only bounds the earlier start. Delivery must follow both finishes. -/
@@ -198,7 +198,7 @@ theorem keeperAdvance_request_bounds {retained : Option Int} {lo hi b₀ e₀ b 
   obtain rfl := Option.some.inj eq
   exact Int.le_trans fresh (Int.le_trans (hf.2 hi rfl) (Int.le_max_left _ _))
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- A retained ceiling would let a post-publication request arm from time 2
 even though the request began at 9. Drift keeps only the old floor. -/
 theorem retained_ceiling_cannot_arm_new_request :
@@ -206,7 +206,7 @@ theorem retained_ceiling_cannot_arm_new_request :
   rw [canon_bounds]
   decide
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- Where the refusing rule answered, the total rule answers the same. -/
 theorem keeperAdvance_extends {retained : Option Int} {lo hi m h : Int}
     (hok : refusingAdvance retained lo hi = some (m, h)) : keeperAdvance retained lo hi = (m, h) := by
@@ -228,13 +228,13 @@ theorem keeperAdvance_extends {retained : Option Int} {lo hi m h : Int}
   · change max hi (keeperAdvance retained lo hi).1 = h
     rw [floor, ceiling, Int.max_eq_left ordered]
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- The origin caps delivery at floor + remaining, while the hop carries
 the ceiling forward. This characterizes the verdict, before rate rounding
 and credential checks can further shorten delivery. -/
 theorem relay_budget_after_uncertainty {lo hi deadline : Int} {elapsed remaining : Nat}
     (cap : Relay.cap ⟨some lo, some hi⟩ remaining = some deadline)
-    (fit : hi + elapsed ≤ Logkeeper.i64Max) :
+    (fit : hi + elapsed ≤ Datum.i64Max) :
     Relay.judge ⟨some lo, some hi⟩ elapsed deadline = .notYet ↔
       0 < remaining ∧ hi + elapsed < lo + remaining := by
   have armed : Witness.arm ⟨none, some lo⟩ remaining = some deadline := cap
@@ -252,13 +252,13 @@ theorem relay_budget_after_uncertainty {lo hi deadline : Int} {elapsed remaining
     · rw [ite_eq_right live]
       exact iff_of_false (by decide) (by omega)
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 theorem relay_width_consumes_the_entire_window :
     Relay.cap ⟨some 10, some 40⟩ 30 = some 40 ∧
     Relay.judge ⟨some 10, some 40⟩ 0 40 = .undetermined ∧
     Relay.judge ⟨some 10, some 38⟩ 0 40 = .notYet := by decide
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- **The false clock-fault alarm is gone.** `refusingAdvance_refuses_honest_overlap`'s rounds: `A` spans `[0, 10]`
 witnessed `(9, 1)` and is retained; `B` spans `[1, 12]` witnessed `(2, 2)`. The refusing rule refused `B`; the total
 rule answers `(9, 9)`, true of the hull `[0, 12]` (`rust/crates/log/src/time.rs`

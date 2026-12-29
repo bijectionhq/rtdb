@@ -1,7 +1,7 @@
 import RTDB.Repr.Catalog
 import RTDB.System.Compose.Database
 import RTDB.Log.Contract
-import Logkeeper.Fold
+import Datum.Fold
 
 set_option autoImplicit false
 
@@ -64,14 +64,14 @@ def catalogEntry {Value : Type} (decode : Core.Entry Value → List Catalog.Reco
   | none => []
   | some frame => (decode frame.stored.entry).map (position, ·)
 
-/-- The catalog records of the slots read from position `first`: Logkeeper's positional fold of `catalogEntry`. -/
+/-- The catalog records of the slots read from position `first`: Datum's positional fold of `catalogEntry`. -/
 def catalogRecords {Value : Type} (decode : Core.Entry Value → List Catalog.Record)
     (first : Nat) (slots : List (Compose.Database.Slot Value)) : List (Nat × Catalog.Record) :=
-  Logkeeper.Fold.positions (catalogEntry decode) first slots
+  Datum.Fold.positions (catalogEntry decode) first slots
 
-/-- `catalogRecords` is `Logkeeper.Fold.positions`; its append law is the positional fold's. -/
+/-- `catalogRecords` is `Datum.Fold.positions`; its append law is the positional fold's. -/
 theorem catalogRecords_reads {Value : Type} (decode : Core.Entry Value → List Catalog.Record) :
-    Logkeeper.Fold.ReadsFrom (catalogEntry decode) (catalogRecords decode) :=
+    Datum.Fold.ReadsFrom (catalogEntry decode) (catalogRecords decode) :=
   fun _ _ => rfl
 
 /-- A receipt comes from the supplied checkpoint or a publication applied in the decoded suffix at its physical slot. -/

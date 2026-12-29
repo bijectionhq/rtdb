@@ -1549,7 +1549,7 @@ theorem every_promise_applies : ∃ G, Built H 0 run run.length G ∧
 /-- The two retries of the append whose reply was lost, over the same execution. The first settles it from the
 keepers, and the end that the replacement recorded agrees. -/
 theorem lost_reply_settles :
-    _root_.Logkeeper.Settlement.Append.settle (.live .own) = .admitted ∧
+    _root_.Datum.Settlement.Append.settle (.live .own) = .admitted ∧
       Answered (A := Nat) (Y := Nat) some id horizon (run.state run.length) 3 9 := by
   have settled := LostReply.lost_reply performed in_order.backed (by decide) (Nat.le_refl run.length)
     (judged run.length (Nat.le_refl _)) settled_live fun L lost => by

@@ -2,8 +2,8 @@
 //! Only the keeper component answers the physical time question (X-7).
 //!
 //! Lean: `RTDB.Read.Changes.deadline_selection` states the two components, and the keeper's is
-//! `Logkeeper.WitnessedTime.Witness.passed` on a floor-only witness (RTDB Link area `witness_selection`), the `past`
-//! verdict of the one judgement (`Logkeeper.WitnessedTime.Ops.judge_past_iff`). The `witness_selection` Verus area mounts
+//! `Datum.WitnessedTime.Witness.passed` on a floor-only witness (RTDB Link area `witness_selection`), the `past`
+//! verdict of the one judgement (`Datum.WitnessedTime.Ops.judge_past_iff`). The `witness_selection` Verus area mounts
 //! this file.
 
 #![allow(unexpected_cfgs)]
@@ -22,7 +22,7 @@ pub open spec fn deadline_selected_spec(ordered: i64, lower: Option<i64>, premis
     }
 }
 
-// lean-link: witness_selection = Logkeeper.WitnessedTime.Witness.passed
+// lean-link: witness_selection = Datum.WitnessedTime.Witness.passed
 pub open spec fn premise_selected_spec(lower: Option<i64>, premise: i64) -> bool {
     match lower {
         Some(lo) => premise <= lo,

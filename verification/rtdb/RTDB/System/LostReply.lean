@@ -54,7 +54,7 @@ open _root_.Logkeeper.NativeRun (Built Ledger one_ideal_run)
 open _root_.Logkeeper.NativeMoves (Backed At.here runCalls)
 open _root_.Logkeeper.ReplacedWriter (CallsAt Vote Polled Claim LiveHeld LiveOutcome Setting Places Given Computed
   Outcome decision decided_admitted end_of inRun live_from_native)
-open _root_.Logkeeper.Settlement.Append (settle)
+open _root_.Datum.Settlement.Append (settle)
 open WriterReplacement (Execution)
 open LogCalls (Performed)
 open CommitStep (Judges Remembers Looked Answer Answered Durable durable_in_run)

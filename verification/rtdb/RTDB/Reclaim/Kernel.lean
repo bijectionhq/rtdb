@@ -1,6 +1,6 @@
 import Std
 import RTDB.Log.Contract
-import Logkeeper.WitnessedTime
+import Datum.WitnessedTime
 import RTDB.Core.ClosedAdmission
 
 set_option linter.unusedSimpArgs false
@@ -61,11 +61,11 @@ def coverageKnown : Coverage → Bool
   | .known => true
   | .unknown => false
 
-/-! The keeper witness is `Logkeeper.WitnessedTime.Witness`: `disposal.rs`'s `Option<Witness>` is its floor
+/-! The keeper witness is `Datum.WitnessedTime.Witness`: `disposal.rs`'s `Option<Witness>` is its floor
 (`lower`) and ceiling (`upper`), and no witness is `⟨none, none⟩`. A hold lapses only by `Witness.passed`
 (`logkeeper_law::witness_passed`, judged at the floor); this module has no lapse of its own. -/
 
-open Logkeeper.WitnessedTime (Witness)
+open Datum.WitnessedTime (Witness)
 
 /-- `EndingKind`. -/
 inductive EndingKind where
@@ -518,9 +518,9 @@ theorem a_hold_is_dropped_only_and_unlapsed {ending : Ending} {tombstonePresent 
 
 /-- Only the keeper witness's lower bound lapses a hold; an upper bound past the deadline does not. -/
 theorem an_upper_bound_never_lapses_a_hold (deadline lower : Time) (upper : Option Time) (below : lower < deadline) :
-    Logkeeper.WitnessedTime.Witness.passed ⟨some lower, upper⟩ deadline = false :=
+    Datum.WitnessedTime.Witness.passed ⟨some lower, upper⟩ deadline = false :=
   Bool.eq_false_iff.mpr fun passed =>
-    Int.not_le.mpr below ((Logkeeper.WitnessedTime.Witness.passed_some lower upper deadline).mp passed)
+    Int.not_le.mpr below ((Datum.WitnessedTime.Witness.passed_some lower upper deadline).mp passed)
 
 /-- Whole-database destroy releases the hold early. -/
 theorem a_destroyed_lineage_releases_the_hold (ending : Ending) (tombstonePresent : Bool)

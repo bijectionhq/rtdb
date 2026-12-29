@@ -18,12 +18,12 @@ theorem link_fenced_until_spec (standing : Option Int) (p : RTDB.Core.PinSettlem
 An absent witness cannot end it. -/
 theorem link_ends_later (lo : Option Int) (expiry : Int) :
     ends_later lo expiry ↔ RTDB.Core.PinSettlement.Closed.holds lo (some expiry) = true := by
-  cases lo <;> simp [ends_later, RTDB.Core.PinSettlement.Closed.holds, Logkeeper.Lease.liveAt_iff]
+  cases lo <;> simp [ends_later, RTDB.Core.PinSettlement.Closed.holds, Datum.Lease.liveAt_iff]
 
 /-- The placement and its request fence end at the same boundary as a closed pin. -/
 theorem link_still_live_spec (lo : Option Int) (deadline : Int) :
     still_live_spec lo deadline ↔ RTDB.Core.PinSettlement.Closed.holds lo (some deadline) = true := by
-  cases lo <;> simp [still_live_spec, RTDB.Core.PinSettlement.Closed.holds, Logkeeper.Lease.liveAt_iff]
+  cases lo <;> simp [still_live_spec, RTDB.Core.PinSettlement.Closed.holds, Datum.Lease.liveAt_iff]
 
 theorem link_replay_enrollment_spec (held : Option Nat) (asked : Nat) (generation : Option Nat) (started early : Bool) :
     replay_enrollment_spec held asked generation started early = replayGrant held asked generation started early := by
@@ -46,8 +46,8 @@ theorem link_default_slots_spec (durable : Bool) :
   cases durable <;> rfl
 
 theorem link_count_admits_one_spec (held limit : Nat) :
-    count_admits_one_spec held limit ↔ (Logkeeper.Budget.slots limit).admit held 1 = true := by
-  rw [Logkeeper.Budget.slots_admit_one]
+    count_admits_one_spec held limit ↔ (Datum.Budget.slots limit).admit held 1 = true := by
+  rw [Datum.Budget.slots_admit_one]
   unfold count_admits_one_spec
   constructor <;> intro h <;> omega
 
@@ -55,7 +55,7 @@ theorem link_count_admits_one_spec (held limit : Nat) :
 theorem placement_admits (scope : Scope) (lo : Int) (r limit : Nat) (ms : List Member) :
     count_admits_one_spec (scan scope lo r true ms) limit ↔
       (RTDB.Core.PinSettlement.settleAll r true (members scope lo ms)).length < limit := by
-  rw [link_count_admits_one_spec, Logkeeper.Budget.slots_admit_one, placement_charge]
+  rw [link_count_admits_one_spec, Datum.Budget.slots_admit_one, placement_charge]
 
 open scoped Classical
 
@@ -88,9 +88,9 @@ theorem linked_installation (limit : Class → Nat) (keys : Class → List Nat)
     (unique : (keys c).Nodup)
     (complete : ∀ p ∈ members (.cls c) lo ms, booked (keys c) p = true) :
     (count_admits_one_spec (ms.foldl (linkedStep (.cls c) lo r placement) 0) (limit c) ↔
-      (Logkeeper.Budget.classes allClasses limit).admit
+      (Datum.Budget.classes allClasses limit).admit
         (fun x => if x = c then scan (.cls c) lo r placement ms
-          else reserve (members (.cls x) lo ms) (keys x)) (Logkeeper.Budget.slotOf c) = true) ∧
+          else reserve (members (.cls x) lo ms) (keys x)) (Datum.Budget.slotOf c) = true) ∧
     ms.foldl (linkedStep (.cls c) lo r false) 0 ≤ 2 * limit c := by
   constructor
   · rw [linked_fold, link_count_admits_one_spec,

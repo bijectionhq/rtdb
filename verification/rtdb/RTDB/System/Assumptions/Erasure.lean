@@ -4,7 +4,7 @@ import RTDB.Erase.Physical
 import RTDB.Erase.Views
 import RTDB.System.Assumptions
 import RTDB.Log.Contract
-import Logkeeper.WitnessedTime
+import Datum.WitnessedTime
 
 set_option autoImplicit false
 
@@ -14,7 +14,7 @@ namespace Assumptions
 
 variable {params : Params} {env : Environment}
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- `rtdb_fold_core::erasure::require_within`: work in flight whose masks miss an erase is served only while the
 witnessed upper bound of a fresh keeper round lies strictly before the erase's in-flight deadline. It is Logkeeper's
 "not yet" judgement at the ceiling (`canon.before`, `logkeeper_law::witness_before` through `rtdb_domain::lapse::before`),
@@ -22,7 +22,7 @@ not an RTDB comparison. -/
 def inflightServed (deadline witnessedUpper : Int) : Bool :=
   canon.before ⟨none, some witnessedUpper⟩ deadline
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 theorem inflightServed_iff {deadline witnessedUpper : Int} :
     inflightServed deadline witnessedUpper = true ↔ witnessedUpper < deadline := by
   simp [inflightServed, canon, Witness.before]
@@ -70,19 +70,19 @@ bound (`rtdb_tx::time_window::erase_stamp` over `logkeeper_law::stamp`): the era
 predecessor, census moment, ordering sample or hint pushed above the ceiling. So its in-flight deadline lies at least
 `inflight` after the round's true start, `t_e` is exactly the ceiling, and served work was judged in a round that began
 before the ceiling plus `inflight`, whatever floor the writer asked the stamp above. The floor (the host's input) changes
-only whether the erase is admitted (`Logkeeper.WitnessedTime.Stamp.assign_host_inert`): a fast host clock costs liveness,
+only whether the erase is admitted (`Datum.WitnessedTime.Stamp.assign_host_inert`): a fast host clock costs liveness,
 never the cutoff. X-7 (the round's soundness) is the only premise. -/
 theorem erase_cutoff_from_stamp
     (shared : Assumptions params env)
     {admission check : KeeperRound} (verified : admission ∈ env.keeperRounds) (checked : check ∈ env.keeperRounds)
-    {w : Logkeeper.WitnessedTime.Witness} (ceiling : w.ceiling = some admission.witnessed.latestBeginUs)
-    {floor inflight : Int} {s : Logkeeper.WitnessedTime.Stamp}
-    (stamped : Logkeeper.WitnessedTime.Stamp.assign w floor = some s)
+    {w : Datum.WitnessedTime.Witness} (ceiling : w.ceiling = some admission.witnessed.latestBeginUs)
+    {floor inflight : Int} {s : Datum.WitnessedTime.Stamp}
+    (stamped : Datum.WitnessedTime.Stamp.assign w floor = some s)
     (served : inflightServed (s.time + inflight) check.witnessed.latestBeginUs = true) :
     admission.origin + inflight ≤ s.time + inflight ∧
       s.time = admission.witnessed.latestBeginUs ∧
       check.origin < admission.witnessed.latestBeginUs + inflight := by
-  obtain ⟨hc, ht, _⟩ := Logkeeper.WitnessedTime.Stamp.assign_spec stamped
+  obtain ⟨hc, ht, _⟩ := Datum.WitnessedTime.Stamp.assign_spec stamped
   have hL : admission.witnessed.latestBeginUs = s.ceiling := Option.some.inj (ceiling.symm.trans hc)
   have upper := (shared.witnessed_round_sound verified).2
   have began := inflight_served_round_began_before_deadline shared checked served

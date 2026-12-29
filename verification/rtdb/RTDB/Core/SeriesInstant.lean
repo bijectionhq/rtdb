@@ -39,8 +39,8 @@ def overlay (old : Option α) (r : Bool × Option α) : Option α :=
 def step (t : Int) (old : Option α) (c : Commit α) : Option α :=
   overlay old (reduce t c.edits)
 
-def history (t : Int) : Logkeeper.Fold.Fold (Commit α) (Option α → Option α) :=
-  Logkeeper.Fold.machine (step t)
+def history (t : Int) : Datum.Fold.Fold (Commit α) (Option α → Option α) :=
+  Datum.Fold.machine (step t)
 
 def live (t : Int) (v : Logkeeper.Catalog.CutView.View) (s : List (Commit α)) : Option (Option α) :=
   (Logkeeper.Catalog.CutView.read (history t) Commit.version v s).map (fun run => run none)
@@ -106,7 +106,7 @@ theorem staged_at_cut (t : Int) (v : Logkeeper.Catalog.CutView.View) (s : List (
 
 theorem checkpoint (t : Int) (old : Option α) (initial suffix : List (Commit α)) :
     (history t).run (initial ++ suffix) old = (history t).run suffix ((history t).run initial old) :=
-  Logkeeper.Fold.machine_checkpoint (step t) old initial suffix
+  Datum.Fold.machine_checkpoint (step t) old initial suffix
 
 /-- One decision is projected onto both stores. A refusal keeps both predecessors. -/
 def publish {β : Type} (t : Int) (old : β × Option α) (decision : Option (β × Commit α)) : β × Option α :=

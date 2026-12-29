@@ -1,6 +1,6 @@
 import RTDB.Log.Contract
-import Logkeeper.Fold
-import Logkeeper.FoldableLog
+import Datum.Fold
+import Datum.FoldableLog
 import RTDB.Log.Port
 import RTDB.Log.ReplayOrder
 import RTDB.Recovery.Cover
@@ -39,8 +39,8 @@ of successful page reads at a given capacity.
 
 namespace RTDB.Recovery.Tail
 
-open _root_.Logkeeper.Fold (Fold)
-open _root_.Logkeeper.Recovery (Resumable)
+open _root_.Datum.Fold (Fold)
+open _root_.Datum.Recovery (Resumable)
 open RTDB.Log.ReplayOrder (admitsPagePosition afterPage PageProgress Delivery Reader Holds replay inOrder)
 
 /-- One record as `records_from` releases it: its position and entry, with the

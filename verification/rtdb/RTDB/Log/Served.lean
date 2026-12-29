@@ -1,6 +1,6 @@
 import RTDB.Log.Contract
-import Logkeeper.Fold
-import Logkeeper.Settlement
+import Datum.Fold
+import Datum.Settlement
 
 /-!
 # The served log: a reader's claims and their revocations, as a Fold of its log
@@ -60,7 +60,7 @@ set_option autoImplicit false
 
 namespace RTDB.Log.Served
 
-open _root_.Logkeeper.Settlement
+open _root_.Datum.Settlement
 
 /-- The written record of a claim on one segment: its one line holds the
 claim `(p, ())` (`Frontier.served`). -/

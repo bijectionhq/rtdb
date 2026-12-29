@@ -106,7 +106,7 @@ theorem ideal_restart {K Wk R D X : Type} [DecidableEq K] {H : _root_.Logkeeper.
     w.log = entries ∧ replay verify start.base.rs entries = some w.rs := by
   have hi := ((Schedule.recovery_bounds _ _ _).mp protectedHead).2 v.cut rfl
   have stable := read_steps hinj reach hot installed some
-    (_root_.Logkeeper.Fold.free (Nat × R)) v committed run unlost lo hi
+    (_root_.Datum.Fold.free (Nat × R)) v committed run unlost lo hi
   rw [read_admitted _ _ t v lo hi, read_admitted _ _ s v lo hi] at stable
   have same : events some (_root_.Logkeeper.Ideal.history t) v.cut =
       events some (_root_.Logkeeper.Ideal.history s) v.cut := Option.some.inj stable
@@ -200,7 +200,7 @@ theorem coverage_survives {R : Type} (row : Nat → R) :
   have stable := read_steps NativeHistory.injective (NativeHistory.coverage_reachable row)
     (show (NativeHistory.coverageState row).head = .hot 2 by rfl)
     (show (NativeHistory.coverageState row).installed 2 = some NativeHistory.installedAt by rfl) some
-    (_root_.Logkeeper.Fold.free (Nat × R)) v (NativeHistory.coverage_committed row)
+    (_root_.Datum.Fold.free (Nat × R)) v (NativeHistory.coverage_committed row)
     (NativeHistory.release_steps row) rfl lo hi
   rw [read_admitted _ _ (NativeHistory.keyDropped row) v lo hi,
       read_admitted _ _ (NativeHistory.coverageState row) v lo hi] at stable
@@ -279,7 +279,7 @@ open NativeHistory.Writes.Alternate
 
 theorem lost_runs : Schedule.Reachable fixed lost :=
   ⟨firstEvents ++ middleEvents,
-    _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents⟩
+    _root_.Datum.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents⟩
 
 /-- The replacement at 15 covers the recovered lost append at 11.
 The restart ends at 17, before the claim and mark at 18 and 19. -/
@@ -397,7 +397,7 @@ theorem extend_image (offset : Nat) (decode : R → Option (Retained.Tx A))
   simp only [List.append_nil, List.foldl_nil] at resumed
   rw [resumed]
   simp only [writes, order, previous, keyedFrames, List.filterMap_append, List.filter_append,
-    Logkeeper.Fold.machine_checkpoint]
+    Datum.Fold.machine_checkpoint]
 
 def uninterrupted (row : Nat → R) (decode : R → Option (Retained.Tx A)) (n : Nat) : View R A :=
   image 40 decode (recordAt row (NativeHistory.frames.take n)) []
@@ -670,8 +670,8 @@ was paid. That observer can recover even order and multiplicity. -/
 theorem retry_and_debt (v w : View R A) (head : v.head = w.head)
     (decode : R → Option (Retained.Tx A)) :
     (∀ (delta : Tape R) (ledger : Ledger),
-      Logkeeper.Fold.guarded Directory.permits Directory.step v.rows (receipts decode delta) →
-      Logkeeper.Fold.guarded Directory.permits Directory.step w.rows (receipts decode delta) ∧
+      Datum.Fold.guarded Directory.permits Directory.step v.rows (receipts decode delta) →
+      Datum.Fold.guarded Directory.permits Directory.step w.rows (receipts decode delta) ∧
       (settle ledger (extend decode v delta)).rows.joint =
         (settle ledger (extend decode w delta)).rows.joint ∧
       (settle ledger (extend decode v delta)).owed =
@@ -730,7 +730,7 @@ theorem replay_futures (v w : View R A) (decode : R → Option (Retained.Tx A)) 
     admitted e.1 decode (s, e.2.1) e.2.2.1 e.2.2.2.1 = true
   let advance := fun (s : View R A) (e : Cut × List Table × List Frame × List R × Ledger) =>
     settle e.2.2.2.2 (extend decode s (e.2.2.1.zip e.2.2.2.1))
-  have machine : run = Logkeeper.Fold.guardStep ok advance := rfl
+  have machine : run = Datum.Fold.guardStep ok advance := rfl
   rw [machine, Logkeeper.Catalog.Factors.replace_iff]
   constructor
   · rintro ⟨rel, start, closed⟩
@@ -786,12 +786,12 @@ theorem masked_replacement (v : View R A) (s : Retained.State A) (tx : Retained.
     let small := { v with rows := { prior with
       lookup := fun k => if k = tx.request.slot then some ⟨tx.pos, tx.time, none⟩ else prior.lookup k } }
     let replay := fun w => settle ledger (extend decode w delta)
-    Logkeeper.Fold.guarded Directory.permits Directory.step full.rows (receipts decode delta) →
-      Logkeeper.Fold.guarded Directory.permits Directory.step small.rows (receipts decode delta) ∧
+    Datum.Fold.guarded Directory.permits Directory.step full.rows (receipts decode delta) →
+      Datum.Fold.guarded Directory.permits Directory.step small.rows (receipts decode delta) ∧
       (replay full).owed = (replay small).owed ∧
-      ∀ actual, path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+      ∀ actual, path.foldlM (Datum.Fold.guardStep Directory.permits Directory.step)
         (replay full).rows = some actual →
-        ∃ other, path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+        ∃ other, path.foldlM (Datum.Fold.guardStep Directory.permits Directory.step)
           (replay small).rows = some other ∧ actual.joint = other.joint := by
   intro full prior small replay legal
   have rows : full.rows = small.rows := restored_slot s tx cap last fresh undo
@@ -1377,7 +1377,7 @@ theorem warm_eq_cold (cached : Prefix (Token R A)) (won : Opening (Token R A))
     have bodies := zipped_records s.frames s.records length
     rw [split, List.map_append] at bodies
     have tail : (delta.map Prod.snd).foldl NativeHistory.link tip = s.tip := by
-      rw [← bound, ← Logkeeper.Fold.machine_checkpoint, bodies, chain]
+      rw [← bound, ← Datum.Fold.machine_checkpoint, bodies, chain]
     unfold promote
     rw [ite_eq_left (And.intro allowed tail), decompose decode ledger s past owed tables opened chain ok,
       split, extend_image, extend_image, List.append_assoc]
@@ -1767,16 +1767,16 @@ open NativeHistory.Writes.Primary
 
 theorem runs : Schedule.Reachable fixed live :=
   ⟨oldEvents ++ liveEvents false,
-    _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init oldEvents (liveEvents false)⟩
+    _root_.Datum.Fold.machine_checkpoint (Schedule.step fixed) init oldEvents (liveEvents false)⟩
 
 /-- The native frames are the run's record, placed in the stream imported at 40, one at each position, and the record
     is what replaying the successor's log from its opening recomputes (`Schedule.frames_fold`): the predecessor's
     frames are the opening's, recomputed in turn from the predecessor's log. -/
 theorem embedding :
     NativeHistory.frames = live.frames.map (Frame.shift 40) ∧
-      live.frames = ((_root_.Logkeeper.Fold.machine Schedule.Recorder.record).run live.log live.base).frames ∧
+      live.frames = ((_root_.Datum.Fold.machine Schedule.Recorder.record).run live.log live.base).frames ∧
       live.base.frames = old.frames ∧
-      old.frames = ((_root_.Logkeeper.Fold.machine Schedule.Recorder.record).run old.log old.base).frames ∧
+      old.frames = ((_root_.Datum.Fold.machine Schedule.Recorder.record).run old.log old.base).frames ∧
       live.frames.map Frame.lsn = List.range' 1 15 ∧
       live.base.rs = opened opening 0 true ∧ old.base = init.base :=
   ⟨rfl, Schedule.frames_fold (fx := fixed) rfl runs, rfl, Schedule.frames_fold (fx := fixed) rfl ⟨oldEvents, rfl⟩, rfl, rfl, rfl⟩
@@ -1827,17 +1827,17 @@ open NativeHistory.Writes.Alternate
 theorem runs : Schedule.Reachable fixed live := by
   refine ⟨firstEvents ++ middleEvents ++ liveEvents, ?_⟩
   unfold live lost first Schedule.exec
-  exact _root_.Logkeeper.Fold.machine_checkpoint_three (Schedule.step fixed) init firstEvents middleEvents liveEvents
+  exact _root_.Datum.Fold.machine_checkpoint_three (Schedule.step fixed) init firstEvents middleEvents liveEvents
 
 /-- The native frames are the run's record, through the lost publication and the takeover's two owed files, and each
     incarnation's record is what replaying its log from its opening recomputes (`Schedule.frames_fold`). -/
 theorem embedding :
     NativeHistory.alternate = live.frames.map (Frame.shift 40) ∧
-      live.frames = ((_root_.Logkeeper.Fold.machine Schedule.Recorder.record).run live.log live.base).frames ∧
+      live.frames = ((_root_.Datum.Fold.machine Schedule.Recorder.record).run live.log live.base).frames ∧
       live.base.frames = lost.frames ∧
-      lost.frames = ((_root_.Logkeeper.Fold.machine Schedule.Recorder.record).run lost.log lost.base).frames ∧
+      lost.frames = ((_root_.Datum.Fold.machine Schedule.Recorder.record).run lost.log lost.base).frames ∧
       lost.base.frames = first.frames ∧
-      first.frames = ((_root_.Logkeeper.Fold.machine Schedule.Recorder.record).run first.log first.base).frames ∧
+      first.frames = ((_root_.Datum.Fold.machine Schedule.Recorder.record).run first.log first.base).frames ∧
       live.frames.map Frame.lsn = List.range' 1 19 ∧
       lost.base.rs = opened middle 0 true ∧ live.base.rs = opened taken 0 true :=
   ⟨rfl, Schedule.frames_fold (fx := fixed) rfl runs, rfl, Schedule.frames_fold (fx := fixed) rfl lost_runs, rfl,
@@ -1922,7 +1922,7 @@ def parked (registered : Bool) : W := exec fixed lost (parkEvents registered)
 theorem parked_runs (registered : Bool) : Schedule.Reachable fixed (parked registered) := by
   have split (w : W) (before after : List Event) :
       exec fixed w (before ++ after) = exec fixed (exec fixed w before) after :=
-    _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) w before after
+    _root_.Datum.Fold.machine_checkpoint (Schedule.step fixed) w before after
   obtain ⟨events, run⟩ := lost_runs
   have joined := split init events (parkEvents registered)
   rw [run] at joined

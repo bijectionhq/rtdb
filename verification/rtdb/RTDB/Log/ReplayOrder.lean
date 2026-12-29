@@ -1,5 +1,5 @@
 import RTDB.Log.Contract
-import Logkeeper.Fold
+import Datum.Fold
 
 set_option autoImplicit false
 
@@ -8,7 +8,7 @@ universe u v
 /-!
 # The replay reader
 
-The reader of `rtdb-tx` `replay::replay_order` against Logkeeper's fold law (`Logkeeper.Fold`).
+The reader of `rtdb-tx` `replay::replay_order` against Datum's fold law (`Datum.Fold`).
 It holds the summary of positions `1..applied`.
 It admits an entry at `position` only when that is the next position and the entry's epoch is not below the reader's
 (`admits_entry`).
@@ -23,7 +23,7 @@ link area `fold`.
 
 namespace RTDB.Log.ReplayOrder
 
-open _root_.Logkeeper.Fold (Fold)
+open _root_.Datum.Fold (Fold)
 
 variable {E : Type u} {M : Type v} (F : Fold E M)
 
@@ -210,7 +210,7 @@ theorem afterTrim_retain_is_checkpoint (log : List E) (r : Reader M) (target flo
     obtain ⟨_, _, f⟩ := c
     subst f
     refine ⟨?_, rfl⟩
-    simp [_root_.Logkeeper.Fold.Fold.clean, h.2]
+    simp [_root_.Datum.Fold.Fold.clean, h.2]
   · split at retain <;> cases retain
 
 /-- Trim completeness: every target from the checkpoint `floor - 1` on is
@@ -245,7 +245,7 @@ theorem afterTrim_reads (log : List E) (requestedFrom : Nat) (verify : Option Na
     afterTrim requestedFrom verify target floor ≠ .unavailable ↔
       (F.readAt (F.clean log floor) target).isSome := by
   rw [F.clean_reads log floor target (by omega) within]
-  unfold _root_.Logkeeper.Fold.Fold.readLog
+  unfold _root_.Datum.Fold.Fold.readLog
   constructor
   · intro h
     simp [(afterTrim_sound requestedFrom verify target floor h).2, fits]
@@ -259,7 +259,7 @@ theorem afterTrim_reads (log : List E) (requestedFrom : Nat) (verify : Option Na
 through position 5 from its checkpoint, and a reader at 3 without an anchor
 restarts for it. The read through 4, below the checkpoint, is refused by both. -/
 theorem trim_serves_the_checkpoint_read :
-    let sum := _root_.Logkeeper.Fold.signed (fun (x : Int) => x)
+    let sum := _root_.Datum.Fold.signed (fun (x : Int) => x)
     sum.readAt (sum.clean [1, 2, 3, 4, 5, 6] 6) 5 = some 15 ∧
       afterTrim 3 none 5 6 = .restart ∧
       sum.readAt (sum.clean [1, 2, 3, 4, 5, 6] 6) 4 = none ∧

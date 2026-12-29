@@ -1,10 +1,10 @@
 import RTDB.Link.Generated
-import Logkeeper.WitnessedTime
+import Datum.WitnessedTime
 import RTDB.Read.Changes
 
 namespace RTDB.Link.witness_selection
 
-open Logkeeper.WitnessedTime
+open Datum.WitnessedTime
 
 /-- The keeper component selects a premise exactly when the keeper witness, with only its
 floor known, has passed it (`Witness.passed`). No keeper answer selects

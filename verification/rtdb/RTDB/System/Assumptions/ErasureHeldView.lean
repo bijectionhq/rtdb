@@ -3,7 +3,7 @@ import RTDB.System.Assumptions.Erasure
 import RTDB.System.Assumptions.RecordedTime
 import RTDB.System.Execution.ErasureRead
 import RTDB.Log.Contract
-import Logkeeper.WitnessedTime
+import Datum.WitnessedTime
 
 set_option autoImplicit false
 
@@ -40,7 +40,7 @@ theorem held_erasure_answer_exact_before_deadline
   exact Erase.Temporal.held_view_exact_before_deadline history held basis window
     cut applied eraseAt touches inherited valid live covered seenAtCut complete clear
 
-open Logkeeper.WitnessedTime in
+open Datum.WitnessedTime in
 /-- **G-05-2, the upper side, as a corollary of the algebra.** The held view serves on Logkeeper's "not yet" judgement
 at the ceiling of a verified keeper round (`inflightServed` is `canon.before`). By `BeforeSound` over the round's X-7
 `Bounds` (`aKeeperTime`), the round began strictly before the deadline; and by `before_forget_false` the verdict does

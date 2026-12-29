@@ -116,6 +116,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.Contract.LogRefinement",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.Contract.Production",
       "status": "unproved"
     },

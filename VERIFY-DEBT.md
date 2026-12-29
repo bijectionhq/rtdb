@@ -13941,3 +13941,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Exercise writer-index storage and publication tests, writer append staging and embedded witness opening.
   Check the lockfile and feature resolution against Cargo, including the test-only transaction head dependency.
   Replay moved Verus areas, in-place proofs and mutation controls, including generic guarded writes, frame order, the receipt ledger and publication.
+
+- [ ] refactor(lean): adopt Datum.* math, expose RTDB.Contract.LogRefinement, and bump datum/logkeeper pins (unverified)
+  - [ ] From `verification/rtdb`, run `lake build RTDB`, `python3 audit_axioms.py --selftest` and `python3 audit_axioms.py --module RTDB.Contract.LogRefinement` to check elaboration and axiom dependencies against Datum `a58cd60a9528` and Logkeeper `d96f14b7bed2`.
+  - [ ] From the repository root, run `python3 verification/rtdb/link/run.py --area erase_acknowledgement --area peer_expiry --area pin_charge --area reclaim_kernel_step --area witness_selection` for the moved Lean references.
+  - [ ] Run `cargo test --locked -p rtdb-log` to check the revised lockfile and Logkeeper integration.

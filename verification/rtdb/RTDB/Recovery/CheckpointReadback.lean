@@ -25,7 +25,7 @@ decoder callback, so no identity of the callback with a reference decoder is ass
 namespace RTDB.Recovery.CheckpointReadback
 
 open RTDB.Recovery.Cover
-open _root_.Logkeeper.Recovery (Resumable cut_parts)
+open _root_.Datum.Recovery (Resumable cut_parts)
 
 /-- `page_names::readback::TOP_PAGE_SEQ`: the two high tag bits of the top-page subspace. -/
 def topPage : Nat := 0xc000000000000000
@@ -307,7 +307,7 @@ theorem hidden_basis_selected :
         ⟨28, ⟨25, 25, 0, (), ()⟩⟩]).answer =
       .image 25 true ⟨⟨25, 25, 0, (), ()⟩, 25, 27, []⟩ (some ⟨⟨24, 24, 0, (), ()⟩, 24, 27, []⟩) := rfl
 
-open _root_.Logkeeper.Fold (Fold)
+open _root_.Datum.Fold (Fold)
 open RTDB.Log.ReplayOrder (Reader Holds replay inOrder)
 
 /-- The decoder supplies the published object. Its position comes from

@@ -61,7 +61,7 @@ theorem AdmittedEnsemble.majorities_overlap {role : StreamRole} {Keeper Zone : T
 
 /-- Shared clock bounds and role-indexed deployment constraints.
 
-Every deadline is judged and armed on keeper witnesses by Logkeeper's rule (`Logkeeper.WitnessedTime`), whose only
+Every deadline is judged and armed on keeper witnesses by Logkeeper's rule (`Datum.WitnessedTime`), whose only
 premise is X-7 per round, and a holder's lease is the parameter of the theorem that reads it (`KeeperQuiet`,
 `DeclaredLoss`). RTDB carries no clock error band here. -/
 structure Params where

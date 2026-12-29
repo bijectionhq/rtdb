@@ -1,6 +1,6 @@
 import Std
 import RTDB.Log.Contract
-import Logkeeper.Fold
+import Datum.Fold
 import RTDB.Core.Relational
 import RTDB.Read.VisibleWindow
 
@@ -818,7 +818,7 @@ theorem omit_staged_tail (descending : Bool) (last : Position) (kept : List Posi
     (outside : ∀ x ∈ first :: rest, (if descending then keyBefore x last else keyBefore last x) = true) :
     (first :: rest).foldl (stage descending last) kept = kept := by
   let rank := fun x => if (if descending then keyBefore x last else keyBefore last x) then 1 else 0
-  apply Logkeeper.Fold.machine_omit_after (stage descending last) kept rank first rest 0
+  apply Datum.Fold.machine_omit_after (stage descending last) kept rank first rest 0
   · simp only [rank, ite_eq_left (outside first (by simp)), Nat.zero_lt_one]
   · intro x hx
     simp only [rank, ite_eq_left (outside first (by simp)), ite_eq_left (outside x (by simp [hx])), Nat.le_refl]

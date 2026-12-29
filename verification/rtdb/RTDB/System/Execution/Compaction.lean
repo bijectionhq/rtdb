@@ -2,7 +2,7 @@ import RTDB.Repr.Catalog.RangeRefinement
 import RTDB.System.Compose.Deployment
 import RTDB.System.Execution.ErasureRead
 import RTDB.Log.Contract
-import Logkeeper.Fold
+import Datum.Fold
 
 set_option autoImplicit false
 
@@ -17,14 +17,14 @@ def physicalEntry {Value Image : Type} (decode : Nat → Core.Batch Value → Li
   | some (Core.Entry.batch batch) => decode position batch
   | _ => []
 
-/-- The pieces of the slots read from position `first`: Logkeeper's positional fold of `physicalEntry`. -/
+/-- The pieces of the slots read from position `first`: Datum's positional fold of `physicalEntry`. -/
 def physicalPieces {Value Image : Type} (decode : Nat → Core.Batch Value → List (Piece Image))
     (first : Nat) (slots : List (Database.Slot Value)) : List (Piece Image) :=
-  Logkeeper.Fold.positions (physicalEntry decode) first slots
+  Datum.Fold.positions (physicalEntry decode) first slots
 
-/-- `physicalPieces` is `Logkeeper.Fold.positions`; its append law is the positional fold's. -/
+/-- `physicalPieces` is `Datum.Fold.positions`; its append law is the positional fold's. -/
 theorem physicalPieces_reads {Value Image : Type} (decode : Nat → Core.Batch Value → List (Piece Image)) :
-    Logkeeper.Fold.ReadsFrom (physicalEntry decode) (physicalPieces decode) :=
+    Datum.Fold.ReadsFrom (physicalEntry decode) (physicalPieces decode) :=
   fun _ _ => rfl
 
 private theorem physical_piece_source {Value Image : Type}

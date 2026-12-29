@@ -1,6 +1,6 @@
 import RTDB.Log.Contract
-import Logkeeper.Fold
-import Logkeeper.Settlement
+import Datum.Fold
+import Datum.Settlement
 import Logkeeper.Catalog
 
 /-!
@@ -345,10 +345,10 @@ structure Proof where
   deriving DecidableEq, Repr
 
 /-- Every proof proves; its time is the position it covers. -/
-def spec : Logkeeper.Settlement.Spec Proof := ⟨fun _ => true, fun p => p.through⟩
+def spec : Datum.Settlement.Spec Proof := ⟨fun _ => true, fun p => p.through⟩
 
 /-- The one record of one root. -/
-abbrev Root := Logkeeper.Settlement.Writer RootId Proof
+abbrev Root := Datum.Settlement.Writer RootId Proof
 
 /-- The line its `RootPublish` decides. -/
 def published : Nat := 0
@@ -357,38 +357,38 @@ def published : Nat := 0
 def covered : Nat := 1
 
 /-- A root staged (its objects written): both lines open, nothing written. -/
-def staged (id : RootId) : Root := Logkeeper.Settlement.Writer.start id 2
+def staged (id : RootId) : Root := Datum.Settlement.Writer.start id 2
 
 /-- The observation every publication of `id` makes. -/
-def proof (id : RootId) : Logkeeper.Settlement.Verdict Proof := .decided ⟨id.through⟩
+def proof (id : RootId) : Datum.Settlement.Verdict Proof := .decided ⟨id.through⟩
 
 /-- Withheld: unwritten, with coverage still pending. -/
-def Withheld (w : Logkeeper.Settlement.Writer RootId Proof) : Prop := w.record = none ∧ w.lines[covered]? = some .pending
+def Withheld (w : Datum.Settlement.Writer RootId Proof) : Prop := w.record = none ∧ w.lines[covered]? = some .pending
 
 theorem proof_not_revoked (id : RootId) : proof id ≠ .revoked := by
   simp [proof]
 
 /-- **H-REPUB.** Publishing a root again is absorbed: the step is only `tryWrite`. -/
-theorem republish_absorbed (w : Logkeeper.Settlement.Writer RootId Proof) (h : w.lines[published]? = some (proof w.statement)) :
+theorem republish_absorbed (w : Datum.Settlement.Writer RootId Proof) (h : w.lines[published]? = some (proof w.statement)) :
     w.step spec published (proof w.statement) = w.tryWrite spec :=
-  Logkeeper.Settlement.Writer.step_absorbed spec w published _ h
-    (Logkeeper.Settlement.Verdict.join_idem _) (proof_not_revoked _)
+  Datum.Settlement.Writer.step_absorbed spec w published _ h
+    (Datum.Settlement.Verdict.join_idem _) (proof_not_revoked _)
 
 /-- **H-REPUB, written root.** A published root re-published is the same record. -/
-theorem republish_written (w : Logkeeper.Settlement.Writer RootId Proof) {r : Logkeeper.Settlement.Record RootId Proof}
+theorem republish_written (w : Datum.Settlement.Writer RootId Proof) {r : Datum.Settlement.Record RootId Proof}
     (hr : w.record = some r) (h : w.lines[published]? = some (proof w.statement)) :
     w.step spec published (proof w.statement) = w := by
-  rw [republish_absorbed w h, Logkeeper.Settlement.Writer.tryWrite_of_record spec w hr]
+  rw [republish_absorbed w h, Datum.Settlement.Writer.tryWrite_of_record spec w hr]
 
 /-- **H-CRASH.** A crash between observations is a prefix replay (`Catalog.Writer.checkpoint`): the
 successor folds the log from the predecessor's record, and re-observing what landed is
 `republish_absorbed`. -/
-theorem crash_replay (w : Logkeeper.Settlement.Writer RootId Proof) (p q : List (Nat × Logkeeper.Settlement.Verdict Proof)) :
+theorem crash_replay (w : Datum.Settlement.Writer RootId Proof) (p q : List (Nat × Datum.Settlement.Verdict Proof)) :
     w.run spec (p ++ q) = (w.run spec p).run spec q :=
   Logkeeper.Catalog.Writer.checkpoint spec w p q
 
 /-- The image a root names, read at its cut under any admitting floor. -/
-theorem image_at_floor {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → Nat) (id : RootId)
+theorem image_at_floor {E M : Type} (F : Datum.Fold.Fold E M) (at_ : E → Nat) (id : RootId)
     (floor head : Nat) (s : List E) (hf : floor ≤ id.through) (hh : id.through ≤ head) :
     Logkeeper.Catalog.CutView.read F at_ ⟨id.through, floor, head⟩ s = some (F.readCut at_ id.through s) :=
   Logkeeper.Catalog.CutView.read_admitted F at_ ⟨id.through, floor, head⟩ s hf hh
@@ -396,7 +396,7 @@ theorem image_at_floor {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → N
 /-- **H-FLOOR.** A root's image does not depend on the floor: a floor raised by the root's own
 publication, a `HistoryFloorRaised`, or the pruning and compaction a raise drives, reads the same
 root. -/
-theorem image_floor_free {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → Nat) (id : RootId)
+theorem image_floor_free {E M : Type} (F : Datum.Fold.Fold E M) (at_ : E → Nat) (id : RootId)
     (f g head : Nat) (s : List E) (hf : f ≤ id.through) (hg : g ≤ id.through) (hh : id.through ≤ head) :
     Logkeeper.Catalog.CutView.read F at_ ⟨id.through, f, head⟩ s =
       Logkeeper.Catalog.CutView.read F at_ ⟨id.through, g, head⟩ s :=
@@ -404,7 +404,7 @@ theorem image_floor_free {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E →
 
 /-- **H-CUT.** Records applied after a root's cut (a transaction served while its boundary cut is
 pending) do not move the image the root names. -/
-theorem image_ignores_later {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → Nat) (c : Nat)
+theorem image_ignores_later {E M : Type} (F : Datum.Fold.Fold E M) (at_ : E → Nat) (c : Nat)
     (s later : List E) (h : ∀ e ∈ later, c < at_ e) :
     F.readCut at_ c (s ++ later) = F.readCut at_ c s := by
   have hn : later.filter (fun e => decide (at_ e ≤ c)) = [] :=
@@ -412,7 +412,7 @@ theorem image_ignores_later {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E 
       have := h e he
       simp
       omega)
-  rw [Logkeeper.Fold.Fold.readCut_eq, Logkeeper.Fold.Fold.readCut_eq, List.filter_append, hn, List.append_nil]
+  rw [Datum.Fold.Fold.readCut_eq, Datum.Fold.Fold.readCut_eq, List.filter_append, hn, List.append_nil]
 
 /-- Retirement: the floor has passed the root's position. A reading, not a stored state. -/
 def retired (floor : Nat) (id : RootId) : Bool := decide (id.through < floor)
@@ -424,7 +424,7 @@ theorem retired_mono {f g : Nat} (le : f ≤ g) (id : RootId) (h : retired f id 
   omega
 
 /-- A retired root's view is refused (`CutView.read_isSome_iff`). -/
-theorem retired_refuses {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → Nat) (id : RootId)
+theorem retired_refuses {E M : Type} (F : Datum.Fold.Fold E M) (at_ : E → Nat) (id : RootId)
     (floor head : Nat) (s : List E) (h : retired floor id = true) :
     (Logkeeper.Catalog.CutView.read F at_ ⟨id.through, floor, head⟩ s).isSome = false := by
   have hlt : id.through < floor := by simpa [retired] using h
@@ -437,8 +437,8 @@ theorem retired_refuses {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → 
 /-- **H-OPEN.** Opening a segment is one `Fold.clean`. A cold-woken segment with nothing after its
 checkpoint (floor `log.length + 1`) serves the checkpoint read exactly as the uncleaned log does, so
 publishing a root on it needs no special case. -/
-theorem open_empty_serves {E M : Type} (F : Logkeeper.Fold.Fold E M) (log : List E) :
-    F.readAt (F.clean log (log.length + 1)) log.length = Logkeeper.Fold.Fold.readLog F log log.length := by
+theorem open_empty_serves {E M : Type} (F : Datum.Fold.Fold E M) (log : List E) :
+    F.readAt (F.clean log (log.length + 1)) log.length = Datum.Fold.Fold.readLog F log log.length := by
   rw [F.clean_reads log (log.length + 1) log.length (Nat.succ_pos _) (by omega)]
   simp
 

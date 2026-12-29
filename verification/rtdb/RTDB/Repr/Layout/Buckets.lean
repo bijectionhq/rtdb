@@ -1,6 +1,6 @@
 import Init
 import Logkeeper.Contract
-import Logkeeper.Fold
+import Datum.Fold
 
 /-!
 | Port source | Theorem mapping |
@@ -37,10 +37,10 @@ def cover (lower upper base : Nat) : Nat → List Bucket
 def hits (point : Nat) (buckets : List Bucket) : Nat :=
   (buckets.filter (fun bucket => decide (bucket.has point))).length
 
-/-- `hits` is the run of `Logkeeper.Fold.count`; its append law is the fold's. -/
+/-- `hits` is the run of `Datum.Fold.count`; its append law is the fold's. -/
 theorem hits_reads (point : Nat) :
-    Logkeeper.Fold.Reads (Logkeeper.Fold.count fun bucket : Bucket => decide (bucket.has point)) (hits point) :=
-  fun buckets => (Logkeeper.Fold.count_run _ buckets).symm
+    Datum.Fold.Reads (Datum.Fold.count fun bucket : Bucket => decide (bucket.has point)) (hits point) :=
+  fun buckets => (Datum.Fold.count_run _ buckets).symm
 
 private theorem countChildren (left right parent : Prop)
     [Decidable left] [Decidable right] [Decidable parent]

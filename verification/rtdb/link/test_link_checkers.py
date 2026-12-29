@@ -231,13 +231,13 @@ class TestLeanReachIndex(unittest.TestCase):
                 "verification/rtdb/link/areas/field/Equivalences.lean",
                 """namespace RTDB.Link.field
 theorem link_check (n : Nat) :
-    check n ↔ (Logkeeper.Budget.slots n).admit 0 1 = true := by
+    check n ↔ (Datum.Budget.slots n).admit 0 1 = true := by
   rfl
 end RTDB.Link.field
 """,
             )
             idx2 = lean_reach.LeanReachIndex(root)
-            self.assertTrue(idx2.has_link_theorem("field", "check", "Logkeeper.Budget.slots"))
+            self.assertTrue(idx2.has_link_theorem("field", "check", "Datum.Budget.slots"))
 
             # Adding `sorry` or `by admit` must break `has_link_theorem`.
             write(

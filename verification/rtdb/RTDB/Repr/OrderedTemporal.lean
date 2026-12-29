@@ -1,6 +1,6 @@
 import Init
 import Logkeeper.Contract
-import Logkeeper.Fold
+import Datum.Fold
 
 set_option autoImplicit false
 
@@ -166,11 +166,11 @@ theorem erase_cuts_history (front tail : List (Event K)) (committed : Nat)
 
 /-- The spans holding `validAt`: Logkeeper's tally of the indicator of holding it, a count. -/
 def hitsSpans (validAt : Int) (spans : List (Span K)) : Nat :=
-  (Logkeeper.Fold.tally fun span : Span K => if span.valid.contains validAt then 1 else 0).run spans
+  (Datum.Fold.tally fun span : Span K => if span.valid.contains validAt then 1 else 0).run spans
 
-/-- `hitsSpans` is the run of `Logkeeper.Fold.tally`; its append, cons and empty laws are the fold's. -/
+/-- `hitsSpans` is the run of `Datum.Fold.tally`; its append, cons and empty laws are the fold's. -/
 theorem hitsSpans_reads (validAt : Int) :
-    Logkeeper.Fold.Reads (Logkeeper.Fold.tally fun span : Span K => if span.valid.contains validAt then 1 else 0)
+    Datum.Fold.Reads (Datum.Fold.tally fun span : Span K => if span.valid.contains validAt then 1 else 0)
       (hitsSpans validAt) :=
   fun _ => rfl
 

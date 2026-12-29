@@ -1,5 +1,5 @@
 import RTDB.Log.Contract
-import Logkeeper.Settlement
+import Datum.Settlement
 import RTDB.System.Multi.NativeHistory
 
 set_option autoImplicit false
@@ -169,7 +169,7 @@ inductive PointOutcome (R : Type) where
   | declaredLoss
   | failClosed
 
-/-- What a point read can decide of the claim "position p is held" (`Logkeeper.Settlement`). -/
+/-- What a point read can decide of the claim "position p is held" (`Datum.Settlement`). -/
 inductive PointDecision (R : Type) where
   | held (opening : R)
   | released
@@ -181,7 +181,7 @@ inductive PointDecision (R : Type) where
     loss frontier (`Settlement.Frontier.survives_iff`) bounds. The two pending arms stay distinct in `PointOutcome`
     because the router's statements name them (only `uncommitted` falls through to a late archive pack); they are one
     verdict and two reasons, not two decisions. -/
-def PointOutcome.verdict : PointOutcome R → _root_.Logkeeper.Settlement.Verdict (PointDecision R)
+def PointOutcome.verdict : PointOutcome R → _root_.Datum.Settlement.Verdict (PointDecision R)
   | .held r => .decided (.held r)
   | .uncommitted => .pending
   | .releasedMissingPack => .decided .released
@@ -190,9 +190,9 @@ def PointOutcome.verdict : PointOutcome R → _root_.Logkeeper.Settlement.Verdic
 
 /-- A held read is raised by a later read only to the same opening or to a declared loss: never to `released`. -/
 theorem PointOutcome.held_raised_only_by_loss [DecidableEq R] {r : R} {o : PointOutcome R}
-    (h : _root_.Logkeeper.Settlement.Verdict.le (PointOutcome.verdict (.held r)) o.verdict) :
+    (h : _root_.Datum.Settlement.Verdict.le (PointOutcome.verdict (.held r)) o.verdict) :
     o = .held r ∨ o = .declaredLoss := by
-  rcases _root_.Logkeeper.Settlement.Verdict.decided_le h with e | e <;> cases o <;>
+  rcases _root_.Datum.Settlement.Verdict.decided_le h with e | e <;> cases o <;>
     simp_all [PointOutcome.verdict]
 
 namespace PointOutcome.Control
@@ -204,7 +204,7 @@ inductive Eager where
   | absent
   deriving DecidableEq
 
-def eager : PointOutcome Nat → _root_.Logkeeper.Settlement.Verdict Eager
+def eager : PointOutcome Nat → _root_.Datum.Settlement.Verdict Eager
   | .held r => .decided (.held r)
   | .uncommitted => .decided .absent
   | .releasedMissingPack => .decided .released
@@ -212,8 +212,8 @@ def eager : PointOutcome Nat → _root_.Logkeeper.Settlement.Verdict Eager
   | .failClosed => .pending
 
 theorem uncommitted_as_a_decision_raises_a_false_incident :
-    _root_.Logkeeper.Settlement.Verdict.join (eager .uncommitted) (eager (.held 3)) = .revoked ∧
-      _root_.Logkeeper.Settlement.Verdict.join (PointOutcome.verdict (R := Nat) .uncommitted)
+    _root_.Datum.Settlement.Verdict.join (eager .uncommitted) (eager (.held 3)) = .revoked ∧
+      _root_.Datum.Settlement.Verdict.join (PointOutcome.verdict (R := Nat) .uncommitted)
         (PointOutcome.verdict (.held 3)) = .decided (.held 3) := by
   decide
 

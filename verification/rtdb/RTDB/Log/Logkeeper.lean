@@ -559,7 +559,7 @@ theorem Timeline.campaign_page (line : Timeline H d0 key states)
       next.base = sr.E + 1 ∧ last ≤ sr.E ∧
       (∀ k, i ≤ k → (states k).sealed S = some sr ∧ (states k).gen T = some next) ∧
       Settle.releases sr.E (first, last, Settle.readVerdict none, none) = false ∧
-      (∀ own, _root_.Logkeeper.Settlement.Append.settle
+      (∀ own, _root_.Datum.Settlement.Append.settle
         (.installed (.read sr.E first last own)) = .admitted ↔ own = true) ∧
       ∀ page : VerifiedPage H d0 (states j), ∀ p, first ≤ p → p ≤ last →
         page.after < p → p ≤ page.after + page.records.length →
@@ -2022,7 +2022,7 @@ theorem Timeline.storage (line : Timeline H d0 key states)
   refine ⟨gen, quorum, acked, ?_, ?_⟩
   · intro current end_ installed through
     simp [Settle.retainedRelease, Settle.readVerdict, Settle.releases,
-      _root_.Logkeeper.Settlement.Append.Settled.verdict]
+      _root_.Datum.Settlement.Append.Settled.verdict]
   intro p lo hi
   obtain ⟨h, durable, _, outcome⟩ := slots p lo hi
   refine ⟨h, durable, ?_⟩
@@ -2345,7 +2345,7 @@ theorem Timeline.packet_settlement (line : Timeline H d0 key states)
     (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option Writer.Guard)
     {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj route guardAt).claimed claim)
     (later : (line.prefixAt i).tenure.epochOf expected.segment < claim.epoch) :
-    let verdict := fun own => Settle.readVerdict (some (_root_.Logkeeper.Settlement.Append.settle
+    let verdict := fun own => Settle.readVerdict (some (_root_.Datum.Settlement.Append.settle
       (.installed (.read claim.cover expected.atPos expected.lastPos own))))
     expected.lastPos = fact.pos ∧ fact.pos ≤ claim.cover ∧
     verdict true = .decided .admitted ∧
@@ -2365,9 +2365,9 @@ theorem Timeline.packet_settlement (line : Timeline H d0 key states)
     (epoch := (line.prefixAt i).tenure.epochOf expected.segment) won later recorded
   have last := Nat.le_trans (Nat.le_of_eq ev.factEnd) bound
   have start := Nat.le_trans first last
-  have cut (own : Bool) : _root_.Logkeeper.Settlement.Append.CutEnd.read
+  have cut (own : Bool) : _root_.Datum.Settlement.Append.CutEnd.read
       claim.cover expected.atPos expected.lastPos own = .covers own := by
-    rw [_root_.Logkeeper.Settlement.Append.CutEnd.read, ite_eq_right (Nat.not_lt_of_ge start),
+    rw [_root_.Datum.Settlement.Append.CutEnd.read, ite_eq_right (Nat.not_lt_of_ge start),
       ite_eq_right (Nat.not_lt_of_ge last)]
   dsimp only
   rw [cut true, cut false]

@@ -1,5 +1,5 @@
 import RTDB.Log.Contract
-import Logkeeper.Fold
+import Datum.Fold
 import RTDB.Algebra.Fold
 
 set_option autoImplicit false
@@ -7,7 +7,7 @@ set_option autoImplicit false
 /-!
 # RTDB.Read.VisibleWindow
 
-The stop rule of a row read, as an instance of `Logkeeper.Fold`.
+The stop rule of a row read, as an instance of `Datum.Fold`.
 
 A row's history, newest first, is a log of versions. Each version defines the
 instants of its valid time `[lo, hi)` that no newer version defines; an erase
@@ -73,8 +73,8 @@ theorem show_append (p q : List (Version V)) : show_ (p ++ q) = overlay (show_ p
     · simp [d]
     · simp [d, ih, overlay]
 
-/-- The row-history fold: an instance of `Logkeeper.Fold`. -/
-def history : Logkeeper.Fold.Fold (Version V) (View V) where
+/-- The row-history fold: an instance of `Datum.Fold`. -/
+def history : Datum.Fold.Fold (Version V) (View V) where
   unit := fun _ => none
   op := overlay
   run := show_
@@ -137,7 +137,7 @@ theorem stop_sound (c : Nat) (from_ to_ : Int) (s kept dropped : List (Version V
     (split : s.filter (fun e => decide (e.at_ ≤ c)) = kept ++ dropped)
     (covers : Covers from_ to_ kept) :
     within from_ to_ ((history (V := V)).readCut Version.at_ c s) = within from_ to_ ((history (V := V)).run kept) := by
-  unfold Logkeeper.Fold.Fold.readCut
+  unfold Datum.Fold.Fold.readCut
   rw [split, (history (V := V)).run_append, tail_is_unit_within from_ to_ kept dropped covers]
   funext t
   simp [within, history, overlay]
@@ -180,7 +180,7 @@ theorem spatial_hydration (c : Nat) (lo hi : Int) (s kept dropped : List (Versio
   have exactView : within lo hi ((history (V := V)).readCut Version.at_ c s) =
       within lo hi (show_ kept) := by
     rcases settled with rfl | covers
-    · unfold Logkeeper.Fold.Fold.readCut
+    · unfold Datum.Fold.Fold.readCut
       rw [split, List.append_nil]
       rfl
     · exact stop_sound c lo hi s kept dropped split covers
@@ -283,7 +283,7 @@ theorem closure_sound_at (c : Nat) (R : Int → Prop) (keep : Version V → Bool
     ∀ t, R t → (history (V := V)).run ((s.filter (fun e => decide (e.at_ ≤ c))).filter keep) t =
       (history (V := V)).readCut Version.at_ c s t := by
   intro t inside
-  unfold Logkeeper.Fold.Fold.readCut
+  unfold Datum.Fold.Fold.readCut
   exact closure_sound R keep _ kept t inside
 
 /-! ## Primary observations at a fixed valid instant
@@ -307,7 +307,7 @@ theorem primary_at_closure {Cell : Type} (c : Nat) (t : Int)
     primaryAt t staged visible pick (show_ ((s.filter (fun e => decide (e.at_ ≤ c))).filter keep)) =
       primaryAt t staged visible pick ((history (V := V)).readCut Version.at_ c s) := by
   have same := show_filter keep t _ kept
-  unfold primaryAt Logkeeper.Fold.Fold.readCut
+  unfold primaryAt Datum.Fold.Fold.readCut
   simp only [history, same]
 
 theorem primary_staged_shadows {Cell : Type} (t : Int) (edit : Option (Version V))
@@ -328,7 +328,7 @@ theorem primary_replacement_control :
 
 A persisted page records its versions' valid bounds, the least start and the
 greatest end (`KeyedPage.valid`, from the page's leaf statistics). The bounds
-are a commuting fold (`Logkeeper.Fold.Fold.Commutes`), so the bounds of a key's
+are a commuting fold (`Datum.Fold.Fold.Commutes`), so the bounds of a key's
 versions over any split into pages, hot or cold, are the join of the pages'
 bounds (`read_split`), and a page whose bounds miss a range holds no version
 meeting it. An erase is stored over all of valid time, so its page's bounds
@@ -359,8 +359,8 @@ theorem join_combines : RTDB.Algebra.Combines (none : Bounds) join :=
 theorem boundsOf_append (p q : List (Version V)) : boundsOf (p ++ q) = join (boundsOf p) (boundsOf q) :=
   RTDB.Algebra.parts_join (of := fun e : Version V => some (e.lo, e.hi)) join_combines ⟨rfl, fun _ _ => rfl⟩ p q
 
-/-- The page-bounds fold: an instance of `Logkeeper.Fold`. -/
-def pageBounds : Logkeeper.Fold.Fold (Version V) Bounds where
+/-- The page-bounds fold: an instance of `Datum.Fold`. -/
+def pageBounds : Datum.Fold.Fold (Version V) Bounds where
   unit := none
   op := join
   run := boundsOf

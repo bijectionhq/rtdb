@@ -2,7 +2,7 @@ import RTDB.Erase.Forks
 import RTDB.Erase.Ledger
 import RTDB.Erase.Physical
 import RTDB.Log.Contract
-import Logkeeper.WitnessedTime
+import Datum.WitnessedTime
 import RTDB.Erase.Views
 
 namespace RTDB.Erase.Exec
@@ -51,8 +51,8 @@ def trace (seed : Nat) : List Nat := Id.run do
   -- The deadline is armed on a stamp of the ceiling of the sample that confirmed it (Logkeeper `Stamp.assign`, then
   -- `arm_deadline`): the instant is the ceiling, so the emitted value is unchanged.
   let armedOn : Int := if timely then ↑sample else ↑retrySample
-  let finalDue := ((Logkeeper.WitnessedTime.Stamp.assign ⟨none, some armedOn⟩ armedOn).bind fun s =>
-    Logkeeper.WitnessedTime.canon.arm ⟨none, some s.time⟩ 120_000_000).getD armedOn
+  let finalDue := ((Datum.WitnessedTime.Stamp.assign ⟨none, some armedOn⟩ armedOn).bind fun s =>
+    Datum.WitnessedTime.canon.arm ⟨none, some s.time⟩ 120_000_000).getD armedOn
   let rotationCut := eraseAt + 3
   let disposition := Ledger.clip_action (due && rotated) (decide (cut < rotationCut)) isFork
   let finalPosition := if terminalMatches then rotationCut + 1 else rotationCut + 2

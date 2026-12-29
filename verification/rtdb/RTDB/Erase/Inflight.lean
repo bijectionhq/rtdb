@@ -1,10 +1,10 @@
 import Std
 import RTDB.Log.Contract
-import Logkeeper.WitnessedTime
+import Datum.WitnessedTime
 
 namespace RTDB.Erase.Inflight
 
-open Logkeeper.WitnessedTime
+open Datum.WitnessedTime
 
 abbrev Time := Int
 
@@ -24,31 +24,31 @@ structure Entry where
 def Entry.cutoff (entry : Entry) : Time := deadline entry.time entry.recordedMicros
 
 /-- Inside the carrier the deadline is exactly the bound after `t_e` (`canon_arm_some`). -/
-theorem deadline_of_fit {time : Time} {micros : Nat} (hfit : time + (micros : Int) ≤ Logkeeper.i64Max) :
+theorem deadline_of_fit {time : Time} {micros : Nat} (hfit : time + (micros : Int) ≤ Datum.i64Max) :
     deadline time micros = time + (micros : Int) := by
   rw [deadline, canon_arm_some hfit, Option.getD_some]
 
 /-- Past the carrier the window is refused: the cutoff is `t_e` (`canon_arm_past_carrier`). Countermodel to a
 saturating reading, under which work that missed the erase would be served to the end of the range. -/
-theorem deadline_past_carrier {time : Time} {micros : Nat} (hgt : ¬ time + (micros : Int) ≤ Logkeeper.i64Max) :
+theorem deadline_past_carrier {time : Time} {micros : Nat} (hgt : ¬ time + (micros : Int) ≤ Datum.i64Max) :
     deadline time micros = time := by
   rw [deadline, canon_arm_past_carrier hgt, Option.getD_none]
 
 /-- The deadline never passes the bound after `t_e`, armed or refused. -/
 theorem deadline_le (time : Time) (micros : Nat) : deadline time micros ≤ time + (micros : Int) := by
-  by_cases hfit : time + (micros : Int) ≤ Logkeeper.i64Max
+  by_cases hfit : time + (micros : Int) ≤ Datum.i64Max
   · rw [deadline_of_fit hfit]; exact Int.le_refl _
   · rw [deadline_past_carrier hfit]
     exact Int.le_add_of_nonneg_right (Int.natCast_nonneg _)
 
-/-- **The cutoff is judged from a bounded origin (R17, Phase 20 lane 01).** An admitted erase's `t_e` is a Logkeeper
-`Stamp` (`rtdb_tx::time_window::erase_stamp`), so its cutoff is at most the ceiling it was assigned under plus the
+/-- **The cutoff is judged from a bounded origin (R17, Phase 20 lane 01).** An admitted erase's `t_e` is a
+`Datum.WitnessedTime.Stamp` (`rtdb_tx::time_window::erase_stamp`), so its cutoff is at most the ceiling it was assigned under plus the
 recorded bound, whatever floor the writer asked above, and, short of saturation, at least the bound after every start
 the admitting witness allows (`Stamp.origin_sound`). -/
 theorem cutoff_from_stamp {w : Witness} {floor b e : Int} {s : Stamp} (entry : Entry)
     (stamped : Stamp.assign w floor = some s) (isStamp : entry.time = s.time) (hb : canon.Bounds w b e) :
     entry.cutoff ≤ s.ceiling + (entry.recordedMicros : Int) ∧
-      (s.time + (entry.recordedMicros : Int) ≤ Logkeeper.i64Max →
+      (s.time + (entry.recordedMicros : Int) ≤ Datum.i64Max →
         b + (entry.recordedMicros : Int) ≤ entry.cutoff) := by
   have hle := stamp_le_ceiling s
   have horigin := Stamp.origin_sound hb stamped
@@ -250,8 +250,8 @@ theorem unresolved_second_erase_refuses (held : Option Time) :
 /-- The erase acknowledgement bound (formerly Premise ledger X-16), discharged by the check. The
 writer takes the witness round after the erase's entry, mark and ledger refresh made it visible,
 so visibility precedes the round's start, which the round's upper bound bounds (X-7: the witness is
-true of a span starting at `roundStart`, `Bounds`). The check is `before`, so by Logkeeper's
-`BeforeSound` the round began before `acknowledgeBy`. An answer captured before visibility is
+true of a span starting at `roundStart`, `Bounds`). The check is `before`, so by
+`Datum.WitnessedTime.Law.BeforeSound` the round began before `acknowledgeBy`. An answer captured before visibility is
 released within the delivery window, at most the margin in true time (X-5, asserted in
 `rtdb-database` `delivery.rs`). Every such answer is then released strictly before the erase's
 recorded in-flight cutoff. The composed form, with X-7 read from `aKeeperTime`, is

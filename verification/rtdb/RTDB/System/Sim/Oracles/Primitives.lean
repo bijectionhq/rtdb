@@ -1,8 +1,8 @@
 import RTDB.Log.Contract
-import Logkeeper.Fold
-import Logkeeper.Lease
-import Logkeeper.Settlement
-import Logkeeper.WitnessedTime
+import Datum.Fold
+import Datum.Lease
+import Datum.Settlement
+import Datum.WitnessedTime
 import RTDB.System.Sim.Oracle
 
 set_option autoImplicit false
@@ -11,27 +11,27 @@ set_option linter.unusedSectionVars false
 /-!
 # Simulation oracles derived from the shared primitives
 
-Each oracle is the executable side of a Logkeeper primitive's law, stated over what a host simulation
+Each oracle is the executable side of a shared Datum law, stated over what a host simulation
 observes, and `rust/crates/host/tests/support/storage_law.rs` transliterates it, one Rust oracle per
 Lean oracle with the Lean name in its `Law`:
 
 * `settlementWatch` (`Law::Settlement`, `SettlementWatch`): every observation of a claim's line goes
-  through the one retraction rule `Logkeeper.Settlement.Verdict.observe` (`logkeeper_law::observe_verdict`)
+  through the one retraction rule `Datum.Settlement.Verdict.observe` (`logkeeper_law::observe_verdict`)
   as a reader of the line: it rises in the information order and never retracts
   (`Verdict.line_accepts_iff`, `Settlement.Writer.lines_mono`), and every revocation of a decided
   claim raises exactly one incident (`Verdict.observe_revoked_iff`, `Settlement.Writer.incident_once`);
   the incidents are the Fold of the node's served log (`rtdb_served::served::Revocations::raised`, `RTDB.Log.Served`). The oracle is itself a
   refusing state machine, so it judges a restarted run from its checkpointed state
-  (`Logkeeper.Fold.machineM_checkpoint`), never from `pending`.
+  (`Datum.Fold.machineM_checkpoint`), never from `pending`.
 * `splitReads` (`Law::SplitReads`, `SplitReads`): every read of one section at one cut answers the
   same whatever its hot/cold split and before or after an offload (`split_invariant`, from
-  `Logkeeper.Fold.Fold.readCut_split`; `Fold.offload_preserves`).
+  `Datum.Fold.Fold.readCut_split`; `Fold.offload_preserves`).
 * `timeWatch` (`Law::WitnessedTime`, `TimeWatch`): each judgement is the shipped rule
-  (`Logkeeper.WitnessedTime.canon`, `logkeeper_law::judge_witness`), `past` is true at the true
+  (`Datum.WitnessedTime.canon`, `logkeeper_law::judge_witness`), `past` is true at the true
   instant it was taken (`passed_true_at_decision`), `notYet` is true of the instant the witness's
   span began (`BeforeSound`), and a `past` verdict of one accumulating witness never retracts
   (`passed_run_monotone`). `canon_judgement_lawful` shows an honest witness never fails it.
-* `leaseWatch` (`Law::Lease`, `LeaseWatch`): each holder judgement is `Logkeeper.Lease.usable` on the
+* `leaseWatch` (`Law::Lease`, `LeaseWatch`): each holder judgement is `Datum.Lease.usable` on the
   holder's witness (forgotten across a reboot, `WitnessedTime.reboot_invalidates_lease`), each end is
   the fence passed on the granter's witness (`Lease.expire`), a use precedes its fence and an end
   follows it in true time (`Lease.use_precedes_end`, `expire_true_at_decision`), no host clock
@@ -52,8 +52,8 @@ Lean oracle with the Lean name in its `Law`:
 
 namespace RTDB.System.Sim
 
-open Logkeeper.Settlement (Verdict)
-open Logkeeper.WitnessedTime (Witness canon DeadlineVerdict)
+open Datum.Settlement (Verdict)
+open Datum.WitnessedTime (Witness canon DeadlineVerdict)
 
 /-! ## Settlement: never retracts, one incident per revocation -/
 
@@ -173,8 +173,8 @@ theorem duplicated_act_rewrites_rejected :
 /-! ## Fold: a read does not depend on its split -/
 
 /-- Two hot/cold splits of one section read the same at every cut: both are the section's read
-(`Logkeeper.Fold.Fold.readCut_split`). Offload is one such re-split. -/
-theorem split_invariant {E M : Type} (F : Logkeeper.Fold.Fold E M) (comm : F.Commutes) (at_ : E → Nat)
+(`Datum.Fold.Fold.readCut_split`). Offload is one such re-split. -/
+theorem split_invariant {E M : Type} (F : Datum.Fold.Fold E M) (comm : F.Commutes) (at_ : E → Nat)
     (c : Nat) {s hot₁ cold₁ hot₂ cold₂ : List E}
     (split₁ : s.Perm (hot₁ ++ cold₁)) (split₂ : s.Perm (hot₂ ++ cold₂)) :
     F.op (F.readCut at_ c hot₁) (F.readCut at_ c cold₁) =
@@ -213,7 +213,7 @@ theorem split_disagreement_rejected :
 
 /-- One deadline judgement: the accumulating witness (`holder`) it read, its bounds, the verdict
 taken, the true instant the witness's earliest round began, and the true instant of the verdict.
-A deadline armed from a stamp (`Logkeeper.WitnessedTime.Stamp.assign`, `logkeeper_law::stamp`)
+A deadline armed from a stamp (`Datum.WitnessedTime.Stamp.assign`, `logkeeper_law::stamp`)
 carries its `origin`: the true instant the stamp's witness span began and the length armed after
 the stamp. -/
 structure TimeJudgement where
@@ -227,7 +227,7 @@ structure TimeJudgement where
   origin : Option (Int × Nat)
 
 /-- A deadline armed `n` after a stamp of a span begun at `b` is passed no earlier than `b + n` in
-true time (`Logkeeper.WitnessedTime.Stamp.cutoff_not_early`). -/
+true time (`Datum.WitnessedTime.Stamp.cutoff_not_early`). -/
 def TimeJudgement.originSound (j : TimeJudgement) : Bool :=
   match j.origin with
   | some (b, n) => decide (b + (n : Int) ≤ j.decidedAt)
@@ -278,11 +278,11 @@ def timeWatch : Oracle (List TimeJudgement) where
 
 /-- An honest witness never fails the oracle's soundness clauses: a witness true of the span
 `[b, e]` judges `past` only for deadlines at or before `e` and `notYet` only for deadlines after `b`
-(`Logkeeper.WitnessedTime.judge_past_sound`, `judge_notYet_sound` over `canon_laws`). -/
+(`Datum.WitnessedTime.judge_past_sound`, `judge_notYet_sound` over `canon_laws`). -/
 theorem canon_judgement_lawful (w : Witness) (b e d : Int) (hb : canon.Bounds w b e) :
     (canon.judge w d = .past → d ≤ e) ∧ (canon.judge w d = .notYet → b < d) :=
-  ⟨fun h => Logkeeper.WitnessedTime.judge_past_sound Logkeeper.WitnessedTime.canon_laws hb h,
-   fun h => Logkeeper.WitnessedTime.judge_notYet_sound Logkeeper.WitnessedTime.canon_laws hb h⟩
+  ⟨fun h => Datum.WitnessedTime.judge_past_sound Datum.WitnessedTime.canon_laws hb h,
+   fun h => Datum.WitnessedTime.judge_notYet_sound Datum.WitnessedTime.canon_laws hb h⟩
 
 private def lapse : TimeJudgement := ⟨1, 10, some 12, some 4, .past, 3, 13, none⟩
 
@@ -310,9 +310,9 @@ example : timeWatch.check [⟨1, 10, some 12, some 15, .past, 11, 13, some (2, 8
 /-! ## Lease: a WitnessedTime fence and a Settlement end, judged against true time
 
 The archived `Clocks` oracle judged service on a host clock reading. Its three clauses (rate error,
-a reboot invalidates a lease, a slow clock does not extend service) are now `Logkeeper.WitnessedTime`
+a reboot invalidates a lease, a slow clock does not extend service) are now `Datum.WitnessedTime`
 laws (section `Clocks`), and this oracle judges every lease judgement of a run against them and
-against `Logkeeper.Lease`. Each judgement records the host clock reading it was taken at, which the
+against `Datum.Lease`. Each judgement records the host clock reading it was taken at, which the
 rule never reads: a judgement that followed the host clock instead of the witness is the fault
 `NC-RATE` plants. -/
 
@@ -327,7 +327,7 @@ process rebooted since that witness, the verdict (holder: usable; granter: ended
 reading, the true instant the witness's span began and the true instant of the verdict. A
 host-monotonic holder (the head and holder leases) reads no witness: its `reading` is the send's
 instant `s`, the monotonic count `k` since it and the rate bound `ρ` ppm, and X-5 makes
-`s + inflate k ρ` its ceiling (`Logkeeper.Lease.monotonic_ceiling`). -/
+`s + inflate k ρ` its ceiling (`Datum.Lease.monotonic_ceiling`). -/
 structure LeaseJudgement where
   lease : Nat
   fence : Int
@@ -345,7 +345,7 @@ structure LeaseJudgement where
 /-- The witness the judgement may rely on: a reboot is drift (`Witness.forget`). -/
 def LeaseJudgement.witness (j : LeaseJudgement) : Witness :=
   let read : Witness := match j.reading with
-    | some (s, k, ρ) => ⟨none, some (s + (Logkeeper.Lease.inflate k ρ : Int))⟩
+    | some (s, k, ρ) => ⟨none, some (s + (Datum.Lease.inflate k ρ : Int))⟩
     | none => ⟨j.floor, j.ceiling⟩
   if j.rebooted then canon.forget read else read
 
@@ -353,7 +353,7 @@ def LeaseJudgement.witness (j : LeaseJudgement) : Witness :=
 witness (`Lease.expire`). The host reading is not an argument. -/
 def LeaseJudgement.rule (j : LeaseJudgement) : Bool :=
   match j.side with
-  | .holder => Logkeeper.Lease.usable canon j.witness (⟨j.fence, .pending⟩ : Logkeeper.Lease.Lease Unit)
+  | .holder => Datum.Lease.usable canon j.witness (⟨j.fence, .pending⟩ : Datum.Lease.Lease Unit)
   | .granter => canon.passed j.witness j.fence
 
 /-- Lawful: the verdict is the rule's (a host-monotonic holder may refuse more: its production rule
@@ -402,7 +402,7 @@ def leaseWatch : Oracle (List LeaseJudgement) where
   antecedent := fun judgements => !judgements.isEmpty
 
 /-- Exclusion in true time follows from two lawful judgements of one fence: every use precedes
-every end (`Logkeeper.Lease.use_precedes_end`, here over the oracle's observations). -/
+every end (`Datum.Lease.use_precedes_end`, here over the oracle's observations). -/
 theorem lawful_use_precedes_end {h g : LeaseJudgement} (hh : h.Lawful) (hg : g.Lawful)
     (hside : h.side = .holder) (gside : g.side = .granter) (fence : h.fence = g.fence)
     (used : h.verdict = true) (ended : g.verdict = true) : h.begun < g.decidedAt := by
@@ -421,7 +421,7 @@ example : leaseWatch.check
 
 /-- `NC-RATE`, `NC-LEASE` (X-5): a host-monotonic holder judged its raw count (99 µs, before the fence
 100) where the count inflated by the rate bound (`inflate 99 500000 = 198`) is past it: the reading
-that serves late in `Logkeeper.Lease.Independence.uninflated_reading_serves_late`. -/
+that serves late in `Datum.Lease.Independence.uninflated_reading_serves_late`. -/
 theorem uninflated_reading_rejected :
     leaseWatch.check
       [{ aUse with floor := none, ceiling := none, reading := some (0, 99, 500000) }] = false := by

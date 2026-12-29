@@ -1,7 +1,7 @@
 import RTDB.Core.Fold
 import RTDB.Algebra.Replay
-import Logkeeper.Settlement
-import Logkeeper.WitnessedTime
+import Datum.Settlement
+import Datum.WitnessedTime
 
 namespace RTDB.Core.Resolve
 
@@ -1371,13 +1371,13 @@ def reached (lo deadline : Option Time) : Bool :=
 
 def lapsed (lo : Option Time) (k : Slot) (recorded : Time) (duration : Nat) : Bool :=
   k.horizon.isNone && k.principal.isSome &&
-    reached lo (Logkeeper.WitnessedTime.Witness.arm ⟨none, some recorded⟩ duration)
+    reached lo (Datum.WitnessedTime.Witness.arm ⟨none, some recorded⟩ duration)
 
 /-- A failed arm supplies no deadline, even at the largest witnessed floor. -/
 theorem overflow_holds (lo : Option Time) (k : Slot) (recorded : Time) (duration : Nat)
-    (past : ¬ recorded + (duration : Int) ≤ Logkeeper.i64Max) :
+    (past : ¬ recorded + (duration : Int) ≤ Datum.i64Max) :
     lapsed lo k recorded duration = false := by
-  cases lo <;> simp [lapsed, Logkeeper.WitnessedTime.Witness.arm, past, reached]
+  cases lo <;> simp [lapsed, Datum.WitnessedTime.Witness.arm, past, reached]
 
 def admissible (s : State A) (k : Slot) : Prop :=
   reached s.floor k.horizon = false ∧ (s.rows k).isNone = true
@@ -2140,7 +2140,7 @@ theorem occupied_retry_cannot_append (s : State A) (first retry : Turn A)
 
 /-- Only the original retained decision contributes terminal evidence for
 a retry. In particular a miss, expiry, or conflict is not a recorded refusal. -/
-def Observation.settlement : Observation A → Logkeeper.Settlement.Verdict (Pos × Decision A)
+def Observation.settlement : Observation A → Datum.Settlement.Verdict (Pos × Decision A)
   | .original p d => .decided (p, d)
   | .unavailable | .behind | .miss | .expired | .unverifiable _ | .conflict => .pending
 
@@ -2165,10 +2165,10 @@ theorem retry_settlement (s : State A) (t : Turn A) (tx : Tx A) (r : Request)
 position or decision, even if the request key was reused. -/
 theorem contradictory_receipt [DecidableEq A] (tx : Tx A) (p : Pos) (d : Decision A)
     (different : (tx.pos, tx.decision) ≠ (p, d)) :
-    Logkeeper.Settlement.Verdict.observe
+    Datum.Settlement.Verdict.observe
       (Observation.original tx.pos tx.decision).settlement
       (Observation.original p d).settlement = (.revoked, .contradicted) := by
-  simp only [Observation.settlement, Logkeeper.Settlement.Verdict.observe, ite_eq_right different]
+  simp only [Observation.settlement, Datum.Settlement.Verdict.observe, ite_eq_right different]
 
 theorem ordered_read (s : State A) (t : Turn A) (tx : Tx A)
     (made : judge s t = .append tx) :

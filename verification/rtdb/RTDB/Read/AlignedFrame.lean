@@ -245,7 +245,7 @@ theorem project {α : Type} (rows : List Row) (loaded borrowed : Nat)
 /-- Fixed read authority, query, scope and lifetime. The observer sees the epoch
 hit bit and, on a hit, either a failed opening or the complete ordered page.
 Detailed epoch and frame diagnostics remain with the respective owners. -/
-theorem checked_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (position : E → Nat)
+theorem checked_iff {E : Type} (F : Datum.Fold.Fold E Nat) (position : E → Nat)
     (v w : Logkeeper.Catalog.CutView.View) (s t : List E)
     (a b : Nat) (left right : Bytes) :
     (∀ e, (if EpochView.fresh F position v e s then some (decode a left) else none) =
@@ -278,7 +278,7 @@ theorem checked_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (position : E →
 /-- A sibling advance can leave a stale advisory hit. Refreshing the mirror
 then produces a false miss for the still-readable historical cut. -/
 theorem mirror_disagrees :
-    let F := Logkeeper.Fold.tally (fun _ : Nat => 1)
+    let F := Datum.Fold.tally (fun _ : Nat => 1)
     EpochView.fresh F id ⟨1, 0, 1⟩ 1 [1] = true ∧
     EpochView.fresh F id ⟨2, 0, 2⟩ 1 [1, 2] = false ∧
     EpochView.fresh F id ⟨1, 0, 2⟩ 1 [1, 2] = true := by

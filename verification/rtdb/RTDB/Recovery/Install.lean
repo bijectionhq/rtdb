@@ -1,11 +1,11 @@
 import RTDB.Log.Contract
-import Logkeeper.FoldableLog
+import Datum.FoldableLog
 import RTDB.Recovery.Image
 
 namespace RTDB.Recovery.Install
 
 open RTDB.Recovery.Image (supported)
-open _root_.Logkeeper.Recovery (Resumable)
+open _root_.Datum.Recovery (Resumable)
 
 structure ImageHeader where
   incarnation : Nat

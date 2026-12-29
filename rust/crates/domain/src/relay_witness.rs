@@ -16,14 +16,14 @@ pub open spec fn judge_spec(floor: Option<i64>, ceiling: Option<i64>, deadline: 
 }
 
 /// The ceiling [`i64::checked_add_unsigned`] returns for `Some(ceiling)` (Lean `Relay.carry`).
-// lean-link: peer_expiry = Logkeeper.WitnessedTime.Relay.carry
+// lean-link: peer_expiry = Datum.WitnessedTime.Relay.carry
 pub open spec fn carry_spec(ceiling: i64, n: u64) -> Option<i64> {
     if ceiling as int + n as int > i64::MAX as int { None } else { Some((ceiling as int + n as int) as i64) }
 }
 }
 
 /// The witness a relayed answer carries on the wire (Lean
-/// `Logkeeper.WitnessedTime.Relay`): the origin's keeper witness `(floor_us,
+/// `Datum.WitnessedTime.Relay`): the origin's keeper witness `(floor_us,
 /// ceiling_us)` of a round that began after the origin received the request,
 /// and the delivery deadline `deadline_us` in keeper time.
 ///

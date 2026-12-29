@@ -10,7 +10,7 @@ set_option autoImplicit false
 /-!
 # RTDB.Read.Sections
 
-A read over hot and cold runs, as a commuting instance of `Logkeeper.Fold`.
+A read over hot and cold runs, as a commuting instance of `Datum.Fold`.
 
 A key's versions lie in runs, some in the hot catalog and some offloaded to
 cold manifests. An offload moves whole runs, not necessarily the oldest. A
@@ -20,14 +20,14 @@ are, not on which run holds them. `sections` folds versions into the newest
 position defining each instant; its `op` is a pointwise `max`, so it commutes:
 
 * `read_split`: read(hot ∪ cold) = read(hot) ⊕ read(cold), for every
-  partition of the versions into hot and cold runs (`Logkeeper.Fold.read_split`);
+  partition of the versions into hot and cold runs (`Datum.Fold.read_split`);
 * `offload_read`: moving any versions from hot to cold keeps the read
-  (`Logkeeper.Fold.offload_preserves`);
+  (`Datum.Fold.offload_preserves`);
 * `show_newest`: on a newest-first history, the version the row-history fold
   shows (`RTDB.Read.VisibleWindow.show_`) is the one at that newest position,
   so the two folds agree on what a read returns;
 * `Controls.show_newest_needs_the_order`: `show_newest` is not a
-  `Logkeeper.Fold.Morphism` (Logkeeper 9a4606ee) between the two folds; it holds only on a
+  `Datum.Fold.Morphism` (Logkeeper 9a4606ee) between the two folds; it holds only on a
   newest-first history, which appending does not preserve;
 * `Controls.dropped_tombstone_resurrects`: an offloaded run must keep its
   erases. Over an older live version in another run, dropping an erase
@@ -87,7 +87,7 @@ theorem newestOf_append (p q : List (Version V)) :
   RTDB.Algebra.parts_join (of := fun e : Version V => positionAt e) join_combines ⟨rfl, fun _ _ => rfl⟩ p q
 
 /-- The section fold: versions into the newest defining position. -/
-def sections : Logkeeper.Fold.Fold (Version V) Newest where
+def sections : Datum.Fold.Fold (Version V) Newest where
   unit := fun _ => none
   op := join
   run := newestOf
@@ -1054,7 +1054,7 @@ theorem skip_tail (bound : σ → Option Nat) (keep : σ → α → σ)
     (first : Nat × Option α) (rest : List (Nat × Option α))
     (outside : last < first.1) (minimum : ∀ x ∈ rest, first.1 ≤ x.1) :
     (first :: rest).foldl (scanPosting bound keep) s = s := by
-  apply Logkeeper.Fold.machine_omit_after (scanPosting bound keep) s Prod.fst first rest last outside minimum
+  apply Datum.Fold.machine_omit_after (scanPosting bound keep) s Prod.fst first rest last outside minimum
   rintro ⟨rank, row⟩ later
   have miss : ¬ rank ≤ last := Nat.not_le.mpr later
   cases row <;> simp [scanPosting, scanHit, full, reachesPrefix, miss]

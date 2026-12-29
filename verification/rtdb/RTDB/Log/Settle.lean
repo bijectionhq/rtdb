@@ -1,5 +1,5 @@
 import RTDB.Log.Contract
-import Logkeeper.Settlement
+import Datum.Settlement
 
 set_option autoImplicit false
 set_option warningAsError true
@@ -7,7 +7,7 @@ set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
 
 /-!
-# RTDB's settlements as instances of `Logkeeper.Settlement`
+# RTDB's settlements as instances of `Datum.Settlement`
 
 `spec/log.allium` `UnknownAppendSettlesLive`; `rust/crates/log/src/seat.rs` `Seat::recover_append`, `Seat::settle_live`,
 `Seat::require_live_authority`, `settlement_agrees`; `rust/crates/writer/src/pipeline/seat.rs` `Roll::Resumed`;
@@ -16,7 +16,7 @@ set_option linter.unusedSimpArgs false
 `rust/crates/reclaim-ledger/src/collection.rs` `finish_disposal`.
 
 Every decision here is settled from evidence read later, so it is a verdict in the one information order
-`Logkeeper.Settlement.Verdict` (`pending < decided d < revoked`), never a private outcome type:
+`Datum.Settlement.Verdict` (`pending < decided d < revoked`), never a private outcome type:
 
 1. **An unknown append claim.** A recovery's claim is `Verdict Append.Decision`, joined from every answer it reads
    (`step`, `claim_mono`, `run_claim_mono`). A live `Resumed` with authority is `decided admitted` and is exactly what
@@ -38,13 +38,13 @@ Every decision here is settled from evidence read later, so it is a verdict in t
    raises one incident (`Writer.incident_once`).
 
 The undecided wait (`seat.rs` `UNDECIDED_WAIT`, here `wait`) bears on progress only; its arithmetic (`upper + wait`
-against a witnessed lower bound) is `Logkeeper.WitnessedTime`'s `Witness.arm` and `Witness.passed`, owned by the time
+against a witnessed lower bound) is `Datum.WitnessedTime`'s `Witness.arm` and `Witness.passed`, owned by the time
 instance.
 -/
 
 namespace RTDB.Log.Settle
 
-open Logkeeper.Settlement
+open Datum.Settlement
 
 /-! ## The live round (`Stamps::judge_live`, `law::live_resume`) -/
 

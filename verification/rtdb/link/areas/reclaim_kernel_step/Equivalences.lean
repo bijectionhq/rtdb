@@ -30,10 +30,10 @@ theorem link_needs_masking (newest masked : Option Nat) :
   cases newest <;> cases masked <;> simp [needs_masking, RTDB.Erase.Receipts.needsMasking]
 
 /-- `retention_hold_step` on the deadline `retention_hold_active` passes (only a drop's) and the keeper witness's floor
-is `retentionHoldActive`: its lapse, the kernel's `witness_passed` contract, is `Logkeeper.WitnessedTime`'s
+is `retentionHoldActive`: its lapse, the kernel's `witness_passed` contract, is `Datum.WitnessedTime`'s
 `Witness.passed`. -/
 theorem link_hold_until (ending : RTDB.Reclaim.Kernel.Ending) (tombstonePresent lineageDestroyed : Bool)
-    (witness : Logkeeper.WitnessedTime.Witness) :
+    (witness : Datum.WitnessedTime.Witness) :
     hold_until (RTDB.Reclaim.Kernel.disposeDue ending.kind) tombstonePresent lineageDestroyed witness.floor =
       RTDB.Reclaim.Kernel.retentionHoldActive ending tombstonePresent lineageDestroyed witness := by
   obtain ⟨database, endPosition, kind⟩ := ending
@@ -48,11 +48,11 @@ theorem link_hold_until (ending : RTDB.Reclaim.Kernel.Ending) (tombstonePresent 
       | none =>
         cases tombstonePresent <;> cases lineageDestroyed <;>
           simp [hold_until, witness_passed, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive,
-            Logkeeper.WitnessedTime.Witness.passed_none]
+            Datum.WitnessedTime.Witness.passed_none]
       | some lower =>
         by_cases hl : deadline ≤ lower <;> cases tombstonePresent <;> cases lineageDestroyed <;>
           simp [hold_until, witness_passed, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive,
-            Logkeeper.WitnessedTime.Witness.passed_some, hl]
+            Datum.WitnessedTime.Witness.passed_some, hl]
   | lost successor =>
     simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive]
   | unborn =>

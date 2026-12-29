@@ -15,9 +15,10 @@ CLOCK_TYPES = {"Micros", "Instant", "Rate", "RealTime"}
 CLOCK_MODULES = {"RTDB.Serve.Lease", "RTDB.Serve.ScopedDelivery", "RTDB.Writer.Policy"}
 TEMPORAL = "RTDB.Core.Temporal"
 SYSTEM = "RTDB.System"
-# Only the root collects the production bridge. The bridge may depend on the abstract contract.
+# Only the root collects both bridges. Log refinement builds on production, which builds on the contract.
 CONTRACT = "RTDB.Contract"
 PRODUCTION = "RTDB.Contract.Production"
+LOG_REFINEMENT = "RTDB.Contract.LogRefinement"
 # What the contract may not name: the log service below RTDB, how it stores and places data, and the internal model of
 # the whole system. A word counts inside a longer name too, so `keeperQuorum` and `segment_end` are refused.
 CONTRACT_WORDS = {"logkeeper", "keeper", "segment", "pool"}
@@ -198,8 +199,10 @@ def fence_errors(sources):
             forbidden |= {dep for dep in closure if within(dep, "RTDB.Multi")}
         if module == CONTRACT:
             forbidden |= closure - {"RTDB.System.Observations"}
-        elif module not in {"RTDB", PRODUCTION}:
-            forbidden |= closure & {CONTRACT, PRODUCTION}
+        elif module == PRODUCTION:
+            forbidden |= closure & {LOG_REFINEMENT}
+        elif module not in {"RTDB", LOG_REFINEMENT}:
+            forbidden |= closure & {CONTRACT, PRODUCTION, LOG_REFINEMENT}
             if not within(module, SYSTEM):
                 forbidden |= {dep for dep in closure if within(dep, SYSTEM)}
         if module == "RTDB.Writer.Session":
@@ -372,6 +375,29 @@ end StepSoundness
             "RTDB.System.Run: forbidden import RTDB.Contract",
         ])
 
+    def test_only_the_root_collects_log_refinement(self):
+        sources = {
+            "RTDB": "import RTDB.Contract.Production\nimport RTDB.Contract.LogRefinement",
+            "RTDB.Contract.LogRefinement": "import RTDB.Contract.Production\nimport Logkeeper.WitnessedTime.Rounds",
+            "RTDB.Contract.Production": "import RTDB.Contract\nimport RTDB.System.CommittedRead",
+            "RTDB.Contract": "import RTDB.System.Observations",
+            "RTDB.System.CommittedRead": "import Datum.Fold",
+            "RTDB.System.Adapter": "import RTDB.Contract.LogRefinement",
+        }
+        self.assertEqual(fence_errors(sources), [
+            "RTDB.System.Adapter: forbidden import RTDB.Contract",
+            "RTDB.System.Adapter: forbidden import RTDB.Contract.LogRefinement",
+            "RTDB.System.Adapter: forbidden import RTDB.Contract.Production",
+        ])
+        self.assertEqual(fence_errors({PRODUCTION: "import RTDB.Contract.LogRefinement"}), [
+            "RTDB.Contract.Production: forbidden import RTDB.Contract.LogRefinement",
+        ])
+
+    def test_the_contract_cannot_import_datum(self):
+        self.assertEqual(fence_errors({CONTRACT: "import Datum.Fold"}), [
+            "RTDB.Contract: forbidden import Datum.Fold",
+        ])
+
     def test_the_contract_cannot_reach_production_through_observations(self):
         sources = {
             "RTDB.Contract": "import RTDB.System.Observations",
@@ -381,7 +407,7 @@ end StepSoundness
 
     def test_the_contract_names_nothing_internal(self):
         source = """
-import Logkeeper.Basis
+import Logkeeper.Contract
 /-- No keeper, Segment or Pool, and no sorry. -/
 def keeperQuorum (writer : Segments) (pool : Nat) := "PlaceClosure"
 theorem G20 (place : Place) : segment_end = CellImage.defaultMode := by sorry
@@ -389,6 +415,7 @@ axiom g1 : PlaceClosure
 theorem G21 (spool replaced : Nat) : True := trivial
 """
         self.assertEqual(fence_errors({"RTDB.Contract": source}), [
+            "RTDB.Contract: forbidden import Logkeeper.Contract",
             *(f"RTDB.Contract: the contract may not name {name}" for name in (
                 "CellImage", "G20", "Logkeeper", "Place", "PlaceClosure", "Segments", "defaultMode", "g1",
                 "keeperQuorum", "pool", "segment_end")),
