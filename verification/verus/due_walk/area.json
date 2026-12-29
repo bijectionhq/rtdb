@@ -13,7 +13,9 @@
     "proof::laws::the_first_time_is_past_no_due_that_was_shown": "verification/verus/due_walk/laws.rs",
     "proof::laws::a_walk_ends_only_when_it_missed_nothing": "verification/verus/due_walk/laws.rs",
     "proof::laws::what_only_stays_asks_for_no_listing_without_end": "verification/verus/due_walk/laws.rs",
-    "proof::laws::a_listing_that_was_changed_under_writes_nothing": "verification/verus/due_walk/laws.rs"
+    "proof::laws::a_listing_that_was_changed_under_writes_nothing": "verification/verus/due_walk/laws.rs",
+    "proof::page_step::listing_revision": "rust/crates/cell/src/maintenance/page_step.rs",
+    "proof::page_step::indexed_time": "rust/crates/cell/src/maintenance/page_step.rs"
   },
   "controls": {
     "a_later_time_hides_an_earlier_one": {
@@ -108,6 +110,57 @@
           "file": "rust/crates/cell/src/maintenance/page_step.rs",
           "find": "ended && !revised && !same",
           "replace": "ended && !same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/page_step.rs",
+          "function": "writes_minimum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_due_rebases_cursor": {
+      "defect": "A later page forgets the first revision and can publish a stale minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/page_step.rs",
+          "find": "Some(start) => (start, start != current),",
+          "replace": "Some(start) => (current, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/page_step.rs",
+          "function": "listing_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_due_stray_last": {
+      "defect": "An unreadable time defers the next scan to the end of time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/page_step.rs",
+          "find": "        _ => 0,",
+          "replace": "        _ => i64::MAX,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/page_step.rs",
+          "function": "indexed_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_due_rewrites_unchanged": {
+      "defect": "An unchanged minimum needlessly advances the summary revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/page_step.rs",
+          "find": "ended && !revised && !same",
+          "replace": "ended && !revised"
         }
       ],
       "expect": [

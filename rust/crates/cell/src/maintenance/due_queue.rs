@@ -9,7 +9,7 @@ use rtdb_effects::plan::drive;
 use crate::maintenance::arm_step::{brings_forward, fires_again_now, signals_owed_work};
 use crate::maintenance::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
 use crate::maintenance::meet_step::{Meeting, answers, meeting};
-use crate::maintenance::page_step::{earliest, lists_again, writes_minimum};
+use crate::maintenance::page_step::{earliest, indexed_time, listing_revision, lists_again, writes_minimum};
 use crate::maintenance::route_step::{closes_route, takes_by_route};
 use crate::maintenance::wait_step::{brought_back, meant_wait, owed_from, wait_taken_along};
 pub use crate::maintenance::due_kind::DueKind;
@@ -546,7 +546,7 @@ pub struct DueWork {
 impl DueWork {
     pub(crate) fn key(&self) -> String {
         let waits = self.waits.map_or_else(String::new, |waits| format!(".{waits}"));
-        format!("{}{:020}/{}/{}/{}{waits}", queue_prefix(&self.marker.pool, &self.shard), self.marker.at.max(0),
+        format!("{}{:020}/{}/{}/{}{waits}", queue_prefix(&self.marker.pool, &self.shard), due_step::due_time_non_negative(self.marker.at),
             self.marker.kind.as_str(), self.marker.id, self.generation.simple())
     }
 
@@ -576,7 +576,7 @@ impl DueWork {
         let marker = DueMarker::from_index(pool, id, &format!("{time}/{kind}")).ok_or_else(|| invalid_key(key))?;
         let work = Self { marker, shard: shard.clone(), generation, waits };
         // Only the one spelling that the queue writes names it.
-        if waits.is_some_and(|waits| waits < 0) || work.key() != key { return Err(invalid_key(key)); }
+        if !due_step::work_key_valid(waits.is_some_and(|wait| wait < 0), work.key() == key) { return Err(invalid_key(key)); }
         Ok(work)
     }
 }
@@ -603,8 +603,8 @@ impl StrayKey {
 /// The time that a key of the time index begins with, under the `prefix` of its shard. A key that names no time counts as due
 /// at once, so its shard is never taken for empty.
 fn indexed_at(prefix: &str, key: &str) -> Millis {
-    key.strip_prefix(prefix).and_then(|rest| rest.split('/').next()).and_then(|time| time.parse::<Millis>().ok())
-        .map_or(0, |at| at.max(0))
+    let time = key.strip_prefix(prefix).and_then(|rest| rest.split('/').next());
+    indexed_time(time.and_then(parse_millis_opt))
 }
 
 fn indexed_kind<'a>(prefix: &str, key: &'a str) -> Option<&'a str> { key.strip_prefix(prefix)?.split('/').nth(1) }
@@ -992,7 +992,7 @@ impl DueRegisters<'_> {
         self.store.create(key, encode_envelope(self.store.entropy(), DUE_FORMAT, &())?).await?;
         self.change_summary(pool, shard, |value| {
             if value.publishing.remove(key).is_none() { return false; }
-            value.next_due = Some(value.next_due.map_or(at, |prior| prior.min(at)));
+            value.next_due = Some(earliest(value.next_due, at));
             true
         }).await.map(drop)
     }
@@ -1180,7 +1180,7 @@ impl DueRegisters<'_> {
                 retry_repair = true;
             }
         }
-        let revised = cursor.as_ref().is_some_and(|prior| prior.revision != value.revision);
+        let (revision, revised) = listing_revision(cursor.as_ref().map(|prior| prior.revision), value.revision);
         // An announcement that cannot be read would ask for another listing for ever.
         let rescan = lists_again(value.publishing.len() > REPAIR_PAGE, cursor.is_some(), revised, value.publishing.len() > strays.len());
         // RegisterStore::list sorts the entire provider listing to answer an ordered
@@ -1188,7 +1188,6 @@ impl DueRegisters<'_> {
         let index = rtdb_store::register::Register::<()>::new(self.store.clone(), ControlFamily::DueTimeIndex.declaration());
         let prefix = index.prefix(pool.as_str(), &[shard.as_str()])?;
         let (keys, next) = index.scan_page(&prefix, cursor.as_ref().map(|prior| &prior.continuation), REPAIR_PAGE).await?;
-        let revision = cursor.as_ref().map_or(value.revision, |prior| prior.revision);
         let mut first = cursor.and_then(|prior| prior.earliest);
         let mut work = Vec::new();
         for key in &keys {
@@ -1200,7 +1199,7 @@ impl DueRegisters<'_> {
             }
         }
         let through = next.map(|continuation| DueRepairCursor { continuation, revision, earliest: first });
-        if writes_minimum(through.is_none(), revision != value.revision, value.next_due, first) {
+        if writes_minimum(through.is_none(), revised, value.next_due, first) {
             if let Err(error) = self.change_summary(pool, shard, |summary| {
                 if !due_step::may_publish_minimum(summary.revision == revision, summary.publishing.len()) { return false; }
                 summary.next_due = first;

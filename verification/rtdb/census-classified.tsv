@@ -6583,14 +6583,14 @@ rust/crates/cell/src/maintenance/due_queue.rs	holds_job_claim	shell	thin due-que
 rust/crates/cell/src/maintenance/due_queue.rs	holds_maintenance_claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	index_activation	shell	Formats the activation stamp and database into the marker at the paced declaration time.
 rust/crates/cell/src/maintenance/due_queue.rs	index_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	indexed_at	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/maintenance/due_queue.rs	indexed_at	shell	Strips the shard prefix and parses the first component for indexed_time, including a missing or malformed time.
 rust/crates/cell/src/maintenance/due_queue.rs	indexed_kind	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	insert_arm	shell	Routes a new marker through the bucket map and enqueues it only after the subject write succeeds.
 rust/crates/cell/src/maintenance/due_queue.rs	invitation	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	is_after_erase	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	is_scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	join_subject_token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/maintenance/due_queue.rs	key	shell	Formats a subject or time-index key with its pool, marker and optional wait, normalizing the index time through due_time_non_negative.
 rust/crates/cell/src/maintenance/due_queue.rs	kind_tag	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	later_expiry	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	left_dues	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
@@ -6613,7 +6613,7 @@ rust/crates/cell/src/maintenance/due_queue.rs	parse	shell	thin due-queue orchest
 rust/crates/cell/src/maintenance/due_queue.rs	parse_millis_opt	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	parts	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	publish	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/maintenance/due_queue.rs	publish	shell	Creates the invitation and, when removing its announcement, folds its time into the shard minimum with earliest.
 rust/crates/cell/src/maintenance/due_queue.rs	queue_prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	range_revisions	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	rank_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
@@ -6632,7 +6632,7 @@ rust/crates/cell/src/maintenance/due_queue.rs	retimed_body	shell	Assembles the s
 rust/crates/cell/src/maintenance/due_queue.rs	roots	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	route	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	select	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/maintenance/due_queue.rs	select	shell	Parses the time-index path, generation and wait and passes the wait sign and canonical key comparison to work_key_valid.
 rust/crates/cell/src/maintenance/due_queue.rs	settle	shell	clear_generation decides; a rearmed marker is retimed; open callees: clear_generation (this file)
 rust/crates/cell/src/maintenance/due_queue.rs	split	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	split_kind_token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step

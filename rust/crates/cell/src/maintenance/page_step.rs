@@ -9,6 +9,34 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Keep the first page's revision until the listing ends, even across a second change.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        first is None ==> out == (current, false),
+        first matches Some(start) ==> out.0 == start,
+        out.1 <==> out.0 != current,
+))]
+pub(crate) fn listing_revision(first: Option<u64>, current: u64) -> (u64, bool) {
+    match first {
+        Some(start) => (start, start != current),
+        None => (current, false),
+    }
+}
+
+/// Even an unreadable time contributes to the minimum, so a stray key cannot hide a due.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= 0,
+        out > 0 ==> parsed == Some(out),
+        parsed matches Some(at) ==> at > 0 ==> out == at,
+))]
+pub(crate) fn indexed_time(parsed: Option<i64>) -> i64 {
+    match parsed {
+        Some(at) if at > 0 => at,
+        _ => 0,
+    }
+}
+
 /// The earlier one of `at` and the earliest time seen `before`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -41,8 +69,7 @@ pub(crate) fn lists_again(beyond: bool, later: bool, revised: bool, announced: b
 /// its first page. `held` is the time that the shard has now, and `found` the one of the listing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out ==> ended && !revised,
-        ended && !revised && !out ==> held == found,
+        out <==> ended && !revised && held != found,
 ))]
 pub(crate) fn writes_minimum(ended: bool, revised: bool, held: Option<i64>, found: Option<i64>) -> bool {
     let same = match (held, found) {
@@ -51,6 +78,21 @@ pub(crate) fn writes_minimum(ended: bool, revised: bool, held: Option<i64>, foun
         _ => false,
     };
     ended && !revised && !same
+}
+
+#[test]
+fn a_changed_listing_keeps_its_first_revision_and_cannot_replace_the_minimum() {
+    let (first, changed) = listing_revision(None, 7);
+    assert_eq!((first, changed), (7, false));
+    let (next, changed) = listing_revision(Some(first), 8);
+    assert_eq!((next, changed), (7, true));
+    let (last, changed) = listing_revision(Some(next), 8);
+    assert_eq!((last, changed), (7, true));
+    assert!(!writes_minimum(true, changed, Some(1), Some(2)));
+    assert!(!writes_minimum(true, false, None, None));
+    assert_eq!(earliest(Some(9), indexed_time(None)), 0);
+    assert_eq!(indexed_time(Some(i64::MIN)), 0);
+    assert_eq!(indexed_time(Some(i64::MAX)), i64::MAX);
 }
 
 #[test]

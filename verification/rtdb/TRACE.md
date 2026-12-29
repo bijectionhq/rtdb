@@ -1009,7 +1009,7 @@ The table says what is registered. A run record says what passed.
 | [`due_tries`](../verus/due_tries/area.json) | 6 | 6 | `rust/crates/cell/src/maintenance/attempt_step.rs` |
 | [`due_units`](../verus/due_units/area.json) | 6 | 8 | `rust/crates/file-rewrite/src/unit_search/held_step.rs` |
 | [`due_wait`](../verus/due_wait/area.json) | 14 | 10 | `rust/crates/cell/src/maintenance/wait_step.rs` |
-| [`due_walk`](../verus/due_walk/area.json) | 7 | 6 | `rust/crates/cell/src/maintenance/page_step.rs` |
+| [`due_walk`](../verus/due_walk/area.json) | 9 | 9 | `rust/crates/cell/src/maintenance/page_step.rs` |
 | [`each_entry`](../verus/each_entry/area.json) | 8 | 5 | `rust/crates/fold-core/src/each_step.rs` |
 | [`effect_kind`](../verus/effect_kind/area.json) | 13 | 16 | `rust/crates/tx/src/record_effect/kind.rs`, `rust/crates/tx/src/record_effect/recorded.rs` |
 | [`element_place`](../verus/element_place/area.json) | 11 | 8 | `rust/crates/format/src/metadata/element_place.rs` |

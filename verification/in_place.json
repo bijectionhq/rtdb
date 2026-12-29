@@ -17632,6 +17632,8 @@
         "rtdb_cell::maintenance::pacing::summary_due": "rust/crates/cell/src/maintenance/pacing.rs",
         "rtdb_cell::maintenance::page_step::earliest": "rust/crates/cell/src/maintenance/page_step.rs",
         "rtdb_cell::maintenance::page_step::lists_again": "rust/crates/cell/src/maintenance/page_step.rs",
+        "rtdb_cell::maintenance::page_step::listing_revision": "rust/crates/cell/src/maintenance/page_step.rs",
+        "rtdb_cell::maintenance::page_step::indexed_time": "rust/crates/cell/src/maintenance/page_step.rs",
         "rtdb_cell::maintenance::page_step::writes_minimum": "rust/crates/cell/src/maintenance/page_step.rs",
         "rtdb_cell::maintenance::route_step::closes_route": "rust/crates/cell/src/maintenance/route_step.rs",
         "rtdb_cell::maintenance::route_step::takes_by_route": "rust/crates/cell/src/maintenance/route_step.rs",
@@ -18799,6 +18801,20 @@
           "find": "if at % 1_000 > 0 { whole + 1 }",
           "replace": "if at % 1_000 > 1 { whole + 1 }",
           "defect": "Rounds a deadline one microsecond past a millisecond down."
+        },
+        "cell_due_rebases_cursor": {
+          "function": "rtdb_cell::maintenance::page_step::listing_revision",
+          "file": "rust/crates/cell/src/maintenance/page_step.rs",
+          "find": "Some(start) => (start, start != current),",
+          "replace": "Some(start) => (current, false),",
+          "defect": "A later page forgets the first revision and can publish a stale minimum."
+        },
+        "cell_due_stray_last": {
+          "function": "rtdb_cell::maintenance::page_step::indexed_time",
+          "file": "rust/crates/cell/src/maintenance/page_step.rs",
+          "find": "        _ => 0,",
+          "replace": "        _ => i64::MAX,",
+          "defect": "An unreadable time defers the next scan to the end of time."
         },
         "cell_due_misses_announcement": {
           "function": "rtdb_cell::maintenance::page_step::lists_again",
