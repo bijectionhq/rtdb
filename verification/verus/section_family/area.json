@@ -26,9 +26,57 @@
     "proof::section_family::SectionFamily::rereads_fold": "rust/crates/history/src/section_family.rs",
     "proof::section_family::SectionFamily::bound": "rust/crates/history/src/section_family.rs",
     "proof::section_family::BoundSection::after": "rust/crates/history/src/section_family.rs",
-    "proof::section_family::SectionFamily::decides_nothing": "rust/crates/history/src/section_family.rs"
+    "proof::section_family::SectionFamily::decides_nothing": "rust/crates/history/src/section_family.rs",
+    "proof::laws::stored_objects_are_published": "verification/verus/section_family/laws.rs",
+    "proof::laws::a_flush_owes_no_root": "verification/verus/section_family/laws.rs",
+    "proof::laws::a_flush_changes_no_answer": "verification/verus/section_family/laws.rs",
+    "proof::laws::a_commit_beyond_an_erase_and_an_inherited_erase_change_answers": "verification/verus/section_family/laws.rs",
+    "proof::laws::a_decision_is_never_passed_over": "verification/verus/section_family/laws.rs",
+    "proof::laws::a_birth_masks_nothing": "verification/verus/section_family/laws.rs",
+    "proof::laws::a_number_names_one_section": "verification/verus/section_family/laws.rs",
+    "proof::laws::a_binding_holds_no_mask": "verification/verus/section_family/laws.rs"
   },
   "controls": {
+    "publication_charged_as_control": {
+      "defect": "Charge a record naming stored objects to the control budget.",
+      "mutate": [{"file": "verification/verus/section_family/laws.rs", "find": "ensures owed(family) is Flush,", "replace": "ensures owed(family) is Control,"}],
+      "expect": [{"file": "verification/verus/section_family/laws.rs", "function": "stored_objects_are_published", "category": "postcondition not satisfied"}]
+    },
+    "puncture_treated_as_flush": {
+      "defect": "Treat a puncture as a flush even though it masks older cuts.",
+      "mutate": [{"file": "verification/verus/section_family/laws.rs", "find": "requires owed(family) is Flush,\n    ensures keeps(family)", "replace": "requires owed(family) is Flush || family is Punctured,\n    ensures keeps(family)"}],
+      "expect": [{"file": "verification/verus/section_family/laws.rs", "function": "a_flush_owes_no_root", "category": "postcondition not satisfied"}]
+    },
+    "window_treated_as_silent": {
+      "defect": "Extend the flush guarantee to a history window that changes read answers.",
+      "mutate": [{"file": "verification/verus/section_family/laws.rs", "find": "requires owed(family) is Flush,\n    ensures silent(family)", "replace": "requires owed(family) is Flush || family is HistoryWindow,\n    ensures silent(family)"}],
+      "expect": [{"file": "verification/verus/section_family/laws.rs", "function": "a_flush_changes_no_answer", "category": "postcondition not satisfied"}]
+    },
+    "every_mask_changes_answers": {
+      "defect": "Extend the inherited erase guarantee to every mask, including a silent puncture.",
+      "mutate": [{"file": "verification/verus/section_family/laws.rs", "find": "commits(family) || family is LineageMask", "replace": "commits(family) || masks(family)"}],
+      "expect": [{"file": "verification/verus/section_family/laws.rs", "function": "a_commit_beyond_an_erase_and_an_inherited_erase_change_answers", "category": "postcondition not satisfied"}]
+    },
+    "staging_edit_decides_a_transaction": {
+      "defect": "Count every bound section as a decision, including staging root edits.",
+      "mutate": [{"file": "verification/verus/section_family/laws.rs", "find": "typed_only(family) || family is Restored", "replace": "typed_only(family) || bound_as(family) is Some || family is Restored"}],
+      "expect": [{"file": "verification/verus/section_family/laws.rs", "function": "a_decision_is_never_passed_over", "category": "postcondition not satisfied"}]
+    },
+    "restore_qualifies_for_birth": {
+      "defect": "Admit a restore that masks older cuts in the first entry.",
+      "mutate": [{"file": "verification/verus/section_family/laws.rs", "find": "requires qualifies(family),", "replace": "requires qualifies(family) || family is Restored,"}],
+      "expect": [{"file": "verification/verus/section_family/laws.rs", "function": "a_birth_masks_nothing", "category": "postcondition not satisfied"}]
+    },
+    "ordered_numbers_identify_one_section": {
+      "defect": "Infer section identity from digest order even when the numbers differ.",
+      "mutate": [{"file": "verification/verus/section_family/laws.rs", "find": "number(a) == number(b)", "replace": "number(a) <= number(b)"}],
+      "expect": [{"file": "verification/verus/section_family/laws.rs", "function": "a_number_names_one_section", "category": "postcondition not satisfied"}]
+    },
+    "binding_covers_a_publication": {
+      "defect": "Include a stored object publication in the staged batch binding.",
+      "mutate": [{"file": "verification/verus/section_family/laws.rs", "find": "requires bound_as(family) is Some,", "replace": "requires bound_as(family) is Some || stored(family),"}],
+      "expect": [{"file": "verification/verus/section_family/laws.rs", "function": "a_binding_holds_no_mask", "category": "postcondition not satisfied"}]
+    },
     "a_restore_masks_nothing": {
       "defect": "A cut before a restore is served from a head behind it.",
       "mutate": [
