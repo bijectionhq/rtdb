@@ -18,8 +18,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
-          "find": "{ seat == writer && prefix <= writer }",
-          "replace": "{ seat == writer }"
+          "find": "seat == writer && prefix <= generation",
+          "replace": "seat == writer"
         }
       ],
       "expect": [

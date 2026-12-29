@@ -2072,6 +2072,7 @@ impl FlushWriter<'_> {
         if !drop_scope::within_limit(cursor.through().0, self.database.drop_limit()?.0) { return Ok(()); }
         let log = Arc::clone(self.database.log());
         let installed = log.admin().trim(&cursor, root.cut().digest).await.map_err(MutationError::anomaly)?;
+        if let Some(seat) = self.database.db_log.seat() { seat.adopt_generation(); }
         let evidence = root.trim_evidence(installed.clone()).ok_or_else(|| super::errors::records_kept(TrimRefusal::Unnamed))?;
         self.retire_below(evidence).await?;
         self.database.observe_root(installed)?;
@@ -2612,7 +2613,7 @@ impl FlushRead<'_> {
         let epoch = writer.writer_epoch;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let state = self.database.require_prefix()?;
-        if !holds_prefix(epoch.epoch.0, seat.authority().epoch.0, state.epoch.0) { return Err(no_writer()); }
+        if !holds_prefix(epoch.epoch.0, seat.authority().epoch.0, seat.generation().epoch().0, state.epoch.0) { return Err(no_writer()); }
         self.database.require_live_seat()?;
         Ok(crate::acknowledged::settled(state.head, writer.acknowledged, writer.next, writer.pipeline.in_flight()).then_some(epoch))
     }

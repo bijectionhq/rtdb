@@ -5600,35 +5600,39 @@ async fn a_full_pipeline_drains_for_a_family_resolution() {
         let handle = std::sync::Arc::clone(&handle);
         tokio::spawn(async move { handle.transact(put(key, i64::from(key), "steady")).await })
     };
+    let depth = crate::pipeline::writer::submission::APPEND_WINDOW.batches;
     // A write that ends before the gate holds it would leave nothing to wait for.
-    let mut first = write(11);
-    tokio::select! {
-        reached = sent.wait_for(|count| *count == 1) => { reached.unwrap(); }
-        ended = &mut first => panic!("the first write ended unsent: {ended:?}"),
-    }
-    let mut second = write(12);
-    tokio::select! {
-        reached = sent.wait_for(|count| *count == 2) => { reached.unwrap(); }
-        ended = &mut second => panic!("the second write ended unsent: {ended:?}"),
+    let mut in_flight = Vec::with_capacity(depth);
+    for i in 0..depth {
+        let mut handle_write = write(11 + i as u8);
+        let expected = i + 1;
+        tokio::select! {
+            reached = sent.wait_for(|count| *count == expected) => { reached.unwrap(); }
+            ended = &mut handle_write => panic!("in-flight write {expected} ended unsent: {ended:?}"),
+        }
+        in_flight.push(handle_write);
     }
 
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let position = newest_erase(&root, DATABASE).await;
-    let met = write(13).await.unwrap().unwrap_err();
+    let met = write(11 + depth as u8).await.unwrap().unwrap_err();
     assert_eq!(met.code, crate::errors::FLUSH_UNSETTLED);
 
-    let waiting = write(14);
+    let waiting = write(12 + depth as u8);
     for _ in 0..64 { tokio::task::yield_now().await; }
     assert!(!waiting.is_finished(), "the writer takes no group while the resolution waits");
-    assert_eq!(*sent.borrow(), 2, "nothing is sent behind the writes in flight");
+    assert_eq!(*sent.borrow(), depth, "nothing is sent behind the writes in flight");
     assert_eq!(resolution_of(&root, CHILD, DATABASE, position).await, None);
 
     gate.open();
-    let landed = [first.await.unwrap().unwrap(), second.await.unwrap().unwrap()].map(|receipt| receipt.basis.position());
+    let mut landed = Vec::with_capacity(depth);
+    for pending in in_flight {
+        landed.push(pending.await.unwrap().unwrap().basis.position());
+    }
     let after = waiting.await.unwrap().unwrap().basis.position();
     let resolved = resolution_of(&root, CHILD, DATABASE, position).await.expect("the drained writer resolves the erase");
-    assert!(landed[0] < landed[1] && landed[1] < resolved && resolved < after);
+    assert!(landed.windows(2).all(|pair| pair[0] < pair[1]) && *landed.last().unwrap() < resolved && resolved < after);
 }
 
 #[tokio::test(start_paused = true)]

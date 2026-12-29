@@ -5,9 +5,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether the writer at `writer` holds the seat at `seat` over a prefix that no later writer appended to.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (seat == writer && prefix <= writer)))]
-pub(super) fn holds_prefix(writer: u64, seat: u64, prefix: u64) -> bool { seat == writer && prefix <= writer }
+/// Whether the writer at `writer` holds the seat at `seat` (whose active generation is `generation`) over a prefix that no
+/// later writer appended to.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (seat == writer && prefix <= generation)))]
+pub(super) fn holds_prefix(writer: u64, seat: u64, generation: u64, prefix: u64) -> bool {
+    seat == writer && prefix <= generation
+}
 
 /// Whether the writer at `asked` may cut a root now. `settled` is the epoch of the writer that serves, if all it decided is
 /// applied. `None` says that another writer serves.

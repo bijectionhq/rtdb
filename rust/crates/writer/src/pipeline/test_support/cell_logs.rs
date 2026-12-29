@@ -329,7 +329,9 @@ impl CellLogs {
     }
 
     /// A reader of `db` that never appends: its root, and every committed record above it.
-    pub async fn reader(&self, db: Uuid) -> Result<WriterCore> { self.opener(OBSERVER).reader_state(db).await }
+    pub async fn reader(&self, db: Uuid) -> Result<WriterCore> {
+        self.opener(OBSERVER).opened_reader(db, crate::pipeline::seat::ReadHead::Latest).await
+    }
 }
 
 fn open_terms() -> rtdb_history::lineage::BirthTerms {

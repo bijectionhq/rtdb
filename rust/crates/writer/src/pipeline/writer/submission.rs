@@ -59,7 +59,7 @@ pub(super) struct AppendWindow {
     pub(super) bytes: u64,
 }
 
-pub(super) const APPEND_WINDOW: AppendWindow = AppendWindow { batches: 8, bytes: 4 * rtdb_log::MAX_APPEND_BYTES as u64 };
+pub(in crate::pipeline) const APPEND_WINDOW: AppendWindow = AppendWindow { batches: 8, bytes: 4 * rtdb_log::MAX_APPEND_BYTES as u64 };
 
 impl AppendWindow {
     fn has_room(&self, batches: usize, bytes: u64) -> bool { burst_step::has_room(batches, bytes, self.batches, self.bytes) }
