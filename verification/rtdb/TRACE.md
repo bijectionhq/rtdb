@@ -1435,7 +1435,7 @@ The table says what is registered. A run record says what passed.
 | [`read_pieces`](../verus/read_pieces/area.json) | 16 | 16 | `rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs` |
 | [`read_pin`](../verus/read_pin/area.json) | 6 | 3 | `rust/crates/writer/src/pipeline/read_pins/pin_step.rs` |
 | [`read_premises`](../verus/read_premises/area.json) | 8 | 11 | `rust/crates/read/src/query/premise.rs` |
-| [`read_restarts`](../verus/read_restarts/area.json) | 9 | 13 | `rust/crates/session/src/restart/step.rs` |
+| [`read_restarts`](../verus/read_restarts/area.json) | 10 | 15 | `rust/crates/session/src/restart/step.rs` |
 | [`read_rules`](../verus/read_rules/area.json) | 6 | 5 | `rust/crates/columnar/src/read_rules.rs` |
 | [`read_selection`](../verus/read_selection/area.json) | 27 | 22 | `rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs`, `rust/crates/database/src/attached/open_limit.rs`, `rust/crates/database/src/head_source.rs`, `rust/crates/history/src/attachment/placement.rs`, `rust/crates/history/src/attachment/read_bound.rs`, `rust/crates/history/src/attachment/read_selector.rs` |
 | [`readable_window`](../verus/readable_window/area.json) | 4 | 2 | `rust/crates/fold-persisted/src/history/retention/readable_window.rs` |
@@ -2307,7 +2307,7 @@ The table says what is registered. A run record says what passed.
 | [`word_run`](../verus/word_run/area.json) | 3 | 5 | `rust/crates/restore-plan/src/word_run.rs` |
 | [`work_counts`](../verus/work_counts/area.json) | 10 | 20 | `rust/crates/query-operators/src/join_spill/replay_stats.rs`, `rust/crates/query-scan/src/scan_counts.rs` |
 | [`write_discipline`](../verus/write_discipline/area.json) | 3 | 3 | `rust/crates/register-schema/src/register/write_discipline.rs` |
-| [`write_licence`](../verus/write_licence/area.json) | 17 | 14 | `rust/crates/bounds/src/bound/own_write.rs`, `rust/crates/tx/src/transact/adapter_resolve/licence.rs` |
+| [`write_licence`](../verus/write_licence/area.json) | 18 | 17 | `rust/crates/bounds/src/bound/own_write.rs`, `rust/crates/tx/src/transact/adapter_resolve/licence.rs` |
 | [`write_order`](../verus/write_order/area.json) | 12 | 10 | `rust/crates/fold-persisted/src/live/transaction/write_order.rs` |
 | [`write_rights`](../verus/write_rights/area.json) | 31 | 30 | `rust/crates/adapter-services/src/protocol/native/typed_rights.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/tx/src/model/effect_use.rs` |
 | [`write_touch`](../verus/write_touch/area.json) | 21 | 21 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs`, `rust/crates/storage-encoding/src/iid_order.rs` |
