@@ -4742,6 +4742,8 @@ class ControlPlaneShellTests(ShellCase):
             ("archived birth requires a genesis packet verified for the owning database",
              "self.verified(&packet)?;", ""),
             ("archived birth requires a genesis packet verified for the owning database",
+             "error.code.is(&rtdb_blob::error::MISSING_OBJECT), error", "true, error"),
+            ("archived birth requires a genesis packet verified for the owning database",
              "packet.database().uuid().as_u128(), self.database.as_u128()", "self.database.as_u128(), self.database.as_u128()"),
             ("archived birth requires a genesis packet verified for the owning database",
              "packet.frames().first().map(header).transpose()?.is_some_and(|header| header.is_genesis())", "true"),
