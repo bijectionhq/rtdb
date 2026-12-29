@@ -144216,6 +144216,18 @@
         "rtdb_storage_encoding::keyed::oracle::alias_pairs": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::alias_partition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_sizes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mirror_index": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mirror_map_turn": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::mirror_set_turn": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::meet_in_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::range_page": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::joined_second": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_partition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::full_scan_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::first_scan_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::first_scan_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::reject_all_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::last_member_removed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::contains_entry": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::walk_lengths": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -148752,6 +148764,90 @@
           "find": "    first == 1 && repeated == first && cleared == 0",
           "replace": "    first == 1 && repeated > first && cleared == 0",
           "defect": "Counts the duplicate as a second group member."
+        },
+        "keyed_oracle_mirror_index": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mirror_index",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    len - 1 - walk_index(len, turn)",
+          "replace": "    walk_index(len, turn)",
+          "defect": "Starts the mirrored traversal at the low end."
+        },
+        "keyed_oracle_mirror_map_turn": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mirror_map_turn",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    item == Some(front[mirror_index(front.len(), turn)])",
+          "replace": "    item != Some(front[mirror_index(front.len(), turn)])",
+          "defect": "Rejects the correct reverse-first map entry."
+        },
+        "keyed_oracle_mirror_set_turn": {
+          "function": "rtdb_storage_encoding::keyed::oracle::mirror_set_turn",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    member == Some(front[mirror_index(front.len(), turn)])",
+          "replace": "    member != Some(front[mirror_index(front.len(), turn)])",
+          "defect": "Rejects the correct reverse-first set entry."
+        },
+        "keyed_oracle_meet_in_middle": {
+          "function": "rtdb_storage_encoding::keyed::oracle::meet_in_middle",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    same == (turn + 1 == len && len % 2 != 0)",
+          "replace": "    same == (turn + 1 == len)",
+          "defect": "Requires even-length walks to meet on the final turn."
+        },
+        "keyed_oracle_range_page": {
+          "function": "rtdb_storage_encoding::keyed::oracle::range_page",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    valid_hit(first, after, through, odd) && range_progress(first, second)\n        && valid_hit(second, after, through, odd)",
+          "replace": "    valid_hit(first, after, through, odd) && range_progress(first, second)\n        && valid_hit(second, after, through, false)",
+          "defect": "Lets an even value through on the resumed odd-only search."
+        },
+        "keyed_oracle_page_lookup": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_lookup",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    hit_agrees_with_lookup(map, first) && hit_agrees_with_lookup(map, second)",
+          "replace": "    hit_agrees_with_lookup(map, first) && hit_agrees_with_lookup(map, first)",
+          "defect": "Checks the first entry twice and misses a stale second value."
+        },
+        "keyed_oracle_joined_second": {
+          "function": "rtdb_storage_encoding::keyed::oracle::joined_second",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    if left.is_none() { second == right_next } else { joined_hit(second, left_next, right) }",
+          "replace": "    if left.is_none() { second == right } else { joined_hit(second, left_next, right) }",
+          "defect": "Repeats the first right entry when the left partition is empty."
+        },
+        "keyed_oracle_page_partition": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_partition",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    partition_hits(left, right, pivot) && partition_hits(left_next, right_next, pivot)",
+          "replace": "    partition_hits(left, right, pivot) && partition_hits(left_next, right, pivot)",
+          "defect": "Ignores a resumed right entry on the wrong side of the pivot."
+        },
+        "keyed_oracle_full_scan_count": {
+          "function": "rtdb_storage_encoding::keyed::oracle::full_scan_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    if lo < hi { count as i128 == hi as i128 - lo as i128 } else { count == 0 }",
+          "replace": "    if lo < hi { count as i128 == hi as i128 - lo as i128 } else { count == 1 }",
+          "defect": "Requires a visit for an empty scan."
+        },
+        "keyed_oracle_first_scan_count": {
+          "function": "rtdb_storage_encoding::keyed::oracle::first_scan_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    count == range_opens(lo, hi)",
+          "replace": "    count != range_opens(lo, hi)",
+          "defect": "Rejects a scan that stops on its first eligible row."
+        },
+        "keyed_oracle_first_scan_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::first_scan_hit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    match hit {\n        None => lo >= hi,\n        Some((k, v)) => lo < hi && *k == lo + 1 && trace_payload(*k, *v),\n    }",
+          "replace": "    match hit {\n        None => lo >= hi,\n        Some((k, v)) => lo < hi && *k == hi && trace_payload(*k, *v),\n    }",
+          "defect": "Accepts the last row instead of the first row."
+        },
+        "keyed_oracle_reject_all_scan": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reject_all_scan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    hit.is_none() && full_scan_count(lo, hi, count)",
+          "replace": "    hit.is_some() && full_scan_count(lo, hi, count)",
+          "defect": "Accepts a hit from a predicate that rejects every row."
         },
         "keyed_oracle_last_member_removed": {
           "function": "rtdb_storage_encoding::keyed::oracle::last_member_removed",

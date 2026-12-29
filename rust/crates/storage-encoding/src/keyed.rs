@@ -631,11 +631,19 @@ mod tests {
         let back: Vec<_> = map.into_iter().rev().map(|(&k, &v)| (k, v)).collect();
         assert!(oracle::map_walk(plain, &front, &back), "{plain:?} {front:?} {back:?}");
         let mut mixed = map.into_iter();
+        let mut mirrored = map.into_iter().rev();
         for turn in 0..front.len() {
             assert!(oracle::walk_hint(front.len(), turn, mixed.size_hint()));
-            let item = if oracle::from_back(turn) { mixed.next_back() } else { mixed.next() };
+            let (item, opposite) = if oracle::from_back(turn) {
+                (mixed.next_back(), mirrored.next_back())
+            } else {
+                (mixed.next(), mirrored.next())
+            };
+            assert!(oracle::meet_in_middle(front.len(), turn, item == opposite));
+            assert!(oracle::mirror_map_turn(&front, turn, oracle::copy_hit(opposite)));
             assert!(oracle::map_turn(&front, turn, item.map(|(&k, &v)| (k, v))), "{turn} {front:?}");
         }
+        assert!(oracle::walk_exhausted(mirrored.next(), mirrored.next_back()));
         assert!(oracle::walk_hint(front.len(), front.len(), mixed.size_hint()));
         assert!(oracle::walk_exhausted(mixed.next(), mixed.next_back()));
         assert!(oracle::outside_map(map));
@@ -667,10 +675,20 @@ mod tests {
             assert!(oracle::check_range(plain, right, start, through, odd).0, "{case} right={right:?}");
             let resume = oracle::resume_key(after, found);
             let second = oracle::copy_hit(map.first_where(resume.as_ref(), through.as_ref(), accepts));
-            assert!(oracle::range_progress(found, second), "{case} {found:?} {second:?}");
+            assert!(oracle::range_page(found, second, after, through, odd), "{case} {found:?} {second:?}");
+            assert!(oracle::page_lookup(map, found, second), "{case}");
             assert!(oracle::check_range(plain, second, resume, through, odd).0, "{case} {second:?}");
-            assert!(oracle::partition_hits(left, right, 12), "{case}");
+            let left_cut = oracle::resume_key(after, left);
+            let right_cut = oracle::resume_key(start, right);
+            let left_next = oracle::copy_hit(map.first_where(left_cut.as_ref(), end.as_ref(), accepts));
+            let right_next = oracle::copy_hit(map.first_where(right_cut.as_ref(), through.as_ref(), accepts));
+            assert!(oracle::range_page(left, left_next, after, end, odd), "{case}");
+            assert!(oracle::range_page(right, right_next, start, through, odd), "{case}");
+            assert!(oracle::check_range(plain, left_next, left_cut, end, odd).0, "{case}");
+            assert!(oracle::check_range(plain, right_next, right_cut, through, odd).0, "{case}");
+            assert!(oracle::page_partition(left, left_next, right, right_next, 12), "{case}");
             assert!(oracle::joined_hit(found, left, right), "{case}");
+            assert!(oracle::joined_second(second, left, left_next, right, right_next), "{case}");
             let (baseline, valid) = oracle::range_observation(map, case, unfiltered, found);
             assert!(valid, "{case} first={unfiltered:?} found={found:?}");
             assert!(oracle::filtered_map_hit(odd, unfiltered, found), "{case} {unfiltered:?} {found:?}");
@@ -719,6 +737,12 @@ mod tests {
         assert!(!oracle::retained_rows(&[(1, 3), (3, 8)]));
         assert!(!oracle::partition_hits(None, Some((12, 4)), 12));
         assert!(!oracle::joined_hit(odd, least, odd));
+        assert!(!oracle::joined_second(odd, None, None, odd, None));
+        assert!(!oracle::page_partition(None, None, None, odd, 12));
+        assert!(!oracle::range_page(least, odd, None, Some(6), false));
+        assert!(!oracle::page_lookup(&BTreeMap::from([(3, 8)]), least, odd));
+        assert!(!oracle::meet_in_middle(2, 1, true));
+        assert!(!oracle::mirror_map_turn(&rows, 0, Some(rows[0])));
         assert!(!oracle::range_progress(odd, odd));
         assert!(!oracle::range_progress(None, least));
         assert_eq!(oracle::resume_key(Some(7), None), Some(7));
@@ -730,8 +754,26 @@ mod tests {
     fn rejected_cuts_never_open_the_range_and_a_hit_stops_the_scan() {
         let map = BTreeMap::from([(1, 10), (2, 20), (3, 30), (4, 40)]);
         assert!(!oracle::trace_payload(2, 10));
+        assert!(!oracle::first_scan_hit(0, 2, Some((&2, &20))));
+        assert!(!oracle::first_scan_count(0, 2, 2));
+        assert!(!oracle::reject_all_scan(0, 2, None, 1));
         for case in oracle::trace_cases() {
             let (lo, hi) = oracle::trace_case(case);
+            let accepted = std::cell::Cell::new(0usize);
+            let first = map.first_where(Some(&lo), Some(&hi), |_, _| {
+                accepted.set(accepted.get() + 1);
+                true
+            });
+            assert!(oracle::first_scan_count(lo, hi, accepted.get()));
+            assert!(oracle::first_scan_hit(lo, hi, first));
+            let rejected = std::cell::Cell::new(0usize);
+            let miss = map.first_where(Some(&lo), Some(&hi), |key, value| {
+                assert!(oracle::trace_payload(*key, *value));
+                assert!(oracle::trace_position(lo, hi, rejected.get(), *key));
+                rejected.set(rejected.get() + 1);
+                false
+            });
+            assert!(oracle::reject_all_scan(lo, hi, miss, rejected.get()));
             let mut opened = 0;
             let visits = std::cell::RefCell::new(Vec::new());
             let got = first_in_bounds(
@@ -951,15 +993,24 @@ mod tests {
             assert!(oracle::sentinel_order(&front, &back));
             assert!(oracle::set_walk(plain, &front, &back), "{plain:?} {front:?} {back:?}");
             let mut mixed = set.into_iter();
+            let mut mirrored = set.into_iter().rev();
             for turn in 0..front.len() {
                 assert!(oracle::walk_hint(front.len(), turn, mixed.size_hint()));
-                let item = if oracle::from_back(turn) { mixed.next_back() } else { mixed.next() };
+                let (item, opposite) = if oracle::from_back(turn) {
+                    (mixed.next_back(), mirrored.next_back())
+                } else {
+                    (mixed.next(), mirrored.next())
+                };
+                assert!(oracle::meet_in_middle(front.len(), turn, item == opposite));
+                assert!(oracle::mirror_set_turn(&front, turn, opposite.copied()));
                 assert!(oracle::set_turn(&front, turn, item.copied()), "{turn} {front:?}");
             }
+            assert!(oracle::walk_exhausted(mirrored.next(), mirrored.next_back()));
             assert!(oracle::walk_hint(front.len(), front.len(), mixed.size_hint()));
             assert!(oracle::walk_exhausted(mixed.next(), mixed.next_back()));
         };
         assert!(!oracle::sentinel_order(&[0, 11], &[0, 11]));
+        assert!(!oracle::mirror_set_turn(&[0, 11], 0, Some(0)));
         assert!(!oracle::set_walk(&[11, 0], &[0, 11], &[11]));
         assert!(!oracle::set_walk(&[11, 0], &[11, 0], &[0, 11]));
         assert!(!oracle::set_walk(&[11, 0], &[0, 11], &[0, 11]));

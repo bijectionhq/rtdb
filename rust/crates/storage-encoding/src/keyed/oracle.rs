@@ -3331,3 +3331,115 @@ pub(super) fn alias_partition(removed: bool, sibling: bool, retained: bool, miss
 pub(super) fn group_sizes(first: usize, repeated: usize, cleared: usize) -> bool {
     first == 1 && repeated == first && cleared == 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < len,
+    ensures out < len, out == (if turn % 2 == 0 { len - 1 - turn / 2 } else { turn / 2 }),
+))]
+pub(super) fn mirror_index(len: usize, turn: usize) -> usize {
+    len - 1 - walk_index(len, turn)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < front@.len(),
+    ensures out == (item == Some(front@[if turn % 2 == 0 { front@.len() - 1 - turn / 2 } else { turn / 2 }])),
+))]
+pub(super) fn mirror_map_turn(front: &[(u32, u32)], turn: usize, item: Option<(u32, u32)>) -> bool {
+    item == Some(front[mirror_index(front.len(), turn)])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < front@.len(),
+    ensures out == (member == Some(front@[if turn % 2 == 0 { front@.len() - 1 - turn / 2 } else { turn / 2 }])),
+))]
+pub(super) fn mirror_set_turn(front: &[u32], turn: usize, member: Option<u32>) -> bool {
+    member == Some(front[mirror_index(front.len(), turn)])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < len,
+    ensures out == (same == (len % 2 == 1 && turn == len - 1)),
+))]
+pub(super) fn meet_in_middle(len: usize, turn: usize, same: bool) -> bool {
+    same == (turn + 1 == len && len % 2 != 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((first is Some ==> eligible(first->Some_0, after, through, odd))
+        && (second is Some ==> first is Some && first->Some_0.0 < second->Some_0.0
+            && eligible(second->Some_0, after, through, odd))),
+))]
+pub(super) fn range_page(
+    first: Option<(u32, u32)>, second: Option<(u32, u32)>,
+    after: Option<u32>, through: Option<u32>, odd: bool,
+) -> bool {
+    valid_hit(first, after, through, odd) && range_progress(first, second)
+        && valid_hit(second, after, through, odd)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((first is Some ==> map.held(first->Some_0.0) == Some(first->Some_0.1))
+        && (second is Some ==> map.held(second->Some_0.0) == Some(second->Some_0.1))),
+))]
+pub(super) fn page_lookup<M: Tables<u32, u32>>(map: &M, first: Option<(u32, u32)>, second: Option<(u32, u32)>) -> bool {
+    hit_agrees_with_lookup(map, first) && hit_agrees_with_lookup(map, second)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (second == (if left is None { right_next }
+        else if left_next is Some { left_next } else { right })),
+))]
+pub(super) fn joined_second(
+    second: Option<(u32, u32)>, left: Option<(u32, u32)>, left_next: Option<(u32, u32)>,
+    right: Option<(u32, u32)>, right_next: Option<(u32, u32)>,
+) -> bool {
+    if left.is_none() { second == right_next } else { joined_hit(second, left_next, right) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((left is Some ==> left->Some_0.0 <= pivot)
+        && (left_next is Some ==> left_next->Some_0.0 <= pivot)
+        && (right is Some ==> pivot < right->Some_0.0)
+        && (right_next is Some ==> pivot < right_next->Some_0.0)),
+))]
+pub(super) fn page_partition(
+    left: Option<(u32, u32)>, left_next: Option<(u32, u32)>,
+    right: Option<(u32, u32)>, right_next: Option<(u32, u32)>, pivot: u32,
+) -> bool {
+    partition_hits(left, right, pivot) && partition_hits(left_next, right_next, pivot)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if hi <= lo { count == 0 } else { count == hi - lo }),
+))]
+pub(super) fn full_scan_count(lo: i32, hi: i32, count: usize) -> bool {
+    if lo < hi { count as i128 == hi as i128 - lo as i128 } else { count == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (count == (if lo < hi { 1int } else { 0int })),
+))]
+pub(super) fn first_scan_count(lo: i32, hi: i32, count: usize) -> bool {
+    count == range_opens(lo, hi)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 <= lo <= 4, 0 <= hi <= 4,
+    ensures out == (match hit {
+        None => hi <= lo,
+        Some((k, v)) => lo < hi && *k == lo + 1 && *v == 10 * *k,
+    }),
+))]
+pub(super) fn first_scan_hit(lo: i32, hi: i32, hit: Option<(&i32, &i32)>) -> bool {
+    match hit {
+        None => lo >= hi,
+        Some((k, v)) => lo < hi && *k == lo + 1 && trace_payload(*k, *v),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hit is None && (if lo < hi { count == hi - lo } else { count == 0 })),
+))]
+pub(super) fn reject_all_scan(lo: i32, hi: i32, hit: Option<(&i32, &i32)>, count: usize) -> bool {
+    hit.is_none() && full_scan_count(lo, hi, count)
+}
