@@ -24,6 +24,11 @@ def geometry(root):
         f"git+{dep['git']}?rev={revision}#{revision}"
     ]:
         raise ValueError("Cargo.lock and Cargo.toml disagree on Datum geometry")
+    return archive_sources(root, revision, "Cargo.toml", "geometry")
+
+
+def archive_sources(root, revision, *paths):
+    """Read the selected paths from a pinned Datum commit without a checkout."""
     cargo = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
     repos = [root / "verification/rtdb/.lake/packages/datum", *sorted((cargo / "git/db").glob("datum-*"))]
     if os.environ.get("DATUM_OBJECTS"):
@@ -34,7 +39,7 @@ def geometry(root):
         if not repo.is_dir():
             continue
         result = subprocess.run(
-            ["git", "--no-replace-objects", "archive", "--format=tar", revision, "Cargo.toml", "geometry"],
+            ["git", "--no-replace-objects", "archive", "--format=tar", revision, *paths],
             cwd=repo, env=env, capture_output=True,
         )
         if result.returncode:
