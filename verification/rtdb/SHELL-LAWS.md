@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Receipt release after a verified append
+
+The `multi-replay` shell follows the verified cursor and the submitted frames into the settled batch and committed packet.
+The writer pairs staged writes with the ordered speculative prefix, applies the group and checks the consumed cursor against the verified append.
+The old checks for deferred evidence packs move to packet construction, retention and confirmation of ownership after installation.
+Both installation and acknowledgement map the current tenure to the group's epoch before receipts can leave the writer.
+
 ## Writer placement and wake admission
 
 The `terminal-successor` shell follows the observed stage and writer key through placement.
