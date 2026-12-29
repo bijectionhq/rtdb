@@ -31,6 +31,15 @@ pub(super) open spec fn revised(held: usize, removed: usize, added: usize) -> Op
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == routes(entries, manifest)))]
 pub(super) fn route_bytes(entries: usize, manifest: bool) -> usize {
     let count = if manifest { entries.saturating_add(1) } else { entries };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(ROUTE == 1344);
+        assert((count as int) * (ROUTE as int) >= 0);
+        if manifest && entries == usize::MAX {
+            assert((entries as int + 1) * (ROUTE as int) > usize::MAX as int);
+            assert((count as int) * (ROUTE as int) > usize::MAX as int);
+        }
+    }
     count.saturating_mul(ROUTE)
 }
 

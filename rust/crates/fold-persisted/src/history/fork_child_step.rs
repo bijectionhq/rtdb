@@ -102,6 +102,12 @@ pub(super) fn root_covers(order: Option<Ordering>) -> bool {
     out <==> (order is Some && order != Some(Ordering::Greater) && time <= root_time),
 ))]
 pub(super) fn cut_covered(order: Option<Ordering>, time: i64, root_time: i64) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        match order {
+            Some(Ordering::Less) | Some(Ordering::Equal) | Some(Ordering::Greater) | None => {}
+        }
+    }
     root_covers(order) && time <= root_time
 }
 

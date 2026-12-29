@@ -79,6 +79,10 @@ pub(super) fn keep_feed_page(observed: Option<bool>) -> bool {
         },
 ))]
 pub(super) fn wire_estimate(range: Option<(u64, u64)>) -> usize {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((64usize << 10usize) == 65536usize) by (bit_vector);
+    }
     let Some((start, end)) = range else { return 64 << 10; };
     if end <= start { return 1; }
     let bytes = end - start;

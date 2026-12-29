@@ -6163,6 +6163,2501 @@
         }
       }
     },
+    "rust/crates/fold-persisted": {
+      "source": "2ddf7a48db9b2f9c4ad2b527d78f4eb498aaa0afdb7bcc8db8dadec7b6c123f9",
+      "functions": {
+        "rust/crates/fold-persisted/src/catalog/retirement_step.rs": {
+          "31": "rtdb_fold_persisted::catalog::retirement::retirement_step::same_bytes",
+          "49": "rtdb_fold_persisted::catalog::retirement::retirement_step::same_sequence",
+          "56": "rtdb_fold_persisted::catalog::retirement::retirement_step::same_name",
+          "63": "rtdb_fold_persisted::catalog::retirement::retirement_step::same_root",
+          "70": "rtdb_fold_persisted::catalog::retirement::retirement_step::supersedes",
+          "80": "rtdb_fold_persisted::catalog::retirement::retirement_step::retired",
+          "87": "rtdb_fold_persisted::catalog::retirement::retirement_step::top_pages",
+          "94": "rtdb_fold_persisted::catalog::retirement::retirement_step::identity"
+        },
+        "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs": {
+          "24": "rtdb_fold_persisted::catalog::roots::page_limit::beyond"
+        },
+        "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs": {
+          "14": "rtdb_fold_persisted::catalog::roots::roots_step::starts_fork_line",
+          "21": "rtdb_fold_persisted::catalog::roots::roots_step::depth_agrees",
+          "29": "rtdb_fold_persisted::catalog::roots::roots_step::window_micros",
+          "38": "rtdb_fold_persisted::catalog::roots::roots_step::reader_pin",
+          "111": "rtdb_fold_persisted::catalog::roots::roots_step::request",
+          "121": "rtdb_fold_persisted::catalog::roots::roots_step::is_met",
+          "128": "rtdb_fold_persisted::catalog::roots::roots_step::is_told",
+          "134": "rtdb_fold_persisted::catalog::roots::roots_step::adds_cap",
+          "142": "rtdb_fold_persisted::catalog::roots::roots_step::birth_depth",
+          "146": "rtdb_fold_persisted::catalog::roots::roots_step::belongs",
+          "150": "rtdb_fold_persisted::catalog::roots::roots_step::census_fits",
+          "160": "rtdb_fold_persisted::catalog::roots::roots_step::owner_of",
+          "166": "rtdb_fold_persisted::catalog::roots::roots_step::is_certified",
+          "174": "rtdb_fold_persisted::catalog::roots::roots_step::records_path",
+          "181": "rtdb_fold_persisted::catalog::roots::roots_step::may_skip_name",
+          "194": "rtdb_fold_persisted::catalog::roots::roots_step::writing"
+        },
+        "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs": {
+          "20": "rtdb_fold_persisted::catalog::successors::patch_w47_step::page_patch",
+          "27": "rtdb_fold_persisted::catalog::successors::patch_w47_step::metadata_patch",
+          "50": "rtdb_fold_persisted::catalog::successors::patch_w47_step::extension",
+          "58": "rtdb_fold_persisted::catalog::successors::patch_w47_step::parse_extension"
+        },
+        "rust/crates/fold-persisted/src/catalog/successors/step.rs": {
+          "14": "rtdb_fold_persisted::catalog::successors::step::replacement_data",
+          "22": "rtdb_fold_persisted::catalog::successors::step::sealed_name",
+          "34": "rtdb_fold_persisted::catalog::successors::step::keep_artefact",
+          "41": "rtdb_fold_persisted::catalog::successors::step::data_binding",
+          "50": "rtdb_fold_persisted::catalog::successors::step::puncture_error",
+          "74": "rtdb_fold_persisted::catalog::successors::step::attach_overlay",
+          "81": "rtdb_fold_persisted::catalog::successors::step::overlay_after",
+          "94": "rtdb_fold_persisted::catalog::successors::step::successor_chain_exceeded",
+          "103": "rtdb_fold_persisted::catalog::successors::step::successor_hop_exhausted",
+          "110": "rtdb_fold_persisted::catalog::successors::step::should_reread_fresh"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs": {
+          "50": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::leaf_edit",
+          "61": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::keeps_page",
+          "70": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::revision",
+          "78": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::weighed",
+          "88": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::localizing",
+          "94": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::keeps_branch",
+          "102": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::shifting",
+          "112": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::is_new_child",
+          "118": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::knows_format",
+          "122": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::admits_page",
+          "126": "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::admits_row"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs": {
+          "27": "rtdb_fold_persisted::catalog_image::pages::census_shape::splits",
+          "31": "rtdb_fold_persisted::catalog_image::pages::census_shape::is_leaf",
+          "35": "rtdb_fold_persisted::catalog_image::pages::census_shape::is_branch",
+          "42": "rtdb_fold_persisted::catalog_image::pages::census_shape::byte_at",
+          "48": "rtdb_fold_persisted::catalog_image::pages::census_shape::is_under"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/codec/codec_step.rs": {
+          "16": "rtdb_fold_persisted::catalog_image::pages::codec::codec_step::format_of",
+          "30": "rtdb_fold_persisted::catalog_image::pages::codec::codec_step::has_tail",
+          "37": "rtdb_fold_persisted::catalog_image::pages::codec::codec_step::inline_fault",
+          "44": "rtdb_fold_persisted::catalog_image::pages::codec::codec_step::paged_fault",
+          "51": "rtdb_fold_persisted::catalog_image::pages::codec::codec_step::rises",
+          "58": "rtdb_fold_persisted::catalog_image::pages::codec::codec_step::repeats",
+          "65": "rtdb_fold_persisted::catalog_image::pages::codec::codec_step::is_counted"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/codec_w50_step.rs": {
+          "23": "rtdb_fold_persisted::catalog_image::pages::codec::codec_w50_step::anchor_fault"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/floor_step.rs": {
+          "56": "rtdb_fold_persisted::catalog_image::pages::floor_step::CatalogFloor::default",
+          "64": "rtdb_fold_persisted::catalog_image::pages::floor_step::CatalogFloor::at",
+          "73": "rtdb_fold_persisted::catalog_image::pages::floor_step::CatalogFloor::is_recorded",
+          "80": "rtdb_fold_persisted::catalog_image::pages::floor_step::CatalogFloor::raise",
+          "86": "rtdb_fold_persisted::catalog_image::pages::floor_step::CatalogFloor::record",
+          "96": "rtdb_fold_persisted::catalog_image::pages::floor_step::trailing"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/head.rs": {
+          "49": "rtdb_fold_persisted::catalog_image::pages::head::count",
+          "54": "rtdb_fold_persisted::catalog_image::pages::head::length",
+          "79": "rtdb_fold_persisted::catalog_image::pages::head::page",
+          "103": "rtdb_fold_persisted::catalog_image::pages::head::decode",
+          "124": "rtdb_fold_persisted::catalog_image::pages::head::append"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/kept_page.rs": {
+          "16": "rtdb_fold_persisted::catalog_image::pages::kept_page::kept_or_named"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/page_age.rs": {
+          "22": "rtdb_fold_persisted::catalog_image::pages::page_age::leaves"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs": {
+          "39": "rtdb_fold_persisted::catalog_image::pages::pages_step::distinct_frontier",
+          "48": "rtdb_fold_persisted::catalog_image::pages::pages_step::frontier_at",
+          "58": "rtdb_fold_persisted::catalog_image::pages::pages_step::window_micros_i64",
+          "75": "rtdb_fold_persisted::catalog_image::pages::pages_step::saturating_sub_nonneg_i64",
+          "91": "rtdb_fold_persisted::catalog_image::pages::pages_step::file_is_tainted",
+          "102": "rtdb_fold_persisted::catalog_image::pages::pages_step::erase_exceeds_catalog",
+          "112": "rtdb_fold_persisted::catalog_image::pages::pages_step::max_pruning_horizon",
+          "131": "rtdb_fold_persisted::catalog_image::pages::pages_step::max_optional_erase",
+          "148": "rtdb_fold_persisted::catalog_image::pages::pages_step::should_skip_absorbed_read",
+          "156": "rtdb_fold_persisted::catalog_image::pages::pages_step::cold_target_matches",
+          "164": "rtdb_fold_persisted::catalog_image::pages::pages_step::horizon_check_needed",
+          "172": "rtdb_fold_persisted::catalog_image::pages::pages_step::schema_unchanged",
+          "180": "rtdb_fold_persisted::catalog_image::pages::pages_step::directory_is_valid",
+          "198": "rtdb_fold_persisted::catalog_image::pages::pages_step::TopTail::default",
+          "208": "rtdb_fold_persisted::catalog_image::pages::pages_step::TopTail::with_frontier",
+          "213": "rtdb_fold_persisted::catalog_image::pages::pages_step::TopTail::is_empty",
+          "218": "rtdb_fold_persisted::catalog_image::pages::pages_step::absent_slot",
+          "227": "rtdb_fold_persisted::catalog_image::pages::pages_step::catalog_tail",
+          "235": "rtdb_fold_persisted::catalog_image::pages::pages_step::statistics_present"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs": {
+          "51": "rtdb_fold_persisted::catalog_image::pages::publication_step::permits_reclaim",
+          "59": "rtdb_fold_persisted::catalog_image::pages::publication_step::permits_drop",
+          "69": "rtdb_fold_persisted::catalog_image::pages::publication_step::bounds"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs": {
+          "24": "rtdb_fold_persisted::catalog_image::pages::read::read_step::add_weight",
+          "30": "rtdb_fold_persisted::catalog_image::pages::read::read_step::indexed_weight",
+          "43": "rtdb_fold_persisted::catalog_image::pages::read::read_step::page_charge",
+          "49": "rtdb_fold_persisted::catalog_image::pages::read::read_step::is_taken",
+          "55": "rtdb_fold_persisted::catalog_image::pages::read::read_step::must_evict"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w39_step.rs": {
+          "31": "rtdb_fold_persisted::catalog_image::pages::root::root_w39_step::slices_hold",
+          "45": "rtdb_fold_persisted::catalog_image::pages::root::root_w39_step::slice_of"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w43_step.rs": {
+          "27": "rtdb_fold_persisted::catalog_image::pages::root::root_w43_step::series_bounds"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs": {
+          "22": "rtdb_fold_persisted::catalog_image::pages::root_step::schema_payload_step",
+          "33": "rtdb_fold_persisted::catalog_image::pages::root_step::schema_extent",
+          "42": "rtdb_fold_persisted::catalog_image::pages::root_step::schema_image_size",
+          "58": "rtdb_fold_persisted::catalog_image::pages::root_step::saturating_add_usize",
+          "74": "rtdb_fold_persisted::catalog_image::pages::root_step::held_root_bytes",
+          "85": "rtdb_fold_persisted::catalog_image::pages::root_step::schema_catalog_bytes",
+          "97": "rtdb_fold_persisted::catalog_image::pages::root_step::schema_page_is_empty",
+          "115": "rtdb_fold_persisted::catalog_image::pages::root_step::paged_register_bound",
+          "139": "rtdb_fold_persisted::catalog_image::pages::root_step::head_sections_state",
+          "155": "rtdb_fold_persisted::catalog_image::pages::root_step::oids_are_unique",
+          "163": "rtdb_fold_persisted::catalog_image::pages::root_step::shift_start_valid",
+          "171": "rtdb_fold_persisted::catalog_image::pages::root_step::shift_is_noop",
+          "179": "rtdb_fold_persisted::catalog_image::pages::root_step::delta_base_valid",
+          "187": "rtdb_fold_persisted::catalog_image::pages::root_step::head_child_count_matches",
+          "197": "rtdb_fold_persisted::catalog_image::pages::root_step::schema_next_oid_or_max",
+          "218": "rtdb_fold_persisted::catalog_image::pages::root_step::series_memory"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes/section_step.rs": {
+          "61": "rtdb_fold_persisted::catalog_image::pages::section_sizes::section_step::section_page",
+          "72": "rtdb_fold_persisted::catalog_image::pages::section_sizes::section_step::lies_on",
+          "88": "rtdb_fold_persisted::catalog_image::pages::section_sizes::section_step::register_section",
+          "97": "rtdb_fold_persisted::catalog_image::pages::section_sizes::section_step::grown",
+          "105": "rtdb_fold_persisted::catalog_image::pages::section_sizes::section_step::page_bytes",
+          "113": "rtdb_fold_persisted::catalog_image::pages::section_sizes::section_step::takes_of",
+          "125": "rtdb_fold_persisted::catalog_image::pages::section_sizes::section_step::larger",
+          "148": "rtdb_fold_persisted::catalog_image::pages::section_sizes::section_step::section_name"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/section_sizes_w43_step.rs": {
+          "21": "rtdb_fold_persisted::catalog_image::pages::section_sizes::section_sizes_w43_step::series_bytes"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs": {
+          "23": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::is_filled",
+          "29": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::exceeds_width",
+          "38": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::is_full",
+          "44": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::needs_level",
+          "50": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::may_open",
+          "58": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::held_with",
+          "67": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::after_chunk",
+          "76": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::may_append_record",
+          "87": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::prefix_mask",
+          "97": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::resident_bytes",
+          "105": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::accepts_part",
+          "113": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::overflow_room",
+          "120": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::patch_charge",
+          "129": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::read_charge",
+          "138": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::buffer_bytes",
+          "147": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_step::directory_charge"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_w43_step.rs": {
+          "54": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::first_difference",
+          "77": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::split_bit",
+          "87": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::common",
+          "107": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::branch_mask",
+          "114": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::bit",
+          "121": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::split_depth",
+          "129": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::covers",
+          "136": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::valid_branch",
+          "143": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::valid_directory",
+          "151": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::same_directory_step",
+          "159": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::starts_directory_step",
+          "169": "rtdb_fold_persisted::catalog_image::pages::series_catalog::series_catalog_w43_step::extends_directory"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images/drop_list.rs": {
+          "37": "rtdb_fold_persisted::catalog_image::pages::sketch_images::drop_list::with_table",
+          "100": "rtdb_fold_persisted::catalog_image::pages::sketch_images::drop_list::with_all",
+          "135": "rtdb_fold_persisted::catalog_image::pages::sketch_images::drop_list::sketch_drops"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/sketch_images_step.rs": {
+          "45": "rtdb_fold_persisted::catalog_image::pages::sketch_images::sketch_images_step::is_readable",
+          "53": "rtdb_fold_persisted::catalog_image::pages::sketch_images::sketch_images_step::is_pending",
+          "61": "rtdb_fold_persisted::catalog_image::pages::sketch_images::sketch_images_step::awaits_root",
+          "71": "rtdb_fold_persisted::catalog_image::pages::sketch_images::sketch_images_step::renewed_from",
+          "83": "rtdb_fold_persisted::catalog_image::pages::sketch_images::sketch_images_step::renaming",
+          "99": "rtdb_fold_persisted::catalog_image::pages::sketch_images::sketch_images_step::forgets",
+          "107": "rtdb_fold_persisted::catalog_image::pages::sketch_images::sketch_images_step::differs",
+          "118": "rtdb_fold_persisted::catalog_image::pages::sketch_images::sketch_images_step::takes_page",
+          "131": "rtdb_fold_persisted::catalog_image::pages::sketch_images::sketch_images_step::may_hold_erased",
+          "139": "rtdb_fold_persisted::catalog_image::pages::sketch_images::sketch_images_step::sketched_before"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/tables_step.rs": {
+          "21": "rtdb_fold_persisted::catalog_image::pages::tables_step::refcount_decrement",
+          "33": "rtdb_fold_persisted::catalog_image::pages::tables_step::refcount_is_zero",
+          "41": "rtdb_fold_persisted::catalog_image::pages::tables_step::table_slot_equal",
+          "49": "rtdb_fold_persisted::catalog_image::pages::tables_step::table_page_changed",
+          "57": "rtdb_fold_persisted::catalog_image::pages::tables_step::leaf_unchanged",
+          "65": "rtdb_fold_persisted::catalog_image::pages::tables_step::replacement_matches_catalog",
+          "73": "rtdb_fold_persisted::catalog_image::pages::tables_step::publication_pin_matches",
+          "81": "rtdb_fold_persisted::catalog_image::pages::tables_step::history_floor_covers_horizon",
+          "97": "rtdb_fold_persisted::catalog_image::pages::tables_step::table_needs_pruning_check",
+          "108": "rtdb_fold_persisted::catalog_image::pages::tables_step::table_retiring_eligible",
+          "118": "rtdb_fold_persisted::catalog_image::pages::tables_step::cold_admitted_version",
+          "130": "rtdb_fold_persisted::catalog_image::pages::tables_step::resident_tries_allowed"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/pages/walk.rs": {
+          "82": "rtdb_fold_persisted::catalog_image::pages::walk::copy",
+          "97": "rtdb_fold_persisted::catalog_image::pages::walk::leaves",
+          "115": "rtdb_fold_persisted::catalog_image::pages::walk::TopDependencies::children",
+          "132": "rtdb_fold_persisted::catalog_image::pages::walk::TopDependencies::schedule",
+          "169": "rtdb_fold_persisted::catalog_image::pages::walk::descend"
+        },
+        "rust/crates/fold-persisted/src/catalog_image/placed_step.rs": {
+          "29": "rtdb_fold_persisted::catalog_image::placed::placed_step::same_name",
+          "36": "rtdb_fold_persisted::catalog_image::placed::placed_step::folded_name",
+          "43": "rtdb_fold_persisted::catalog_image::placed::placed_step::versioned_name",
+          "50": "rtdb_fold_persisted::catalog_image::placed::placed_step::folded",
+          "57": "rtdb_fold_persisted::catalog_image::placed::placed_step::versioned",
+          "64": "rtdb_fold_persisted::catalog_image::placed::placed_step::carry_format",
+          "73": "rtdb_fold_persisted::catalog_image::placed::placed_step::selects",
+          "83": "rtdb_fold_persisted::catalog_image::placed::placed_step::carry_family",
+          "99": "rtdb_fold_persisted::catalog_image::placed::placed_step::selects_placed"
+        },
+        "rust/crates/fold-persisted/src/census/census_step.rs": {
+          "23": "rtdb_fold_persisted::census::census_step::holds_rows",
+          "33": "rtdb_fold_persisted::census::census_step::weight_with",
+          "43": "rtdb_fold_persisted::census::census_step::entries_with",
+          "60": "rtdb_fold_persisted::census::census_step::enters_index",
+          "68": "rtdb_fold_persisted::census::census_step::key_weight",
+          "76": "rtdb_fold_persisted::census::census_step::counts_table"
+        },
+        "rust/crates/fold-persisted/src/census/counted.rs": {
+          "46": "rtdb_fold_persisted::census::counted::predates_generation",
+          "53": "rtdb_fold_persisted::census::counted::census_counts",
+          "113": "rtdb_fold_persisted::census::counted::newest_image",
+          "126": "rtdb_fold_persisted::census::counted::returned"
+        },
+        "rust/crates/fold-persisted/src/census/fold_step.rs": {
+          "24": "rtdb_fold_persisted::census::fold::fold_step::regresses",
+          "31": "rtdb_fold_persisted::census::fold::fold_step::later",
+          "39": "rtdb_fold_persisted::census::fold::fold_step::change_due",
+          "47": "rtdb_fold_persisted::census::fold::fold_step::earlier_table",
+          "54": "rtdb_fold_persisted::census::fold::fold_step::counts_any"
+        },
+        "rust/crates/fold-persisted/src/census/hidden.rs": {
+          "26": "rtdb_fold_persisted::census::hidden::commit_version",
+          "41": "rtdb_fold_persisted::census::hidden::hidden_by_drop"
+        },
+        "rust/crates/fold-persisted/src/census/live_step.rs": {
+          "31": "rtdb_fold_persisted::census::live::live_step::clocks",
+          "38": "rtdb_fold_persisted::census::live::live_step::coordinate_at",
+          "46": "rtdb_fold_persisted::census::live::live_step::time",
+          "51": "rtdb_fold_persisted::census::live::live_step::moment_time",
+          "57": "rtdb_fold_persisted::census::live::live_step::origin",
+          "62": "rtdb_fold_persisted::census::live::live_step::initial_clocks",
+          "67": "rtdb_fold_persisted::census::live::live_step::summary_fields",
+          "72": "rtdb_fold_persisted::census::live::live_step::genesis"
+        },
+        "rust/crates/fold-persisted/src/census/overwrite.rs": {
+          "32": "rtdb_fold_persisted::census::overwrite::window",
+          "44": "rtdb_fold_persisted::census::overwrite::edges"
+        },
+        "rust/crates/fold-persisted/src/census/register_step.rs": {
+          "65": "rtdb_fold_persisted::census::register::register_step::entry_start",
+          "79": "rtdb_fold_persisted::census::register::register_step::stored_totals"
+        },
+        "rust/crates/fold-persisted/src/census/restated.rs": {
+          "145": "rtdb_fold_persisted::census::restated::restated",
+          "218": "rtdb_fold_persisted::census::restated::masked"
+        },
+        "rust/crates/fold-persisted/src/census/summary.rs": {
+          "17": "rtdb_fold_persisted::census::summary::write",
+          "29": "rtdb_fold_persisted::census::summary::read"
+        },
+        "rust/crates/fold-persisted/src/census/sums.rs": {
+          "40": "rtdb_fold_persisted::census::sums::plus",
+          "53": "rtdb_fold_persisted::census::sums::without"
+        },
+        "rust/crates/fold-persisted/src/census/timeline_step.rs": {
+          "25": "rtdb_fold_persisted::census::timeline::timeline_step::committed",
+          "32": "rtdb_fold_persisted::census::timeline::timeline_step::can_advance",
+          "39": "rtdb_fold_persisted::census::timeline::timeline_step::change_due",
+          "46": "rtdb_fold_persisted::census::timeline::timeline_step::contribution_at",
+          "56": "rtdb_fold_persisted::census::timeline::timeline_step::future_boundary",
+          "63": "rtdb_fold_persisted::census::timeline::timeline_step::in_segment",
+          "70": "rtdb_fold_persisted::census::timeline::timeline_step::index_bytes",
+          "80": "rtdb_fold_persisted::census::timeline::timeline_step::unversioned"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs": {
+          "31": "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::tag_of",
+          "47": "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::stated_by",
+          "65": "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::cut_fields"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/birth_order.rs": {
+          "110": "rtdb_fold_persisted::durable_roots::birth_order::Done::at_start",
+          "119": "rtdb_fold_persisted::durable_roots::birth_order::Done::and",
+          "138": "rtdb_fold_persisted::durable_roots::birth_order::Attempt::next"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/birth_step.rs": {
+          "79": "rtdb_fold_persisted::durable_roots::birth_step::Birth::of",
+          "90": "rtdb_fold_persisted::durable_roots::birth_step::Birth::parent",
+          "104": "rtdb_fold_persisted::durable_roots::birth_step::Birth::begins",
+          "164": "rtdb_fold_persisted::durable_roots::birth_step::family_of"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs": {
+          "18": "rtdb_fold_persisted::durable_roots::durable_roots_w33_step::is_replay_base"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs": {
+          "31": "rtdb_fold_persisted::durable_roots::durable_roots_w40_step::catalog_place",
+          "36": "rtdb_fold_persisted::durable_roots::durable_roots_w40_step::last_masked",
+          "46": "rtdb_fold_persisted::durable_roots::durable_roots_w40_step::keeps_owed"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs": {
+          "14": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::pause_duration",
+          "25": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::readback_matches",
+          "33": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::named_checkpoint",
+          "60": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::fits",
+          "68": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::sum",
+          "75": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::add_weight",
+          "82": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::cache_weight",
+          "89": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::minimum_needed",
+          "96": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::bounded_delay",
+          "103": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::within_bound",
+          "110": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::retry_pause"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs": {
+          "14": "rtdb_fold_persisted::durable_roots::fetch::fetch_w39_step::confirms",
+          "26": "rtdb_fold_persisted::durable_roots::fetch::fetch_w39_step::fault"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs": {
+          "146": "rtdb_fold_persisted::durable_roots::fork_catalog::judge",
+          "183": "rtdb_fold_persisted::durable_roots::fork_catalog::read_version",
+          "201": "rtdb_fold_persisted::durable_roots::fork_catalog::hands_on_cut"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/object_frame.rs": {
+          "60": "rtdb_fold_persisted::durable_roots::object_frame::join",
+          "78": "rtdb_fold_persisted::durable_roots::object_frame::split"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs": {
+          "28": "rtdb_fold_persisted::durable_roots::publication::files::files_step::pack16",
+          "36": "rtdb_fold_persisted::durable_roots::publication::files::files_step::read16",
+          "43": "rtdb_fold_persisted::durable_roots::publication::files::files_step::pack32",
+          "51": "rtdb_fold_persisted::durable_roots::publication::files::files_step::read32",
+          "58": "rtdb_fold_persisted::durable_roots::publication::files::files_step::pack64",
+          "66": "rtdb_fold_persisted::durable_roots::publication::files::files_step::read64",
+          "74": "rtdb_fold_persisted::durable_roots::publication::files::files_step::space_words",
+          "81": "rtdb_fold_persisted::durable_roots::publication::files::files_step::confirmed_name"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/publication/published.rs": {
+          "103": "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::cut",
+          "111": "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::still_published"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs": {
+          "93": "rtdb_fold_persisted::durable_roots::publication::stored::claim_outlasts",
+          "100": "rtdb_fold_persisted::durable_roots::publication::stored::Name::same",
+          "106": "rtdb_fold_persisted::durable_roots::publication::stored::is_stored",
+          "129": "rtdb_fold_persisted::durable_roots::publication::stored::all_stored",
+          "152": "rtdb_fold_persisted::durable_roots::publication::stored::names_agree",
+          "184": "rtdb_fold_persisted::durable_roots::publication::stored::stored",
+          "189": "rtdb_fold_persisted::durable_roots::publication::stored::Stored::named",
+          "192": "rtdb_fold_persisted::durable_roots::publication::stored::Stored::expires",
+          "202": "rtdb_fold_persisted::durable_roots::publication::stored::Stored::outlasting",
+          "223": "rtdb_fold_persisted::durable_roots::publication::stored::PublishableNow::append_by"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs": {
+          "48": "rtdb_fold_persisted::durable_roots::retained::retained_step::recorded_time",
+          "54": "rtdb_fold_persisted::durable_roots::retained::retained_step::reads_as_of",
+          "63": "rtdb_fold_persisted::durable_roots::retained::retained_step::path_admitted",
+          "72": "rtdb_fold_persisted::durable_roots::retained::retained_step::is_projected",
+          "81": "rtdb_fold_persisted::durable_roots::retained::retained_step::inherited"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/root_choice.rs": {
+          "32": "rtdb_fold_persisted::durable_roots::root_choice::Standing::of",
+          "97": "rtdb_fold_persisted::durable_roots::root_choice::newest_owned",
+          "125": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::new",
+          "130": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::opens",
+          "141": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::needs_empty_birth",
+          "149": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::pass_damaged",
+          "155": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::answer",
+          "159": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::exhausted",
+          "170": "rtdb_fold_persisted::durable_roots::root_choice::Found::any",
+          "185": "rtdb_fold_persisted::durable_roots::root_choice::Found::undamaged",
+          "194": "rtdb_fold_persisted::durable_roots::root_choice::Found::or_older"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs": {
+          "26": "rtdb_fold_persisted::durable_roots::root_evidence::staged_opening",
+          "40": "rtdb_fold_persisted::durable_roots::root_evidence::staged_puncture",
+          "48": "rtdb_fold_persisted::durable_roots::root_evidence::same_root",
+          "84": "rtdb_fold_persisted::durable_roots::root_evidence::listed",
+          "96": "rtdb_fold_persisted::durable_roots::root_evidence::reads_again",
+          "114": "rtdb_fold_persisted::durable_roots::root_evidence::beside",
+          "124": "rtdb_fold_persisted::durable_roots::root_evidence::still_owned",
+          "133": "rtdb_fold_persisted::durable_roots::root_evidence::can_put",
+          "144": "rtdb_fold_persisted::durable_roots::root_evidence::forks_at",
+          "186": "rtdb_fold_persisted::durable_roots::root_evidence::borrows",
+          "198": "rtdb_fold_persisted::durable_roots::root_evidence::is_kept",
+          "207": "rtdb_fold_persisted::durable_roots::root_evidence::inherits_birth",
+          "214": "rtdb_fold_persisted::durable_roots::root_evidence::hands_on",
+          "221": "rtdb_fold_persisted::durable_roots::root_evidence::floor_above",
+          "255": "rtdb_fold_persisted::durable_roots::root_evidence::LossPath::admits",
+          "285": "rtdb_fold_persisted::durable_roots::root_evidence::ordered"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/root_identity.rs": {
+          "16": "rtdb_fold_persisted::durable_roots::root_identity::publication_order",
+          "23": "rtdb_fold_persisted::durable_roots::root_identity::trim_checkpoint",
+          "31": "rtdb_fold_persisted::durable_roots::root_identity::basis_position",
+          "37": "rtdb_fold_persisted::durable_roots::root_identity::owned_by",
+          "46": "rtdb_fold_persisted::durable_roots::root_identity::publication_checks",
+          "58": "rtdb_fold_persisted::durable_roots::root_identity::publication_query",
+          "66": "rtdb_fold_persisted::durable_roots::root_identity::registered_cut",
+          "72": "rtdb_fold_persisted::durable_roots::root_identity::parked_cut",
+          "78": "rtdb_fold_persisted::durable_roots::root_identity::ends_at",
+          "83": "rtdb_fold_persisted::durable_roots::root_identity::stands_as",
+          "89": "rtdb_fold_persisted::durable_roots::root_identity::is_parent_root",
+          "101": "rtdb_fold_persisted::durable_roots::root_identity::newest_at",
+          "122": "rtdb_fold_persisted::durable_roots::root_identity::pins",
+          "166": "rtdb_fold_persisted::durable_roots::root_identity::misfiled",
+          "198": "rtdb_fold_persisted::durable_roots::root_identity::Import::is_at_its_cut",
+          "217": "rtdb_fold_persisted::durable_roots::root_identity::acknowledges_position",
+          "226": "rtdb_fold_persisted::durable_roots::root_identity::uncertified",
+          "246": "rtdb_fold_persisted::durable_roots::root_identity::reads_as_of",
+          "256": "rtdb_fold_persisted::durable_roots::root_identity::window_admitted"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/root_layout.rs": {
+          "76": "rtdb_fold_persisted::durable_roots::root_layout::spelled",
+          "86": "rtdb_fold_persisted::durable_roots::root_layout::join",
+          "103": "rtdb_fold_persisted::durable_roots::root_layout::take",
+          "125": "rtdb_fold_persisted::durable_roots::root_layout::split"
+        },
+        "rust/crates/fold-persisted/src/durable_roots/roots_step.rs": {
+          "39": "rtdb_fold_persisted::durable_roots::roots_step::empty_birth_lineage",
+          "67": "rtdb_fold_persisted::durable_roots::roots_step::mark_kind_valid",
+          "104": "rtdb_fold_persisted::durable_roots::roots_step::bare_tag_kind",
+          "127": "rtdb_fold_persisted::durable_roots::roots_step::needs_fold_encoder",
+          "136": "rtdb_fold_persisted::durable_roots::roots_step::owing_body_admitted",
+          "145": "rtdb_fold_persisted::durable_roots::roots_step::filtered_slice_bounds",
+          "154": "rtdb_fold_persisted::durable_roots::roots_step::root_position_valid",
+          "166": "rtdb_fold_persisted::durable_roots::roots_step::cold_root_time_valid",
+          "223": "rtdb_fold_persisted::durable_roots::roots_step::cut_basis_kind",
+          "251": "rtdb_fold_persisted::durable_roots::roots_step::parked_publication_valid",
+          "274": "rtdb_fold_persisted::durable_roots::roots_step::object_position_for",
+          "288": "rtdb_fold_persisted::durable_roots::roots_step::root_depth_for",
+          "304": "rtdb_fold_persisted::durable_roots::roots_step::key_within_through",
+          "328": "rtdb_fold_persisted::durable_roots::roots_step::admitted_key_action",
+          "341": "rtdb_fold_persisted::durable_roots::roots_step::birth_admit_rollback",
+          "354": "rtdb_fold_persisted::durable_roots::roots_step::birth_source_required",
+          "374": "rtdb_fold_persisted::durable_roots::roots_step::inherited_fork_obligations_match"
+        },
+        "rust/crates/fold-persisted/src/durable_roots_w50_step.rs": {
+          "21": "rtdb_fold_persisted::durable_roots::durable_roots_w50_step::pending_parent"
+        },
+        "rust/crates/fold-persisted/src/erasure/event_step.rs": {
+          "11": "rtdb_fold_persisted::erasure::event_step::needs_columns",
+          "19": "rtdb_fold_persisted::erasure::event_step::seen_of",
+          "26": "rtdb_fold_persisted::erasure::event_step::opens_delete"
+        },
+        "rust/crates/fold-persisted/src/erasure/read_op.rs": {
+          "18": "rtdb_fold_persisted::erasure::read_op::told",
+          "29": "rtdb_fold_persisted::erasure::read_op::disclose",
+          "39": "rtdb_fold_persisted::erasure::read_op::attachment_closed",
+          "50": "rtdb_fold_persisted::erasure::read_op::stored_operation",
+          "63": "rtdb_fold_persisted::erasure::read_op::redacted_put",
+          "74": "rtdb_fold_persisted::erasure::read_op::feed_name",
+          "92": "rtdb_fold_persisted::erasure::read_op::attachments",
+          "102": "rtdb_fold_persisted::erasure::read_op::operation",
+          "116": "rtdb_fold_persisted::erasure::read_op::slot"
+        },
+        "rust/crates/fold-persisted/src/erasure/units_step.rs": {
+          "21": "rtdb_fold_persisted::erasure::units_step::known_units"
+        },
+        "rust/crates/fold-persisted/src/expiry_entries_step.rs": {
+          "24": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::is_bounded",
+          "30": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::states_end",
+          "39": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::stated_end",
+          "52": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::end_seen",
+          "62": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::visible_with",
+          "68": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::page_bound",
+          "74": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::row_bound",
+          "83": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::typed_key",
+          "96": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::live_key",
+          "104": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::evict_latest",
+          "112": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::nominated"
+        },
+        "rust/crates/fold-persisted/src/fold_meta_step.rs": {
+          "20": "rtdb_fold_persisted::fold_meta_step::count_range_unbounded",
+          "43": "rtdb_fold_persisted::fold_meta_step::count_range_check_verdict",
+          "69": "rtdb_fold_persisted::fold_meta_step::rewrite_cap_first",
+          "77": "rtdb_fold_persisted::fold_meta_step::carried_is_empty",
+          "85": "rtdb_fold_persisted::fold_meta_step::defined_carry_index",
+          "106": "rtdb_fold_persisted::fold_meta_step::defined_wire_kind",
+          "120": "rtdb_fold_persisted::fold_meta_step::defined_reached_by",
+          "128": "rtdb_fold_persisted::fold_meta_step::definition_in_window",
+          "136": "rtdb_fold_persisted::fold_meta_step::definition_strictly_after",
+          "144": "rtdb_fold_persisted::fold_meta_step::erase_after_birth",
+          "154": "rtdb_fold_persisted::fold_meta_step::left_erase_effective",
+          "165": "rtdb_fold_persisted::fold_meta_step::same_erase_history_check",
+          "179": "rtdb_fold_persisted::fold_meta_step::closing_in_resolved_window",
+          "203": "rtdb_fold_persisted::fold_meta_step::sighting_decision",
+          "219": "rtdb_fold_persisted::fold_meta_step::census_floor_timestamp",
+          "236": "rtdb_fold_persisted::fold_meta_step::register_limit_exceeded",
+          "256": "rtdb_fold_persisted::fold_meta_step::map_limit",
+          "284": "rtdb_fold_persisted::fold_meta_step::pin_limit",
+          "311": "rtdb_fold_persisted::fold_meta_step::origin_on_history",
+          "319": "rtdb_fold_persisted::fold_meta_step::run_start",
+          "327": "rtdb_fold_persisted::fold_meta_step::recorded_time",
+          "335": "rtdb_fold_persisted::fold_meta_step::exact_erase",
+          "343": "rtdb_fold_persisted::fold_meta_step::probe_byte_keys",
+          "351": "rtdb_fold_persisted::fold_meta_step::rules_out_group"
+        },
+        "rust/crates/fold-persisted/src/head/cold_input.rs": {
+          "15": "rtdb_fold_persisted::head::cold_input::judged_at",
+          "20": "rtdb_fold_persisted::head::cold_input::enters"
+        },
+        "rust/crates/fold-persisted/src/head/head_step.rs": {
+          "19": "rtdb_fold_persisted::head::head_step::cold_archive_precheck_valid",
+          "40": "rtdb_fold_persisted::head::head_step::cold_successor_verdict",
+          "54": "rtdb_fold_persisted::head::head_step::holds_cold_successor_state",
+          "62": "rtdb_fold_persisted::head::head_step::reuse_successors",
+          "70": "rtdb_fold_persisted::head::head_step::restore_live_empty",
+          "78": "rtdb_fold_persisted::head::head_step::has_own_erase_above",
+          "86": "rtdb_fold_persisted::head::head_step::birth_census_matches",
+          "98": "rtdb_fold_persisted::head::head_step::names_every_table",
+          "106": "rtdb_fold_persisted::head::head_step::lineage_mask_census_matches",
+          "118": "rtdb_fold_persisted::head::head_step::may_have_written_since_any",
+          "130": "rtdb_fold_persisted::head::head_step::publish_clears_batch_history",
+          "151": "rtdb_fold_persisted::head::head_step::cold_meta_update",
+          "165": "rtdb_fold_persisted::head::head_step::cold_archives_already_empty",
+          "173": "rtdb_fold_persisted::head::head_step::reflects_any_erase_above",
+          "189": "rtdb_fold_persisted::head::head_step::compaction_plan"
+        },
+        "rust/crates/fold-persisted/src/head/rewritten_step.rs": {
+          "13": "rtdb_fold_persisted::head::rewritten::rewritten_step::holds_every_row",
+          "20": "rtdb_fold_persisted::head::rewritten::rewritten_step::has_no_row",
+          "26": "rtdb_fold_persisted::head::rewritten::rewritten_step::set_bytes",
+          "37": "rtdb_fold_persisted::head::rewritten::rewritten_step::asks_file",
+          "42": "rtdb_fold_persisted::head::rewritten::rewritten_step::asks_mask",
+          "50": "rtdb_fold_persisted::head::rewritten::rewritten_step::counted_at",
+          "64": "rtdb_fold_persisted::head::rewritten::rewritten_step::oldest_lacking",
+          "72": "rtdb_fold_persisted::head::rewritten::rewritten_step::missing_time"
+        },
+        "rust/crates/fold-persisted/src/head/settlement/decision.rs": {
+          "93": "rtdb_fold_persisted::head::settlement::decision::Settled::at",
+          "103": "rtdb_fold_persisted::head::settlement::decision::Held::archived",
+          "113": "rtdb_fold_persisted::head::settlement::decision::Held::file",
+          "119": "rtdb_fold_persisted::head::settlement::decision::Held::waits_for",
+          "129": "rtdb_fold_persisted::head::settlement::decision::archive_waits",
+          "141": "rtdb_fold_persisted::head::settlement::decision::defer_offload",
+          "151": "rtdb_fold_persisted::head::settlement::decision::without_catalog",
+          "156": "rtdb_fold_persisted::head::settlement::decision::top",
+          "188": "rtdb_fold_persisted::head::settlement::decision::decide"
+        },
+        "rust/crates/fold-persisted/src/head/sketches/read_bound.rs": {
+          "13": "rtdb_fold_persisted::head::sketches::read_bound::read_bound"
+        },
+        "rust/crates/fold-persisted/src/head/sketches_step.rs": {
+          "31": "rtdb_fold_persisted::head::sketches::sketches_step::addressable",
+          "43": "rtdb_fold_persisted::head::sketches::sketches_step::stated"
+        },
+        "rust/crates/fold-persisted/src/head/tail_sketches.rs": {
+          "32": "rtdb_fold_persisted::head::tail_sketches::before_tail",
+          "43": "rtdb_fold_persisted::head::tail_sketches::tail_sketches"
+        },
+        "rust/crates/fold-persisted/src/head_reads/row_lookup_step.rs": {
+          "33": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::version_fate",
+          "48": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::taken_at",
+          "62": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::same_version",
+          "70": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::keeps_count",
+          "77": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::has_room",
+          "84": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::spent_after",
+          "91": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::sum",
+          "99": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::group_bytes",
+          "108": "rtdb_fold_persisted::head_reads::row_lookup::row_lookup_step::row_bytes"
+        },
+        "rust/crates/fold-persisted/src/header_range.rs": {
+          "33": "rtdb_fold_persisted::header_range::HeaderRange::of",
+          "46": "rtdb_fold_persisted::header_range::HeaderRange::key",
+          "54": "rtdb_fold_persisted::header_range::typed_key"
+        },
+        "rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs": {
+          "34": "rtdb_fold_persisted::history::address_history::address_history_w42_step::prune"
+        },
+        "rust/crates/fold-persisted/src/history/address_history_step.rs": {
+          "21": "rtdb_fold_persisted::history::address_history::address_history_step::fork_line",
+          "28": "rtdb_fold_persisted::history::address_history::address_history_step::can_continue",
+          "38": "rtdb_fold_persisted::history::address_history::address_history_step::add_turn",
+          "45": "rtdb_fold_persisted::history::address_history::address_history_step::keep_turn",
+          "52": "rtdb_fold_persisted::history::address_history::address_history_step::last_receipt"
+        },
+        "rust/crates/fold-persisted/src/history/cold_archive_step.rs": {
+          "23": "rtdb_fold_persisted::history::cold_archive::cold_archive_step::has_tables",
+          "30": "rtdb_fold_persisted::history::cold_archive::cold_archive_step::has_manifests",
+          "37": "rtdb_fold_persisted::history::cold_archive::cold_archive_step::retained",
+          "44": "rtdb_fold_persisted::history::cold_archive::cold_archive_step::covered",
+          "51": "rtdb_fold_persisted::history::cold_archive::cold_archive_step::newest",
+          "58": "rtdb_fold_persisted::history::cold_archive::cold_archive_step::named_table",
+          "65": "rtdb_fold_persisted::history::cold_archive::cold_archive_step::first_entry",
+          "72": "rtdb_fold_persisted::history::cold_archive::cold_archive_step::replacement_target"
+        },
+        "rust/crates/fold-persisted/src/history/compared_step.rs": {
+          "28": "rtdb_fold_persisted::history::compared::compared_step::told_as",
+          "41": "rtdb_fold_persisted::history::compared::compared_step::window_moved"
+        },
+        "rust/crates/fold-persisted/src/history/decided_through/newest.rs": {
+          "24": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::default",
+          "37": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::at",
+          "40": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::is_known",
+          "53": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::fold_family",
+          "63": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::decide",
+          "75": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::payload",
+          "84": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::read_payload"
+        },
+        "rust/crates/fold-persisted/src/history/definitions/definition_step.rs": {
+          "25": "rtdb_fold_persisted::history::definitions::definition_step::answers",
+          "37": "rtdb_fold_persisted::history::definitions::definition_step::is_newest",
+          "50": "rtdb_fold_persisted::history::definitions::definition_step::shown_since",
+          "62": "rtdb_fold_persisted::history::definitions::definition_step::extends_run",
+          "78": "rtdb_fold_persisted::history::definitions::definition_step::since",
+          "87": "rtdb_fold_persisted::history::definitions::definition_step::is_dropped",
+          "99": "rtdb_fold_persisted::history::definitions::definition_step::knows_drop",
+          "108": "rtdb_fold_persisted::history::definitions::definition_step::is_redefined",
+          "117": "rtdb_fold_persisted::history::definitions::definition_step::stands",
+          "132": "rtdb_fold_persisted::history::definitions::definition_step::carries"
+        },
+        "rust/crates/fold-persisted/src/history/definitions/line.rs": {
+          "108": "rtdb_fold_persisted::history::definitions::line::Line::set_by",
+          "115": "rtdb_fold_persisted::history::definitions::line::Line::over",
+          "124": "rtdb_fold_persisted::history::definitions::line::Line::reached_by",
+          "134": "rtdb_fold_persisted::history::definitions::line::Line::rows_from",
+          "140": "rtdb_fold_persisted::history::definitions::line::Line::shows",
+          "148": "rtdb_fold_persisted::history::definitions::line::Asked::reached",
+          "167": "rtdb_fold_persisted::history::definitions::line::newest",
+          "206": "rtdb_fold_persisted::history::definitions::line::shown_from",
+          "252": "rtdb_fold_persisted::history::definitions::line::shown",
+          "277": "rtdb_fold_persisted::history::definitions::line::unread",
+          "300": "rtdb_fold_persisted::history::definitions::line::dead_below"
+        },
+        "rust/crates/fold-persisted/src/history/edits_step.rs": {
+          "28": "rtdb_fold_persisted::history::edits::edits_step::definition_floor",
+          "35": "rtdb_fold_persisted::history::edits::edits_step::has_definitions",
+          "42": "rtdb_fold_persisted::history::edits::edits_step::table_fields",
+          "49": "rtdb_fold_persisted::history::edits::edits_step::retain_catalog",
+          "56": "rtdb_fold_persisted::history::edits::edits_step::publication_fields",
+          "63": "rtdb_fold_persisted::history::edits::edits_step::edit_clock",
+          "70": "rtdb_fold_persisted::history::edits::edits_step::retain_clock",
+          "77": "rtdb_fold_persisted::history::edits::edits_step::read_times"
+        },
+        "rust/crates/fold-persisted/src/history/erasure/open.rs": {
+          "155": "rtdb_fold_persisted::history::erasure::open::with_name",
+          "164": "rtdb_fold_persisted::history::erasure::open::Entry::through",
+          "169": "rtdb_fold_persisted::history::erasure::open::Entry::stays",
+          "184": "rtdb_fold_persisted::history::erasure::open::OpenErases::default",
+          "196": "rtdb_fold_persisted::history::erasure::open::OpenErases::restored",
+          "227": "rtdb_fold_persisted::history::erasure::open::OpenErases::entries",
+          "231": "rtdb_fold_persisted::history::erasure::open::OpenErases::closed",
+          "235": "rtdb_fold_persisted::history::erasure::open::OpenErases::newest",
+          "264": "rtdb_fold_persisted::history::erasure::open::OpenErases::after",
+          "368": "rtdb_fold_persisted::history::erasure::open::OpenErases::told_above",
+          "427": "rtdb_fold_persisted::history::erasure::open::OpenErases::named",
+          "481": "rtdb_fold_persisted::history::erasure::open::OpenErases::deadline_at",
+          "507": "rtdb_fold_persisted::history::erasure::open::OpenErases::earliest_below",
+          "537": "rtdb_fold_persisted::history::erasure::open::last_effect",
+          "570": "rtdb_fold_persisted::history::erasure::open::last_reflection",
+          "616": "rtdb_fold_persisted::history::erasure::open::last_erase"
+        },
+        "rust/crates/fold-persisted/src/history/erasure_step.rs": {
+          "39": "rtdb_fold_persisted::history::erasure::erasure_step::retires",
+          "47": "rtdb_fold_persisted::history::erasure::erasure_step::settled_below",
+          "56": "rtdb_fold_persisted::history::erasure::erasure_step::same_identity",
+          "83": "rtdb_fold_persisted::history::erasure::erasure_step::counts_live",
+          "93": "rtdb_fold_persisted::history::erasure::erasure_step::add_kept",
+          "101": "rtdb_fold_persisted::history::erasure::erasure_step::floor_within",
+          "109": "rtdb_fold_persisted::history::erasure::erasure_step::admitted_through",
+          "117": "rtdb_fold_persisted::history::erasure::erasure_step::extends_prefix",
+          "128": "rtdb_fold_persisted::history::erasure::erasure_step::reflected_after",
+          "136": "rtdb_fold_persisted::history::erasure::erasure_step::closed_through",
+          "147": "rtdb_fold_persisted::history::erasure::erasure_step::standing"
+        },
+        "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs": {
+          "12": "rtdb_fold_persisted::history::expiry_carries::checkpoint::included",
+          "17": "rtdb_fold_persisted::history::expiry_carries::checkpoint::admits_checkpoint",
+          "23": "rtdb_fold_persisted::history::expiry_carries::checkpoint::folds",
+          "38": "rtdb_fold_persisted::history::expiry_carries::checkpoint::fold_run",
+          "46": "rtdb_fold_persisted::history::expiry_carries::checkpoint::contributes",
+          "57": "rtdb_fold_persisted::history::expiry_carries::checkpoint::boundary",
+          "69": "rtdb_fold_persisted::history::expiry_carries::checkpoint::write_rows",
+          "77": "rtdb_fold_persisted::history::expiry_carries::checkpoint::read_rows",
+          "89": "rtdb_fold_persisted::history::expiry_carries::checkpoint::write_origin",
+          "101": "rtdb_fold_persisted::history::expiry_carries::checkpoint::read_origin",
+          "113": "rtdb_fold_persisted::history::expiry_carries::checkpoint::consistent_width",
+          "119": "rtdb_fold_persisted::history::expiry_carries::checkpoint::write_coefficient",
+          "129": "rtdb_fold_persisted::history::expiry_carries::checkpoint::coefficient",
+          "151": "rtdb_fold_persisted::history::expiry_carries::checkpoint::read_slot"
+        },
+        "rust/crates/fold-persisted/src/history/expiry_carries_step.rs": {
+          "25": "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::empty",
+          "32": "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::local_key",
+          "40": "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::accumulated",
+          "51": "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::fork_place",
+          "61": "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::selected",
+          "68": "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::coordinate",
+          "75": "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::at_cut",
+          "82": "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::validate_checkpoint"
+        },
+        "rust/crates/fold-persisted/src/history/fork_child_step.rs": {
+          "29": "rtdb_fold_persisted::history::fork_child::fork_child_step::root_version",
+          "37": "rtdb_fold_persisted::history::fork_child::fork_child_step::immediate_parent",
+          "45": "rtdb_fold_persisted::history::fork_child::fork_child_step::inherited_end",
+          "56": "rtdb_fold_persisted::history::fork_child::fork_child_step::root_above_cut",
+          "68": "rtdb_fold_persisted::history::fork_child::fork_child_step::blocking_birth",
+          "78": "rtdb_fold_persisted::history::fork_child::fork_child_step::fresh_child",
+          "86": "rtdb_fold_persisted::history::fork_child::fork_child_step::edge_matches",
+          "94": "rtdb_fold_persisted::history::fork_child::fork_child_step::root_covers",
+          "104": "rtdb_fold_persisted::history::fork_child::fork_child_step::cut_covered",
+          "117": "rtdb_fold_persisted::history::fork_child::fork_child_step::rebased",
+          "124": "rtdb_fold_persisted::history::fork_child::fork_child_step::same_basis",
+          "131": "rtdb_fold_persisted::history::fork_child::fork_child_step::same_valid_time",
+          "142": "rtdb_fold_persisted::history::fork_child::fork_child_step::same_times",
+          "149": "rtdb_fold_persisted::history::fork_child::fork_child_step::same_cap"
+        },
+        "rust/crates/fold-persisted/src/history/fork_child_w50_step.rs": {
+          "23": "rtdb_fold_persisted::history::fork_child::fork_child_w50_step::cap_required",
+          "32": "rtdb_fold_persisted::history::fork_child::fork_child_w50_step::child_depth"
+        },
+        "rust/crates/fold-persisted/src/history/global_generations_step.rs": {
+          "27": "rtdb_fold_persisted::history::global_generations::global_generations_step::key_width",
+          "34": "rtdb_fold_persisted::history::global_generations::global_generations_step::ordered_key",
+          "44": "rtdb_fold_persisted::history::global_generations::global_generations_step::has_entries",
+          "51": "rtdb_fold_persisted::history::global_generations::global_generations_step::first_generation",
+          "61": "rtdb_fold_persisted::history::global_generations::global_generations_step::can_start",
+          "68": "rtdb_fold_persisted::history::global_generations::global_generations_step::keep_line",
+          "75": "rtdb_fold_persisted::history::global_generations::global_generations_step::definition_reached",
+          "82": "rtdb_fold_persisted::history::global_generations::global_generations_step::live_definition"
+        },
+        "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs": {
+          "73": "rtdb_fold_persisted::history::group_counts::name_parts::append_part",
+          "82": "rtdb_fold_persisted::history::group_counts::name_parts::count_id",
+          "99": "rtdb_fold_persisted::history::group_counts::name_parts::first_part",
+          "119": "rtdb_fold_persisted::history::group_counts::name_parts::schema_and_table"
+        },
+        "rust/crates/fold-persisted/src/history/group_counts_step.rs": {
+          "26": "rtdb_fold_persisted::history::group_counts::group_counts_step::unplaced",
+          "48": "rtdb_fold_persisted::history::group_counts::group_counts_step::steps_fit",
+          "56": "rtdb_fold_persisted::history::group_counts::group_counts_step::step_bytes",
+          "63": "rtdb_fold_persisted::history::group_counts::group_counts_step::complete_pairs",
+          "70": "rtdb_fold_persisted::history::group_counts::group_counts_step::counts_rule",
+          "77": "rtdb_fold_persisted::history::group_counts::group_counts_step::epoch_start",
+          "87": "rtdb_fold_persisted::history::group_counts::group_counts_step::same_generation",
+          "94": "rtdb_fold_persisted::history::group_counts::group_counts_step::keeps_epoch"
+        },
+        "rust/crates/fold-persisted/src/history/group_steps.rs": {
+          "112": "rtdb_fold_persisted::history::group_steps::stands",
+          "133": "rtdb_fold_persisted::history::group_steps::raises",
+          "165": "rtdb_fold_persisted::history::group_steps::count_at",
+          "200": "rtdb_fold_persisted::history::group_steps::add",
+          "246": "rtdb_fold_persisted::history::group_steps::add_all",
+          "293": "rtdb_fold_persisted::history::group_steps::merge"
+        },
+        "rust/crates/fold-persisted/src/history/history_step.rs": {
+          "20": "rtdb_fold_persisted::history::history_step::changed_tables_eligible",
+          "31": "rtdb_fold_persisted::history::history_step::declares_any_accelerator",
+          "39": "rtdb_fold_persisted::history::history_step::series_floor_needs_compact",
+          "47": "rtdb_fold_persisted::history::history_step::series_lineage_mask_blocked",
+          "55": "rtdb_fold_persisted::history::history_step::erasure_within_head",
+          "63": "rtdb_fold_persisted::history::history_step::host_registers_equal",
+          "71": "rtdb_fold_persisted::history::history_step::snapshot_family_claimed",
+          "79": "rtdb_fold_persisted::history::history_step::claims_disjoint",
+          "87": "rtdb_fold_persisted::history::history_step::fold_cut_advances",
+          "95": "rtdb_fold_persisted::history::history_step::fold_time_nondecreasing",
+          "118": "rtdb_fold_persisted::history::history_step::wait_cut_verdict"
+        },
+        "rust/crates/fold-persisted/src/history/index_rows/record.rs": {
+          "23": "rtdb_fold_persisted::history::index_rows::record::IndexRows::default",
+          "29": "rtdb_fold_persisted::history::index_rows::record::IndexRows::is_known",
+          "34": "rtdb_fold_persisted::history::index_rows::record::IndexRows::inherited",
+          "43": "rtdb_fold_persisted::history::index_rows::record::IndexRows::payload",
+          "52": "rtdb_fold_persisted::history::index_rows::record::IndexRows::read_payload"
+        },
+        "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs": {
+          "18": "rtdb_fold_persisted::history::index_rows::index_rows_w46_step::whole"
+        },
+        "rust/crates/fold-persisted/src/history/lineage_mask_step.rs": {
+          "27": "rtdb_fold_persisted::history::lineage_mask::lineage_mask_step::names_ancestor",
+          "34": "rtdb_fold_persisted::history::lineage_mask::lineage_mask_step::entry_fields",
+          "41": "rtdb_fold_persisted::history::lineage_mask::lineage_mask_step::uses_frame",
+          "48": "rtdb_fold_persisted::history::lineage_mask::lineage_mask_step::issuer_index",
+          "55": "rtdb_fold_persisted::history::lineage_mask::lineage_mask_step::list_counts",
+          "62": "rtdb_fold_persisted::history::lineage_mask::lineage_mask_step::has_marks",
+          "69": "rtdb_fold_persisted::history::lineage_mask::lineage_mask_step::identifier_width",
+          "77": "rtdb_fold_persisted::history::lineage_mask::lineage_mask_step::identifier"
+        },
+        "rust/crates/fold-persisted/src/history/lineage_mask_w50_step.rs": {
+          "17": "rtdb_fold_persisted::history::lineage_mask::lineage_mask_w50_step::accept_group"
+        },
+        "rust/crates/fold-persisted/src/history/lineage_step.rs": {
+          "23": "rtdb_fold_persisted::history::lineage::lineage_step::local_restores",
+          "30": "rtdb_fold_persisted::history::lineage::lineage_step::inherited_restores",
+          "37": "rtdb_fold_persisted::history::lineage::lineage_step::any_restore",
+          "44": "rtdb_fold_persisted::history::lineage::lineage_step::past_cap",
+          "51": "rtdb_fold_persisted::history::lineage::lineage_step::before_marker",
+          "58": "rtdb_fold_persisted::history::lineage::lineage_step::intersects",
+          "68": "rtdb_fold_persisted::history::lineage::lineage_step::may_hold",
+          "78": "rtdb_fold_persisted::history::lineage::lineage_step::keeps_edge"
+        },
+        "rust/crates/fold-persisted/src/history/named_line/named_step.rs": {
+          "64": "rtdb_fold_persisted::history::named_line::named_step::Line::lost"
+        },
+        "rust/crates/fold-persisted/src/history/owner_counters/step.rs": {
+          "21": "rtdb_fold_persisted::history::owner_counters::step::write_tenure",
+          "36": "rtdb_fold_persisted::history::owner_counters::step::read_tenure",
+          "59": "rtdb_fold_persisted::history::owner_counters::step::write_action",
+          "75": "rtdb_fold_persisted::history::owner_counters::step::read_action",
+          "96": "rtdb_fold_persisted::history::owner_counters::step::write_edit",
+          "111": "rtdb_fold_persisted::history::owner_counters::step::edit",
+          "144": "rtdb_fold_persisted::history::owner_counters::step::write_total",
+          "155": "rtdb_fold_persisted::history::owner_counters::step::read_total",
+          "211": "rtdb_fold_persisted::history::owner_counters::step::write_image",
+          "226": "rtdb_fold_persisted::history::owner_counters::step::read_image",
+          "262": "rtdb_fold_persisted::history::owner_counters::step::snapshot_address",
+          "275": "rtdb_fold_persisted::history::owner_counters::step::follows",
+          "287": "rtdb_fold_persisted::history::owner_counters::step::pending_time",
+          "297": "rtdb_fold_persisted::history::owner_counters::step::due",
+          "308": "rtdb_fold_persisted::history::owner_counters::step::settles_from",
+          "314": "rtdb_fold_persisted::history::owner_counters::step::closed",
+          "333": "rtdb_fold_persisted::history::owner_counters::step::stand",
+          "343": "rtdb_fold_persisted::history::owner_counters::step::earliest",
+          "364": "rtdb_fold_persisted::history::owner_counters::step::visit_pending",
+          "384": "rtdb_fold_persisted::history::owner_counters::step::retried",
+          "402": "rtdb_fold_persisted::history::owner_counters::step::found",
+          "449": "rtdb_fold_persisted::history::owner_counters::step::settled",
+          "500": "rtdb_fold_persisted::history::owner_counters::step::next_image",
+          "522": "rtdb_fold_persisted::history::owner_counters::step::has_room"
+        },
+        "rust/crates/fold-persisted/src/history/owner_counters_step.rs": {
+          "31": "rtdb_fold_persisted::history::owner_counters::owner_counters_step::noted",
+          "41": "rtdb_fold_persisted::history::owner_counters::owner_counters_step::accepts_add",
+          "49": "rtdb_fold_persisted::history::owner_counters::owner_counters_step::add_amount",
+          "57": "rtdb_fold_persisted::history::owner_counters::owner_counters_step::new_pending",
+          "64": "rtdb_fold_persisted::history::owner_counters::owner_counters_step::batch_standing",
+          "71": "rtdb_fold_persisted::history::owner_counters::owner_counters_step::can_enter",
+          "81": "rtdb_fold_persisted::history::owner_counters::owner_counters_step::page_cursor",
+          "88": "rtdb_fold_persisted::history::owner_counters::owner_counters_step::next_due",
+          "95": "rtdb_fold_persisted::history::owner_counters::owner_counters_step::keep_history",
+          "102": "rtdb_fold_persisted::history::owner_counters::owner_counters_step::serves_owner"
+        },
+        "rust/crates/fold-persisted/src/history/pins/placing/decision.rs": {
+          "55": "rtdb_fold_persisted::history::pins::placing::decision::still_live",
+          "77": "rtdb_fold_persisted::history::pins::placing::decision::judge",
+          "101": "rtdb_fold_persisted::history::pins::placing::decision::fenced_until",
+          "114": "rtdb_fold_persisted::history::pins::placing::decision::latest_freed"
+        },
+        "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs": {
+          "32": "rtdb_fold_persisted::history::pins::placing::placing_step::fresh",
+          "39": "rtdb_fold_persisted::history::pins::placing::placing_step::pending",
+          "46": "rtdb_fold_persisted::history::pins::placing::placing_step::refusal_evidence",
+          "53": "rtdb_fold_persisted::history::pins::placing::placing_step::evidence",
+          "60": "rtdb_fold_persisted::history::pins::placing::placing_step::known",
+          "67": "rtdb_fold_persisted::history::pins::placing::placing_step::consult_witness",
+          "74": "rtdb_fold_persisted::history::pins::placing::placing_step::released",
+          "81": "rtdb_fold_persisted::history::pins::placing::placing_step::contributes"
+        },
+        "rust/crates/fold-persisted/src/history/pins/register_step.rs": {
+          "43": "rtdb_fold_persisted::history::pins::register_step::receipt",
+          "60": "rtdb_fold_persisted::history::pins::register_step::oldest_time",
+          "71": "rtdb_fold_persisted::history::pins::register_step::is_earlier_fence",
+          "80": "rtdb_fold_persisted::history::pins::register_step::is_further",
+          "90": "rtdb_fold_persisted::history::pins::register_step::stays_fenced",
+          "99": "rtdb_fold_persisted::history::pins::register_step::is_armed",
+          "109": "rtdb_fold_persisted::history::pins::register_step::closes_name"
+        },
+        "rust/crates/fold-persisted/src/history/placement_values/intervals.rs": {
+          "20": "rtdb_fold_persisted::history::placement_values::range::PlacedRange::cells",
+          "30": "rtdb_fold_persisted::history::placement_values::range::PlacedRange::overlaps"
+        },
+        "rust/crates/fold-persisted/src/history/placement_values/range.rs": {
+          "57": "rtdb_fold_persisted::history::placement_values::range::PlacedRange::bounds",
+          "74": "rtdb_fold_persisted::history::placement_values::range::PlacedRange::holds"
+        },
+        "rust/crates/fold-persisted/src/history/principal_revocations_step.rs": {
+          "29": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::stands_before",
+          "64": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::may_follow",
+          "73": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::neighbours_climb",
+          "80": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::preserves",
+          "88": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::addition",
+          "97": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::states_rows",
+          "103": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::is_principal",
+          "109": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::is_revocation",
+          "115": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::names_row",
+          "124": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::required"
+        },
+        "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs": {
+          "14": "rtdb_fold_persisted::history::reservation::reservation_step::retain_receipt",
+          "21": "rtdb_fold_persisted::history::reservation::reservation_step::empty_book",
+          "42": "rtdb_fold_persisted::history::reservation::reservation_step::within_budget",
+          "51": "rtdb_fold_persisted::history::reservation::reservation_step::with_turn",
+          "66": "rtdb_fold_persisted::history::reservation::reservation_step::receipts_size",
+          "74": "rtdb_fold_persisted::history::reservation::reservation_step::book_size",
+          "91": "rtdb_fold_persisted::history::reservation::reservation_step::superseded"
+        },
+        "rust/crates/fold-persisted/src/history/reservation/standing.rs": {
+          "14": "rtdb_fold_persisted::history::reservation::standing::stands",
+          "38": "rtdb_fold_persisted::history::reservation::standing::redeemed",
+          "64": "rtdb_fold_persisted::history::reservation::standing::charge"
+        },
+        "rust/crates/fold-persisted/src/history/restore/chain.rs": {
+          "96": "rtdb_fold_persisted::history::restore::chain::extend",
+          "324": "rtdb_fold_persisted::history::restore::chain::keep",
+          "370": "rtdb_fold_persisted::history::restore::chain::visit",
+          "424": "rtdb_fold_persisted::history::restore::chain::valid"
+        },
+        "rust/crates/fold-persisted/src/history/restore/feed_page.rs": {
+          "174": "rtdb_fold_persisted::history::restore::feed_page::lowest",
+          "220": "rtdb_fold_persisted::history::restore::feed_page::page"
+        },
+        "rust/crates/fold-persisted/src/history/restore/lookup.rs": {
+          "153": "rtdb_fold_persisted::history::restore::lookup::Asked::holds",
+          "176": "rtdb_fold_persisted::history::restore::lookup::scan",
+          "235": "rtdb_fold_persisted::history::restore::lookup::before_birth",
+          "286": "rtdb_fold_persisted::history::restore::lookup::newest",
+          "445": "rtdb_fold_persisted::history::restore::lookup::highest",
+          "487": "rtdb_fold_persisted::history::restore::lookup::last_undo",
+          "519": "rtdb_fold_persisted::history::restore::lookup::done"
+        },
+        "rust/crates/fold-persisted/src/history/restore/restore_cut.rs": {
+          "56": "rtdb_fold_persisted::history::restore::restore_cut::commits_after",
+          "66": "rtdb_fold_persisted::history::restore::restore_cut::RestoreCut::goes_back"
+        },
+        "rust/crates/fold-persisted/src/history/restore/restore_step.rs": {
+          "54": "rtdb_fold_persisted::history::restore::restore_step::releases_all",
+          "64": "rtdb_fold_persisted::history::restore::restore_step::staging_release",
+          "76": "rtdb_fold_persisted::history::restore::restore_step::birth_cut",
+          "86": "rtdb_fold_persisted::history::restore::restore_step::incarnation",
+          "97": "rtdb_fold_persisted::history::restore::restore_step::preferred_restore",
+          "107": "rtdb_fold_persisted::history::restore::restore_step::feed_report",
+          "116": "rtdb_fold_persisted::history::restore::restore_step::resume"
+        },
+        "rust/crates/fold-persisted/src/history/retention/floor.rs": {
+          "61": "rtdb_fold_persisted::history::retention::floor::RaisedFloor::above",
+          "73": "rtdb_fold_persisted::history::retention::floor::floor_position",
+          "85": "rtdb_fold_persisted::history::retention::floor::pin_origin",
+          "100": "rtdb_fold_persisted::history::retention::floor::floor_passes"
+        },
+        "rust/crates/fold-persisted/src/history/retention/readable_window.rs": {
+          "27": "rtdb_fold_persisted::history::retention::readable_window::readable_window_micros"
+        },
+        "rust/crates/fold-persisted/src/history/retention_step.rs": {
+          "13": "rtdb_fold_persisted::history::retention::retention_step::is_other_line"
+        },
+        "rust/crates/fold-persisted/src/history/scoped_hold_step.rs": {
+          "30": "rtdb_fold_persisted::history::scoped_hold::scoped_hold_step::visible",
+          "40": "rtdb_fold_persisted::history::scoped_hold::scoped_hold_step::matches_cut",
+          "47": "rtdb_fold_persisted::history::scoped_hold::scoped_hold_step::view_allowed",
+          "54": "rtdb_fold_persisted::history::scoped_hold::scoped_hold_step::publication_matches",
+          "61": "rtdb_fold_persisted::history::scoped_hold::scoped_hold_step::written_at",
+          "71": "rtdb_fold_persisted::history::scoped_hold::scoped_hold_step::earlier_basis",
+          "81": "rtdb_fold_persisted::history::scoped_hold::scoped_hold_step::earlier_floor",
+          "91": "rtdb_fold_persisted::history::scoped_hold::scoped_hold_step::live_floor"
+        },
+        "rust/crates/fold-persisted/src/history/signed_line.rs": {
+          "27": "rtdb_fold_persisted::history::signed_line::later",
+          "36": "rtdb_fold_persisted::history::signed_line::begun",
+          "44": "rtdb_fold_persisted::history::signed_line::trimmed",
+          "48": "rtdb_fold_persisted::history::signed_line::covers",
+          "76": "rtdb_fold_persisted::history::signed_line::coverage",
+          "89": "rtdb_fold_persisted::history::signed_line::possible",
+          "102": "rtdb_fold_persisted::history::signed_line::started"
+        },
+        "rust/crates/fold-persisted/src/history/signers.rs": {
+          "43": "rtdb_fold_persisted::history::signers::signer",
+          "69": "rtdb_fold_persisted::history::signers::takes_turn",
+          "97": "rtdb_fold_persisted::history::signers::turns_within",
+          "124": "rtdb_fold_persisted::history::signers::on_line",
+          "136": "rtdb_fold_persisted::history::signers::expected_signer_step"
+        },
+        "rust/crates/fold-persisted/src/history/snapshots_step.rs": {
+          "21": "rtdb_fold_persisted::history::snapshots_step::cap_index_u32",
+          "33": "rtdb_fold_persisted::history::snapshots_step::restore_cap_count_valid",
+          "58": "rtdb_fold_persisted::history::snapshots_step::raised_floor_fields_state",
+          "72": "rtdb_fold_persisted::history::snapshots_step::reflected_version_valid",
+          "80": "rtdb_fold_persisted::history::snapshots_step::applied_erase_ascending",
+          "93": "rtdb_fold_persisted::history::snapshots_step::kept_count_has_unsupported_origin",
+          "104": "rtdb_fold_persisted::history::snapshots_step::kept_count_rows_valid",
+          "112": "rtdb_fold_persisted::history::snapshots_step::definition_history_valid",
+          "120": "rtdb_fold_persisted::history::snapshots_step::stage_owner_len_valid",
+          "130": "rtdb_fold_persisted::history::snapshots_step::decimal_bit_width_u16",
+          "144": "rtdb_fold_persisted::history::snapshots_step::time_bit_width_u8"
+        },
+        "rust/crates/fold-persisted/src/history/staging/body_step.rs": {
+          "27": "rtdb_fold_persisted::history::staging::body::body_step::manifest_size",
+          "34": "rtdb_fold_persisted::history::staging::body::body_step::tree_index",
+          "41": "rtdb_fold_persisted::history::staging::body::body_step::add_empty_row",
+          "48": "rtdb_fold_persisted::history::staging::body::body_step::copy_bytes",
+          "57": "rtdb_fold_persisted::history::staging::body::body_step::tree_fields",
+          "64": "rtdb_fold_persisted::history::staging::body::body_step::has_row",
+          "71": "rtdb_fold_persisted::history::staging::body::body_step::page_width",
+          "82": "rtdb_fold_persisted::history::staging::body::body_step::take_page"
+        },
+        "rust/crates/fold-persisted/src/history/staging/body_w50_step.rs": {
+          "21": "rtdb_fold_persisted::history::staging::body::body_w50_step::addressable",
+          "26": "rtdb_fold_persisted::history::staging::body::body_w50_step::length_matches"
+        },
+        "rust/crates/fold-persisted/src/history/staging/custody.rs": {
+          "17": "rtdb_fold_persisted::history::staging::custody::unit_custody_key",
+          "29": "rtdb_fold_persisted::history::staging::custody::staging_range",
+          "46": "rtdb_fold_persisted::history::staging::custody::unit_custody_address"
+        },
+        "rust/crates/fold-persisted/src/history/staging/extensions.rs": {
+          "39": "rtdb_fold_persisted::history::staging::extensions::message_bytes",
+          "51": "rtdb_fold_persisted::history::staging::extensions::charge",
+          "64": "rtdb_fold_persisted::history::staging::extensions::renewal_growth"
+        },
+        "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs": {
+          "29": "rtdb_fold_persisted::history::staging::fold_evidence::separate",
+          "37": "rtdb_fold_persisted::history::staging::fold_evidence::canonical",
+          "67": "rtdb_fold_persisted::history::staging::fold_evidence::ordered_issuers",
+          "90": "rtdb_fold_persisted::history::staging::fold_evidence::write_prefix",
+          "100": "rtdb_fold_persisted::history::staging::fold_evidence::read_prefix"
+        },
+        "rust/crates/fold-persisted/src/history/staging/objects_step.rs": {
+          "11": "rtdb_fold_persisted::history::staging::objects::objects_step::page_bytes"
+        },
+        "rust/crates/fold-persisted/src/history/staging/pages.rs": {
+          "51": "rtdb_fold_persisted::history::staging::pages::reference_bytes",
+          "60": "rtdb_fold_persisted::history::staging::pages::begin",
+          "76": "rtdb_fold_persisted::history::staging::pages::Pages::consume",
+          "95": "rtdb_fold_persisted::history::staging::pages::Pages::tree_row",
+          "113": "rtdb_fold_persisted::history::staging::pages::Pages::protected",
+          "120": "rtdb_fold_persisted::history::staging::pages::Pages::complete"
+        },
+        "rust/crates/fold-persisted/src/history/staging/staging_step.rs": {
+          "66": "rtdb_fold_persisted::history::staging::staging_step::restored",
+          "78": "rtdb_fold_persisted::history::staging::staging_step::shape",
+          "93": "rtdb_fold_persisted::history::staging::staging_step::charged",
+          "105": "rtdb_fold_persisted::history::staging::staging_step::guards_stand",
+          "114": "rtdb_fold_persisted::history::staging::staging_step::placed",
+          "127": "rtdb_fold_persisted::history::staging::staging_step::ending",
+          "143": "rtdb_fold_persisted::history::staging::staging_step::recorded",
+          "157": "rtdb_fold_persisted::history::staging::staging_step::before_cutoff",
+          "168": "rtdb_fold_persisted::history::staging::staging_step::only_expires"
+        },
+        "rust/crates/fold-persisted/src/history/stepped_line.rs": {
+          "32": "rtdb_fold_persisted::history::stepped_line::SteppedLine::default",
+          "117": "rtdb_fold_persisted::history::stepped_line::SteppedLine::new",
+          "128": "rtdb_fold_persisted::history::stepped_line::SteppedLine::restored",
+          "147": "rtdb_fold_persisted::history::stepped_line::SteppedLine::first_cut",
+          "150": "rtdb_fold_persisted::history::stepped_line::SteppedLine::changes",
+          "162": "rtdb_fold_persisted::history::stepped_line::SteppedLine::reach",
+          "180": "rtdb_fold_persisted::history::stepped_line::SteppedLine::joined",
+          "197": "rtdb_fold_persisted::history::stepped_line::SteppedLine::restate",
+          "226": "rtdb_fold_persisted::history::stepped_line::SteppedLine::enter"
+        },
+        "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs": {
+          "12": "rtdb_fold_persisted::history::table_versions::table_versions_step::truncated",
+          "19": "rtdb_fold_persisted::history::table_versions::table_versions_step::genesis",
+          "26": "rtdb_fold_persisted::history::table_versions::table_versions_step::fits_history",
+          "34": "rtdb_fold_persisted::history::table_versions::table_versions_step::was_written",
+          "41": "rtdb_fold_persisted::history::table_versions::table_versions_step::mask_present"
+        },
+        "rust/crates/fold-persisted/src/history/table_versions/table_versions_w41_step.rs": {
+          "27": "rtdb_fold_persisted::history::table_versions::table_versions_w41_step::stored"
+        },
+        "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs": {
+          "33": "rtdb_fold_persisted::history::text_epochs::erase_path::kept_in_shares",
+          "46": "rtdb_fold_persisted::history::text_epochs::erase_path::erase_path",
+          "74": "rtdb_fold_persisted::history::text_epochs::erase_path::inherited_erase_path",
+          "84": "rtdb_fold_persisted::history::text_epochs::erase_path::same_place"
+        },
+        "rust/crates/fold-persisted/src/history/text_epochs/text_epochs_step.rs": {
+          "18": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::mark_within_prefix",
+          "26": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::keep_rewound_version",
+          "34": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::correction_exceeds_through",
+          "42": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::compact_floor_active",
+          "50": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::correction_below_floor",
+          "58": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::sample_correction_valid",
+          "71": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::checkpoint_is_current",
+          "79": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::admits_text_stats",
+          "87": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::noted_is_unbacked",
+          "99": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::snapshot_revision_valid",
+          "113": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::legacy_snapshot_fields_empty",
+          "127": "rtdb_fold_persisted::history::text_epochs::text_epochs_step::corrections_payload_empty"
+        },
+        "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs": {
+          "27": "rtdb_fold_persisted::history::text_sample::text_sample_step::birth_position",
+          "34": "rtdb_fold_persisted::history::text_sample::text_sample_step::same_history",
+          "57": "rtdb_fold_persisted::history::text_sample::text_sample_step::precedes",
+          "63": "rtdb_fold_persisted::history::text_sample::text_sample_step::has_corrections",
+          "69": "rtdb_fold_persisted::history::text_sample::text_sample_step::field_limit",
+          "80": "rtdb_fold_persisted::history::text_sample::text_sample_step::database_id",
+          "99": "rtdb_fold_persisted::history::text_sample::text_sample_step::history_digest",
+          "119": "rtdb_fold_persisted::history::text_sample::text_sample_step::stated_cut"
+        },
+        "rust/crates/fold-persisted/src/history/value_line.rs": {
+          "29": "rtdb_fold_persisted::history::value_line::ValueLine::default",
+          "259": "rtdb_fold_persisted::history::value_line::ValueLine::new",
+          "262": "rtdb_fold_persisted::history::value_line::ValueLine::is_empty",
+          "265": "rtdb_fold_persisted::history::value_line::ValueLine::entries",
+          "272": "rtdb_fold_persisted::history::value_line::ValueLine::reaching",
+          "296": "rtdb_fold_persisted::history::value_line::ValueLine::entry_at",
+          "312": "rtdb_fold_persisted::history::value_line::ValueLine::at",
+          "327": "rtdb_fold_persisted::history::value_line::ValueLine::since",
+          "338": "rtdb_fold_persisted::history::value_line::ValueLine::last",
+          "347": "rtdb_fold_persisted::history::value_line::ValueLine::last_version",
+          "358": "rtdb_fold_persisted::history::value_line::ValueLine::ends_by",
+          "374": "rtdb_fold_persisted::history::value_line::ValueLine::enter",
+          "398": "rtdb_fold_persisted::history::value_line::ValueLine::enter_or_keep",
+          "422": "rtdb_fold_persisted::history::value_line::ValueLine::restate_last",
+          "453": "rtdb_fold_persisted::history::value_line::ValueLine::rewind",
+          "476": "rtdb_fold_persisted::history::value_line::ValueLine::forget_first",
+          "499": "rtdb_fold_persisted::history::value_line::ValueLine::only_from",
+          "518": "rtdb_fold_persisted::history::value_line::ValueLine::trims",
+          "533": "rtdb_fold_persisted::history::value_line::ValueLine::trim_below",
+          "556": "rtdb_fold_persisted::history::value_line::ValueLine::rise"
+        },
+        "rust/crates/fold-persisted/src/live/boundary.rs": {
+          "50": "rtdb_fold_persisted::live::boundary::stage",
+          "58": "rtdb_fold_persisted::live::boundary::BatchOrder::previous",
+          "61": "rtdb_fold_persisted::live::boundary::BatchOrder::key",
+          "148": "rtdb_fold_persisted::live::boundary::opened",
+          "155": "rtdb_fold_persisted::live::boundary::BatchClock::flushed",
+          "158": "rtdb_fold_persisted::live::boundary::BatchClock::latest",
+          "177": "rtdb_fold_persisted::live::boundary::BatchClock::advance",
+          "197": "rtdb_fold_persisted::live::boundary::BatchClock::group",
+          "249": "rtdb_fold_persisted::live::boundary::BatchClock::absorb",
+          "263": "rtdb_fold_persisted::live::boundary::BatchClock::select",
+          "277": "rtdb_fold_persisted::live::boundary::Boundary::through_tx",
+          "296": "rtdb_fold_persisted::live::boundary::Boundary::section",
+          "308": "rtdb_fold_persisted::live::boundary::Boundary::replay"
+        },
+        "rust/crates/fold-persisted/src/live/coverage.rs": {
+          "229": "rtdb_fold_persisted::live::coverage::Covered::through",
+          "232": "rtdb_fold_persisted::live::coverage::Covered::database",
+          "238": "rtdb_fold_persisted::live::coverage::Leaving::database",
+          "241": "rtdb_fold_persisted::live::coverage::Leaving::through",
+          "244": "rtdb_fold_persisted::live::coverage::Leaving::timed",
+          "252": "rtdb_fold_persisted::live::coverage::Leaving::stays",
+          "281": "rtdb_fold_persisted::live::coverage::table_leaving",
+          "291": "rtdb_fold_persisted::live::coverage::unfiled",
+          "298": "rtdb_fold_persisted::live::coverage::TableLeaving::database",
+          "305": "rtdb_fold_persisted::live::coverage::TableLeaving::stays",
+          "316": "rtdb_fold_persisted::live::coverage::beyond",
+          "353": "rtdb_fold_persisted::live::coverage::Extent::has_row",
+          "358": "rtdb_fold_persisted::live::coverage::Extent::holds",
+          "376": "rtdb_fold_persisted::live::coverage::decide",
+          "424": "rtdb_fold_persisted::live::coverage::rebuild_gap",
+          "433": "rtdb_fold_persisted::live::coverage::rebuild_row",
+          "439": "rtdb_fold_persisted::live::coverage::rebuild_count",
+          "453": "rtdb_fold_persisted::live::coverage::lacking",
+          "492": "rtdb_fold_persisted::live::coverage::oldest_lost",
+          "559": "rtdb_fold_persisted::live::coverage::rebuilt"
+        },
+        "rust/crates/fold-persisted/src/live/event_revision.rs": {
+          "9": "rtdb_fold_persisted::live::event_revision::matches_transaction",
+          "17": "rtdb_fold_persisted::live::event_revision::claim"
+        },
+        "rust/crates/fold-persisted/src/live/rows/rows_step.rs": {
+          "20": "rtdb_fold_persisted::live::rows::rows_step::headers_match",
+          "27": "rtdb_fold_persisted::live::rows::rows_step::reuse_headers",
+          "34": "rtdb_fold_persisted::live::rows::rows_step::batch_charge",
+          "41": "rtdb_fold_persisted::live::rows::rows_step::include_put",
+          "48": "rtdb_fold_persisted::live::rows::rows_step::retry_column_unchanged",
+          "55": "rtdb_fold_persisted::live::rows::rows_step::uniform_time",
+          "62": "rtdb_fold_persisted::live::rows::rows_step::canonical_field",
+          "69": "rtdb_fold_persisted::live::rows::rows_step::compressible",
+          "76": "rtdb_fold_persisted::live::rows::rows_step::cached_column",
+          "83": "rtdb_fold_persisted::live::rows::rows_step::plain_batch",
+          "90": "rtdb_fold_persisted::live::rows::rows_step::joinable",
+          "97": "rtdb_fold_persisted::live::rows::rows_step::iid_reservation",
+          "108": "rtdb_fold_persisted::live::rows::rows_step::time_span"
+        },
+        "rust/crates/fold-persisted/src/live/section_mark.rs": {
+          "71": "rtdb_fold_persisted::live::section_mark::after",
+          "86": "rtdb_fold_persisted::live::section_mark::over",
+          "125": "rtdb_fold_persisted::live::section_mark::joined",
+          "134": "rtdb_fold_persisted::live::section_mark::asked",
+          "148": "rtdb_fold_persisted::live::section_mark::section_source"
+        },
+        "rust/crates/fold-persisted/src/live/state/cut_step.rs": {
+          "90": "rtdb_fold_persisted::live::state::cut_step::frozen",
+          "139": "rtdb_fold_persisted::live::state::cut_step::begun_by",
+          "145": "rtdb_fold_persisted::live::state::cut_step::ended_by",
+          "151": "rtdb_fold_persisted::live::state::cut_step::joined",
+          "166": "rtdb_fold_persisted::live::state::cut_step::first_row",
+          "199": "rtdb_fold_persisted::live::state::cut_step::leaves",
+          "212": "rtdb_fold_persisted::live::state::cut_step::stays_after"
+        },
+        "rust/crates/fold-persisted/src/live/state/index_step.rs": {
+          "20": "rtdb_fold_persisted::live::state::index_step::merged_row_count",
+          "30": "rtdb_fold_persisted::live::state::index_step::remaining_row_count",
+          "42": "rtdb_fold_persisted::live::state::index_step::saturating_add_u64",
+          "63": "rtdb_fold_persisted::live::state::index_step::table_mask_step",
+          "77": "rtdb_fold_persisted::live::state::index_step::section_version_hidden",
+          "85": "rtdb_fold_persisted::live::state::index_step::history_at_capacity",
+          "95": "rtdb_fold_persisted::live::state::index_step::history_entry_start",
+          "106": "rtdb_fold_persisted::live::state::index_step::section_is_complete",
+          "114": "rtdb_fold_persisted::live::state::index_step::segment_holds_rows",
+          "122": "rtdb_fold_persisted::live::state::index_step::schema_only_table",
+          "130": "rtdb_fold_persisted::live::state::index_step::section_update_needed",
+          "138": "rtdb_fold_persisted::live::state::index_step::can_seal_active",
+          "146": "rtdb_fold_persisted::live::state::index_step::active_segment_clears",
+          "159": "rtdb_fold_persisted::live::state::index_step::default_crossing_hint"
+        },
+        "rust/crates/fold-persisted/src/live/state/layout_step.rs": {
+          "15": "rtdb_fold_persisted::live::state::layout_step::same_arity",
+          "20": "rtdb_fold_persisted::live::state::layout_step::same_name",
+          "34": "rtdb_fold_persisted::live::state::layout_step::document_charge"
+        },
+        "rust/crates/fold-persisted/src/live/state/masked_row.rs": {
+          "34": "rtdb_fold_persisted::live::state::masked_row::masked_row"
+        },
+        "rust/crates/fold-persisted/src/live/state/rebind_step.rs": {
+          "48": "rtdb_fold_persisted::live::state::rebind_step::loses_nothing",
+          "59": "rtdb_fold_persisted::live::state::rebind_step::stands_at",
+          "66": "rtdb_fold_persisted::live::state::rebind_step::changes_catalog"
+        },
+        "rust/crates/fold-persisted/src/live/state/slab_step.rs": {
+          "15": "rtdb_fold_persisted::live::state::slab_step::padding",
+          "27": "rtdb_fold_persisted::live::state::slab_step::cell_end"
+        },
+        "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs": {
+          "40": "rtdb_fold_persisted::live::state::staged::staged_step::present_layout",
+          "46": "rtdb_fold_persisted::live::state::staged::staged_step::holds_named",
+          "53": "rtdb_fold_persisted::live::state::staged::staged_step::plain_table",
+          "58": "rtdb_fold_persisted::live::state::staged::staged_step::admits_act",
+          "68": "rtdb_fold_persisted::live::state::staged::staged_step::goes_on",
+          "80": "rtdb_fold_persisted::live::state::staged::staged_step::kept_ordinal",
+          "86": "rtdb_fold_persisted::live::state::staged::staged_step::covers_rows",
+          "95": "rtdb_fold_persisted::live::state::staged::staged_step::basis_agrees",
+          "101": "rtdb_fold_persisted::live::state::staged::staged_step::slab_capacity",
+          "114": "rtdb_fold_persisted::live::state::staged::staged_step::blocks_of",
+          "123": "rtdb_fold_persisted::live::state::staged::staged_step::add_rows",
+          "129": "rtdb_fold_persisted::live::state::staged::staged_step::keep_bytes"
+        },
+        "rust/crates/fold-persisted/src/live/state/table_step.rs": {
+          "19": "rtdb_fold_persisted::live::state::table_step::binary_keys_eligible",
+          "27": "rtdb_fold_persisted::live::state::table_step::binary_keys_should_sort",
+          "39": "rtdb_fold_persisted::live::state::table_step::binary_key_bytes_step",
+          "56": "rtdb_fold_persisted::live::state::table_step::row_in_table_bounds",
+          "75": "rtdb_fold_persisted::live::state::table_step::iid_lookup_step",
+          "93": "rtdb_fold_persisted::live::state::table_step::iid_span_step",
+          "105": "rtdb_fold_persisted::live::state::table_step::merge_time_step",
+          "119": "rtdb_fold_persisted::live::state::table_step::located_row_bytes_total",
+          "131": "rtdb_fold_persisted::live::state::table_step::probe_erased_key",
+          "139": "rtdb_fold_persisted::live::state::table_step::mask_carries_payload",
+          "147": "rtdb_fold_persisted::live::state::table_step::mask_clears_retry_horizon",
+          "157": "rtdb_fold_persisted::live::state::table_step::system_time_nondecreasing",
+          "168": "rtdb_fold_persisted::live::state::table_step::append_has_new_rows",
+          "176": "rtdb_fold_persisted::live::state::table_step::block_pages_use_recency",
+          "184": "rtdb_fold_persisted::live::state::table_step::block_pages_needs_extra_fields",
+          "196": "rtdb_fold_persisted::live::state::table_step::block_pages_reuse_sources",
+          "215": "rtdb_fold_persisted::live::state::table_step::copy_error_fallback",
+          "242": "rtdb_fold_persisted::live::state::table_step::align_field_action",
+          "267": "rtdb_fold_persisted::live::state::table_step::put_leg_copy_blocked"
+        },
+        "rust/crates/fold-persisted/src/live/state/time_step.rs": {
+          "38": "rtdb_fold_persisted::live::state::time_step::predecessors",
+          "75": "rtdb_fold_persisted::live::state::time_step::may_follow",
+          "81": "rtdb_fold_persisted::live::state::time_step::reached",
+          "85": "rtdb_fold_persisted::live::state::time_step::reaches",
+          "96": "rtdb_fold_persisted::live::state::time_step::known",
+          "115": "rtdb_fold_persisted::live::state::time_step::guards",
+          "124": "rtdb_fold_persisted::live::state::time_step::filed"
+        },
+        "rust/crates/fold-persisted/src/live/transaction/pending_step.rs": {
+          "23": "rtdb_fold_persisted::live::transaction::pending::pending_step::changed",
+          "30": "rtdb_fold_persisted::live::transaction::pending::pending_step::join_candidate",
+          "37": "rtdb_fold_persisted::live::transaction::pending::pending_step::compatible",
+          "44": "rtdb_fold_persisted::live::transaction::pending::pending_step::reuse_candidate",
+          "51": "rtdb_fold_persisted::live::transaction::pending::pending_step::events_only",
+          "58": "rtdb_fold_persisted::live::transaction::pending::pending_step::fits_total",
+          "66": "rtdb_fold_persisted::live::transaction::pending::pending_step::total",
+          "73": "rtdb_fold_persisted::live::transaction::pending::pending_step::include_fields"
+        },
+        "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs": {
+          "36": "rtdb_fold_persisted::live::transaction::placement::placement_step::locality_key",
+          "48": "rtdb_fold_persisted::live::transaction::placement::placement_step::stated",
+          "55": "rtdb_fold_persisted::live::transaction::placement::placement_step::placed_or_home"
+        },
+        "rust/crates/fold-persisted/src/live/transaction/placing_step.rs": {
+          "27": "rtdb_fold_persisted::live::transaction::placing_step::placing"
+        },
+        "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs": {
+          "19": "rtdb_fold_persisted::live::transaction::transaction_step::event_accepts_admission",
+          "27": "rtdb_fold_persisted::live::transaction::transaction_step::delete_event_accepts_units",
+          "35": "rtdb_fold_persisted::live::transaction::transaction_step::event_positions_unassigned",
+          "47": "rtdb_fold_persisted::live::transaction::transaction_step::event_admission_bytes",
+          "74": "rtdb_fold_persisted::live::transaction::transaction_step::batch_header_reservation_bytes",
+          "86": "rtdb_fold_persisted::live::transaction::transaction_step::batch_has_rows",
+          "94": "rtdb_fold_persisted::live::transaction::transaction_step::batch_can_concat",
+          "102": "rtdb_fold_persisted::live::transaction::transaction_step::table_visible_in_buffer",
+          "110": "rtdb_fold_persisted::live::transaction::transaction_step::segment_is_current",
+          "118": "rtdb_fold_persisted::live::transaction::transaction_step::sql_column_conflicts",
+          "126": "rtdb_fold_persisted::live::transaction::transaction_step::column_type_unchanged",
+          "134": "rtdb_fold_persisted::live::transaction::transaction_step::placement_requires_declaration",
+          "142": "rtdb_fold_persisted::live::transaction::transaction_step::declares_table"
+        },
+        "rust/crates/fold-persisted/src/live/transaction/write_order.rs": {
+          "24": "rtdb_fold_persisted::live::transaction::write_order::WritePosition::default",
+          "127": "rtdb_fold_persisted::live::transaction::write_order::only_batches",
+          "132": "rtdb_fold_persisted::live::transaction::write_order::ends_in_batch",
+          "143": "rtdb_fold_persisted::live::transaction::write_order::since"
+        },
+        "rust/crates/fold-persisted/src/meta/clock.rs": {
+          "48": "rtdb_fold_persisted::meta::clock::latest",
+          "64": "rtdb_fold_persisted::meta::clock::predecessor",
+          "82": "rtdb_fold_persisted::meta::clock::grant_predecessor",
+          "100": "rtdb_fold_persisted::meta::clock::order_time"
+        },
+        "rust/crates/fold-persisted/src/meta/key_bounds.rs": {
+          "16": "rtdb_fold_persisted::meta::key_bounds::present",
+          "24": "rtdb_fold_persisted::meta::key_bounds::equals",
+          "46": "rtdb_fold_persisted::meta::key_bounds::group_part",
+          "65": "rtdb_fold_persisted::meta::key_bounds::lies_between"
+        },
+        "rust/crates/fold-persisted/src/named_cut.rs": {
+          "36": "rtdb_fold_persisted::named_cut::place",
+          "44": "rtdb_fold_persisted::named_cut::reads_at",
+          "54": "rtdb_fold_persisted::named_cut::goes_on",
+          "64": "rtdb_fold_persisted::named_cut::decided_over"
+        },
+        "rust/crates/fold-persisted/src/obligations/derive_step.rs": {
+          "26": "rtdb_fold_persisted::obligations::derive_step::owed",
+          "32": "rtdb_fold_persisted::obligations::derive_step::sooner"
+        },
+        "rust/crates/fold-persisted/src/obligations/disposal_step.rs": {
+          "23": "rtdb_fold_persisted::obligations::disposal_step::disposal_time",
+          "42": "rtdb_fold_persisted::obligations::disposal_step::attested"
+        },
+        "rust/crates/fold-persisted/src/partition_step.rs": {
+          "24": "rtdb_fold_persisted::partition::partition_step::installed",
+          "31": "rtdb_fold_persisted::partition::partition_step::flush_cut",
+          "38": "rtdb_fold_persisted::partition::partition_step::meets_basis",
+          "45": "rtdb_fold_persisted::partition::partition_step::fresh_enough",
+          "52": "rtdb_fold_persisted::partition::partition_step::cached",
+          "59": "rtdb_fold_persisted::partition::partition_step::unchanged",
+          "66": "rtdb_fold_persisted::partition::partition_step::publish",
+          "73": "rtdb_fold_persisted::partition::partition_step::share_catalog",
+          "80": "rtdb_fold_persisted::partition::partition_step::sealed",
+          "87": "rtdb_fold_persisted::partition::partition_step::with_root"
+        },
+        "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs": {
+          "35": "rtdb_fold_persisted::persisted::batch_times::asked::asked",
+          "47": "rtdb_fold_persisted::persisted::batch_times::asked::event_position",
+          "56": "rtdb_fold_persisted::persisted::batch_times::asked::event_fields",
+          "66": "rtdb_fold_persisted::persisted::batch_times::asked::recorded_time",
+          "77": "rtdb_fold_persisted::persisted::batch_times::asked::confirms",
+          "83": "rtdb_fold_persisted::persisted::batch_times::asked::exact_row",
+          "106": "rtdb_fold_persisted::persisted::batch_times::asked::after_live",
+          "116": "rtdb_fold_persisted::persisted::batch_times::asked::after_segments",
+          "126": "rtdb_fold_persisted::persisted::batch_times::asked::after_files",
+          "135": "rtdb_fold_persisted::persisted::batch_times::asked::has_predecessor_range",
+          "147": "rtdb_fold_persisted::persisted::batch_times::asked::shares_stream",
+          "164": "rtdb_fold_persisted::persisted::batch_times::asked::shared_basis",
+          "175": "rtdb_fold_persisted::persisted::batch_times::asked::cached_answer",
+          "185": "rtdb_fold_persisted::persisted::batch_times::asked::written_at"
+        },
+        "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs": {
+          "26": "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::ColdReadStats::default",
+          "65": "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::one_more",
+          "73": "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::summary_step",
+          "79": "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::tallied",
+          "102": "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::may_hold",
+          "108": "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::admits_row",
+          "117": "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::opens_section",
+          "123": "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::is_sealed"
+        },
+        "rust/crates/fold-persisted/src/persisted/first_ids.rs": {
+          "126": "rtdb_fold_persisted::persisted::first_ids::FirstIds::new",
+          "136": "rtdb_fold_persisted::persisted::first_ids::FirstIds::below",
+          "159": "rtdb_fold_persisted::persisted::first_ids::FirstIds::passes",
+          "166": "rtdb_fold_persisted::persisted::first_ids::FirstIds::holds",
+          "179": "rtdb_fold_persisted::persisted::first_ids::FirstIds::take",
+          "218": "rtdb_fold_persisted::persisted::first_ids::FirstIds::into_ids"
+        },
+        "rust/crates/fold-persisted/src/persisted/history_step.rs": {
+          "45": "rtdb_fold_persisted::persisted::history::history_step::ForkFrom::valid_time"
+        },
+        "rust/crates/fold-persisted/src/persisted/index_w50_step.rs": {
+          "25": "rtdb_fold_persisted::persisted::section_read::index_w50_step::stage_run"
+        },
+        "rust/crates/fold-persisted/src/persisted/last_below.rs": {
+          "69": "rtdb_fold_persisted::persisted::last_below::LastBelow::new",
+          "72": "rtdb_fold_persisted::persisted::last_below::LastBelow::wants",
+          "77": "rtdb_fold_persisted::persisted::last_below::LastBelow::settles",
+          "92": "rtdb_fold_persisted::persisted::last_below::LastBelow::meet",
+          "121": "rtdb_fold_persisted::persisted::last_below::LastBelow::next",
+          "143": "rtdb_fold_persisted::persisted::last_below::LastBelow::into_row",
+          "159": "rtdb_fold_persisted::persisted::last_below::LastBelow::of_page",
+          "196": "rtdb_fold_persisted::persisted::last_below::Parts::of"
+        },
+        "rust/crates/fold-persisted/src/persisted/open_basis/open_basis_step.rs": {
+          "33": "rtdb_fold_persisted::persisted::open_basis::open_basis_step::after_cap",
+          "40": "rtdb_fold_persisted::persisted::open_basis::open_basis_step::before_marker",
+          "47": "rtdb_fold_persisted::persisted::open_basis::open_basis_step::locally_undone",
+          "54": "rtdb_fold_persisted::persisted::open_basis::open_basis_step::ancestor_request",
+          "64": "rtdb_fold_persisted::persisted::open_basis::open_basis_step::cap_read",
+          "74": "rtdb_fold_persisted::persisted::open_basis::open_basis_step::refusal",
+          "81": "rtdb_fold_persisted::persisted::open_basis::open_basis_step::required_time",
+          "94": "rtdb_fold_persisted::persisted::open_basis::open_basis_step::batch_result"
+        },
+        "rust/crates/fold-persisted/src/persisted/page_choice.rs": {
+          "157": "rtdb_fold_persisted::persisted::page_choice::Looks::at",
+          "166": "rtdb_fold_persisted::persisted::page_choice::Looks::opens",
+          "203": "rtdb_fold_persisted::persisted::page_choice::Rows::meet",
+          "235": "rtdb_fold_persisted::persisted::page_choice::Standing::reaches",
+          "242": "rtdb_fold_persisted::persisted::page_choice::overlap",
+          "276": "rtdb_fold_persisted::persisted::page_choice::joined_until",
+          "289": "rtdb_fold_persisted::persisted::page_choice::keys_meet",
+          "340": "rtdb_fold_persisted::persisted::page_choice::file_meets",
+          "365": "rtdb_fold_persisted::persisted::page_choice::last_shown",
+          "412": "rtdb_fold_persisted::persisted::page_choice::IdSummary::may_name"
+        },
+        "rust/crates/fold-persisted/src/persisted/page_fetch.rs": {
+          "68": "rtdb_fold_persisted::persisted::page_fetch::SentPages::new",
+          "72": "rtdb_fold_persisted::persisted::page_fetch::SentPages::next",
+          "79": "rtdb_fold_persisted::persisted::page_fetch::SentPages::follow",
+          "93": "rtdb_fold_persisted::persisted::page_fetch::SentPages::step",
+          "110": "rtdb_fold_persisted::persisted::page_fetch::SentPages::sent",
+          "138": "rtdb_fold_persisted::persisted::page_fetch::SentPages::arrived",
+          "163": "rtdb_fold_persisted::persisted::page_fetch::any_takes",
+          "212": "rtdb_fold_persisted::persisted::page_fetch::OnPage::hides",
+          "227": "rtdb_fold_persisted::persisted::page_fetch::halves"
+        },
+        "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs": {
+          "19": "rtdb_fold_persisted::persisted::page_reader::reader_step::skip_feed_keys",
+          "46": "rtdb_fold_persisted::persisted::page_reader::reader_step::feed_scratch",
+          "54": "rtdb_fold_persisted::persisted::page_reader::reader_step::include_leaf",
+          "62": "rtdb_fold_persisted::persisted::page_reader::reader_step::keep_feed_page",
+          "81": "rtdb_fold_persisted::persisted::page_reader::reader_step::wire_estimate",
+          "95": "rtdb_fold_persisted::persisted::page_reader::reader_step::prefetch_room",
+          "106": "rtdb_fold_persisted::persisted::page_reader::reader_step::decoded_charge",
+          "115": "rtdb_fold_persisted::persisted::page_reader::reader_step::membership_bytes",
+          "123": "rtdb_fold_persisted::persisted::page_reader::reader_step::membership_hit",
+          "130": "rtdb_fold_persisted::persisted::page_reader::reader_step::complete_membership",
+          "137": "rtdb_fold_persisted::persisted::page_reader::reader_step::count_page",
+          "148": "rtdb_fold_persisted::persisted::page_reader::reader_step::normalized_lookahead",
+          "161": "rtdb_fold_persisted::persisted::page_reader::reader_step::trie_inferred_arrow",
+          "185": "rtdb_fold_persisted::persisted::page_reader::reader_step::format_probe_action",
+          "211": "rtdb_fold_persisted::persisted::page_reader::reader_step::magic_prefix_len",
+          "235": "rtdb_fold_persisted::persisted::page_reader::reader_step::parquet_ensure_action",
+          "253": "rtdb_fold_persisted::persisted::page_reader::reader_step::directory_length_valid",
+          "265": "rtdb_fold_persisted::persisted::page_reader::reader_step::page_cache_reusable",
+          "274": "rtdb_fold_persisted::persisted::page_reader::reader_step::cache_owns_buffer",
+          "283": "rtdb_fold_persisted::persisted::page_reader::reader_step::point_cache_admitted",
+          "297": "rtdb_fold_persisted::persisted::page_reader::reader_step::keyed_metadata_cacheable",
+          "311": "rtdb_fold_persisted::persisted::page_reader::reader_step::metadata_charge_bytes",
+          "345": "rtdb_fold_persisted::persisted::page_reader::reader_step::erased_row_held",
+          "374": "rtdb_fold_persisted::persisted::page_reader::reader_step::erased_route_mode",
+          "398": "rtdb_fold_persisted::persisted::page_reader::reader_step::held_version_mode",
+          "411": "rtdb_fold_persisted::persisted::page_reader::reader_step::merge_row_taken",
+          "426": "rtdb_fold_persisted::persisted::page_reader::reader_step::refused_row_skip",
+          "441": "rtdb_fold_persisted::persisted::page_reader::reader_step::selection_uses_membership",
+          "453": "rtdb_fold_persisted::persisted::page_reader::reader_step::routed_row_count_matches",
+          "468": "rtdb_fold_persisted::persisted::page_reader::reader_step::page_is_puts_only",
+          "480": "rtdb_fold_persisted::persisted::page_reader::reader_step::projected_needs_rebind",
+          "494": "rtdb_fold_persisted::persisted::page_reader::reader_step::unique_buffer_size",
+          "507": "rtdb_fold_persisted::persisted::page_reader::reader_step::requires_page_directory"
+        },
+        "rust/crates/fold-persisted/src/persisted/page_routes.rs": {
+          "62": "rtdb_fold_persisted::persisted::page_routes::leads_to_every_row",
+          "93": "rtdb_fold_persisted::persisted::page_routes::Routes::for_reader",
+          "105": "rtdb_fold_persisted::persisted::page_routes::Routes::for_erase",
+          "118": "rtdb_fold_persisted::persisted::page_routes::every_page"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_ahead.rs": {
+          "83": "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::new",
+          "93": "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::has_room",
+          "105": "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::start",
+          "135": "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::end"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/account.rs": {
+          "18": "rtdb_fold_persisted::persisted::read_set::account::room",
+          "43": "rtdb_fold_persisted::persisted::read_set::account::Account::fetched",
+          "51": "rtdb_fold_persisted::persisted::read_set::account::Account::covers",
+          "62": "rtdb_fold_persisted::persisted::read_set::account::Account::charge",
+          "75": "rtdb_fold_persisted::persisted::read_set::account::Account::absorb"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs": {
+          "14": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::version_name",
+          "21": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::is_marked",
+          "29": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::may_lack",
+          "37": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::is_shown",
+          "44": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::is_cut",
+          "51": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::lacking",
+          "62": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::set_aside",
+          "79": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::settled"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs": {
+          "47": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::is_open",
+          "58": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::sole_point",
+          "79": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::after_mask",
+          "90": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::position_of",
+          "97": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::earlier_settled",
+          "105": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::archive_floor",
+          "113": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::scratch_bytes",
+          "121": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::grown_by",
+          "132": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::location_growth",
+          "145": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::first_check",
+          "153": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::checks_prefix",
+          "165": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::next_check",
+          "174": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::after_check",
+          "185": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::page_route",
+          "197": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::open_mode",
+          "206": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::leaves_older",
+          "216": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::page_rank"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs": {
+          "33": "rtdb_fold_persisted::persisted::read_set::carried_step::takes"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs": {
+          "31": "rtdb_fold_persisted::persisted::read_set::carriers::carriers_step::visited_bytes",
+          "38": "rtdb_fold_persisted::persisted::read_set::carriers::carriers_step::grown",
+          "45": "rtdb_fold_persisted::persisted::read_set::carriers::carriers_step::shrunk",
+          "53": "rtdb_fold_persisted::persisted::read_set::carriers::carriers_step::entry_bytes",
+          "63": "rtdb_fold_persisted::persisted::read_set::carriers::carriers_step::owed",
+          "71": "rtdb_fold_persisted::persisted::read_set::carriers::carriers_step::lists_nothing",
+          "79": "rtdb_fold_persisted::persisted::read_set::carriers::carriers_step::shares_end",
+          "87": "rtdb_fold_persisted::persisted::read_set::carriers::carriers_step::seeks_ends"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs": {
+          "12": "rtdb_fold_persisted::persisted::read_set::cells::cells_step::is_depended_on",
+          "34": "rtdb_fold_persisted::persisted::read_set::cells::cells_step::naming_of",
+          "54": "rtdb_fold_persisted::persisted::read_set::cells::cells_step::qualified",
+          "62": "rtdb_fold_persisted::persisted::read_set::cells::cells_step::is_bounded"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs": {
+          "184": "rtdb_fold_persisted::persisted::read_set::feed::spans::below",
+          "187": "rtdb_fold_persisted::persisted::read_set::feed::spans::corner",
+          "203": "rtdb_fold_persisted::persisted::read_set::feed::spans::cells",
+          "223": "rtdb_fold_persisted::persisted::read_set::feed::spans::place",
+          "245": "rtdb_fold_persisted::persisted::read_set::feed::spans::one_key",
+          "261": "rtdb_fold_persisted::persisted::read_set::feed::spans::ends_within",
+          "285": "rtdb_fold_persisted::persisted::read_set::feed::spans::common",
+          "317": "rtdb_fold_persisted::persisted::read_set::feed::spans::joined",
+          "344": "rtdb_fold_persisted::persisted::read_set::feed::spans::joined_keys",
+          "370": "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_ids",
+          "472": "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_keys",
+          "535": "rtdb_fold_persisted::persisted::read_set::feed::spans::contains",
+          "587": "rtdb_fold_persisted::persisted::read_set::feed::spans::selected"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/feed/spans_step.rs": {
+          "22": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::last_cell",
+          "29": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::inside_limit",
+          "36": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::later",
+          "43": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::earlier",
+          "50": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::keep_end",
+          "58": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::predecessor",
+          "65": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::coalesced",
+          "72": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::started",
+          "79": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::unbounded",
+          "86": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::place_extreme"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/feed/window.rs": {
+          "42": "rtdb_fold_persisted::persisted::read_set::feed::window::FeedWindow::part",
+          "77": "rtdb_fold_persisted::persisted::read_set::feed::window::fallen"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs": {
+          "36": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::names_version",
+          "52": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::resolved_name",
+          "70": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::confirms_name",
+          "80": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::confirms_count",
+          "88": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::position_of",
+          "97": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::passes_over",
+          "103": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::settles",
+          "113": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::grows_by",
+          "127": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::left_after",
+          "135": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::one_more",
+          "143": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::source_lost",
+          "151": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::reads_whole",
+          "157": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::asks_key",
+          "163": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::unselected",
+          "177": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::addressed",
+          "189": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::ids_follow_keys",
+          "195": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::names_one_row"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/footprint/footprint_step.rs": {
+          "46": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::changes_everything",
+          "56": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::key_source",
+          "67": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::prunes",
+          "73": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::is_above",
+          "81": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::count_moves",
+          "86": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::is_receipt",
+          "92": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::is_sole",
+          "100": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::has_single_owners",
+          "108": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::gives_whole",
+          "113": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::stands_at",
+          "121": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::is_unjudged",
+          "133": "rtdb_fold_persisted::persisted::read_set::footprint::footprint_step::entering"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs": {
+          "55": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Reach::row",
+          "59": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Reach::keys",
+          "65": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Newest::default",
+          "71": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Marks::default",
+          "77": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Newest::record",
+          "83": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Newest::after",
+          "87": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Newest::kept_from",
+          "96": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Marks::record",
+          "103": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Marks::row_after",
+          "121": "rtdb_fold_persisted::persisted::read_set::footprint::reach::touched_after",
+          "137": "rtdb_fold_persisted::persisted::read_set::footprint::reach::row_touched_after"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs": {
+          "113": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::none",
+          "122": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::everywhere",
+          "130": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::row",
+          "157": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::forget_rows",
+          "161": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::names",
+          "172": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::names_key_in",
+          "214": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::iids",
+          "227": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::reach",
+          "233": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::reaches_row",
+          "239": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::reaches_table",
+          "245": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::of_the_table"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs": {
+          "27": "rtdb_fold_persisted::persisted::read_set::given_up::GivenUp::default",
+          "37": "rtdb_fold_persisted::persisted::read_set::given_up::is_over",
+          "49": "rtdb_fold_persisted::persisted::read_set::given_up::GivenUp::one",
+          "61": "rtdb_fold_persisted::persisted::read_set::given_up::GivenUp::erased"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs": {
+          "27": "rtdb_fold_persisted::persisted::read_set::histories::histories_step::label_bytes",
+          "34": "rtdb_fold_persisted::persisted::read_set::histories::histories_step::complete",
+          "41": "rtdb_fold_persisted::persisted::read_set::histories::histories_step::show_label",
+          "48": "rtdb_fold_persisted::persisted::read_set::histories::histories_step::project_header",
+          "55": "rtdb_fold_persisted::persisted::read_set::histories::histories_step::charge_document",
+          "62": "rtdb_fold_persisted::persisted::read_set::histories::histories_step::event_charge",
+          "69": "rtdb_fold_persisted::persisted::read_set::histories::histories_step::before_erase",
+          "76": "rtdb_fold_persisted::persisted::read_set::histories::histories_step::resident",
+          "83": "rtdb_fold_persisted::persisted::read_set::histories::histories_step::first_identity"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/later.rs": {
+          "29": "rtdb_fold_persisted::persisted::read_set::later::follows",
+          "41": "rtdb_fold_persisted::persisted::read_set::later::is_later"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs": {
+          "113": "rtdb_fold_persisted::persisted::read_set::live_runs::Charged::of",
+          "124": "rtdb_fold_persisted::persisted::read_set::live_runs::LiveRuns::new",
+          "190": "rtdb_fold_persisted::persisted::read_set::live_runs::LiveRuns::next",
+          "228": "rtdb_fold_persisted::persisted::read_set::live_runs::LiveRuns::advance"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs": {
+          "131": "rtdb_fold_persisted::persisted::read_set::nomination::is_sooner",
+          "140": "rtdb_fold_persisted::persisted::read_set::nomination::bound",
+          "148": "rtdb_fold_persisted::persisted::read_set::nomination::row",
+          "157": "rtdb_fold_persisted::persisted::read_set::nomination::reads_before",
+          "173": "rtdb_fold_persisted::persisted::read_set::nomination::arranged"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/numbered.rs": {
+          "15": "rtdb_fold_persisted::persisted::read_set::numbered::numbered"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs": {
+          "24": "rtdb_fold_persisted::persisted::read_set::prefetch_step::history_from",
+          "35": "rtdb_fold_persisted::persisted::read_set::prefetch_step::earlier",
+          "43": "rtdb_fold_persisted::persisted::read_set::prefetch_step::checks_undone",
+          "48": "rtdb_fold_persisted::persisted::read_set::prefetch_step::is_resident",
+          "54": "rtdb_fold_persisted::persisted::read_set::prefetch_step::asked",
+          "60": "rtdb_fold_persisted::persisted::read_set::prefetch_step::with_more",
+          "68": "rtdb_fold_persisted::persisted::read_set::prefetch_step::within_cut",
+          "80": "rtdb_fold_persisted::persisted::read_set::prefetch_step::coverage_bytes"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/prefetch_w50_step.rs": {
+          "23": "rtdb_fold_persisted::persisted::read_set::prefetch::prefetch_w50_step::reuse_row"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs": {
+          "39": "rtdb_fold_persisted::persisted::read_set::read_set_step::role_of",
+          "57": "rtdb_fold_persisted::persisted::read_set::read_set_step::counted_row",
+          "78": "rtdb_fold_persisted::persisted::read_set::read_set_step::fold_source",
+          "88": "rtdb_fold_persisted::persisted::read_set::read_set_step::names_rows",
+          "94": "rtdb_fold_persisted::persisted::read_set::read_set_step::counts_rows",
+          "100": "rtdb_fold_persisted::persisted::read_set::read_set_step::names_a_row",
+          "108": "rtdb_fold_persisted::persisted::read_set::read_set_step::reaches_back",
+          "116": "rtdb_fold_persisted::persisted::read_set::read_set_step::replaces",
+          "126": "rtdb_fold_persisted::persisted::read_set::read_set_step::history_at"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs": {
+          "19": "rtdb_fold_persisted::persisted::read_set::reader_step::cold_window",
+          "30": "rtdb_fold_persisted::persisted::read_set::reader_step::file_floor",
+          "38": "rtdb_fold_persisted::persisted::read_set::reader_step::standing_limit",
+          "46": "rtdb_fold_persisted::persisted::read_set::reader_step::shows_header",
+          "55": "rtdb_fold_persisted::persisted::read_set::reader_step::extra_mask_column",
+          "66": "rtdb_fold_persisted::persisted::read_set::reader_step::staged_through",
+          "77": "rtdb_fold_persisted::persisted::read_set::reader_step::count_slice",
+          "91": "rtdb_fold_persisted::persisted::read_set::reader_step::add_counted",
+          "100": "rtdb_fold_persisted::persisted::read_set::reader_step::range_uses_shared_pass",
+          "116": "rtdb_fold_persisted::persisted::read_set::reader_step::prefetch_window_size",
+          "135": "rtdb_fold_persisted::persisted::read_set::reader_step::spent_search_step",
+          "148": "rtdb_fold_persisted::persisted::read_set::reader_step::use_nomination_prefetch",
+          "158": "rtdb_fold_persisted::persisted::read_set::reader_step::seek_skip_entry",
+          "173": "rtdb_fold_persisted::persisted::read_set::reader_step::waiting_keys_add_bytes",
+          "194": "rtdb_fold_persisted::persisted::read_set::reader_step::waiting_keys_remove_bytes",
+          "219": "rtdb_fold_persisted::persisted::read_set::reader_step::feed_probe_required",
+          "242": "rtdb_fold_persisted::persisted::read_set::reader_step::effective_seek_query_mode",
+          "276": "rtdb_fold_persisted::persisted::read_set::reader_step::seek_versions_mode",
+          "288": "rtdb_fold_persisted::persisted::read_set::reader_step::plain_iid_chunk_valid",
+          "296": "rtdb_fold_persisted::persisted::read_set::reader_step::open_history_missing_entry"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/reader_w29_step.rs": {
+          "21": "rtdb_fold_persisted::persisted::read_set::reader::reader_w29_step::add_versions"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs": {
+          "22": "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::directory_answers",
+          "28": "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::is_nominated",
+          "37": "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::with_candidate",
+          "46": "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::bounds_bytes"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs": {
+          "21": "rtdb_fold_persisted::persisted::read_set::reader::reader_w31_step::leaves_unnamed",
+          "30": "rtdb_fold_persisted::persisted::read_set::reader::reader_w31_step::candidate_bytes"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs": {
+          "45": "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::batch_room",
+          "64": "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::stop_after_batch",
+          "70": "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::charge_persisted",
+          "76": "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::examine_live"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs": {
+          "49": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::counts_table",
+          "60": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::erased_above",
+          "68": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::grown",
+          "76": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::live_charge",
+          "86": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::replaced",
+          "95": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::splits_span",
+          "105": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::splits_rows",
+          "116": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::group_next",
+          "128": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::passes_over",
+          "138": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::still_live",
+          "146": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::keeps_label",
+          "154": "rtdb_fold_persisted::persisted::read_set::scan::scan_step::already_selected"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs": {
+          "27": "rtdb_fold_persisted::persisted::read_set::seek::asked::asked",
+          "38": "rtdb_fold_persisted::persisted::read_set::seek::asked::concerns"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/seek/counted.rs": {
+          "22": "rtdb_fold_persisted::persisted::read_set::seek::counted::CountedBatches::add"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs": {
+          "48": "rtdb_fold_persisted::persisted::read_set::seek::distinct::distinct"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs": {
+          "42": "rtdb_fold_persisted::persisted::read_set::seek::restored::restored"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs": {
+          "37": "rtdb_fold_persisted::persisted::read_set::seek::window_step::persisted_blocks",
+          "49": "rtdb_fold_persisted::persisted::read_set::seek::window_step::window_limits",
+          "57": "rtdb_fold_persisted::persisted::read_set::seek::window_step::over_after_charge",
+          "65": "rtdb_fold_persisted::persisted::read_set::seek::window_step::window_ended",
+          "73": "rtdb_fold_persisted::persisted::read_set::seek::window_step::capped_sum",
+          "81": "rtdb_fold_persisted::persisted::read_set::seek::window_step::capped_product",
+          "92": "rtdb_fold_persisted::persisted::read_set::seek::window_step::event_charge",
+          "106": "rtdb_fold_persisted::persisted::read_set::seek::window_step::first_counted",
+          "115": "rtdb_fold_persisted::persisted::read_set::seek::window_step::any_named",
+          "123": "rtdb_fold_persisted::persisted::read_set::seek::window_step::stands_by",
+          "131": "rtdb_fold_persisted::persisted::read_set::seek::window_step::covers_head",
+          "145": "rtdb_fold_persisted::persisted::read_set::seek::window_step::next_cell",
+          "155": "rtdb_fold_persisted::persisted::read_set::seek::window_step::one_dense_cell",
+          "163": "rtdb_fold_persisted::persisted::read_set::seek::window_step::past_cell_rows",
+          "172": "rtdb_fold_persisted::persisted::read_set::seek::window_step::probed_ids"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs": {
+          "32": "rtdb_fold_persisted::persisted::read_set::shown::step::arrival",
+          "48": "rtdb_fold_persisted::persisted::read_set::shown::step::keep_newest",
+          "58": "rtdb_fold_persisted::persisted::read_set::shown::step::charge"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/slot.rs": {
+          "20": "rtdb_fold_persisted::persisted::read_set::slot::retained_bytes",
+          "47": "rtdb_fold_persisted::persisted::read_set::slot::address",
+          "58": "rtdb_fold_persisted::persisted::read_set::slot::store",
+          "67": "rtdb_fold_persisted::persisted::read_set::slot::probe"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/sources_step.rs": {
+          "33": "rtdb_fold_persisted::persisted::read_set::sources::sources_step::segment_total",
+          "40": "rtdb_fold_persisted::persisted::read_set::sources::sources_step::live_batches",
+          "47": "rtdb_fold_persisted::persisted::read_set::sources::sources_step::nonnegative",
+          "57": "rtdb_fold_persisted::persisted::read_set::sources::sources_step::recorded",
+          "67": "rtdb_fold_persisted::persisted::read_set::sources::sources_step::first_listing",
+          "77": "rtdb_fold_persisted::persisted::read_set::sources::sources_step::cached_file",
+          "90": "rtdb_fold_persisted::persisted::read_set::sources::sources_step::known_place",
+          "100": "rtdb_fold_persisted::persisted::read_set::sources::sources_step::resolved_file"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs": {
+          "117": "rtdb_fold_persisted::persisted::read_set::waiting::is_ahead",
+          "129": "rtdb_fold_persisted::persisted::read_set::waiting::may_give",
+          "149": "rtdb_fold_persisted::persisted::read_set::waiting::first_head",
+          "216": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::new",
+          "219": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::len",
+          "232": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::join",
+          "273": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::settled",
+          "305": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::take",
+          "319": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::give_up"
+        },
+        "rust/crates/fold-persisted/src/persisted/read_set/walk.rs": {
+          "744": "rtdb_fold_persisted::persisted::read_set::walk::following",
+          "753": "rtdb_fold_persisted::persisted::read_set::walk::end_of",
+          "762": "rtdb_fold_persisted::persisted::read_set::walk::is_same",
+          "779": "rtdb_fold_persisted::persisted::read_set::walk::set_aside",
+          "790": "rtdb_fold_persisted::persisted::read_set::walk::add_names",
+          "837": "rtdb_fold_persisted::persisted::read_set::walk::new_ones",
+          "918": "rtdb_fold_persisted::persisted::read_set::walk::nominated",
+          "973": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::new",
+          "1033": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::pages",
+          "1036": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::untouched",
+          "1040": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::at",
+          "1049": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::is_named",
+          "1065": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::pass",
+          "1098": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::may_give",
+          "1112": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::settled",
+          "1135": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::give",
+          "1186": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::turn",
+          "1313": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::ready",
+          "1335": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::read_page",
+          "1399": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::pass_over",
+          "1486": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::take_passed",
+          "1552": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::shed",
+          "1705": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::exhausted"
+        },
+        "rust/crates/fold-persisted/src/persisted/row_at_cut.rs": {
+          "57": "rtdb_fold_persisted::persisted::row_at_cut::within",
+          "66": "rtdb_fold_persisted::persisted::row_at_cut::placed",
+          "81": "rtdb_fold_persisted::persisted::row_at_cut::answer"
+        },
+        "rust/crates/fold-persisted/src/persisted/section_read/derive_step.rs": {
+          "27": "rtdb_fold_persisted::persisted::section_read::derive::derive_step::source_version",
+          "34": "rtdb_fold_persisted::persisted::section_read::derive::derive_step::transaction",
+          "44": "rtdb_fold_persisted::persisted::section_read::derive::derive_step::ordinal",
+          "54": "rtdb_fold_persisted::persisted::section_read::derive::derive_step::coordinates",
+          "61": "rtdb_fold_persisted::persisted::section_read::derive::derive_step::version_fields",
+          "69": "rtdb_fold_persisted::persisted::section_read::derive::derive_step::lower_bound",
+          "76": "rtdb_fold_persisted::persisted::section_read::derive::derive_step::upper_bound",
+          "83": "rtdb_fold_persisted::persisted::section_read::derive::derive_step::replacement"
+        },
+        "rust/crates/fold-persisted/src/persisted/section_read/derive_w50_step.rs": {
+          "25": "rtdb_fold_persisted::persisted::section_read::derive::derive_w50_step::claim_input"
+        },
+        "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs": {
+          "76": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::decoded_bytes",
+          "84": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::search_bytes",
+          "92": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::reads_pages",
+          "100": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::front_plan",
+          "114": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::worth_keeping",
+          "122": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::page_bytes",
+          "132": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::with_part",
+          "141": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::wants_most",
+          "149": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::next_piece",
+          "159": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::outer_pages",
+          "167": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::key_read_end",
+          "178": "rtdb_fold_persisted::persisted::section_read::paged::paged_step::key_end"
+        },
+        "rust/crates/fold-persisted/src/persisted/section_read/section_step.rs": {
+          "21": "rtdb_fold_persisted::persisted::section_read::section_step::failure_replaces_stalled",
+          "33": "rtdb_fold_persisted::persisted::section_read::section_step::cold_manifest_counts",
+          "49": "rtdb_fold_persisted::persisted::section_read::section_step::saturating_add_u64",
+          "61": "rtdb_fold_persisted::persisted::section_read::section_step::cold_coverage_uncovered",
+          "69": "rtdb_fold_persisted::persisted::section_read::section_step::paged_fronts_allowed",
+          "77": "rtdb_fold_persisted::persisted::section_read::section_step::try_full_cache_allowed",
+          "93": "rtdb_fold_persisted::persisted::section_read::section_step::resident_section_bytes",
+          "106": "rtdb_fold_persisted::persisted::section_read::section_step::cache_insert_eligible",
+          "118": "rtdb_fold_persisted::persisted::section_read::section_step::use_ranged_decode",
+          "130": "rtdb_fold_persisted::persisted::section_read::section_step::occupancy_entry_exceeds_valid_limit",
+          "141": "rtdb_fold_persisted::persisted::section_read::section_step::signed_entry_visible_at_cut",
+          "150": "rtdb_fold_persisted::persisted::section_read::section_step::stop_is_nearer"
+        },
+        "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs": {
+          "33": "rtdb_fold_persisted::persisted::visible::believed::believed_step::commit_position",
+          "46": "rtdb_fold_persisted::persisted::visible::believed::believed_step::needs_name",
+          "57": "rtdb_fold_persisted::persisted::visible::believed::believed_step::kept_count",
+          "70": "rtdb_fold_persisted::persisted::visible::believed::believed_step::newer_put",
+          "80": "rtdb_fold_persisted::persisted::visible::believed::believed_step::left_older",
+          "88": "rtdb_fold_persisted::persisted::visible::believed::believed_step::nameless",
+          "96": "rtdb_fold_persisted::persisted::visible::believed::believed_step::oldest_settles",
+          "104": "rtdb_fold_persisted::persisted::visible::believed::believed_step::is_above",
+          "120": "rtdb_fold_persisted::persisted::visible::believed::believed_step::above_erased",
+          "132": "rtdb_fold_persisted::persisted::visible::believed::believed_step::count_new"
+        },
+        "rust/crates/fold-persisted/src/persisted/visible/receipt.rs": {
+          "28": "rtdb_fold_persisted::persisted::visible::receipt::selected_receipt"
+        },
+        "rust/crates/fold-persisted/src/persisted/visible/scan.rs": {
+          "22": "rtdb_fold_persisted::persisted::visible::scan::narrow",
+          "30": "rtdb_fold_persisted::persisted::visible::scan::Scan::settled",
+          "37": "rtdb_fold_persisted::persisted::visible::scan::Scan::in_closure",
+          "48": "rtdb_fold_persisted::persisted::visible::scan::Scan::persisted",
+          "60": "rtdb_fold_persisted::persisted::visible::scan::Scan::with_settlement"
+        },
+        "rust/crates/fold-persisted/src/persisted/visible/selection.rs": {
+          "62": "rtdb_fold_persisted::persisted::visible::selection::select"
+        },
+        "rust/crates/fold-persisted/src/persisted/visible/start.rs": {
+          "24": "rtdb_fold_persisted::persisted::visible::start::start_probe",
+          "38": "rtdb_fold_persisted::persisted::visible::start::undecided",
+          "52": "rtdb_fold_persisted::persisted::visible::start::defined"
+        },
+        "rust/crates/fold-persisted/src/point_evidence.rs": {
+          "20": "rtdb_fold_persisted::point_evidence::after_insertion",
+          "42": "rtdb_fold_persisted::point_evidence::publication",
+          "55": "rtdb_fold_persisted::point_evidence::released",
+          "64": "rtdb_fold_persisted::point_evidence::learning_charge",
+          "109": "rtdb_fold_persisted::point_evidence::rank",
+          "118": "rtdb_fold_persisted::point_evidence::Gathered::of",
+          "124": "rtdb_fold_persisted::point_evidence::Gathered::add",
+          "154": "rtdb_fold_persisted::point_evidence::Gathered::complete",
+          "213": "rtdb_fold_persisted::point_evidence::Complete::excludes",
+          "221": "rtdb_fold_persisted::point_evidence::Complete::lacks"
+        },
+        "rust/crates/fold-persisted/src/read/capture/capture_step.rs": {
+          "50": "rtdb_fold_persisted::read::capture::capture_step::later",
+          "55": "rtdb_fold_persisted::read::capture::capture_step::earlier",
+          "66": "rtdb_fold_persisted::read::capture::capture_step::latest_seen",
+          "80": "rtdb_fold_persisted::read::capture::capture_step::capped_cut",
+          "93": "rtdb_fold_persisted::read::capture::capture_step::tighter_cap",
+          "102": "rtdb_fold_persisted::read::capture::capture_step::has_log",
+          "115": "rtdb_fold_persisted::read::capture::capture_step::times_from",
+          "135": "rtdb_fold_persisted::read::capture::capture_step::window_times"
+        },
+        "rust/crates/fold-persisted/src/read/floor_step.rs": {
+          "15": "rtdb_fold_persisted::read::floor_step::has_passed"
+        },
+        "rust/crates/fold-persisted/src/read/partition_share/extension_step.rs": {
+          "28": "rtdb_fold_persisted::read::partition_share::extension_step::same_restore",
+          "38": "rtdb_fold_persisted::read::partition_share::extension_step::names_position",
+          "44": "rtdb_fold_persisted::read::partition_share::extension_step::ends_at",
+          "53": "rtdb_fold_persisted::read::partition_share::extension_step::is_extension"
+        },
+        "rust/crates/fold-persisted/src/read/partition_share/share.rs": {
+          "35": "rtdb_fold_persisted::read::partition_share::share::PartitionShare::of_table"
+        },
+        "rust/crates/fold-persisted/src/read/read_step.rs": {
+          "39": "rtdb_fold_persisted::read::read_step::prefix_check",
+          "61": "rtdb_fold_persisted::read::read_step::row_prefix",
+          "75": "rtdb_fold_persisted::read::read_step::label_version",
+          "87": "rtdb_fold_persisted::read::read_step::recorded_time",
+          "95": "rtdb_fold_persisted::read::read_step::frontier_time",
+          "106": "rtdb_fold_persisted::read::read_step::none_left",
+          "114": "rtdb_fold_persisted::read::read_step::floor_raised",
+          "123": "rtdb_fold_persisted::read::read_step::readable_epochs",
+          "130": "rtdb_fold_persisted::read::read_step::inherited_mask_blocks",
+          "138": "rtdb_fold_persisted::read::read_step::erase_after",
+          "146": "rtdb_fold_persisted::read::read_step::ledger_blocks"
+        },
+        "rust/crates/fold-persisted/src/read_w50_step.rs": {
+          "19": "rtdb_fold_persisted::read::read_w50_step::outside_cut"
+        },
+        "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs": {
+          "41": "rtdb_fold_persisted::router_rows::router_rows_step::transition_at",
+          "51": "rtdb_fold_persisted::router_rows::router_rows_step::activation_of",
+          "63": "rtdb_fold_persisted::router_rows::router_rows_step::calibration_current",
+          "75": "rtdb_fold_persisted::router_rows::router_rows_step::record_dated",
+          "86": "rtdb_fold_persisted::router_rows::router_rows_step::offers_router",
+          "97": "rtdb_fold_persisted::router_rows::router_rows_step::units_framed",
+          "105": "rtdb_fold_persisted::router_rows::router_rows_step::change_counts",
+          "117": "rtdb_fold_persisted::router_rows::router_rows_step::phase_name",
+          "133": "rtdb_fold_persisted::router_rows::router_rows_step::phase_named"
+        },
+        "rust/crates/fold-persisted/src/row_address.rs": {
+          "74": "rtdb_fold_persisted::row_address::last_started_chunk"
+        },
+        "rust/crates/fold-persisted/src/row_groups_step.rs": {
+          "27": "rtdb_fold_persisted::row_groups::row_groups_step::page_to_write",
+          "34": "rtdb_fold_persisted::row_groups::row_groups_step::same_page_count",
+          "45": "rtdb_fold_persisted::row_groups::row_groups_step::accepted_page",
+          "52": "rtdb_fold_persisted::row_groups::row_groups_step::page_bytes",
+          "59": "rtdb_fold_persisted::row_groups::row_groups_step::has_row",
+          "67": "rtdb_fold_persisted::row_groups::row_groups_step::next_row",
+          "74": "rtdb_fold_persisted::row_groups::row_groups_step::time_word",
+          "81": "rtdb_fold_persisted::row_groups::row_groups_step::pair",
+          "88": "rtdb_fold_persisted::row_groups::row_groups_step::valid_window",
+          "95": "rtdb_fold_persisted::row_groups::row_groups_step::time_fields",
+          "103": "rtdb_fold_persisted::row_groups::row_groups_step::coordinates"
+        },
+        "rust/crates/fold-persisted/src/section_status.rs": {
+          "63": "rtdb_fold_persisted::section_status::section_status",
+          "76": "rtdb_fold_persisted::section_status::segment_covers",
+          "87": "rtdb_fold_persisted::section_status::marked",
+          "97": "rtdb_fold_persisted::section_status::leaves_gap"
+        },
+        "rust/crates/fold-persisted/src/sections/addresses/receipt_place.rs": {
+          "41": "rtdb_fold_persisted::sections::addresses::receipt_place::place_of"
+        },
+        "rust/crates/fold-persisted/src/sections/addresses_step.rs": {
+          "21": "rtdb_fold_persisted::sections::addresses::addresses_step::is_ledger",
+          "28": "rtdb_fold_persisted::sections::addresses::addresses_step::seek_start",
+          "35": "rtdb_fold_persisted::sections::addresses::addresses_step::fresh_route",
+          "42": "rtdb_fold_persisted::sections::addresses::addresses_step::local_layout",
+          "51": "rtdb_fold_persisted::sections::addresses::addresses_step::table_parts",
+          "61": "rtdb_fold_persisted::sections::addresses::addresses_step::row_flags",
+          "71": "rtdb_fold_persisted::sections::addresses::addresses_step::read_cell",
+          "78": "rtdb_fold_persisted::sections::addresses::addresses_step::point_keys"
+        },
+        "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs": {
+          "23": "rtdb_fold_persisted::sections::catalog::catalog_step::owes_commitment",
+          "29": "rtdb_fold_persisted::sections::catalog::catalog_step::covers_floor",
+          "35": "rtdb_fold_persisted::sections::catalog::catalog_step::drops_some"
+        },
+        "rust/crates/fold-persisted/src/sections/catalog/cut.rs": {
+          "28": "rtdb_fold_persisted::sections::catalog::cut::FlushCut::through_tx"
+        },
+        "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs": {
+          "120": "rtdb_fold_persisted::sections::catalog::cut_wire::read_version",
+          "134": "rtdb_fold_persisted::sections::catalog::cut::FlushCut::payload",
+          "151": "rtdb_fold_persisted::sections::catalog::cut::FlushCut::read_payload"
+        },
+        "rust/crates/fold-persisted/src/sections/catalog/encoder.rs": {
+          "70": "rtdb_fold_persisted::sections::catalog::encoder::admit",
+          "82": "rtdb_fold_persisted::sections::catalog::encoder::base"
+        },
+        "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs": {
+          "101": "rtdb_fold_persisted::sections::catalog::head_wire::encode",
+          "122": "rtdb_fold_persisted::sections::catalog::head_wire::take_optional",
+          "140": "rtdb_fold_persisted::sections::catalog::head_wire::decode"
+        },
+        "rust/crates/fold-persisted/src/sections/fields.rs": {
+          "257": "rtdb_fold_persisted::sections::fields::impl&%0::put",
+          "262": "rtdb_fold_persisted::sections::fields::impl&%0::take",
+          "279": "rtdb_fold_persisted::sections::fields::impl&%1::put",
+          "284": "rtdb_fold_persisted::sections::fields::impl&%1::take",
+          "306": "rtdb_fold_persisted::sections::fields::impl&%2::put",
+          "311": "rtdb_fold_persisted::sections::fields::impl&%2::take",
+          "328": "rtdb_fold_persisted::sections::fields::impl&%3::put",
+          "333": "rtdb_fold_persisted::sections::fields::impl&%3::take",
+          "354": "rtdb_fold_persisted::sections::fields::impl&%4::put",
+          "359": "rtdb_fold_persisted::sections::fields::impl&%4::take",
+          "381": "rtdb_fold_persisted::sections::fields::last",
+          "415": "rtdb_fold_persisted::sections::fields::write_one",
+          "427": "rtdb_fold_persisted::sections::fields::read_one",
+          "431": "rtdb_fold_persisted::sections::fields::write_two",
+          "444": "rtdb_fold_persisted::sections::fields::read_two",
+          "460": "rtdb_fold_persisted::sections::fields::write_three",
+          "474": "rtdb_fold_persisted::sections::fields::read_three",
+          "505": "rtdb_fold_persisted::sections::fields::write_maybe",
+          "513": "rtdb_fold_persisted::sections::fields::read_maybe",
+          "538": "rtdb_fold_persisted::sections::fields::write_text",
+          "553": "rtdb_fold_persisted::sections::fields::read_text",
+          "587": "rtdb_fold_persisted::sections::fields::push_rows",
+          "626": "rtdb_fold_persisted::sections::fields::last_rows",
+          "678": "rtdb_fold_persisted::sections::fields::write_many",
+          "689": "rtdb_fold_persisted::sections::fields::read_many",
+          "693": "rtdb_fold_persisted::sections::fields::write_headed",
+          "701": "rtdb_fold_persisted::sections::fields::read_headed"
+        },
+        "rust/crates/fold-persisted/src/sections/plain.rs": {
+          "36": "rtdb_fold_persisted::sections::plain::HistoryPinRequestRefused::payload",
+          "43": "rtdb_fold_persisted::sections::plain::HistoryPinRequestRefused::read_payload",
+          "68": "rtdb_fold_persisted::sections::plain::HistoryWindow::payload",
+          "75": "rtdb_fold_persisted::sections::plain::HistoryWindow::read_payload",
+          "103": "rtdb_fold_persisted::sections::plain::HistoryFloorRaised::payload",
+          "110": "rtdb_fold_persisted::sections::plain::HistoryFloorRaised::read_payload",
+          "136": "rtdb_fold_persisted::sections::plain::Punctured::payload",
+          "143": "rtdb_fold_persisted::sections::plain::Punctured::read_payload",
+          "176": "rtdb_fold_persisted::sections::plain::RootCovered::payload",
+          "186": "rtdb_fold_persisted::sections::plain::RootCovered::read_payload"
+        },
+        "rust/crates/fold-persisted/src/sections/rows_step.rs": {
+          "29": "rtdb_fold_persisted::sections::rows::rows_step::batch_fields"
+        },
+        "rust/crates/fold-persisted/src/sections/sections_step.rs": {
+          "32": "rtdb_fold_persisted::sections::sections_step::three_together",
+          "48": "rtdb_fold_persisted::sections::sections_step::two_together",
+          "66": "rtdb_fold_persisted::sections::sections_step::pin_fields",
+          "87": "rtdb_fold_persisted::sections::sections_step::entry_fields",
+          "99": "rtdb_fold_persisted::sections::sections_step::is_base",
+          "107": "rtdb_fold_persisted::sections::sections_step::names_shards"
+        },
+        "rust/crates/fold-persisted/src/sections/text_erase_step.rs": {
+          "25": "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_cut",
+          "33": "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_place",
+          "41": "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_sample",
+          "46": "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_term",
+          "53": "rtdb_fold_persisted::sections::text_erase::text_erase_step::has_sources",
+          "60": "rtdb_fold_persisted::sections::text_erase::text_erase_step::covers_section",
+          "67": "rtdb_fold_persisted::sections::text_erase::text_erase_step::covers_place",
+          "74": "rtdb_fold_persisted::sections::text_erase::text_erase_step::keep_place",
+          "81": "rtdb_fold_persisted::sections::text_erase::text_erase_step::wire_database",
+          "89": "rtdb_fold_persisted::sections::text_erase::text_erase_step::wire_cut",
+          "96": "rtdb_fold_persisted::sections::text_erase::text_erase_step::wire_revision",
+          "103": "rtdb_fold_persisted::sections::text_erase::text_erase_step::accept_revision"
+        },
+        "rust/crates/fold-persisted/src/sections/text_writes_step.rs": {
+          "28": "rtdb_fold_persisted::sections::text_writes::text_writes_step::admits_cut",
+          "34": "rtdb_fold_persisted::sections::text_writes::text_writes_step::has_evidence",
+          "40": "rtdb_fold_persisted::sections::text_writes::text_writes_step::has_entries",
+          "46": "rtdb_fold_persisted::sections::text_writes::text_writes_step::follows_seed",
+          "52": "rtdb_fold_persisted::sections::text_writes::text_writes_step::covers_place",
+          "57": "rtdb_fold_persisted::sections::text_writes::text_writes_step::wire_cut",
+          "63": "rtdb_fold_persisted::sections::text_writes::text_writes_step::stated_cut",
+          "71": "rtdb_fold_persisted::sections::text_writes::text_writes_step::accepts_revision",
+          "77": "rtdb_fold_persisted::sections::text_writes::text_writes_step::accepts_sql"
+        },
+        "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs": {
+          "29": "rtdb_fold_persisted::series_pages::series_w40_step::is_paged",
+          "36": "rtdb_fold_persisted::series_pages::series_w40_step::part_of",
+          "46": "rtdb_fold_persisted::series_pages::series_w40_step::scratch",
+          "58": "rtdb_fold_persisted::series_pages::series_w40_step::taken",
+          "69": "rtdb_fold_persisted::series_pages::series_w40_step::page_prefix",
+          "88": "rtdb_fold_persisted::series_pages::series_w40_step::occurrences"
+        },
+        "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs": {
+          "20": "rtdb_fold_persisted::series_pages::series_w43_step::digest_source",
+          "51": "rtdb_fold_persisted::series_pages::series_w43_step::may_install",
+          "60": "rtdb_fold_persisted::series_pages::series_w43_step::page_change",
+          "67": "rtdb_fold_persisted::series_pages::series_w43_step::entry_matches",
+          "72": "rtdb_fold_persisted::series_pages::series_w43_step::revision",
+          "80": "rtdb_fold_persisted::series_pages::series_w43_step::has_length",
+          "90": "rtdb_fold_persisted::series_pages::series_w43_step::prior_count",
+          "100": "rtdb_fold_persisted::series_pages::series_w43_step::prefix_fits",
+          "108": "rtdb_fold_persisted::series_pages::series_w43_step::authenticated",
+          "116": "rtdb_fold_persisted::series_pages::series_w43_step::page_remainder",
+          "123": "rtdb_fold_persisted::series_pages::series_w43_step::full_first_page",
+          "130": "rtdb_fold_persisted::series_pages::series_w43_step::page_end",
+          "137": "rtdb_fold_persisted::series_pages::series_w43_step::needs_source",
+          "145": "rtdb_fold_persisted::series_pages::series_w43_step::resident_size"
+        },
+        "rust/crates/fold-persisted/src/snapshot/drops/generation_step.rs": {
+          "27": "rtdb_fold_persisted::snapshot::drops::generation_step::shown_generation"
+        },
+        "rust/crates/fold-persisted/src/snapshot/drops/shown.rs": {
+          "54": "rtdb_fold_persisted::snapshot::drops::shown::ShownRows::generation",
+          "65": "rtdb_fold_persisted::snapshot::drops::shown::ShownRows::admits",
+          "82": "rtdb_fold_persisted::snapshot::drops::shown::ShownRows::all_since"
+        },
+        "rust/crates/fold-persisted/src/snapshot/read_caps.rs": {
+          "67": "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::admits",
+          "84": "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::lowered",
+          "99": "rtdb_fold_persisted::snapshot::read_caps::check_time"
+        },
+        "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs": {
+          "19": "rtdb_fold_persisted::snapshot::snapshot_step::usable_sketches",
+          "27": "rtdb_fold_persisted::snapshot::snapshot_step::overlay_has_rows",
+          "35": "rtdb_fold_persisted::snapshot::snapshot_step::private_overlay_emits_none",
+          "46": "rtdb_fold_persisted::snapshot::snapshot_step::staged_write_applies_to_section",
+          "60": "rtdb_fold_persisted::snapshot::snapshot_step::snapshot_contains_table",
+          "81": "rtdb_fold_persisted::snapshot::snapshot_step::mask_install_action",
+          "95": "rtdb_fold_persisted::snapshot::snapshot_step::with_masks_noop",
+          "120": "rtdb_fold_persisted::snapshot::snapshot_step::erase_history_action",
+          "134": "rtdb_fold_persisted::snapshot::snapshot_step::reads_past_root_state",
+          "142": "rtdb_fold_persisted::snapshot::snapshot_step::drops_update_needed",
+          "163": "rtdb_fold_persisted::snapshot::snapshot_step::applied_group_gate",
+          "190": "rtdb_fold_persisted::snapshot::snapshot_step::staged_shape",
+          "206": "rtdb_fold_persisted::snapshot::snapshot_step::saturating_add_usize",
+          "220": "rtdb_fold_persisted::snapshot::snapshot_step::saturating_mul_usize",
+          "231": "rtdb_fold_persisted::snapshot::snapshot_step::canonical_iids_eligible",
+          "239": "rtdb_fold_persisted::snapshot::snapshot_step::transaction_time_visible"
+        },
+        "rust/crates/fold-persisted/src/sql_step.rs": {
+          "21": "rtdb_fold_persisted::sql_step::check_place",
+          "33": "rtdb_fold_persisted::sql_step::admits_router",
+          "41": "rtdb_fold_persisted::sql_step::includes_table",
+          "52": "rtdb_fold_persisted::sql_step::capture_range",
+          "87": "rtdb_fold_persisted::sql_step::maintained",
+          "104": "rtdb_fold_persisted::sql_step::is_kept",
+          "117": "rtdb_fold_persisted::sql_step::vector_width",
+          "125": "rtdb_fold_persisted::sql_step::transaction_position",
+          "133": "rtdb_fold_persisted::sql_step::own_position",
+          "144": "rtdb_fold_persisted::sql_step::read_cut",
+          "155": "rtdb_fold_persisted::sql_step::holds_text",
+          "163": "rtdb_fold_persisted::sql_step::asked_from",
+          "173": "rtdb_fold_persisted::sql_step::place_charge",
+          "183": "rtdb_fold_persisted::sql_step::single_column",
+          "193": "rtdb_fold_persisted::sql_step::text_targets",
+          "203": "rtdb_fold_persisted::sql_step::unshared",
+          "210": "rtdb_fold_persisted::sql_step::compound_key",
+          "218": "rtdb_fold_persisted::sql_step::byte_range"
+        },
+        "rust/crates/fold-persisted/src/table_schema/schema_step.rs": {
+          "56": "rtdb_fold_persisted::table_schema::schema_step::is_key_type",
+          "62": "rtdb_fold_persisted::table_schema::schema_step::widens_to_key",
+          "69": "rtdb_fold_persisted::table_schema::schema_step::admits_key",
+          "75": "rtdb_fold_persisted::table_schema::schema_step::declared_field",
+          "91": "rtdb_fold_persisted::table_schema::schema_step::conforms",
+          "100": "rtdb_fold_persisted::table_schema::schema_step::is_maintained",
+          "105": "rtdb_fold_persisted::table_schema::schema_step::redeclaration",
+          "112": "rtdb_fold_persisted::table_schema::schema_step::key_leg"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs": {
+          "62": "rtdb_fold_persisted::timeseries_store::admitted_cut::admit",
+          "69": "rtdb_fold_persisted::timeseries_store::admitted_cut::AdmittedCut::version"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/block_dates.rs": {
+          "50": "rtdb_fold_persisted::timeseries_store::block_dates::mask_refusal",
+          "63": "rtdb_fold_persisted::timeseries_store::block_dates::origin_fits",
+          "76": "rtdb_fold_persisted::timeseries_store::block_dates::all_fit",
+          "102": "rtdb_fold_persisted::timeseries_store::block_dates::succeeds"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/block_entry.rs": {
+          "56": "rtdb_fold_persisted::timeseries_store::block_entry::is_sound",
+          "62": "rtdb_fold_persisted::timeseries_store::block_entry::agrees",
+          "79": "rtdb_fold_persisted::timeseries_store::block_entry::passed"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/budget/budget_step.rs": {
+          "35": "rtdb_fold_persisted::timeseries_store::budget::budget_step::total",
+          "58": "rtdb_fold_persisted::timeseries_store::budget::budget_step::directory_bytes",
+          "75": "rtdb_fold_persisted::timeseries_store::budget::budget_step::sample_storage",
+          "84": "rtdb_fold_persisted::timeseries_store::budget::budget_step::is_projected"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs": {
+          "32": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::route_bytes",
+          "48": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::revised_total",
+          "59": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::exact_charge",
+          "67": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::catalog_delta",
+          "77": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::orphaned_time",
+          "84": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::fixed_charge",
+          "91": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::routed",
+          "98": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::put_charge",
+          "108": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::feed_debit",
+          "117": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::accumulate",
+          "126": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::registration_delta",
+          "136": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::logical_length",
+          "146": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::write_charge"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/owed_end.rs": {
+          "46": "rtdb_fold_persisted::timeseries_store::owed_end::settled",
+          "60": "rtdb_fold_persisted::timeseries_store::owed_end::ends_with"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs": {
+          "57": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::header_edit",
+          "72": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::single_record",
+          "93": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::vector_charge",
+          "105": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::unit_slack",
+          "114": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::additional_bytes",
+          "138": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::payload",
+          "154": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::observe_block",
+          "163": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::block_allocation",
+          "179": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::record_charge",
+          "202": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::entry_allocation",
+          "215": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::repeated_charge",
+          "226": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::single_block",
+          "235": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::first_payload",
+          "245": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::merge_time",
+          "258": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::address_tag",
+          "273": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::canonical_record",
+          "280": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::path_matches"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs": {
+          "35": "rtdb_fold_persisted::timeseries_store::revisions::revisions_w43_step::rewrite",
+          "48": "rtdb_fold_persisted::timeseries_store::revisions::revisions_w43_step::retire",
+          "64": "rtdb_fold_persisted::timeseries_store::revisions::revisions_w43_step::compare_revision"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs": {
+          "77": "rtdb_fold_persisted::timeseries_store::sample_retention::displaced::absorbs",
+          "82": "rtdb_fold_persisted::timeseries_store::sample_retention::displaced::Found::none",
+          "92": "rtdb_fold_persisted::timeseries_store::sample_retention::displaced::Found::with",
+          "148": "rtdb_fold_persisted::timeseries_store::sample_retention::displaced::Found::answer",
+          "175": "rtdb_fold_persisted::timeseries_store::sample_retention::displaced::capped_point",
+          "189": "rtdb_fold_persisted::timeseries_store::sample_retention::displaced::capped_end",
+          "204": "rtdb_fold_persisted::timeseries_store::sample_retention::displaced::last_instant"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs": {
+          "29": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::same_block",
+          "37": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::checked_slot",
+          "44": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::index_available",
+          "51": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::decode_charge",
+          "58": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::newest",
+          "65": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::preserve_edit",
+          "72": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::within_cap",
+          "79": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::nonempty",
+          "98": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::retention_step",
+          "107": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::unchanged",
+          "115": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::reached",
+          "123": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::is_settled",
+          "137": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::grow_scratch",
+          "145": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::cache_mask",
+          "152": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::in_extent",
+          "170": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::closure_action",
+          "184": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::kept_start",
+          "195": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::capped_action"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs": {
+          "52": "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Load::none",
+          "62": "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Load::place",
+          "72": "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Load::with",
+          "153": "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Run::new",
+          "156": "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Run::load",
+          "163": "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Run::take",
+          "174": "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Run::admits",
+          "220": "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Run::join"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/series_masks/masks_step.rs": {
+          "21": "rtdb_fold_persisted::timeseries_store::series_masks::masks_step::last_cut"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs": {
+          "50": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnd::displaced",
+          "63": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnd::above",
+          "76": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnd::told",
+          "86": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnd::is_at",
+          "94": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnd::is_sealed",
+          "97": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnd::is_live",
+          "102": "rtdb_fold_persisted::timeseries_store::slot_end::mask_follows",
+          "125": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnds::live",
+          "142": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnds::seal",
+          "154": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnds::displace",
+          "162": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnds::of",
+          "165": "rtdb_fold_persisted::timeseries_store::slot_end::SlotEnds::into_slots",
+          "232": "rtdb_fold_persisted::timeseries_store::slot_end::masks"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/standing_slot.rs": {
+          "109": "rtdb_fold_persisted::timeseries_store::standing_slot::standing"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/store_step.rs": {
+          "42": "rtdb_fold_persisted::timeseries_store::store_step::root_charge",
+          "58": "rtdb_fold_persisted::timeseries_store::store_step::root_add",
+          "69": "rtdb_fold_persisted::timeseries_store::store_step::root_excess",
+          "80": "rtdb_fold_persisted::timeseries_store::store_step::block_row_count_fits_u32",
+          "90": "rtdb_fold_persisted::timeseries_store::store_step::block_strictly_newer",
+          "101": "rtdb_fold_persisted::timeseries_store::store_step::block_extents_match",
+          "109": "rtdb_fold_persisted::timeseries_store::store_step::block_base_retraction_allowed",
+          "129": "rtdb_fold_persisted::timeseries_store::store_step::block_registration_step",
+          "155": "rtdb_fold_persisted::timeseries_store::store_step::history_floor_in_bounds",
+          "171": "rtdb_fold_persisted::timeseries_store::store_step::manifest_is_empty_state",
+          "191": "rtdb_fold_persisted::timeseries_store::store_step::transaction_follows_floor",
+          "208": "rtdb_fold_persisted::timeseries_store::store_step::erase_mark_valid",
+          "239": "rtdb_fold_persisted::timeseries_store::store_step::feed_event_position_valid",
+          "274": "rtdb_fold_persisted::timeseries_store::store_step::edit_time_monotonic",
+          "301": "rtdb_fold_persisted::timeseries_store::store_step::delta_put_stamp_valid",
+          "320": "rtdb_fold_persisted::timeseries_store::store_step::table_names_nonempty",
+          "328": "rtdb_fold_persisted::timeseries_store::store_step::series_floor_matches_manifest",
+          "336": "rtdb_fold_persisted::timeseries_store::store_step::settled_sample_decode_needed",
+          "346": "rtdb_fold_persisted::timeseries_store::store_step::settled_edit_is_sound",
+          "359": "rtdb_fold_persisted::timeseries_store::store_step::has_registrations",
+          "377": "rtdb_fold_persisted::timeseries_store::store_step::retraction_charge",
+          "389": "rtdb_fold_persisted::timeseries_store::store_step::block_charge",
+          "397": "rtdb_fold_persisted::timeseries_store::store_step::count_unit",
+          "405": "rtdb_fold_persisted::timeseries_store::store_step::unit_charge",
+          "414": "rtdb_fold_persisted::timeseries_store::store_step::settlement_target",
+          "434": "rtdb_fold_persisted::timeseries_store::store_step::release_charge",
+          "457": "rtdb_fold_persisted::timeseries_store::store_step::last_change_at",
+          "464": "rtdb_fold_persisted::timeseries_store::store_step::after_cut",
+          "471": "rtdb_fold_persisted::timeseries_store::store_step::slot_survives",
+          "478": "rtdb_fold_persisted::timeseries_store::store_step::fold_masks",
+          "485": "rtdb_fold_persisted::timeseries_store::store_step::creation_matches",
+          "492": "rtdb_fold_persisted::timeseries_store::store_step::checkpoint_at_cut",
+          "499": "rtdb_fold_persisted::timeseries_store::store_step::retire_edit_time",
+          "507": "rtdb_fold_persisted::timeseries_store::store_step::registered_edit",
+          "515": "rtdb_fold_persisted::timeseries_store::store_step::canonical_block",
+          "523": "rtdb_fold_persisted::timeseries_store::store_step::ordered_block",
+          "531": "rtdb_fold_persisted::timeseries_store::store_step::decoded_block",
+          "539": "rtdb_fold_persisted::timeseries_store::store_step::sample_origin",
+          "546": "rtdb_fold_persisted::timeseries_store::store_step::decode_charge",
+          "553": "rtdb_fold_persisted::timeseries_store::store_step::sample_charge",
+          "560": "rtdb_fold_persisted::timeseries_store::store_step::sample_unit_charge"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs": {
+          "23": "rtdb_fold_persisted::timeseries_store::timeseries_store_w39_step::saturated",
+          "31": "rtdb_fold_persisted::timeseries_store::timeseries_store_w39_step::packed_bytes",
+          "39": "rtdb_fold_persisted::timeseries_store::timeseries_store_w39_step::is_referenced",
+          "45": "rtdb_fold_persisted::timeseries_store::timeseries_store_w39_step::is_spent"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs": {
+          "22": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::reusable",
+          "32": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::same_extent",
+          "40": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::same_projection",
+          "51": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::remaining_slots",
+          "59": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::span_matches",
+          "66": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::evidence_since",
+          "73": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::complete_extents",
+          "80": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::settled_prefix",
+          "88": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::first_after",
+          "96": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::inspect_origin",
+          "104": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::outside_history",
+          "112": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::valid_displacements",
+          "119": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::cut_agrees",
+          "126": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::created_sample",
+          "134": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::zone_flags",
+          "142": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::wire_rows",
+          "149": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::erase_allocation",
+          "156": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::feed_allocation",
+          "165": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::newest_slot",
+          "172": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::needs_block",
+          "179": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::floor_creation",
+          "186": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::read_candidate",
+          "193": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::unit_certificate",
+          "206": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::removal_span",
+          "223": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::evidence_row",
+          "232": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::displaced_since",
+          "242": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::value_length",
+          "249": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::increasing_instants",
+          "256": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::held_by_the_head",
+          "261": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::edit_position",
+          "272": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::feed_charge",
+          "284": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::rewound_store"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/undone.rs": {
+          "103": "rtdb_fold_persisted::timeseries_store::undone::UndoneVersions::default",
+          "109": "rtdb_fold_persisted::timeseries_store::undone::UndoneVersions::new",
+          "118": "rtdb_fold_persisted::timeseries_store::undone::UndoneVersions::starting_below",
+          "142": "rtdb_fold_persisted::timeseries_store::undone::UndoneVersions::enter",
+          "222": "rtdb_fold_persisted::timeseries_store::undone::UndoneVersions::reach",
+          "242": "rtdb_fold_persisted::timeseries_store::undone::UndoneVersions::undid"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs": {
+          "22": "rtdb_fold_persisted::timeseries_store::values::values_step::is_committed",
+          "28": "rtdb_fold_persisted::timeseries_store::values::values_step::is_projected",
+          "34": "rtdb_fold_persisted::timeseries_store::values::values_step::read_charge",
+          "44": "rtdb_fold_persisted::timeseries_store::values::values_step::held_with",
+          "54": "rtdb_fold_persisted::timeseries_store::values::values_step::is_paired",
+          "60": "rtdb_fold_persisted::timeseries_store::values::values_step::is_same_cut",
+          "69": "rtdb_fold_persisted::timeseries_store::values::values_step::reaches_all",
+          "77": "rtdb_fold_persisted::timeseries_store::values::values_step::directory_cut"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/values/values_w42_step.rs": {
+          "26": "rtdb_fold_persisted::timeseries_store::values::values_w42_step::first_charge",
+          "32": "rtdb_fold_persisted::timeseries_store::values::values_w42_step::copy_charge"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/values/values_w43_step.rs": {
+          "19": "rtdb_fold_persisted::timeseries_store::values::values_w43_step::same_length"
+        },
+        "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs": {
+          "26": "rtdb_fold_persisted::timeseries_store::values::values_w47_step::history_fits",
+          "35": "rtdb_fold_persisted::timeseries_store::values::values_w47_step::block_fits",
+          "45": "rtdb_fold_persisted::timeseries_store::values::values_w47_step::projected_image",
+          "55": "rtdb_fold_persisted::timeseries_store::values::values_w47_step::projected_batch"
+        },
+        "rust/crates/fold-persisted/src/typed_cell/layout.rs": {
+          "21": "rtdb_fold_persisted::typed_cell::layout::decimal_shape",
+          "27": "rtdb_fold_persisted::typed_cell::layout::keep_struct_field"
+        },
+        "rust/crates/fold-persisted/src/typed_cell_step.rs": {
+          "23": "rtdb_fold_persisted::typed_cell::typed_cell_step::ticks",
+          "37": "rtdb_fold_persisted::typed_cell::typed_cell_step::told_end"
+        },
+        "rust/crates/fold-persisted/src/typed_columns/history_step.rs": {
+          "14": "rtdb_fold_persisted::typed_columns::history_step::read_cut",
+          "28": "rtdb_fold_persisted::typed_columns::history_step::written_at",
+          "39": "rtdb_fold_persisted::typed_columns::history_step::generation_after",
+          "48": "rtdb_fold_persisted::typed_columns::history_step::retypes"
+        },
+        "rust/crates/fold-persisted/src/typed_columns/visibility.rs": {
+          "9": "rtdb_fold_persisted::typed_columns::visibility::can_define",
+          "17": "rtdb_fold_persisted::typed_columns::visibility::replace_history",
+          "25": "rtdb_fold_persisted::typed_columns::visibility::prior_generation",
+          "38": "rtdb_fold_persisted::typed_columns::visibility::bounded",
+          "47": "rtdb_fold_persisted::typed_columns::visibility::covers",
+          "57": "rtdb_fold_persisted::typed_columns::visibility::reached",
+          "79": "rtdb_fold_persisted::typed_columns::visibility::column"
+        },
+        "rust/crates/fold-persisted/src/typed_definition/envelope.rs": {
+          "24": "rtdb_fold_persisted::typed_definition::envelope::registry_key",
+          "46": "rtdb_fold_persisted::typed_definition::envelope::begin",
+          "59": "rtdb_fold_persisted::typed_definition::envelope::payload"
+        },
+        "rust/crates/fold-persisted/src/unread_cell/evidence.rs": {
+          "16": "rtdb_fold_persisted::unread_cell::evidence::recover",
+          "28": "rtdb_fold_persisted::unread_cell::evidence::projected",
+          "36": "rtdb_fold_persisted::unread_cell::evidence::keeps_mark"
+        },
+        "rust/crates/fold-persisted/src/unread_cell_step.rs": {
+          "31": "rtdb_fold_persisted::unread_cell::unread_cell_step::damaged",
+          "38": "rtdb_fold_persisted::unread_cell::unread_cell_step::kept",
+          "43": "rtdb_fold_persisted::unread_cell::unread_cell_step::as_read",
+          "56": "rtdb_fold_persisted::unread_cell::unread_cell_step::ending",
+          "66": "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number"
+        },
+        "rust/crates/fold-persisted/src/witness.rs": {
+          "20": "rtdb_fold_persisted::witness::HeadWitness::default",
+          "55": "rtdb_fold_persisted::witness::HeadWitness::witness",
+          "66": "rtdb_fold_persisted::witness::HeadWitness::covers",
+          "81": "rtdb_fold_persisted::witness::HeadWitness::owes",
+          "88": "rtdb_fold_persisted::witness::HeadWitness::persisted",
+          "99": "rtdb_fold_persisted::witness::reopened",
+          "114": "rtdb_fold_persisted::witness::inherited_bound"
+        }
+      }
+    },
     "rust/crates/format": {
       "source": "8b31d7831db7c3f6cc11becb7882b62f524290f15f177e3f36688a45f3a3cdf2",
       "functions": {
