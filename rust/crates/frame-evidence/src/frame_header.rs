@@ -307,18 +307,38 @@ impl FrameOpening {
         ).map(Lsn)
     }
 
-    /// Checks the writer's seal and this opening at the supplied position in the named segment.
+    /// Checks the writer's seal and the appended `payload` carrying this opening at the supplied position in the named segment.
+    /// Logkeeper folds `opaque_tag(payload)` into `BatchSeal.batch_digest`, so `payload` must decode to this exact opening
+    /// for `genesis`'s database and `at`.
     pub fn matches_seal(
-        &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, path: &BatchOpening,
+        &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, payload: &bytes::Bytes, path: &BatchOpening,
         replication: logkeeper_contract::Replication,
     ) -> Result<bool> {
-        let commitment = self.commitment()?;
+        let Ok(parsed) = crate::stored_frame::AppendedPayload::decode(payload) else { return Ok(false); };
+        if parsed.database != genesis.log_ref.log.0.to_be_bytes()
+            || parsed.at != at.0
+            || parsed.stored.opening != *self
+        {
+            return Ok(false);
+        }
+        if !self.header.requires_extension() {
+            let Ok(coords) = self.header.coordinates() else { return Ok(false); };
+            let Ok(version) = coords.version(rtdb_storage_encoding::coord::Lsn(at.0)) else { return Ok(false); };
+            if version.0 != parsed.version {
+                return Ok(false);
+            }
+        }
+        let encoded = self.header.encode()?;
+        if FrameHeader::decode(&encoded)? != self.header {
+            return Err(malformed());
+        }
+        let tag = crate::stored_frame::opaque_tag(payload);
         Ok(crate::writer_evidence::sealed_at(
             self.header.segment().0, genesis.id().0, self.batch_position(genesis, seal, path.index).map(|position| position.0), at.0,
-            genesis.well_formed_with_replication(replication), &commitment,
-            |commitment| {
+            genesis.well_formed_with_replication(replication), &tag,
+            |tag| {
                 let header = genesis.header();
-                path.opens(seal, commitment)
+                path.opens(seal, tag)
                     && header.well_formed_with_replication(replication)
                     && logkeeper_contract::signed_seals::within(seal, header.base, header.last_allowed, header.id(), &header.segment_key)
             },
@@ -610,12 +630,17 @@ mod tests {
         let FrameHeader::Continuing(next) = &mut header else { unreachable!() };
         next.segment = genesis.id();
         let opening = FrameOpening { header, record_leaf: [7; 32] };
-        let commit = opening.commitment().unwrap();
-        let root = batch_digest(at, [commit].into_iter()).unwrap();
+        let version = opening.header.coordinates().and_then(|c| c.version(Lsn(at.0))).map_or(at.0, |v| v.0);
+        let payload = crate::stored_frame::AppendedPayload {
+            database: genesis.log_ref.log.0.to_be_bytes(), at: at.0, version, epoch: 1,
+            stored: crate::stored_frame::StoredFrame { opening: opening.clone(), ciphertext: bytes::Bytes::new() },
+        }.encode().unwrap();
+        let tag = crate::stored_frame::opaque_tag(&payload);
+        let root = batch_digest(at, [tag].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Physical(at.0 - 1), chain, chain, root, at);
-        let path = crate::writer_evidence::BatchOpening::alone(commit);
-        crate::frame_facts::VerifiedOpening::verify(at, opening, &genesis, &seal, &path, logkeeper_contract::Replication::Standard).unwrap()
+        let path = crate::writer_evidence::BatchOpening::alone(tag);
+        crate::frame_facts::VerifiedOpening::verify(at, opening, &payload, &genesis, &seal, &path, logkeeper_contract::Replication::Standard).unwrap()
     }
 
     #[test]

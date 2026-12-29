@@ -41,12 +41,12 @@ impl BatchOpening {
     }
 }
 
-/// Authenticates the frame opening at its physical position without interpreting the header.
+/// Authenticates the frame opening and its appended payload at its physical position without interpreting the header.
 pub(crate) fn authenticate_frame(
-    genesis: &SegmentGenesis, seal: &BatchSeal, opening: &FrameOpening, path: &BatchOpening, at: Lsn,
+    genesis: &SegmentGenesis, seal: &BatchSeal, opening: &FrameOpening, payload: &bytes::Bytes, path: &BatchOpening, at: Lsn,
     replication: Replication,
 ) -> Result<(), Invalid> {
-    if !opening.matches_seal(genesis, seal, at, path, replication).map_err(|_| Invalid::Malformed)? {
+    if !opening.matches_seal(genesis, seal, at, payload, path, replication).map_err(|_| Invalid::Malformed)? {
         return Err(Invalid::Seal);
     }
     Ok(())
@@ -179,23 +179,23 @@ impl WriterSegment {
     ///
     /// The segment brings its own key: [`Self::verify_writer`] says whether the cell certified it.
     pub fn open_frame(
-        &self, batch: &VerifiedBatch, header: &[u8], record_leaf: [u8; 32],
+        &self, batch: &VerifiedBatch, payload: &[u8],
         index: u64, tags: &[[u8; 32]],
     ) -> Result<OpenedFrame, Invalid> {
         let seal = batch.seal.seal();
+        let payload_bytes = bytes::Bytes::copy_from_slice(payload);
         let verified = open_receipt(
-            self.0.id().0, batch.seal.segment_id().0, header, index, tags, Invalid::Seal, Invalid::Malformed,
+            self.0.id().0, batch.seal.segment_id().0, payload, index, tags, Invalid::Seal, Invalid::Malformed,
             |bytes, index| {
-                let header = FrameHeader::decode(bytes).ok()?;
-                if matches!(header, FrameHeader::Local(_)) { return None; }
-                let canonical = header.encode().ok()?;
-                let opening = FrameOpening { header, record_leaf };
-                let at = opening.batch_position(&self.0, seal, index).map(|p| p.0);
-                Some((opening, canonical, at))
+                let parsed = crate::stored_frame::AppendedPayload::decode(&bytes::Bytes::copy_from_slice(bytes)).ok()?;
+                if matches!(parsed.stored.opening.header, FrameHeader::Local(_)) { return None; }
+                let canonical = parsed.encode().ok()?.to_vec();
+                let at = parsed.stored.opening.batch_position(&self.0, seal, index).map(|p| p.0);
+                Some((parsed.stored.opening, canonical, at))
             },
             |opening, at, index, tags| {
                 let path = BatchOpening { index, tags: tags.to_vec() };
-                VerifiedOpening::verify(Lsn(at), opening, &self.0, seal, &path, self.1)
+                VerifiedOpening::verify(Lsn(at), opening, &payload_bytes, &self.0, seal, &path, self.1)
             },
         )?;
         OpenedFrame::from_authenticated(verified.at(), verified.into_opening().header, batch.database())

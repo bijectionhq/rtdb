@@ -50,6 +50,24 @@ impl CommittedPacket {
         self.frames.get(usize::try_from(offset).ok()?)
     }
 
+    /// The canonical appended payload at `at` and its opening against the packet's batch seal.
+    pub fn frame_opening(&self, at: Lsn) -> Option<(Bytes, rtdb_frame_evidence::writer_evidence::BatchOpening)> {
+        let offset = adapter_step::packet_offset(self.first.0, self.last.0, at.0)?;
+        let index = usize::try_from(offset).ok()?;
+        let batch = AppendBatch::new(self.first, &self.frames).ok()?;
+        let payload = batch.payloads.get(index)?.clone();
+        let tags = batch.payloads.iter().map(|bytes| rtdb_frame_evidence::stored_frame::opaque_tag(bytes)).collect();
+        Some((payload, rtdb_frame_evidence::writer_evidence::BatchOpening { index: offset, tags }))
+    }
+
+    /// The sealed frame at `at` under the batch seal carried by this packet's commit proof.
+    pub fn certificate_frame(&self, at: Lsn) -> Result<rtdb_frame_evidence::certificate::SealedFrame, StorageRefusal> {
+        let (genesis, seal) = self.proof.sealed_batch().ok_or(StorageRefusal::IntegrityFault)?;
+        let (payload, path) = self.frame_opening(at).ok_or(StorageRefusal::Invalid)?;
+        rtdb_frame_evidence::certificate::SealedFrame::from_payload(genesis, seal, payload, path)
+            .map_err(|_| StorageRefusal::IntegrityFault)
+    }
+
     /// Asks the log whether exactly these frames were committed at these positions.
     pub fn verify(&self, log: &dyn RtdbLog) -> Result<LogCursor, StorageRefusal> {
         let batch = AppendBatch::new(self.first, &self.frames)?;

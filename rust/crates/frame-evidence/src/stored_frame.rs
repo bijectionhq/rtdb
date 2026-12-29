@@ -3,7 +3,7 @@
 //! The payload tag of the log covers both. An opening alone therefore proves nothing of a commit, and a packet stays
 //! provable after the keys of its records are gone, because the ciphertext stays.
 
-use bytes::Bytes;
+use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_value::{canonical, error::{Anomaly, Result}};
 
 use crate::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameOpening};
@@ -12,6 +12,63 @@ use crate::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, Fra
 mod record_step;
 
 const RECORD: &[u8; 12] = b"RTDB-RECORD\x04";
+pub const FRAME_FORMAT: &[u8] = b"rtdb/frame/v1\0";
+pub const FRAME_HEADER_BYTES: usize = FRAME_FORMAT.len() + 16 + 8 + 8 + 8;
+
+/// Logkeeper's opaque record tag (`SHA-256("logkeeper/opaque/v1\0" || payload)`), which a `BatchSeal` folds.
+pub fn opaque_tag(payload: &[u8]) -> [u8; 32] {
+    use sha2::{Digest as _, Sha256};
+    let mut hash = Sha256::new_with_prefix(b"logkeeper/opaque/v1\0");
+    hash.update(payload);
+    hash.finalize().into()
+}
+
+/// One appended RTDB record envelope (`rtdb/frame/v1\0 || database || at || version || epoch || StoredFrame`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppendedPayload {
+    pub database: [u8; 16],
+    pub at: u64,
+    pub version: u64,
+    pub epoch: u64,
+    pub stored: StoredFrame,
+}
+
+impl AppendedPayload {
+    pub fn encode(&self) -> Result<Bytes> {
+        let body = self.stored.encode()?;
+        Ok(encode_frame_bytes(self.database, self.at, self.version, self.epoch, &body))
+    }
+
+    pub fn decode(payload: &Bytes) -> Result<Self> {
+        let (database, at, version, epoch, body) = decode_frame_bytes(payload)?;
+        let stored = StoredFrame::decode(&body)?;
+        Ok(Self { database, at, version, epoch, stored })
+    }
+}
+
+pub fn encode_frame_bytes(database: [u8; 16], at: u64, version: u64, epoch: u64, body: &[u8]) -> Bytes {
+    let mut bytes = BytesMut::with_capacity(FRAME_HEADER_BYTES + body.len());
+    bytes.put_slice(FRAME_FORMAT);
+    bytes.put_slice(&database);
+    bytes.put_u64(at);
+    bytes.put_u64(version);
+    bytes.put_u64(epoch);
+    bytes.put_slice(body);
+    bytes.freeze()
+}
+
+pub fn decode_frame_bytes(bytes: &Bytes) -> Result<([u8; 16], u64, u64, u64, Bytes)> {
+    if bytes.len() < FRAME_HEADER_BYTES || !bytes.starts_with(FRAME_FORMAT) {
+        return Err(invalid());
+    }
+    let mut rest = bytes.slice(FRAME_FORMAT.len()..);
+    let mut database = [0u8; 16];
+    rest.copy_to_slice(&mut database);
+    let at = rest.get_u64();
+    let version = rest.get_u64();
+    let epoch = rest.get_u64();
+    Ok((database, at, version, epoch, rest))
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredFrame {

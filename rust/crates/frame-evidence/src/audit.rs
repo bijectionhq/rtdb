@@ -574,13 +574,20 @@ mod tests {
             commitment: None,
         });
         let opening = FrameOpening { header, record_leaf: leaf };
-        let commit = opening.commitment().unwrap();
         let at = Lsn(version);
+        let payload = crate::stored_frame::AppendedPayload {
+            database,
+            at: at.0,
+            version,
+            epoch: 0,
+            stored: crate::stored_frame::StoredFrame { opening: opening.clone(), ciphertext: bytes::Bytes::new() },
+        }.encode().unwrap();
+        let commit = crate::stored_frame::opaque_tag(&payload);
         let root = batch_digest(at, [commit].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(version - 1), chain, chain, root, at);
         let path = crate::writer_evidence::BatchOpening::alone(commit);
-        SealedFrame { genesis, seal, opening, path }
+        SealedFrame { genesis, seal, opening, payload, path }
     }
 
     #[test]

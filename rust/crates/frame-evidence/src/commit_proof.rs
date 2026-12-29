@@ -22,6 +22,13 @@ impl CommitProof {
         commit_proof_step::proof_kind(kind, bytes.is_empty()).map(|kind| Self { kind, bytes })
     }
 
+    /// The segment genesis and writer batch seal carried by an append proof.
+    pub fn sealed_batch(&self) -> Option<(SegmentGenesis, BatchSeal)> {
+        if self.kind != ProofKind::Append { return None; }
+        let (genesis, seal, _) = append_packet(&self.bytes)?;
+        Some((genesis, seal))
+    }
+
     /// Whether the keeper votes of this append proof hold the batch that `seal` seals in `segment`. The caller has
     /// authenticated both. The votes must be kept for that batch or for the next one of the segment. A proof that does not
     /// verify is an error, never a weaker answer.

@@ -17,10 +17,10 @@ pub struct VerifiedOpening {
 
 impl VerifiedOpening {
     pub fn verify(
-        at: Lsn, opening: FrameOpening, genesis: &SegmentGenesis, seal: &BatchSeal, path: &BatchOpening,
+        at: Lsn, opening: FrameOpening, payload: &bytes::Bytes, genesis: &SegmentGenesis, seal: &BatchSeal, path: &BatchOpening,
         replication: Replication,
     ) -> std::result::Result<Self, Invalid> {
-        crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, replication)?;
+        crate::writer_evidence::authenticate_frame(genesis, seal, &opening, payload, path, at, replication)?;
         Ok(Self { at: HomeLsn(at.0), opening })
     }
 

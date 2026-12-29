@@ -135,7 +135,7 @@ pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) 
     }
     let [id, genesis, seal] = sealed.batch_fields().ok_or_else(|| Invalid::Malformed.anomaly())?;
     SealedFrame::decode(
-        id, genesis, seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.tags,
+        id, genesis, seal, &frame.payload, frame.batch_index, &frame.tags,
     ).map_err(Invalid::anomaly)
 }
 
@@ -172,7 +172,7 @@ fn decode_birth_frame(sealed: &proto::SealEvidence, opened: &proto::FrameEvidenc
     }
     let [id, genesis, seal] = sealed.batch_fields().ok_or_else(|| Invalid::Malformed.anomaly())?;
     SealedFrame::decode_birth(
-        id, genesis, seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.tags,
+        id, genesis, seal, &opened.payload, opened.batch_index, &opened.tags,
     ).map_err(Invalid::anomaly)
 }
 
@@ -712,8 +712,7 @@ pub fn encode_frame(frame: &SealedFrame) -> Result<(proto::SealEvidence, proto::
         kind: proto::SealKind::Exact.into(),
     };
     let opened = proto::FrameEvidence {
-        header: Bytes::from(frame.opening.header.encode()?),
-        record_leaf: Bytes::copy_from_slice(&frame.opening.record_leaf),
+        payload: frame.payload.clone(),
         batch_index: frame.path.index,
         tags: frame.path.tags.iter().map(|hash| Bytes::copy_from_slice(hash)).collect(),
     };
