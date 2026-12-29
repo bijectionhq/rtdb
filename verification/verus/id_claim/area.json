@@ -36,6 +36,76 @@
     "proof::laws::both_can_give_way": "verification/verus/id_claim/laws.rs"
   },
   "controls": {
+    "import_skips_source_lookup": {
+      "defect": "The import checks the replacement before reading the source for an existing binding.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs", "find": "Next::Ask(Act::Look, ImportRun { stage: Stage::Looking })", "replace": "Next::Ask(Act::Check, ImportRun { stage: Stage::Checking })"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs", "function": "begin", "category": "postcondition not satisfied"}]
+    },
+    "import_forgets_which_answer_it_awaits": {
+      "defect": "Every request waits for the source lookup answer regardless of its act.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs", "find": "    Next::Ask(act, ImportRun { stage })\n}\n\n#[cfg", "replace": "    Next::Ask(act, ImportRun { stage: Stage::Looking })\n}\n\n#[cfg"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs", "function": "go", "category": "postcondition not satisfied"}]
+    },
+    "import_retries_a_failed_lookup": {
+      "defect": "A failed lookup repeats the same request without decreasing the remaining work.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs", "find": "self.on(answer)", "replace": "match answer { Told::Failed(_) => Next::Ask(Act::Look, self), other => self.on(other) }"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs", "function": "step", "category": "postcondition not satisfied"}]
+    },
+    "unused_id_already_vouched": {
+      "defect": "An unused id starts with a vouched claim on a free route.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "record: Record::Nobody, claim: Claim::Nobody, source: Source::Nobody", "replace": "record: Record::Nobody, claim: Claim::Vouched, source: Source::Nobody"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "an_unused_id_is_sound", "category": "postcondition not satisfied"}]
+    },
+    "reservation_alone_excludes_birth": {
+      "defect": "A reservation is taken to exclude a birth that already passed the route before the import vetted the record.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "!(w.shared.source is Here && (w.births)(n) is Goes)", "replace": "!(held(w.shared) && (w.births)(n) is Goes)"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "one_of_them_has_the_id", "category": "postcondition not satisfied"}]
+    },
+    "birth_starts_after_a_presumed_write": {
+      "defect": "The first birth turn checks the route as if a record already stood.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "claim_run::Act::Look, claim_run::Stage::Looking", "replace": "claim_run::Act::Route, claim_run::Stage::Routing { wrote: None }"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "a_birth_that_begins_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "import_starts_with_binding": {
+      "defect": "An import can start binding the source before anyone vouches for the claim.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "import_run::Act::Look, import_run::Stage::Looking", "replace": "import_run::Act::Bind, import_run::Stage::Binding"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "an_import_that_begins_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "birth_accepts_a_different_record": {
+      "defect": "A birth goes ahead even when comparison identifies another owner's record.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "ensures sound(World { births: put(w.births, n, if same { Birth::Goes } else { Birth::Over }), ..w }),", "replace": "ensures sound(World { births: put(w.births, n, Birth::Goes), ..w }),"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "a_birth_that_compares_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "fence_ignores_publication": {
+      "defect": "A timer fences the slot even when the import published its database before the timer fired.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "ensures sound(World {\n        shared: Shared { fenced: w.shared.fenced || !(w.shared.route is Published), ..w.shared },", "replace": "ensures sound(World {\n        shared: Shared { fenced: true, ..w.shared },"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "a_fence_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "birth_publishes_an_import_route": {
+      "defect": "A birth marks its own route as a published import over a birth record.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "ensures sound(World { shared: Shared { route: Route::Named, ..w.shared }, ..w }),", "replace": "ensures sound(World { shared: Shared { route: Route::Published, ..w.shared }, ..w }),"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "a_named_birth_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "record_takeover_releases_route": {
+      "defect": "An import releases its reserved route while replacing a losing birth's record.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "ensures sound(World { shared: Shared { record, ..w.shared }, ..w }),", "replace": "ensures sound(World { shared: Shared { record, route: Route::Free, ..w.shared }, ..w }),"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "an_import_that_takes_the_record_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "publication_drops_import_record": {
+      "defect": "Publishing the import discards the record that identifies its owner.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "ensures sound(World { shared: Shared { route: Route::Published, ..w.shared }, ..w }),", "replace": "ensures sound(World { shared: Shared { route: Route::Published, record: Record::Nobody, ..w.shared }, ..w }),"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "an_import_that_publishes_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "birth_timer_removes_import_record": {
+      "defect": "The birth timer can remove the published import's record after all birth attempts stop.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "w.shared.record is Birth,\n        forall|n: nat|", "replace": "!(w.shared.record is Nobody),\n        forall|n: nat|"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "a_birth_that_ended_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "vetting_misses_competing_birth": {
+      "defect": "The import treats the replacement as free despite the competing birth's record and proceeds to vouch instead of giving back the claim.",
+      "mutate": [{"file": "verification/verus/id_claim/laws.rs", "find": "import_run::Told::Vetted { claim: (), free: false }", "replace": "import_run::Told::Vetted { claim: (), free: true }"}],
+      "expect": [{"file": "verification/verus/id_claim/laws.rs", "function": "both_can_give_way", "category": "postcondition not satisfied"}]
+    },
     "id_claim_repeats_without_progress": {
       "defect": "A birth that finds the route free asks again without advancing to the write.",
       "mutate": [

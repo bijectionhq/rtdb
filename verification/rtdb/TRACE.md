@@ -1146,7 +1146,7 @@ The table says what is registered. A run record says what passed.
 | [`hosted_case`](../verus/hosted_case/area.json) | 4 | 4 | `rust/crates/conformance/src/hosted.rs` |
 | [`hosted_reach`](../verus/hosted_reach/area.json) | 7 | 4 | `rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs` |
 | [`id_bounds`](../verus/id_bounds/area.json) | 10 | 11 | `rust/crates/query/src/sections/query_witness/early_page.rs`, `rust/crates/read/src/read/point_ids.rs` |
-| [`id_claim`](../verus/id_claim/area.json) | 20 | 7 | `rust/crates/cell-registers/src/records/claim_run.rs`, `rust/crates/cell/src/lifecycle/region_recovery/import_run.rs` |
+| [`id_claim`](../verus/id_claim/area.json) | 20 | 21 | `rust/crates/cell-registers/src/records/claim_run.rs`, `rust/crates/cell/src/lifecycle/region_recovery/import_run.rs` |
 | [`id_slices`](../verus/id_slices/area.json) | 6 | 7 | `rust/crates/session/src/analytical/slice_step.rs` |
 | [`idle_bound`](../verus/idle_bound/area.json) | 35 | 29 | `rust/crates/frame-evidence/src/frame_header/idle_bound.rs` |
 | [`idle_codec`](../verus/idle_codec/area.json) | 21 | 17 | `rust/crates/frame-evidence/src/frame_header/idle/stored.rs` |
