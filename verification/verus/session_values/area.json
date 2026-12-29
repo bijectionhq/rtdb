@@ -527,6 +527,23 @@
         }
       ]
     },
+    "txnstate_default_opens_a_read": {
+      "defect": "Taking the transaction leaves the session reading instead of idle.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "fn default() -> Self { Self::Idle }",
+          "replace": "fn default() -> Self { Self::Reading(ReadTxn { pin: ReadPin::Undeclared, scope: Scope(Arc::new(Vec::new())) }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "txnstate_is_open_inverts_matches_idle": {
       "defect": "`is_open` takes `!matches!(self, Self::Idle)` without its negation.",
       "mutate": [
