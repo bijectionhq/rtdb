@@ -95,9 +95,10 @@ A person then reads that change and writes the edit again, or retires the contro
 The tool runs no compiler and no prover.
 A repaired control still owes the run of its area, so record that run in `VERIFY-DEBT.md`.
 
-Some controls edit a Logkeeper source.
-The tool reads it at the commit that RTDB pins, from a clone of Logkeeper beside this repository.
-`--logkeeper DIR` names another clone.
+Some controls edit a Logkeeper or Datum source.
+The tool reads it at the commit that RTDB pins, from a clone of that repository beside this one.
+`--logkeeper DIR` and `--datum DIR` name another clone.
+Without a clone that holds the pinned commit, the tool counts the edit under `upstream edits not read`.
 
 RTDB and Logkeeper carry the same `heal_controls.py` and `heal_controls_selftest.py`.
 Keep the copies identical.

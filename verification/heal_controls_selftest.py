@@ -36,6 +36,7 @@ pub fn other(sent: u64) -> bool {
 class Checkout:
     def __init__(self, directory):
         self.root = Path(directory).resolve()
+        self.root.mkdir(exist_ok=True)
         self.git("init", "-q", "-b", "main")
 
     def git(self, *args):
@@ -216,6 +217,30 @@ class HealTests(unittest.TestCase):
         findings, texts, _ = heal.survey(self.checkout.root)
         self.assertEqual([finding["state"] for finding in findings], [heal.MANUAL] * 2)
         self.assertEqual(texts, {})
+
+    # ---- Upstream sources
+
+    def test_a_pinned_upstream_source(self):
+        for name in heal.UPSTREAMS:
+            with self.subTest(name), tempfile.TemporaryDirectory() as home:
+                checkout, clone = Checkout(Path(home, "rtdb")), Checkout(Path(home, name))
+                clone.write("geometry/src/step.rs", BASE)
+                clone.commit()
+                pin = subprocess.run(["git", "rev-parse", "HEAD"], cwd=clone.root, check=True, capture_output=True,
+                                     text=True, env=QUIET).stdout.strip()
+                clone.write("geometry/src/step.rs", "")
+                clone.commit()
+
+                def survey(file, find, revision=pin):
+                    checkout.write("Cargo.lock", f'source = "git+https://example.invalid/{name}.git?rev={revision}#{revision}"\n')
+                    checkout.register({"file": f"{name}/{file}", "find": find, "replace": "true"})
+                    findings, _, counts = heal.survey(checkout.root, repair=False)
+                    return [finding["drift"] for finding in findings], counts["upstream edits not read"]
+
+                self.assertEqual(survey("geometry/src/step.rs", "left > 1"), ([], 0))
+                self.assertEqual(survey("geometry/src/step.rs", "left > 7"), (["find matches 0 times"], 0))
+                self.assertEqual(survey("geometry/src/gone.rs", "left > 1"), (["geometry/src/gone.rs is missing"], 0))
+                self.assertEqual(survey("geometry/src/step.rs", "left > 1", "0" * 40), ([], 1))
 
     # ---- Registers
 

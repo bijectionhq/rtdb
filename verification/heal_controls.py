@@ -48,6 +48,7 @@ from typing import Any, Iterator, NamedTuple
 ROOT = Path(__file__).resolve().parents[1]
 HEALED, MANUAL = "HEALED", "MANUAL_REVIEW"
 SEQUENCES = ("mutate", "mutations", "edits")
+UPSTREAMS = ("logkeeper", "datum")
 MAX_DIFF_TOKENS = 6_000
 MAX_EVIDENCE_FILES = 60
 
@@ -893,30 +894,39 @@ def store(path: Path, text: str) -> None:
 # ---- The survey --------------------------------------------------------------------------------
 
 class Upstream:
-    """Logkeeper sources that RTDB mounts at the commit pinned in its lock file."""
+    """Sources of Logkeeper and Datum that RTDB mounts, each at the commit pinned in its lock file."""
 
-    def __init__(self, root: Path, clone: Path | None):
+    def __init__(self, root: Path, clones: dict[str, Path]):
         self.root = root
-        locks = [lock for lock in (root / "Cargo.lock", root / "rust" / "Cargo.lock") if lock.is_file()]
-        pins = {pin for lock in locks for pin in
-                re.findall(r'source = "git\+[^"]*/logkeeper(?:\.git)?[^"]*#([0-9a-f]{40})"', lock.read_text(encoding="utf-8"))}
+        locks = [lock.read_text(encoding="utf-8") for lock in (root / "Cargo.lock", root / "rust" / "Cargo.lock") if lock.is_file()]
         common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root,
                                 capture_output=True, text=True, check=False).stdout.strip()
-        clone = clone or (Path(common).parent.parent / "logkeeper" if common else None)
-        self.repository = Repository(clone, next(iter(pins))) if clone and clone.is_dir() and len(pins) == 1 else None
+        self.repositories: dict[str, Repository] = {}
+        for name in UPSTREAMS:
+            pins = {pin for lock in locks for pin in
+                    re.findall(rf'source = "git\+[^"]*/{name}(?:\.git)?(?:\?[^"#]*)?#([0-9a-f]{{40}})"', lock)}
+            clone = clones.get(name) or (Path(common).parent.parent / name if common else None)
+            if clone and clone.is_dir() and len(pins) == 1:
+                repository = Repository(clone, next(iter(pins)))
+                # A clone without the pinned commit reads nothing. In one that has it, an absent file is drift.
+                if repository.git("cat-file", "-t", repository.tip).strip() == "commit":
+                    self.repositories[name] = repository
 
-    def path(self, register: str, document: Any, file: str) -> str | None:
-        """The upstream path of a file that the runner stages from Logkeeper, or None for a file of this checkout."""
-        if file.startswith("logkeeper/") and not (self.root / file).exists():
-            return file.removeprefix("logkeeper/")
+    def path(self, register: str, document: Any, file: str) -> tuple[str, str] | None:
+        """The repository and path of a file that the runner stages from upstream, or None for a file of this checkout."""
+        name, _, rest = file.partition("/")
+        if name in UPSTREAMS and rest and not (self.root / file).exists():
+            return name, rest
         if isinstance(document, dict) and Path(file).parent == Path(register).parent:
-            return next((path for path in document.get("logkeeper_sources") or [] if Path(path).name == Path(file).name), None)
+            for path in document.get("logkeeper_sources") or []:
+                if Path(path).name == Path(file).name:
+                    return "logkeeper", path
         return None
 
 
-def survey(root: Path, clone: Path | None = None, names: frozenset[str] = frozenset(), repair: bool = True):
+def survey(root: Path, clones: dict[str, Path] | None = None, names: frozenset[str] = frozenset(), repair: bool = True):
     """Return a report of every drifted control and the new text of each register that a repair changes."""
-    applier, home, upstream = Applier(root), Repository(root), Upstream(root, clone)
+    applier, home, upstream = Applier(root), Repository(root), Upstream(root, clones or {})
     healer = Healer(applier)
     known: dict[str, Repair | Refusal] = {}
     held = list(registers(root))
@@ -959,10 +969,10 @@ def inspect(applier: Applier, home: Repository, upstream: Upstream, healer: Heal
                 file = edit["file"]
                 repository, source = home, file
                 if (outside := upstream.path(register, document, file)) is not None:
-                    if upstream.repository is None or upstream.repository.current(outside) is None:
+                    if outside[0] not in upstream.repositories:
                         counts["upstream edits not read"] += 1
                         continue
-                    repository, source = upstream.repository, outside
+                    repository, source = upstream.repositories[outside[0]], outside[1]
                 text = staged[file] if file in staged else repository.current(source)
                 counts["edits"] += 1
                 try:
@@ -974,7 +984,7 @@ def inspect(applier: Applier, home: Repository, upstream: Upstream, healer: Heal
                     row = {"register": register, "control": control.name, "edit": number, "file": source,
                            "drift": str(error), "find": edit["find"], "replace": edit["replace"]}
                     rows.append(row)
-                key = json.dumps([source, edit["find"], edit["replace"], edit.get("declaration"), edit.get("item")])
+                key = json.dumps([file, source, edit["find"], edit["replace"], edit.get("declaration"), edit.get("item")])
                 if not repair:
                     row["work"] = key, repository, source, edit
                     continue
@@ -1036,11 +1046,14 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--apply", action="store_true", help="write the repairs into the registers")
     parser.add_argument("--json", action="store_true", help="print one JSON report")
     parser.add_argument("--root", type=Path, default=ROOT, help="checkout to read (default: this one)")
-    parser.add_argument("--logkeeper", type=Path, help="clone that holds the pinned Logkeeper commit (default: a sibling of this repository)")
+    for name in UPSTREAMS:
+        parser.add_argument(f"--{name}", type=Path,
+                            help=f"clone that holds the pinned {name.capitalize()} commit (default: a sibling of this repository)")
     parser.add_argument("names", nargs="*", help="only the controls with these names")
     args = parser.parse_args(argv)
     try:
-        findings, texts, counts = survey(args.root.resolve(), args.logkeeper, frozenset(args.names), not args.check)
+        clones = {name: clone for name in UPSTREAMS if (clone := getattr(args, name))}
+        findings, texts, counts = survey(args.root.resolve(), clones, frozenset(args.names), not args.check)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"cannot read the control registers: {error}", file=sys.stderr)
         return 2

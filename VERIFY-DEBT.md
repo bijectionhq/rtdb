@@ -14106,3 +14106,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `python3 verification/rtdb/census.py`.
   The twelve functions of `keyed.rs` that the census counts as open are the adapters in `mod believed`.
   Their trait contracts hold only for a lawful key order and a valid tree, so closing them needs that premise in the traits and in every generic caller, and a stated trust in `imbl`.
+
+- [ ] fix(verification): read pinned Datum sources when looking for drifted controls (implementation only, unverified, 2026-12-30).
+  The 1769 reported edits of `verification/rtdb/datum_geometry.json` each match one place at the pinned Datum commit, by a plain text count, so no register changed.
+  - [ ] Run `python3 -B verification/heal_controls_selftest.py`.
+  - [ ] Run `python3 verification/heal_controls.py --check` and confirm that it reports no `datum/` drift and no `upstream edits not read`.
+  - [ ] Copy `heal_controls.py` and `heal_controls_selftest.py` to Logkeeper, whose copies must stay identical.
