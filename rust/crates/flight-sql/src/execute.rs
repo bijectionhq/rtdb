@@ -192,9 +192,10 @@ fn prepare_read(
 }
 
 fn validate_read_cut(exact_cut: Option<LogCut>, expected: Option<DatabaseId>) -> Result<(), Status> {
-    if let (Some(cut), Some(expected_id)) = (exact_cut, expected)
-        && cut.database_id() != expected_id.0
-    {
+    if !step::read_cut_matches(
+        exact_cut.map(|cut| u128::from_be_bytes(cut.database_id())),
+        expected.map(|id| u128::from_be_bytes(id.0)),
+    ) {
         return Err(status(Anomaly::from_code(
             crate::errors::INVALID_CUT_HEADER,
             "x-rtdb-cut database id does not match the session database",

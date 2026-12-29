@@ -51651,6 +51651,7 @@
         "rtdb_flight_sql::execute::execute_step::inline_inspection": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::location_slot": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::partition_answer": "rust/crates/flight-sql/src/execute_step.rs",
+        "rtdb_flight_sql::execute::execute_step::read_cut_matches": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::retelling": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::scope_allowed": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::slice_count": "rust/crates/flight-sql/src/execute_step.rs",
@@ -51966,6 +51967,12 @@
           "find": "    (requested || count > 1) && !resume",
           "replace": "    count > 1 && !resume"
         },
+        "w13_c01_execute_read_cut_matches": {
+          "function": "rtdb_flight_sql::execute::execute_step::read_cut_matches",
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    Some(database) => database_matches(expected, database),",
+          "replace": "    Some(_) => true,"
+        },
         "w13_c01_execute_retelling": {
           "function": "rtdb_flight_sql::execute::execute_step::retelling",
           "file": "rust/crates/flight-sql/src/execute_step.rs",
@@ -52215,8 +52222,8 @@
         "w26_c05_auth_owner_of": {
           "function": "rtdb_flight_sql::auth::auth_step::owner_of",
           "file": "rust/crates/flight-sql/src/auth_step.rs",
-          "find": "    if without_credentials { Owner::Nobody } else { Owner::Drawn }\n",
-          "replace": "    if without_credentials { Owner::Nobody } else { Owner::Nobody }\n"
+          "find": "    if without_credentials && !keyed { Owner::Nobody } else { Owner::Drawn }\n",
+          "replace": "    if without_credentials { Owner::Nobody } else { Owner::Drawn }\n"
         },
         "w26_c05_auth_sign_at": {
           "function": "rtdb_flight_sql::auth::auth_step::sign_at",

@@ -129,6 +129,27 @@ pub(crate) fn database_matches(expected: Option<u128>, actual: u128) -> bool {
     }
 }
 
+/// A read cut constrains the session database only when both identities are known.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (cut is None || expected is None || cut == expected),
+))]
+pub(crate) fn read_cut_matches(cut: Option<u128>, expected: Option<u128>) -> bool {
+    match cut {
+        None => true,
+        Some(database) => database_matches(expected, database),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_known_database_mismatch_refuses_a_read_cut() {
+    assert!(read_cut_matches(None, None));
+    assert!(read_cut_matches(None, Some(1)));
+    assert!(read_cut_matches(Some(1), None));
+    assert!(read_cut_matches(Some(1), Some(1)));
+    assert!(!read_cut_matches(Some(1), Some(2)));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (matches_scope != Some(false)),
 ))]

@@ -50,8 +50,7 @@ impl Authentication {
         &self, listener: ListenerAuth, proof: ConnectionProof, credentials: &Credentials<'_>, peer: Option<&str>,
     ) -> Result<Arc<Caller<Principal>>, Status> {
         let principal = login::configured(&self.authenticator, listener, proof, credentials, peer, "Flight SQL").await?;
-        let anonymous = matches!(credentials, Credentials::None) && !proof.is_keyed();
-        let owner = match auth_step::owner_of(anonymous) {
+        let owner = match auth_step::owner_of(matches!(credentials, Credentials::None), proof.is_keyed()) {
             Owner::Nobody => CallerOwner::anonymous(),
             Owner::Drawn => self.draw_owner()?,
         };

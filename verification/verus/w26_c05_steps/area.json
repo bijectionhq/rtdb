@@ -182,12 +182,12 @@
       ]
     },
     "w26_c05_auth_owner_of": {
-      "defect": "Leaves an authenticated caller without an owner.",
+      "defect": "Shares the anonymous owner with a keyed caller that supplied no credentials.",
       "mutate": [
         {
           "file": "rust/crates/flight-sql/src/auth_step.rs",
-          "find": "    if without_credentials { Owner::Nobody } else { Owner::Drawn }\n",
-          "replace": "    if without_credentials { Owner::Nobody } else { Owner::Nobody }\n"
+          "find": "    if without_credentials && !keyed { Owner::Nobody } else { Owner::Drawn }\n",
+          "replace": "    if without_credentials { Owner::Nobody } else { Owner::Drawn }\n"
         }
       ],
       "expect": [

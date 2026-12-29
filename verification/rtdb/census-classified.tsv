@@ -12588,6 +12588,7 @@ rust/crates/flight-sql/src/actions.rs	statement_shape	shell	asks action_step for
 rust/crates/flight-sql/src/actions.rs	unpack	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/auth.rs	authenticate	shell	`owner_of` of the verified auth_step decides; logs in, then draws the identity
 rust/crates/flight-sql/src/auth.rs	cookie	shell	takes the first header whose text `session_in` finds the session in
+rust/crates/flight-sql/src/auth.rs	draw_owner	shell	draws a caller owner from injected entropy and translates a failed draw to gRPC status
 rust/crates/flight-sql/src/auth.rs	new	shell	initializes the Flight session keyring with the injected entropy and retains the authentication services
 rust/crates/flight-sql/src/auth.rs	session_in	shell	`first_value` of the verified auth_step decides; cuts the value out of the text
 rust/crates/flight-sql/src/auth.rs	unguessable	shell	draws one version-4 UUID from the injected entropy, or refuses with the error of the source
@@ -12610,7 +12611,6 @@ rust/crates/flight-sql/src/execute.rs	announced_digest	shell	hashes ordered sche
 rust/crates/flight-sql/src/execute.rs	announced_schema	shell	compares the cursor schema with the announced ticket digest
 rust/crates/flight-sql/src/execute.rs	answer_stream	shell	hands off the schema and each frame under fresh grants
 rust/crates/flight-sql/src/execute.rs	before_an_answer	shell	runs each attempt in on_newest_root (session/src/restart.rs) and encodes only the error that the read ends with
-rust/crates/flight-sql/src/execute.rs	begin_stateless_statement	shell	starts the statement time from the node's default timeout, its monotonic clock and a child of the call's cancellation
 rust/crates/flight-sql/src/execute.rs	begin_ticket_statement	shell	`ticket_statement` of flight_step decides; starts that statement and hands on the connection of a transaction
 rust/crates/flight-sql/src/execute.rs	captured_endpoints	shell	assembles transaction or exact read endpoints from the captured context
 rust/crates/flight-sql/src/execute.rs	check_erasure	shell	require_erasure_digest decides
@@ -12655,6 +12655,7 @@ rust/crates/flight-sql/src/execute.rs	redeem_catalog	shell	hands the native guar
 rust/crates/flight-sql/src/execute.rs	redeem_first_batch	shell	runs first_batch under the statement of the ticket and the restart policy
 rust/crates/flight-sql/src/execute.rs	redeem_stateless	shell	opens the checked analytical cursor and retains its grant and view
 rust/crates/flight-sql/src/execute.rs	reject_stateless_control	shell	checks control permissions before rejecting an analytical inspection
+rust/crates/flight-sql/src/execute.rs	retold_attempt	shell	preserves the attempt error variant and delegates timeout translation to StatementTime::retold or retold_status
 rust/crates/flight-sql/src/execute.rs	retold_status	shell	decodes the typed error of the status; `retelling` of execute_step decides which error is retold
 rust/crates/flight-sql/src/execute.rs	route_stateless	shell	checks placement and asks stateless_fallback about catalog misses
 rust/crates/flight-sql/src/execute.rs	run_cursor	shell	Checks control tickets with cursor_inspection, readmits the basis and opens the inspection or prepared query.
@@ -12665,8 +12666,6 @@ rust/crates/flight-sql/src/execute.rs	stateless_query_endpoints	shell	restarts s
 rust/crates/flight-sql/src/execute.rs	stateless_query_endpoints_once	shell	collects the admitted cut and erasure and reader fingerprints for ticket emission
 rust/crates/flight-sql/src/execute.rs	stateless_ticket_cut	shell	checks the deployment and applies stateless_cut to the ticket
 rust/crates/flight-sql/src/execute.rs	ticket_connection	shell	resolves the session or transaction owning a ticket
-rust/crates/flight-sql/src/execute.rs	timed_attempt	shell	runs the step under the statement time and retells only an error that came after the time had run out
-rust/crates/flight-sql/src/execute.rs	timed_status	shell	runs the step under the statement time and hands only an error that came after the time had run out to retold_status
 rust/crates/flight-sql/src/execute.rs	told	shell	translates errors through the catalog transaction watch
 rust/crates/flight-sql/src/execute.rs	transaction_cursor	shell	opens the transaction query after releasing its session guard
 rust/crates/flight-sql/src/execute.rs	validate_read_cut	shell	checks the requested cut against the session identity

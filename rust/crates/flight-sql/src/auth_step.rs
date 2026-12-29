@@ -335,14 +335,23 @@ pub(crate) fn first_value(bytes: &[u8], name: &[u8]) -> Option<(usize, usize)> {
     }
 }
 
-/// A login without credentials belongs to nobody.
+/// Only a login with neither credentials nor a keyed connection shares the anonymous owner.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Nobody <==> without_credentials,
-        out is Drawn <==> !without_credentials,
+        out is Nobody <==> (without_credentials && !keyed),
+        out is Drawn <==> (!without_credentials || keyed),
 ))]
-pub(crate) fn owner_of(without_credentials: bool) -> Owner {
-    if without_credentials { Owner::Nobody } else { Owner::Drawn }
+pub(crate) fn owner_of(without_credentials: bool, keyed: bool) -> Owner {
+    if without_credentials && !keyed { Owner::Nobody } else { Owner::Drawn }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_an_unkeyed_login_without_credentials_is_anonymous() {
+    assert!(matches!(owner_of(true, false), Owner::Nobody));
+    assert!(matches!(owner_of(true, true), Owner::Drawn));
+    assert!(matches!(owner_of(false, false), Owner::Drawn));
+    assert!(matches!(owner_of(false, true), Owner::Drawn));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
