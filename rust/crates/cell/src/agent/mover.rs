@@ -70,6 +70,15 @@ pub enum AdapterWriter {
     Peer(rtdb_identity::network_caps::CellChannel),
 }
 
+/// What a move does where the jobs that the database owes cannot be planned before its writer stops.
+#[derive(Clone, Copy)]
+pub(super) enum OwedJobs {
+    /// It ends, and the database stays.
+    Planned,
+    /// It goes on. The successor plans them after it has replayed the log, as after a node's death.
+    Left,
+}
+
 /// What became of a handover that did not fail.
 #[must_use]
 enum HandedOver {
@@ -251,8 +260,8 @@ impl Mover {
 
     /// Two-phase planned handoff to `candidate`: Phase 1 warms the target's read-only tail follower to `head - ε`
     /// while this node still serves writes; only after [`PreWarmReady`] (and if uncancelled) does Phase 2 fence
-    /// this writer — strictly verifying that this node still holds `ready`'s exact `(predecessor_epoch, segment)`
-    /// under the database turn — and ask `candidate` to seal the successor epoch.
+    /// this writer — strictly verifying that this node still holds the tenure `ready` names
+    /// under the database turn — and ask `candidate` to open the log over it.
     pub async fn hand_over_prewarmed(
         &self,
         db_id: DatabaseId,
@@ -273,10 +282,7 @@ impl Mover {
             db_id,
             candidate,
             budget,
-            crate::lifecycle::acts::MoveFenceTarget::ExpectedTenure {
-                writer_epoch: ready.predecessor_epoch,
-                segment: ready.segment,
-            },
+            crate::lifecycle::acts::MoveFenceTarget::ExpectedTenure { writer_epoch: ready.predecessor_epoch }, OwedJobs::Planned,
         ).await?;
         Ok(ready)
     }
@@ -343,9 +349,9 @@ impl Mover {
         }
     }
 
-    /// The writer that a claimed due asks for here. The head can name this node while nothing here writes the database, after
+    /// The writer that a claimed due asks for here. The standing can name this node while nothing here writes the database, after
     /// its seat was released or its handoff failed. No other node seals over a live one, so every due would come back to a
-    /// node that refuses it. This node seals its own head onward for the due.
+    /// node that refuses it. This node opens the log over its own tenure for the due.
     async fn hold_for_due(residency: &Arc<NodeServing>, clock: &Arc<dyn Monotonic>, db: Db) -> Result<InUse> {
         let id = DatabaseId::from(db.0);
         let hold = match residency.use_holding_for(id, WakeKind::Demand)? {
@@ -449,12 +455,12 @@ impl Mover {
 
     pub(crate) async fn serve_woken(&self, db: Db) { self.residency.serve_woken(db).await }
 
-    /// A planned move to the selected member: this node settles and fences its segment, stops serving, then asks the
-    /// peer to seal the head to itself. A move that fails before its fence leaves the database served here. If the peer does
+    /// A planned move to the selected member: this node settles and fences its writer, stops serving, then asks the
+    /// peer to take the seat. A move that fails before its fence leaves the database served here. If the peer does
     /// not take it after the fence, nobody serves the database until a request or a due wakes it: this node while it may
     /// hold databases, another one once this node's member record is gone.
     async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer, budget: &DispatchBudget) -> Result<()> {
-        self.hand_over_for(db_id, candidate, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await
+        self.hand_over_for(db_id, candidate, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld, OwedJobs::Planned).await
     }
 
     pub(super) async fn hand_over_for(
@@ -463,8 +469,9 @@ impl Mover {
         candidate: &WriterPeer,
         budget: &DispatchBudget,
         target: crate::lifecycle::acts::MoveFenceTarget,
+        owed: OwedJobs,
     ) -> Result<()> {
-        match self.hand_over_to(db_id, std::slice::from_ref(candidate), budget, target).await? {
+        match self.hand_over_to(db_id, std::slice::from_ref(candidate), budget, target, owed).await? {
             HandedOver::Taken => Ok(()),
             HandedOver::NotHeld => Err(Anomaly::from_code(
                 rtdb_cell_registers::errors::MOVE_TO, format!("This node holds no writer of {db_id}, so it moved nothing"),
@@ -475,16 +482,17 @@ impl Mover {
     /// As [`Self::hand_over_for`], to the first of `candidates` that takes the database. The fence comes before the first
     /// question, so a refusal by a node that is full, that drains itself or that has died must not end the move, and one that
     /// does not answer gets a part of the time only. Two of them never both take it, not even when the first one seals late:
-    /// each seals over the one handed head version.
+    /// each takes the seat over the one revision of the standing that was handed.
     async fn hand_over_to(
         &self,
         db_id: DatabaseId,
         candidates: &[WriterPeer],
         budget: &DispatchBudget,
         target: crate::lifecycle::acts::MoveFenceTarget,
+        owed: OwedJobs,
     ) -> Result<HandedOver> {
         if budget.expired() { return Err(dispatch_unavailable()); }
-        self.plan_owed_jobs(db_id, budget, target).await?;
+        self.plan_owed_jobs(db_id, budget, target, owed).await?;
         let Some(fenced) = self.residency.acts().move_writer_for(Db(db_id.uuid()), target, budget).await? else { return Ok(HandedOver::NotHeld) };
         let request = Request::SealHandoff { db_id, handed: fenced.version, last_writer: fenced.last_writer };
         let mut refused = None;
@@ -504,15 +512,13 @@ impl Mover {
 
     /// Plans what the database still owes before its writer is fenced, as far as this node can read its records.
     async fn plan_owed_jobs(
-        &self, db_id: DatabaseId, budget: &DispatchBudget, target: crate::lifecycle::acts::MoveFenceTarget,
+        &self, db_id: DatabaseId, budget: &DispatchBudget, target: crate::lifecycle::acts::MoveFenceTarget, owed: OwedJobs,
     ) -> Result<()> {
-        let expected_epoch = target.expected().map(|(writer_epoch, _)| writer_epoch);
-        let planned = budget.run(self.residency.plan_jobs_for_epoch(db_id, expected_epoch)).await.ok_or_else(dispatch_unavailable)?;
-        match target.basis() {
-            rtdb_writer::MoveBasis::Settled => planned?,
-            // The successor plans what the database owes after it has replayed the log, as after a node's death.
-            rtdb_writer::MoveBasis::Unread => if let Err(error) = planned {
-                tracing::warn!(%db_id, code = %error.code.name, "A writer that cannot read its key left its jobs to the successor");
+        let planned = budget.run(self.residency.plan_jobs_for_epoch(db_id, target.expected())).await.ok_or_else(dispatch_unavailable)?;
+        match owed {
+            OwedJobs::Planned => planned?,
+            OwedJobs::Left => if let Err(error) = planned {
+                tracing::warn!(%db_id, code = %error.code.name, "A writer that cannot use its log keys left its jobs to the successor");
             },
         }
         Ok(())
@@ -582,7 +588,7 @@ impl Mover {
     async fn move_stayed(&self, db_id: DatabaseId, refused: Anomaly) {
         let error = match self.leave_without_key(db_id).await {
             Ok(true) => {
-                tracing::warn!(%db_id, "This node could not use its segment keys and handed the database to a node that can before it stops");
+                tracing::warn!(%db_id, "This node could not use its log keys and handed the database to a node that can before it stops");
                 return;
             }
             Ok(false) => refused,
@@ -632,7 +638,7 @@ impl Mover {
             self.residency.park(db_id).await
         } else {
             // A database that this node does not hold is what a drain wants.
-            self.hand_over_to(db_id, &successors, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await.map(|handed| match handed { HandedOver::Taken | HandedOver::NotHeld => () })
+            self.hand_over_to(db_id, &successors, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld, OwedJobs::Planned).await.map(|handed| match handed { HandedOver::Taken | HandedOver::NotHeld => () })
         };
         let Err(error) = moved else { return false };
         if self.residency.key_seat(db_id).is_none() {

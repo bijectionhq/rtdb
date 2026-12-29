@@ -1,6 +1,6 @@
 # Opening the region fence without the restore
 
-This is a proposal. Of it only point 6 is built.
+This is a proposal. None of it works today. Point 6 was built, and lost its source with the cutover to the scoped log.
 No shipped build runs any part of regional recovery, and the gate (`RecoveryActivation`) stays closed until the owner answers.
 It comes from reading the source and AWS's documentation. Nothing was run on AWS.
 
@@ -18,7 +18,7 @@ Today's gate also opens shipping and import. Behind it every cloud node would re
 3. **Enrollment for each Cell, by choice, as an act of Control.** It never follows from settings: Bijection's Terraform names a recovery and a witness region for every hosted Cell. The record names the holder, by region and register bucket, and a node with other names does not serve. A Cell that is not enrolled never asks the table.
 4. **A smaller partner setting.** The stop comes from a Control in the recovery region. It needs the source Cell's name, its witness table and the right to put that one record.
 5. **A refusal that names the witness.** Reads have a code of their own (`rtdb/region-unwitnessed`). A refused write and a node that does not start need the same.
-6. **`ConfirmScopes` asks the region too.** This is built. Bijection renews its permission to send output by this call, so in a stopped region it could otherwise go on sending rows that it already holds, without an end. Each scope is refused as a read is: `rtdb/region-replaced` or `rtdb/region-unwitnessed` decides the refusal. A Cell that is not enrolled is asked nothing.
+6. **`ConfirmScopes` asks the region too.** This was built, and no reader of a scope asks the region today. Bijection renews its permission to send output by this call, so in a stopped region it could otherwise go on sending rows that it already holds, without an end. Each scope is refused as a read is: `rtdb/region-replaced` or `rtdb/region-unwitnessed` decides the refusal. A Cell that is not enrolled is asked nothing.
 
 **A Cell that is not enrolled cannot be stopped this way.** The stop finds no record, creates none, and refuses with a code of its own: "This Cell is not enrolled in the region fence. Nothing was changed, and its nodes may still be running." So nobody gets `Retired` for it, and Control may not start a second copy on this evidence.
 Control writes the witness record last, once the registers of the Cell say that it is enrolled. A node that reads this and has no witness configured does not start.
@@ -32,14 +32,14 @@ RTDB can only stop a copy that asks this witness. The same Cell set up elsewhere
 An installation started in another Cell is a set of unrelated databases to RTDB. So Bijection's Control obtains `Retired`, records it, waits outside any transaction, and then starts. It says that this order fits.
 
 **Wait 90 seconds.** A node cut off from the witness answers for up to 30 seconds, and an answer on its way has 30 more. RTDB's own margin for erases allows for a host clock that runs at two thirds of its speed, and by it these 60 seconds become 90.
-Bijection's output window of 10 seconds starts with a request to RTDB. It ends within the wait, because `ConfirmScopes` asks the region (point 6).
+Bijection's output window of 10 seconds starts with a request to RTDB. It ends within the wait only once `ConfirmScopes` asks the region again (point 6).
 
 **The fence does not call back what has left.** An e-mail, a webhook or a payment that was released before the end of the wait can arrive at any later time. No wait covers it. Only the receiver can recognise it, by an idempotency key that both copies send.
 
 ## What it costs a healthy region
 
-- **Writes** read the witness twice for each append, across regions. AWS publishes no latency for it. A failed read refuses the write.
-- **Recommended instead:** one observation a second admits writes for a short term, whose end the keepers enforce, as `StoreAdmission` does today with 20 seconds. Then no commit waits for another region.
+- **Writes** would read the witness twice for each append, across regions. AWS publishes no latency for it. A failed read refuses the write.
+- **Recommended instead:** one observation a second admits writes for a short term, whose end the keepers enforce, as `StoreAdmission` is built to do with 20 seconds. No writer asks either of them today. Then no commit waits for another region.
 - **Reads** do not wait. They stop when the witness has been silent for 30 seconds.
 
 **Can a node start while the witness is silent?** Not safely in this form.

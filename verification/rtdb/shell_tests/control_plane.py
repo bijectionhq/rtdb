@@ -106,12 +106,6 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-receipt-birth", law, original, (replacement,))
 
-    def test_inherited_floor_cannot_hide_a_lost_predecessor(self):
-        self.check_rejected_replacements(
-            "inherited-restore", "an open inherited floor follows predecessor evidence to the signed first frame and propagates loss",
-            "            .into_segment_or_loss()?", ("            .into_segment_or_loss().ok().flatten()",),
-        )
-
     def test_scoped_text_corpus_mutants(self):
         for law, original, mutant in (
             ("SQL ranking excludes an expired document from exact scores and counts it before expiry",
@@ -1659,10 +1653,6 @@ class ControlPlaneShellTests(ShellCase):
              'let own = owns_retry.then(', ('let own = first.then(',)),
             ("only an unfinished declaration of the same birth keeps an id for genesis",
              'genesis_step::awaited(record.created, record.database.pool)', ('Some(record.database.pool)',)),
-            ("a recovery barrier passes over a birth record without a route only when its head slot holds no database",
-             'if self.unborn(db).await? { return Ok(None); }', ('if true { return Ok(None); }',)),
-            ("a recovery barrier passes over a birth record without a route only when its head slot holds no database",
-             'let Some(pool) = pool else { return Ok(false) };', ('let Some(pool) = pool else { return Ok(true) };',)),
             ("a birth is told only after its head was published",
              "self.bind_born(db, name).await?;\n                Told::Published", ("Told::Published",)),
             ("a birth is told only after its head was published",
@@ -2868,12 +2858,6 @@ class ControlPlaneShellTests(ShellCase):
             ("an unborn end keeps the birth record that another pool reserved",
              "        // Only an unborn id proves that nothing",
              "        let birth = records.named(cell, db).await?.map(|record| record.value);\n        // Only an unborn id proves that nothing"),
-            ("Drop opens evidence from the selected version and database",
-             "parked_drop_envelope_valid(selected_none, database == db,", "parked_drop_envelope_valid(selected_none, true,"),
-            ("Drop opens evidence from the selected version and database",
-             "*version != predecessor || !follows(head.version.0, predecessor)", "*version != predecessor"),
-            ("Drop opens evidence from the selected version and database",
-             "parked_drop_envelope_valid(true, database == db, follows(head.version.0, predecessor),", "parked_drop_envelope_valid(true, database == db, true,"),
             ('Loss evidence binds the standing version, the end cut and the named successor',
              'order.successor != intent.successor', 'false'),
             ("a fence bars a birth in every pool of its storage domain",
@@ -2921,20 +2905,6 @@ class ControlPlaneShellTests(ShellCase):
             "Ok(Answer::Refused(refusal)) if refusal.has_detail(public::NOT_OWNER) => return Ok(Disposal::NotOwner),",
             ("Ok(Answer::Refused(refusal)) if true => return Ok(Disposal::NotOwner),",),
         )
-        for original, replacement in (
-            (("return match self.work.dispose(ended).await? {\n"
-              "                    None => Ok(FireOutcome::Done),\n"
-              "                    Some(at) => Ok(FireOutcome::Later { at }),"), ("return match self.work.dispose(ended).await? {\n"
-                                                            "                    None => Ok(FireOutcome::Done),\n"
-                                                            "                    Some(_) => Ok(FireOutcome::NotYet),")),
-            ("self.dispose_terminal(db, head).await", "Ok(FireOutcome::Done)"),
-            ("None => self.look_at_unended(db, since).await,", "None => Ok(FireOutcome::Done),"),
-            ("            Unended::Wait => {}\n", "            Unended::Wait => return Ok(FireOutcome::NotYet),\n"),
-        ):
-            self.check_rejected_replacements(
-                shell, "a disposal asking to fire later re-fires when it asked, and an admitted drop whose head never seals is a failure that escalates",
-                original, (replacement,),
-            )
 
     def test_quiet_receipt_maintenance_keeps_its_invitation(self):
         for law, original, mutant in (
@@ -3113,14 +3083,19 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_a_due_report_never_falls_below_what_the_head_owes(self):
         shell = "due-report"
-        stage = "    Cover,\n    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(Lsn),\n"
+        stage = "    Cover,\n    /// Report of what stands at log position `lsn`.\n    Sealed(Lsn),\n"
         join = "equal covers join toward firing: the entry that fires first stays"
         derive = "a moved database owes nothing, a dropped one only disposal, and only a parked one a row-expiry wake"
         for law, original, replacement in (
-            ("a report position orders by head version first and within a version a cover below every sealed report",
-             stage, "    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(Lsn),\n    Cover,\n"),
+            ("a report position orders by writer epoch, then by revision of the standing, then a cover below every sealed report",
+             stage, "    /// Report of what stands at log position `lsn`.\n    Sealed(Lsn),\n    Cover,\n"),
+            ("a report position orders by writer epoch, then by revision of the standing, then a cover below every sealed report",
+             "((self.writer_epoch as u128) << 64) | self.head_version as u128", "((self.head_version as u128) << 64) | self.writer_epoch as u128"),
+            ("a serving writer reports at revision zero of its epoch, and what its park will owe ranks right above it",
+             "Self::cover(writer_epoch, 1)", "Self::cover(writer_epoch, 0)"),
             ("the exact reporting port accepts a typed physical LSN",
-             "pub const fn sealed(head_version: u64, lsn: Lsn) -> Self", "pub const fn sealed(head_version: u64, lsn: u64) -> Self"),
+             "pub const fn sealed(writer_epoch: u64, head_version: u64, lsn: Lsn) -> Self",
+             "pub const fn sealed(writer_epoch: u64, head_version: u64, lsn: u64) -> Self"),
             ("the serving report uses the seated writer epoch and folded physical head",
              "let through = Lsn(state.head.0);", "let through = Lsn(state.stream.version(state.head)?.0);"),
             (join, "if fires_no_later(self.due_at(), other.due_at()) { self } else { other }",
@@ -3137,14 +3112,15 @@ class ControlPlaneShellTests(ShellCase):
             ("a seal plan joins the standing set with the exact one and reports the cover at the planned successor version",
              "let joined = standing.join(&exact);", "let joined = exact.clone();"),
             ("a seal plan joins the standing set with the exact one and reports the cover at the planned successor version",
-             "ReportPosition::cover(self.successor_version)", "ReportPosition::cover(0)"),
-            ("a seal plan reports its cover before the seal and its exact set after it", "if !plan.seal.ends() { verbs::require_live(db, &self.heads.read_standing(db).await?.2)?; }", ""),
-            ("only a drop, a seal, a split and a declared loss write the dues of an ended database",
+             "ReportPosition::cover(writer_epoch, self.successor_version)", "ReportPosition::cover(writer_epoch, 0)"),
+            ("a seal plan reports its cover before the seal and its exact set after it", "if !plan.seal.ends() { verbs::require_live(db, &before.standing)?; }", ""),
+            ("only a drop, an end and a declared loss write the dues of an ended database",
              "Self::End { .. } | Self::Drop { .. } |", "Self::End { .. } | Self::Suspend { .. } | Self::Drop { .. } |"),
             ("a seal plan reports its cover before the seal and its exact set after it",
-             "            self.due_reporter.report(db.0, plan.cover_position(), cover).await?;\n", "            let _ = cover;\n"),
+             "            self.due_reporter.report(db.0, plan.cover_position(before.writer_epoch), cover).await?;\n", "            let _ = cover;\n"),
             ("a seal plan reports its cover before the seal and its exact set after it",
-             "ReportPosition::sealed(*version, Lsn(*lsn))", "ReportPosition::sealed(plan.successor_version, plan.sealed_lsn)"),
+             "self.report_position(tenancy, *writer_epoch, *version, Lsn(*lsn))",
+             "self.report_position(tenancy, *writer_epoch, plan.successor_version, Lsn(*lsn))"),
             ("a seal plan reports its cover before the seal and its exact set after it",
              "let finished: AfterApply<()> = async {", "let finished: Result<()> = async {"),
             ("a report arms its invitations before the record CAS",
@@ -3814,12 +3790,6 @@ class ControlPlaneShellTests(ShellCase):
     def test_an_unborn_discard_needs_its_own_retirement_receipt_and_resolution(self):
         shell = "fork-discard-fence"
         for law, original, replacement in (
-            ('an unborn slot counts as fenced only by the answer of the log to its derived retirement, or by the receipt that the log holds',
-             'Ok(None) | Err(_) => Err(rtdb_log::write_error(error)),',
-             'Ok(None) | Err(_) => Ok(super::acts::AbandonedUnborn::Retired),'),
-            ('the retirement of an unborn birth names the child, its recorded feed key, and a reservation and a decision derived from the child',
-             'decision: hash(b"rtdb/abandoned-birth-decision"),',
-             'decision: hash(b"rtdb/abandoned-birth-reservation"),'),
             ("an unborn end keeps its distinct checked ending",
              "DisposalEnd::Unborn => Ok(CheckedEnding::unborn(db)),",
              "DisposalEnd::Unborn => Ok(CheckedEnding::dropped(db, 0, None)),"),
@@ -3965,10 +3935,6 @@ class ControlPlaneShellTests(ShellCase):
              ("let region = self.require_region()?;\n        let masks = self.committed_masks().await?;",)),
             ("a recorded census asks for the cell's region after its masks were confirmed",
              "Ok(confirmed.then_some(region))", ("Ok(Some(region))",)),
-            ("a confirmation asks the fence of the pool that it confirms",
-             "self.logs.of(&Pool::new(pool)).await?.require_region().map(drop)", ("Ok(())",)),
-            ("a scope is confirmed only from a cell whose region still answers",
-             "backend.confirm_region(scope).await", ("backend.release_scope(database, scope).await",)),
             ("a retired generation stays observed, and an observation is dated before its request",
              "observed.replaced = step::replaced_after(observed.replaced, serving);",
              ("observed.serving = None;", "observed.replaced = !serving;")),
@@ -4408,8 +4374,6 @@ class ControlPlaneShellTests(ShellCase):
              "None => self.look(db, &log, &current.head, parked).await?,", ("None => todo!(),",)),
             ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
              "if !way.is_of(decided.version) {", ("if false {",)),
-            ("the empty segment of a Drop is sealed over the head that was judged, and keeps no writer",
-             "|| found != *standing {", ("{",)),
             # A key home that can be repaired would end a database, or an operator would have no way to its end.
             ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
              "match (ledger_word(unread_ledgers(unread.as_ref()), !waits_for_counters(evidence)), unread) {",
@@ -4462,9 +4426,6 @@ class ControlPlaneShellTests(ShellCase):
              "end.saturating_add(u64::from(inquiry.over_restore))", ("end.saturating_add(1)", "u64::MAX")),
             ("a status over a ledger that lost an entry is refused, never answered as no erase",
              "None => lost_entry(store, &self.domain, self, issuer).await?.map_or(Ok(None), Err),", ("None => Ok(None),",)),
-            ("a last Park repeats its seal with the cut root before it releases the writer",
-             "self.names_active(&current, &ready.serving, ready.seated_epoch).is_some() && only_ends(&current.head)",
-             ("self.names_active(&current, serving, seated_epoch).is_some()",)),
             ("another node's writer is gone only by its exact advertisement, for the selected version and writer",
              "if !absence.names(version, writer) { return Ok(None); }", ("",)),
             ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
@@ -4484,9 +4445,6 @@ class ControlPlaneShellTests(ShellCase):
              ("Err(_) if guessed => Ok(place_run::Told::NotLast),",)),
             ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
              "let late = order_may_precede_commits(committed, unparkable, evidence, tail.as_ref());", ("let late = false;",)),
-            ("the terminal ending passes the requested position to the versioned seal",
-             "expected_end: through,\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",
-             ("expected_end: Lsn(0),\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",)),
             ("a cut with no batch time returns absence",
              "if !asked::has_predecessor_range(version.0) { return Ok(None); }\n    let head = with_batches(head).await?;",
              ("if !asked::has_predecessor_range(version.0) { return Err(unretained()); }\n    let head = with_batches(head).await?;",
@@ -4665,9 +4623,6 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, replacement in (
             ("waking a cold head passes its declared loss birth into seat acquisition",
              "&looked.way, continues).await", "&looked.way, None).await"),
-            ("hot seal delegates directly to Seat::seal_hot",
-             "rtdb_log::seat::Seat::seal_hot(log, decided, continues).await?",
-             "log.seal(expected, next.clone()).await"),
             ("scoped Heads reads the signed fork or loss birth from the same observation",
              "head.fork_birth(&log.db).map_err(log_error)?", "None"),
             ("loss floor reads the signed SucceedsLoss birth for its recorded predecessor",
@@ -4703,10 +4658,6 @@ class ControlPlaneShellTests(ShellCase):
             ("head validation requires a floor and checks the inherited proof",
              "genesis.predecessor_end().0, start.position, at, fork_birth_proves(base, proof)",
              "start.position, start.position, at, fork_birth_proves(base, proof)"),
-            ("a proved fork floor uses the predecessor for imported histories and cannot exceed its cut",
-             "if imported { predecessor } else { start }", "start"),
-            ("a proved fork floor uses the predecessor for imported histories and cannot exceed its cut",
-             "proved && boundary <= at", "proved"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for law, original, replacement in (
@@ -4882,27 +4833,10 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
-    def test_awake_redirects_to_a_live_writer_before_any_quorum_fence_round(self):
-        live = "the awake timer asks a writer live at read start to settle its hold lease before any quorum-fence round, and a redirect ends nothing (PC-D37 live redirect)"
-        for original, mutant in (
-            ("NamedWriter::Live => WriterRead::Live,",
-             "NamedWriter::Live => WriterRead::Unknown,"),
-            ("Outcome::Redirect { .. } => Some(FireOutcome::NotYet),", "Outcome::Redirect { .. } => Some(FireOutcome::Done),"),
-            ("AwakeStanding::Ask => Some(AwakeAct::Ask),", "AwakeStanding::Ask => None,"),
-        ):
-            self.check_rejected_replacements("tenure-fences", live, original, (mutant,))
-
     def test_awake_recovery_acts_only_on_a_certified_quorum_fence(self):
         recovered = "the awake timer recovers a writer neither live nor settled absent only over a certified quorum fence of its own segment and retries an unknown round (PC-D37 quorum fence)"
-        evidence = "the evidence for an awake recovery is the certified fence of the segment that the head names (PC-D37 quorum fence)"
         exact = "a certified awake recovery seats only the exact Hot revision it confirmed (PC-D37 quorum fence)"
         for law, original, mutant in (
-            (evidence, "QuorumFenced::Unknown => Ok(None),",
-             "QuorumFenced::Unknown => Ok(Some(ConfirmedSegmentFence { database: db, predecessor: Handed { version: subject.version(), last_writer: subject.writer() } })),"),
-            (evidence, "QuorumFenced::Certified { segment, end, chain } if subject.covers_installation(segment.0) => {",
-             "QuorumFenced::Certified { segment, end, chain } => {"),
-            (evidence, "QuorumFenced::Certified { .. } => Err(log_error(Cause::Corrupted)),",
-             "QuorumFenced::Certified { .. } => Ok(None),"),
             (recovered, "certified_predecessor(db, &subject, fenced)?.map(AwakeAct::Recover)",
              "Some(AwakeAct::Wake(WakeBasis::Reevaluate))"),
             (exact, "async move { acts.handoff(database, predecessor).await }",
@@ -4971,9 +4905,6 @@ class ControlPlaneShellTests(ShellCase):
             ("handoff requires the authenticated source writer in the same pool",
              "Asks::Handoff { by_writer: peer_w50_step::source_writer(&peer.key, last_writer) },",
              "Asks::Handoff { by_writer: true },"),
-            ("a handed predecessor can only use the exact keeper seal",
-             "log.seal_hot_at(expected).await",
-             "log.seal(expected, next.clone()).await"),
         ):
             self.check_rejected_replacements("membership", law, original, (replacement,))
 

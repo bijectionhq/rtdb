@@ -7,7 +7,7 @@ into the artifact), expanding the `[features]` tables of workspace packages and 
 of any package, workspace or external (Logkeeper's crates are external here: their `sim` is caught as a request).
 
 Refused in that closure:
-- a feature named in SIM_FEATURES on any package (`logkeeper-keeper/sim`, `rtdb-log/sim`, `rtdb-effects/buggify`,
+- a feature named in SIM_FEATURES on any package (`logkeeper-local/sim`, `rtdb-host/sim`, `rtdb-effects/buggify`,
   `tokio/test-util`, ...);
 - a package in TEST_PACKAGES;
 - for a root in EMBEDDING_FREE, the memory-media features in EMBEDDING_ONLY and the packages in EMBEDDED_ENGINE.
@@ -85,7 +85,7 @@ TEST_PACKAGES = frozenset({"logkeeper-testkit", "rtdb-conformance", "rtdb-sim", 
 HARNESSES = frozenset({"rtdb-acceptance", "rtdb-conformance", "rtdb-sim", "rtdb-testkit"})
 # Memory media hold an ephemeral in-process database: the embedding library may carry them, the `rtdb` binary may not.
 EMBEDDING_FREE = frozenset({"rtdb-cli"})
-EMBEDDING_ONLY = frozenset({("rtdb-host", "memory"), ("rtdb-log", "memory")})
+EMBEDDING_ONLY = frozenset({("rtdb-host", "memory")})
 # The in-process engines, durable and in memory, which only the embedding library ships.
 EMBEDDED_ENGINE = frozenset({"rtdb-embedded", "rtdb-engine-memory", "rtdb-local-log"})
 

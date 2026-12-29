@@ -37,6 +37,7 @@ verus = [
     "rtdb-log/verus",
     "rtdb-observe/verus",
     "rtdb-reclaim/verus",
+    "rtdb-served/verus",
     "rtdb-tx/verus",
     "rtdb-unit-store/verus",
     "rtdb-writer/verus",
@@ -68,6 +69,7 @@ rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-reclaim.workspace = true
+rtdb-served.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-query.workspace = true

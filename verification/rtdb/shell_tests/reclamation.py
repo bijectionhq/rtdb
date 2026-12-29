@@ -1647,9 +1647,6 @@ class ReclamationShellTests(ShellCase):
 
     def test_cell_refusals_raise_their_owner_declared_codes(self):
         for shell, law, original, replacement in (
-            ("disposal-tombstone", "an ended head refuses an ID claim",
-             "Head::Ended { .. } => Anomaly::from_code(rtdb_cell_registers::errors::PLANNED_ENDED,",
-             "Head::Ended { .. } => Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN,"),
             ("inherited-restore", 'a restore is answered only while the head of the log is in this pool and has not ended',
              "                Err(error) => return Err(log_error(error)),\n            }),\n            Ask::Timers", "                Err(_) => false,\n            }),\n            Ask::Timers"),
             ("inherited-restore", "public restore retry returns the retained proof and marker",
@@ -2082,35 +2079,6 @@ class ReclamationShellTests(ShellCase):
         )
 
     def test_only_a_fork_that_wrote_nothing_is_disposed_as_unwritten(self):
-        for original, replacement in (
-            ("let db = Db(ended.db());\n        if ended.kind()", "let db = Db(Uuid::nil());\n        if ended.kind()"),
-            ("log.holds_pool(head), matches!(&head.value, Head::Ended", "true, matches!(&head.value, Head::Ended"),
-            ("head.value.recorded() == ended.end()", "head.value.recorded() < ended.end()"),
-            ("rtdb_log::checked_head(log, &head.value)?;\n"
-             "        if !disposal_step::dispose_head(",
-             "let _ = rtdb_log::checked_head(log, &head.value); if !disposal_step::dispose_head("),
-        ):
-            self.check_rejected_replacements(
-                "disposal-tombstone", "disposal checks the selected head of the same pool and database at the witnessed end",
-                original, (replacement,),
-            )
-        judged = "only a dropped fork without a registered root that ended where its log is born is disposed as unwritten"
-        for original, replacement in (
-            ("ended = LogEnded::unsealed_fork(db.0, head)?;",
-             "ended = LogEnded::unsealed_fork(db.0, head)?; } else { ended = LogEnded::unsealed_fork(db.0, head)?;"),
-            ("let step = self.dispose_step(ended, &order, over_restore).await;",
-             "let order = SelectedOrder::Unnamed; let step = self.dispose_step(ended, &order, over_restore).await;"),
-            ("parent.birth.fork_at().is_some()", "true"),
-            ("unwritten_fork(self.databases.opener().store().as_ref(), db, ended.end().0)", "unwritten_fork(self.databases.opener().store().as_ref(), db, 0)"),
-            (", end == Some(HeadEnd::Dropped))", ", true)"),
-            ("disposal_step::unwritten_fork(forked, end)", "disposal_step::unwritten_fork(true, end)"),
-            ("parent.birth.fork_at().is_some()", "true"),
-            ("check_inheritance(ended.kind() == rtdb_log::ended::EndKind::Dropped,", "check_inheritance(true,"),
-            ("if !disposal_step::unwritten_fork(forked, end) { return Ok(false); }", ""),
-            ("Ok(root.is_none())", "Ok(root.is_some())"),
-            ("new(store).read_root_register(db.0).await?", "new(store).read_root_register(Uuid::nil()).await?"),
-        ):
-            self.check_rejected_replacements("disposal-tombstone", judged, original, (replacement,))
         for original, replacement in (
             (".and_then(|_| CheckedEnding::unsealed_fork(db, end))",
              ".and_then(|parent| CheckedEnding::unsealed_fork(db, parent.source_through))"),

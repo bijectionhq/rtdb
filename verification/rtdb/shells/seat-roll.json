@@ -62,15 +62,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats/wake.rs"
-      ],
-      "require": {
-        "the node roll sends the writer an ordered command": "Act::Roll => return Self::roll_segment\\(held\\)\\.await,[\\s\\S]*?async fn roll_segment\\(held: &Seated\\) -> Result<RollTold> \\{\\s*let \\(serving, prior\\) = \\(&held\\.seat, held\\.tenure\\);\\s*Ok\\(match serving\\.writer\\(\\)\\.roll\\(\\)\\.await \\{",
-        "the lifecycle tears down a fenced or lost roll and never tries it again in place": "Act::Roll => return Self::roll_segment\\(held\\)\\.await,\\s*Act::Withdraw => \\{\\s*gap\\.held = gap\\.reopening\\.take\\(\\)\\.map\\(\\|reopening\\| reopening\\(\\)\\);\\s*Told::Withdrawn\\(held\\.seat\\.writer\\(\\)\\.withdraw\\(\\)\\.await\\?\\)\\s*\\}\\s*Act::Release => \\{\\s*self\\.release\\(db\\)\\.await;\\s*Told::Released\\s*\\}[\\s\\S]*?async fn roll_segment\\(held: &Seated\\) -> Result<RollTold> \\{\\s*let \\(serving, prior\\) = \\(&held\\.seat, held\\.tenure\\);\\s*Ok\\(match serving\\.writer\\(\\)\\.roll\\(\\)\\.await \\{\\s*Ok\\(Roll::InPlace\\(_\\)\\) => Told::InPlace,\\s*Ok\\(Roll::NotDue \\| Roll::Resumed\\(_\\)\\) => Told::Idle,\\s*Ok\\(Roll::Lost\\) => Told::Lost,\\s*Ok\\(Roll::Fenced\\) => Told::Fenced,\\s*(?://[^\\n]*\\n\\s*)*\\s*Err\\(error\\) if serving\\.writer\\(\\)\\.status\\(\\)\\.occupancy\\.releases\\(prior\\.epoch\\(\\)\\) => Told::Vacated\\(error\\),\\s*Err\\(error\\) => return Err\\(error\\),\\s*\\}\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
@@ -108,14 +99,6 @@
       "require": {
         "a repeated handoff never says of the earlier one that it did not apply": "let\\s+earlier\\s+=\\s+self\\.database\\.seat_status\\(\\)\\.occupancy\\(\\)\\s+==\\s+crate::SeatOccupancy::HandedOff\\s+\\|\\|\\s+self\\.database\\.db_log\\.seat\\(\\)\\.is_some_and\\(\\|seat\\|\\s+seat\\.stand\\(\\)\\.fence_seen\\(\\)\\);\\s+self\\.hand_off_epoch\\(from_epoch\\)\\.await\\.map_err\\(\\|error\\|\\s+if\\s+earlier\\s+\\{\\s+error\\.with_prior_use_unknown\\(\\)\\s+\\}\\s+else\\s+\\{\\s+error\\s+\\}\\)[\\s\\S]*?return\\s+Err\\(if\\s+from\\s+<\\s+epoch\\s+\\{\\s+refused\\.with_prior_use_unknown\\(\\)\\s+\\}\\s+else\\s+\\{\\s+refused\\s+\\}\\);",
         "an adapter handoff stores the seat's votes before its fence": "seat\\.writer\\.keep_votes\\(\\)\\.await;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*(?://[^\\n]*\\s*)*let \\(cut, version, schemas\\) = self\\.fence_for_successor\\(&seat\\)[\\s\\S]*?async fn fence_for_successor\\([^{]*\\{\\s*fenced_end\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/wake.rs"
-      ],
-      "require": {
-        "a takeover asks the keepers for their open votes once, before it seals over the segment": "log\\.keep_open_votes\\(&decided\\.value\\)\\.await;\\s*let\\s+begun\\s+=\\s+hot_run::begin::<_,\\s+_,\\s+_,\\s+Anomaly>\\(SEAL_ATTEMPTS\\s+-\\s+1,\\s+over\\.pinned\\(\\)\\);\\s*let\\s+Ok\\(end\\)\\s+=\\s+drive\\(begun,"
       }
     },
     {

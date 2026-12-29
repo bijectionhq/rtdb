@@ -326,7 +326,6 @@ impl SimPgServer {
             64 << 20,
             None,
         );
-        cell.set_keeper_interval(1_000_000, 1_000_001);
         cell.create(DB_ID).await;
         let seat = Seat::new(cell.writer(DB_ID, 1).await);
         let serving = Arc::new(Attachment::new(
@@ -1341,7 +1340,6 @@ impl SimGrpcServer {
             64 << 20,
             None,
         );
-        cell.set_keeper_interval(1_000_000, 1_000_001);
         cell.create(DB_ID).await;
         let seat = Seat::new(cell.writer(DB_ID, 1).await);
         let serving = Arc::new(Attachment::new(

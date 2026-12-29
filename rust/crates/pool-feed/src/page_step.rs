@@ -1,4 +1,4 @@
-//! How much one page reads, whether there is a seal to go on with, and where a backward scan reads next.
+//! How much one page reads, what it charges, and when a follower asks again.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -44,21 +44,6 @@ pub(crate) fn commits_each(short: bool, left: usize, keepers: usize) -> usize {
             requires 0 < keepers <= left, share == left / keepers;
     }
     if short { 1 } else { share }
-}
-
-/// Whether the keepers gave a seal after the held one, so that the gap before the target closes further.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> seals > 0))]
-pub(crate) fn gives_seals(seals: usize) -> bool {
-    seals > 0
-}
-
-/// The last position of the window below one that starts at `from`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires from > 0,
-    ensures out + 1 == from,
-))]
-pub(crate) fn window_below(from: u64) -> u64 {
-    from - 1
 }
 
 /// How many times the first pause a follower waits after `shift` doublings.
@@ -108,15 +93,6 @@ pub(crate) fn keeper_open(current: bool, refused: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!owed && all_done)))]
 pub(crate) fn caught_up(owed: bool, all_done: bool) -> bool {
     !owed && all_done
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out == Some(false)) <==> last < through,
-        (out == Some(true)) <==> (last == through && same_chain),
-        (out == None) <==> (last > through || (last == through && !same_chain)),
-))]
-pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {
-    if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }
 }
 
 /// Only a complete roster can establish that a previously held keeper left.

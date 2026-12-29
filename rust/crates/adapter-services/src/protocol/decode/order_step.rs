@@ -105,43 +105,6 @@ pub(super) fn redemption_fault(redeems: bool, queries: usize, exact: bool, recor
     None
 }
 
-/// The byte counts of a batch seal that a request brings as evidence.
-#[derive(Clone, Copy)]
-pub(super) struct SealBytes {
-    pub(super) genesis: usize,
-    pub(super) segment: usize,
-    pub(super) seal: usize,
-}
-
-/// Whether a seal stands by itself: it carries its genesis, one segment and one seal of `whole` bytes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (sent.genesis > 0 && sent.segment == 16 && sent.seal == whole),
-))]
-pub(super) fn is_inline_seal(sent: SealBytes, whole: usize) -> bool {
-    sent.genesis > 0 && sent.segment == 16 && sent.seal == whole
-}
-
-/// Why the cursor of one database in a pool watch is refused.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum CursorFault {
-    NoEvidence,
-    Seal,
-}
-
-/// A cursor says what its caller has seen: a head, a last seal that stands by itself, or both.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> (head || last is Some)
-        && (last is Some ==> last->0.genesis > 0 && last->0.segment == 16 && last->0.seal == whole),
-))]
-pub(super) fn cursor_fault(head: bool, last: Option<SealBytes>, whole: usize) -> Option<CursorFault> {
-    match last {
-        Some(sent) => if is_inline_seal(sent, whole) { None } else { Some(CursorFault::Seal) },
-        None => if head { None } else { Some(CursorFault::NoEvidence) },
-    }
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -164,16 +127,5 @@ mod tests {
         assert_eq!(redemption_fault(true, 2, true, true), Some(RedemptionFault::NotTheCount));
         assert_eq!(redemption_fault(true, 1, false, true), Some(RedemptionFault::NotTheCount));
         assert_eq!(redemption_fault(true, 1, true, false), Some(RedemptionFault::Unrecorded));
-    }
-
-    #[test]
-    fn a_cursor_brings_evidence_that_stands_by_itself() {
-        let whole = SealBytes { genesis: 1, segment: 16, seal: 90 };
-        assert_eq!(cursor_fault(false, None, 90), Some(CursorFault::NoEvidence));
-        assert_eq!(cursor_fault(true, None, 90), None);
-        assert_eq!(cursor_fault(false, Some(whole), 90), None);
-        for broken in [SealBytes { genesis: 0, ..whole }, SealBytes { segment: 15, ..whole }, SealBytes { seal: 89, ..whole }] {
-            assert_eq!(cursor_fault(true, Some(broken), 90), Some(CursorFault::Seal));
-        }
     }
 }

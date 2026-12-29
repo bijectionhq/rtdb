@@ -38,7 +38,6 @@
     "proof::read_files_step::upper_end": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
     "proof::handle_step::follower_finished": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::seat_head": "rust/crates/database/src/handle_step.rs",
-    "proof::handle_step::governing": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::keyed_history": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::holds_writer": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::kept_refusal": "rust/crates/database/src/handle_step.rs",
@@ -460,23 +459,6 @@
         {
           "file": "rust/crates/database/src/handle_step.rs",
           "function": "seat_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c02_handle_step_governing": {
-      "defect": "Puts the clock bounds of the own log before those of the followed replica.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/handle_step.rs",
-          "find": "Some(bounds) => Some(bounds),",
-          "replace": "Some(_) => own,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/handle_step.rs",
-          "function": "governing",
           "category": "postcondition not satisfied"
         }
       ]

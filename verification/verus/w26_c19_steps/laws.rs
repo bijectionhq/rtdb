@@ -5,11 +5,6 @@ use vstd::prelude::*;
 
 verus! {
 
-proof fn only_an_unsent_fence_keeps_jobs(reply: Option<seat::Fence>)
-    ensures seat::stopping(seat::move_jobs(reply)) <==> reply != Some(seat::Fence::NotSent),
-{
-}
-
 fn a_variable_null_leaves_the_offset_unchanged(count: usize) {
     let padding = floats::list_slots(None, None);
     let end = floats::summed(count, padding);

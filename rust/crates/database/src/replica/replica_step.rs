@@ -1,10 +1,8 @@
 //! Pure verified decision steps and state machines for `rtdb-database::replica`.
 //!
-//! Covers push-notification construction and rejection validation, bounded push-feed
-//! capacity clamping, burst coalescing and lag accounting, applied-head admission,
+//! Covers bounded push-feed capacity clamping, burst coalescing and lag accounting, applied-head admission,
 //! cut-wait wake readiness, served-claim coverage, replica following and tail-publish
-//! eligibility, mask-backoff ceiling detection, certified-hint monotonicity, targeted
-//! catch-up abort gating, and fenced-progress end detection.
+//! eligibility, mask-backoff ceiling detection, certified-hint monotonicity, and the answer of an ended prefix.
 //!
 //! `verification/verus/w12_csde_steps` mounts this file and `rust/crates/database` verifies it in place.
 
@@ -13,80 +11,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Construction verdict for `PushBatchNotification::new`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum PushBuildVerdict {
-    Valid,
-    ZeroLsn,
-    ForeignCut,
-    InvalidProof,
-}
-
-/// Pure tag mirroring `PushRejection`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum PushRejectionTag {
-    DatabaseMismatch,
-    CutDatabaseMismatch,
-    ZeroLsn,
-    InvalidQuorumProof,
-}
-
-/// Validates fields of `PushBatchNotification::new` in priority order (LSN, cut database, quorum proof).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        lsn == 0u64 ==> (out is ZeroLsn),
-        (lsn != 0u64 && !cut_db_eq) ==> (out is ForeignCut),
-        (lsn != 0u64 && cut_db_eq && !proof_well_formed) ==> (out is InvalidProof),
-        (lsn != 0u64 && cut_db_eq && proof_well_formed) ==> (out is Valid),
-))]
-pub fn push_batch_validation(
-    lsn: u64,
-    cut_db_eq: bool,
-    proof_well_formed: bool,
-) -> PushBuildVerdict {
-    if lsn == 0 {
-        PushBuildVerdict::ZeroLsn
-    } else if !cut_db_eq {
-        PushBuildVerdict::ForeignCut
-    } else if !proof_well_formed {
-        PushBuildVerdict::InvalidProof
-    } else {
-        PushBuildVerdict::Valid
-    }
-}
-
-/// Validates a push notification for `verify_for`, returning the highest-priority rejection if invalid.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        !db_eq ==> (out matches Some(PushRejectionTag::DatabaseMismatch)),
-        (db_eq && !cut_db_eq) ==> (out matches Some(PushRejectionTag::CutDatabaseMismatch)),
-        (db_eq && cut_db_eq && lsn == 0u64) ==> (out matches Some(PushRejectionTag::ZeroLsn)),
-        (db_eq && cut_db_eq && lsn != 0u64 && !proof_well_formed) ==> (out matches Some(PushRejectionTag::InvalidQuorumProof)),
-        (db_eq && cut_db_eq && lsn != 0u64 && proof_well_formed) ==> (out is None),
-))]
-pub fn push_rejection_check(
-    db_eq: bool,
-    cut_db_eq: bool,
-    lsn: u64,
-    proof_well_formed: bool,
-) -> Option<PushRejectionTag> {
-    if !db_eq {
-        Some(PushRejectionTag::DatabaseMismatch)
-    } else if !cut_db_eq {
-        Some(PushRejectionTag::CutDatabaseMismatch)
-    } else if lsn == 0 {
-        Some(PushRejectionTag::ZeroLsn)
-    } else if !proof_well_formed {
-        Some(PushRejectionTag::InvalidQuorumProof)
-    } else {
-        None
-    }
-}
 
 /// Clamps push-feed channel capacity to at least 1.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -106,16 +30,14 @@ pub fn push_feed_capacity(requested: usize) -> usize {
 /// Whether `next` replaces `latest` during push-burst coalescing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> (same_db && proof_well_formed && (!same_segment || next_lsn > latest_lsn)),
+        out <==> (same_db && next_lsn > latest_lsn),
 ))]
 pub fn coalesce_replaces_latest(
     same_db: bool,
-    proof_well_formed: bool,
-    same_segment: bool,
     next_lsn: u64,
     latest_lsn: u64,
 ) -> bool {
-    same_db && proof_well_formed && (!same_segment || next_lsn > latest_lsn)
+    same_db && next_lsn > latest_lsn
 }
 
 /// Saturating addition of skipped push notification counts across coalesced lag events.
@@ -197,18 +119,10 @@ pub fn hint_should_advance(position: u64, highest: u64) -> bool {
     position > highest
 }
 
-/// Whether a targeted catch-up failure must abort immediately rather than falling back to head catch-up.
+/// Whether a replica that could not read its log answers with the prefix it holds: the log has no writer and no fault.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_fenced || has_regressed),
+    ensures out <==> (ended && !has_regressed && has_committed),
 ))]
-pub fn target_catch_up_aborts(is_fenced: bool, has_regressed: bool) -> bool {
-    is_fenced || has_regressed
-}
-
-/// Whether a `Fenced` error during `progress()` ends the replica while returning its committed prefix.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_fenced && has_committed),
-))]
-pub fn progress_fenced_ends(is_fenced: bool, has_committed: bool) -> bool {
-    is_fenced && has_committed
+pub fn prefix_answers(ended: bool, has_regressed: bool, has_committed: bool) -> bool {
+    ended && !has_regressed && has_committed
 }

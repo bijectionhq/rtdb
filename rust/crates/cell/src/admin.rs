@@ -79,24 +79,20 @@ pub enum Request {
     /// Move `name` to `to_pool`, in the same storage domain: a pool in another domain is refused `rtdb.multi/move-domain`.
     /// Answers `Routed`, stamped with the route generation that names `to_pool`.
     Move { name: String, to_pool: Pool },
-    /// Declare `name`'s awake database lost (its segment's keepers gone beyond a quorum). Operator only: `keepers` names
-    /// the lost members of its current segment, each once and nobody else (keeper ids in hex): two or three of three, or
-    /// the single local keeper. `terminated` names their instances, `statement` says how the termination was
+    /// Declare `name`'s awake database lost (the keepers of its log gone beyond a quorum). Operator only: `keepers` names
+    /// the lost ones, each once and nobody else (keeper ids in hex). The backend says whether the log is lost without them.
+    /// `terminated` names their instances, `statement` says how the termination was
     /// established, and `confirmed` that they are terminated for good, not merely unreachable. `retry_key` is the
     /// time it was made, in Unix milliseconds as 8 big-endian bytes, and then 24 random bytes. Any other form, such as a
     /// digest, is refused `rtdb.multi/loss-retry-key`. A key of a loss never expires.
     /// Repeat a call without an answer with the same key and statement: any operator then gets the one outcome. The key refuses any other statement, and a head that moved on needs a new key.
     /// It ends the lost log for good. A later pass records which retention pins were lost with it, and then destroys the last
     /// segment and its keys. After that an encrypted copy made before cannot be read.
-    /// `replaced` names every member of the segment before, and only when those are gone for good too and no checkpoint covers
-    /// that segment's end. The successor then starts at the newest checkpoint, and acknowledged commits above it are lost.
     /// When only a pending restore lost its keepers and `keepers` names them, the call gives that restore up, declares nothing
     /// and answers `rtdb.multi/loss-refuted`: the database is as it was before the restore.
     DeclareLoss {
         name: String,
         keepers: Vec<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        replaced: Vec<String>,
         terminated: Vec<String>,
         statement: String,
         confirmed: bool,
@@ -181,6 +177,18 @@ impl Request {
     }
 }
 
+/// The fault that quarantined a database, as the cell recorded it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuarantineIncident {
+    /// The epoch of the writer that met the fault.
+    pub writer_epoch: u64,
+    /// The code of the fault.
+    pub fault: String,
+    /// The position through which an operator verified the log since. Absent until then.
+    pub verified_through: Option<u64>,
+}
+
 /// The answer to an admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
@@ -219,7 +227,7 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         digest: Option<[u8; 32]>,
         /// Absent beside a `digest` when the evidence could not be read.
-        incident: Option<rtdb_cell_registers::records::QuarantineRecord>,
+        incident: Option<QuarantineIncident>,
     },
     LostErases { db: Db, lost: crate::lifecycle::desk::LostErases },
     /// The pool-signer entry of a pool's current grant root set, for the database `name`.

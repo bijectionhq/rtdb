@@ -113,7 +113,7 @@ verus! {
 
 // The facts about the database and the order. They have no definition, so whatever is proved holds for every history.
 
-/// Nothing that another caller left hides the head.
+/// Nothing that another caller left is unfinished.
 pub uninterp spec fn settled() -> bool;
 /// `receipt` is the one that the writer stored under this order's key.
 pub uninterp spec fn own<R>(receipt: R) -> bool;

@@ -41,10 +41,9 @@ proof fn registration_overhead_is_part_of_the_charge(count: usize, size: usize, 
 }
 
 proof fn each_wall_reading_keeps_its_label(names: (u8, u8), gap: (i64, i64))
-    ensures keeper_premises_step::ordered(
-        keeper_premises_step::reading(true, names, gap),
-        keeper_premises_step::reading(false, names, gap),
-    ) == seq![(names.0, gap.0), (names.1, gap.1)],
+    ensures
+        keeper_premises_step::reading(true, names, gap) == (names.0, gap.0),
+        keeper_premises_step::reading(false, names, gap) == (names.1, gap.1),
 {
 }
 

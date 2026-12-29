@@ -103,10 +103,4 @@ proof fn birth_and_release_are_exclusive(spent: bool)
 {
 }
 
-proof fn only_the_first_segment_may_resume(database: bool, base: u64, empty: bool)
-    requires partner_step::initial(database, base, empty),
-    ensures database, partner_step::first(base, empty), base == 1, empty,
-{
-}
-
 }

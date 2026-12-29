@@ -15,7 +15,6 @@ use rtdb_wire::{
 use tonic::Status;
 
 use super::cell::DecodedResume;
-use super::cell_step::scope_writer_epoch_valid;
 use crate::protocol::fields::{require, reserved_uuid, retry_key};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -117,12 +116,10 @@ fn name(name: &str) -> Result<DatabaseName, Status> {
     DatabaseName::parse(name).map_err(|error| invalid_request_status(error.to_string()))
 }
 
+/// The scope that a token names, in the bytes that SuspendDatabase told and no others.
 pub(crate) fn suspension_scope(token: &[u8]) -> Result<ScopeRef, Status> {
     let wire = crate::protocol::proto::ScopeRef::decode(token).map_err(|_| invalid_request_status("Invalid suspension token"))?;
-    require(
-        admin_step::suspension_token(wire.encode_to_vec() == token, scope_writer_epoch_valid(wire.writer_epoch)),
-        "Invalid suspension token",
-    )?;
+    require(wire.encode_to_vec() == token, "Invalid suspension token")?;
     Ok(ScopeRef { database_id: reserved_uuid(&wire.database_id)?, writer_epoch: wire.writer_epoch })
 }
 
@@ -185,13 +182,16 @@ mod tests {
     }
 
     #[test]
-    fn a_suspension_requires_the_canonical_token_and_a_live_epoch() {
+    fn a_suspension_requires_the_canonical_token_and_takes_the_epoch_0() {
         let mut token = suspension().token;
         assert_eq!(suspension_scope(&token).unwrap().writer_epoch, 3);
         token.extend_from_slice(&[0x78, 1]);
         assert!(suspension_scope(&token).is_err());
-        let zero = crate::protocol::proto::ScopeRef { database_id: DATABASE.to_vec().into(), writer_epoch: 0 };
-        assert!(suspension_scope(&zero.encode_to_vec()).is_err());
+        let mut token = crate::protocol::proto::ScopeRef { database_id: DATABASE.to_vec().into(), writer_epoch: 0 }.encode_to_vec();
+        assert_eq!(suspension_scope(&token).unwrap(), ScopeRef { database_id: Db(uuid::Uuid::from_bytes(DATABASE)), writer_epoch: 0 });
+        token.extend_from_slice(&[0x10, 0]);
+        assert!(suspension_scope(&token).is_err(), "no token states the epoch 0");
+        assert!(suspension_scope(&[]).is_err());
     }
 
     #[test]

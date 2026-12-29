@@ -1,6 +1,5 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::fork_w29_step::first;
 use crate::observation_step::{asked, collected, followed, reached, rest, resumable, retained, short_of, stands_at, turn_after};
 use vstd::prelude::*;
 
@@ -63,13 +62,6 @@ proof fn a_suggested_target_can_be_resumed(through: u64, position: u64, target: 
 proof fn a_collected_predecessor_is_not_retained(owned: bool, floor: u64, position: u64, head: u64)
     requires collected(floor, position, head),
     ensures !retained(owned, position, floor),
-{
-}
-
-/// The recorded time of a birth decides over an order only where neither a filter nor an exact cut tells one.
-proof fn a_told_time_hides_the_recorded_one(filtered: Option<i64>, exact: Option<i64>, one: Option<i64>, other: Option<i64>)
-    requires filtered is Some || exact is Some,
-    ensures first(filtered, first(exact, one)) == first(filtered, first(exact, other)),
 {
 }
 

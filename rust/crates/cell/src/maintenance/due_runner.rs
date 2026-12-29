@@ -194,12 +194,13 @@ pub enum DuePlace {
 }
 
 impl DuePlace {
-    /// For a database whose head is in `holder`, another pool than the one that asks. `routed` is the pool that its route
-    /// names, where it has one.
-    ///
-    /// The head decides who can run a due. It can be ahead of the route, and then the due waits for the route to follow.
-    pub fn away(holder: Pool, routed: Option<&Pool>) -> Self {
-        if crate::maintenance::route_step::goes_to_the_head(routed.map(|routed| *routed == holder)) { Self::Elsewhere(holder) } else { Self::Held }
+    /// For a live database whose log the pool `here` does not have. The log moves before the route does, so the due waits here
+    /// until the route names another pool.
+    pub fn left(here: &Pool, routed: Option<Pool>) -> Self {
+        match routed {
+            Some(pool) if pool != *here => Self::Elsewhere(pool),
+            Some(_) | None => Self::Held,
+        }
     }
 }
 
@@ -213,10 +214,6 @@ pub trait DueExecutor: Send + Sync {
     /// A time that the keepers of the pool witness to have passed.
     async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp>;
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
-
-    /// Finishes or takes back the restore that hides the head of `db`. Without one, it only makes sure that the restore which
-    /// armed this due can hide the head no more. `due_since` is the time the due was armed for, which no later wait moves.
-    async fn settle_restore(&self, db: Db, due_since: Millis) -> Result<FireOutcome>;
 
     /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `Dispose`, ...).
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;
@@ -802,13 +799,6 @@ impl DueReporter for CellDueReporter {
     /// The code says that the due itself is wrong: its database is of another cell. Each other refusal can end, and one of
     /// another pool's node says nothing of why.
     fn refuses_for_good(&self, error: &Anomaly) -> bool { error.code == rtdb_cell_registers::errors::DUE_KEY }
-
-    fn arm_restore(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move {
-            let marker = DueMarker::of_db(self.pool.clone(), crate::maintenance::pacing::pacing_millis(at_micros), DueKind::Restore, Db(database));
-            self.registers.timers().arm(&marker, &self.armed_by).await
-        })
-    }
 
     fn arm_row_expiry(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {

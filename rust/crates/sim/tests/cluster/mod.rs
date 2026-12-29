@@ -5,19 +5,17 @@
 //! registers and keys). The first node takes over from a killed writer and
 //! works under one kind of fault. The second takes over from the first, after
 //! the faults healed. Then the step checks linearizability, history, balances
-//! and erasure. A copy of the cluster between two steps costs microseconds.
+//! and erasure. The keepers cannot be copied, so the engine replays the choices
+//! that lead to a moment.
 
 use rtdb_value::error::public;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    mem::ManuallyDrop,
-    num::NonZeroU32,
-    sync::{Arc, LazyLock, Mutex, OnceLock},
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 
 use dst_engine::{Broken, Choices, Flow, Look, World};
-use bijection_effects::Skew;
 use rtdb_auth::{AccountIncarnation, AuthConfig, ROOT_USERNAME};
 use rtdb_columnar::read_value;
 use rtdb_guidance::FaultMutation;
@@ -33,7 +31,7 @@ use rtdb_host::{
     simulation::{CellMedia, backoff, history_law},
     spec::{ControlSections, NodeSections, ProcessSpec, Role},
 };
-use rtdb_log::memory::{KeeperMedia, SimDiskFaults, SimDiskStats};
+use rtdb_host::memory::LogCluster;
 use rtdb_session::{
     session::{AccessSettings, ReadWriteSettings, TransactionSettings},
     txn::ClientKey,
@@ -779,7 +777,23 @@ where
     panic!("assemble({label}) exhausted retries: {last_err:?}");
 }
 
-fn fault_plan_for_mutation(mutation: FaultMutation, rng: &mut SplitMix64) -> FaultPlan {
+/// The processes of a step, by the first part of their names.
+const PROCESSES: [&str; 3] = ["control", "node-a", "node-b"];
+
+/// The name of a process says under which fault it runs, so one plan holds the faults of every step.
+fn process(role: &str, step: u32, fault: Option<FaultMutation>) -> ProcessIdentity {
+    ProcessIdentity::new(format!("{role}-s{step}-{}", fault.map_or("none", FaultMutation::as_str)))
+}
+
+/// The faults of every step on objects and on the network. The faults of the log are [`slow_keeper`]'s.
+fn fault_plan() -> FaultPlan {
+    let steps = (0..DEPTH).flat_map(|step| FaultMutation::ALL.into_iter().map(move |fault| (step, fault)));
+    steps.fold(FaultPlan::empty(), |plan, (step, fault)| {
+        PROCESSES.iter().fold(plan, |plan, role| faults_of(plan, fault, &process(role, step, Some(fault))))
+    })
+}
+
+fn faults_of(plan: FaultPlan, fault: FaultMutation, process: &ProcessIdentity) -> FaultPlan {
     let refused = Anomaly::from_code(
         Code::new(
             "rtdb.sim-tree/injected-unavailable",
@@ -787,80 +801,56 @@ fn fault_plan_for_mutation(mutation: FaultMutation, rng: &mut SplitMix64) -> Fau
         ),
         "surgical multiverse fault",
     );
-    let target_keeper = format!("keeper/{}", rng.range_u64(1, 6));
-    match mutation {
-        FaultMutation::CrashBeforeFsync => FaultPlan::empty().with_call_policy(
-            CallPolicy::new(SiteFilter::for_domain("keeper").with_detail(target_keeper))
-                .with_delay(80_000, Duration::from_millis(2), Duration::from_millis(10)),
-        ),
-        FaultMutation::DropCommitAck => FaultPlan::empty()
+    let creates = CallPolicy::new(SiteFilter::for_domain("blob").with_process(process.clone()).with_operation("create"));
+    let network = StreamPolicy::new(SiteFilter::for_domain("network").with_process(process.clone()));
+    match fault {
+        FaultMutation::CrashBeforeFsync | FaultMutation::FlipBuggifySite => plan,
+        FaultMutation::DropCommitAck => plan.with_call_policy(creates.with_lose_ack(80_000)),
+        FaultMutation::DelayQuorumPastLease => plan
+            .with_stream_policy(network.with_delay(50_000, Duration::from_millis(2), Duration::from_millis(10))),
+        FaultMutation::PartitionDuringRepair => plan
             .with_call_policy(
-                CallPolicy::new(SiteFilter::for_domain("keeper").with_detail(target_keeper))
-                    .with_lose_ack(120_000)
-                    .with_refuse(30_000, refused.clone())
-                    .with_delay(40_000, Duration::from_millis(1), Duration::from_millis(6)),
+                creates.with_refuse(40_000, refused).with_delay(30_000, Duration::from_millis(2), Duration::from_millis(10)),
             )
-            .with_call_policy(
-                CallPolicy::new(SiteFilter::for_domain("blob").with_operation("create"))
-                    .with_lose_ack(80_000),
-            )
-            .with_call_policy(
-                CallPolicy::new(SiteFilter::for_domain("registers").with_operation("put"))
-                    .with_lose_ack(60_000),
-            ),
-        FaultMutation::DelayQuorumPastLease => FaultPlan::empty()
-            .with_call_policy(
-                CallPolicy::new(SiteFilter::for_domain("keeper").with_detail(target_keeper))
-                    .with_gray_delay(90_000, Duration::from_millis(55), Duration::from_millis(180))
-                    .with_delay(60_000, Duration::from_millis(5), Duration::from_millis(20)),
-            )
-            .with_stream_policy(
-                StreamPolicy::new(SiteFilter::for_domain("network"))
-                    .with_delay(50_000, Duration::from_millis(2), Duration::from_millis(10)),
-            ),
-        FaultMutation::PartitionDuringRepair => FaultPlan::empty()
-            .with_call_policy(
-                CallPolicy::new(SiteFilter::for_domain("blob").with_operation("create"))
-                    .with_refuse(40_000, refused.clone())
-                    .with_delay(30_000, Duration::from_millis(2), Duration::from_millis(10)),
-            )
-            .with_stream_policy(
-                StreamPolicy::new(SiteFilter::for_domain("network"))
-                    .with_sever(12_000)
-                    .with_fragment(25_000, 1, 32),
-            ),
-        FaultMutation::BitflipUnflushedTail => FaultPlan::empty().with_call_policy(
-            CallPolicy::new(SiteFilter::for_domain("blob").with_operation("read"))
+            .with_stream_policy(network.with_sever(12_000).with_fragment(25_000, 1, 32)),
+        FaultMutation::BitflipUnflushedTail => plan.with_call_policy(
+            CallPolicy::new(SiteFilter::for_domain("blob").with_process(process.clone()).with_operation("read"))
                 .with_delay(30_000, Duration::from_millis(1), Duration::from_millis(6)),
         ),
-        FaultMutation::FlipBuggifySite => FaultPlan::empty()
-            .with_call_policy(
-                CallPolicy::new(SiteFilter::for_domain("keeper").with_detail(target_keeper))
-                    .with_refuse(30_000, refused.clone())
-                    .with_lose_ack(30_000),
-            )
-            .with_call_policy(
-                CallPolicy::new(SiteFilter::for_domain("registers").with_operation("put"))
-                    .with_refuse(20_000, refused),
-            ),
-        FaultMutation::RandomDiverge => FaultPlan::empty()
-            .with_call_policy(
-                CallPolicy::new(SiteFilter::for_domain("keeper").with_detail(target_keeper))
-                    .with_refuse(25_000, refused.clone())
-                    .with_lose_ack(25_000)
-                    .with_delay(40_000, Duration::from_millis(1), Duration::from_millis(8)),
-            )
-            .with_call_policy(
-                CallPolicy::new(SiteFilter::for_domain("blob").with_operation("create"))
-                    .with_refuse(15_000, refused)
-                    .with_lose_ack(15_000),
-            ),
+        FaultMutation::RandomDiverge => plan.with_call_policy(creates.with_refuse(15_000, refused).with_lose_ack(15_000)),
     }
 }
 
-/// Live distributed cluster snapshot that supports O(1)/CoW mid-run multiverse branching with zero
-/// replay from step 0.
-pub struct Cluster {
+/// What the client of the log waits for a keeper. It gives up on an answer that takes longer.
+const KEEPER_PATIENCE: Duration = Duration::from_secs(2);
+
+/// Puts one keeper that `rng` draws under the load of `fault`.
+fn slow_keeper(logs: &LogCluster, fault: FaultMutation, rng: &mut SplitMix64) {
+    let keepers = logs.keepers();
+    let keeper = keepers[rng.range_u64(0, keepers.len() as u64 - 1) as usize];
+    let mut millis = |lo, hi| Duration::from_millis(rng.range_u64(lo, hi));
+    match fault {
+        FaultMutation::CrashBeforeFsync => logs.delay(keeper, millis(2, 10)),
+        // The keeper stores what nobody hears that it stored, and a write of a head lands without an answer.
+        FaultMutation::DropCommitAck => {
+            logs.hold_replies(keeper, KEEPER_PATIENCE + millis(1, 1_000));
+            logs.lose_head_replies(1);
+        }
+        FaultMutation::DelayQuorumPastLease => logs.delay(keeper, millis(5, 180)),
+        FaultMutation::FlipBuggifySite => logs.hold_replies(keeper, millis(1, 8)),
+        FaultMutation::RandomDiverge => {
+            logs.delay(keeper, millis(1, 8));
+            logs.hold_replies(keeper, millis(1, 2_500));
+        }
+        FaultMutation::PartitionDuringRepair | FaultMutation::BitflipUnflushedTail => {}
+    }
+}
+
+/// One run. Its cluster boots from the seed that the first step chooses.
+pub struct Run(Option<Cluster>);
+
+/// The cluster between two steps: media that no process holds.
+struct Cluster {
     root_seed: u64,
     cell: CellMedia,
     oracle: LinearizabilityOracle,
@@ -877,7 +867,6 @@ pub struct Cluster {
     skew_fences: u32,
     erasure_cycles: u32,
     corrupt_checks: u32,
-    pending_wal_peak: i64,
     max_skew_micros: i64,
     max_retries: i64,
     /// The fault of the last step.
@@ -889,16 +878,9 @@ pub struct Cluster {
 
 impl Cluster {
     /// Bootstraps a 6-keeper distributed `rtdb-host` cluster, initializes `docs`, `ephemeral_docs`,
-    /// `acct`, and boot rows, then kills the initial writer abruptly so a live pending WAL tail and
-    /// active keeper/object/register state remain ready for mid-run CoW branching.
+    /// `acct`, and boot rows, then kills the initial writer abruptly so that the first step takes over from it.
     fn bootstrap(root_seed: u64) -> Self {
-        let cell = CellMedia::with_epoch_and_clock_bounds(
-            Seed(root_seed),
-            DEFAULT_EPOCH,
-            rtdb_domain::lapse::ClockBounds::DEFAULT,
-            FaultPlan::empty(),
-        )
-        .unwrap();
+        let cell = CellMedia::with_epoch(Seed(root_seed), DEFAULT_EPOCH, fault_plan()).unwrap();
         let effects = cell.effects();
         let consultation = cell.consultation();
         consultation.set_dynamic_enabled(false);
@@ -989,7 +971,7 @@ impl Cluster {
             shadow_seq += 1;
 
             // Abruptly kill the initial writer (leaving live keeper WAL tail & unparked head) and
-            // quiesce control so no background tasks remain before CoW snapshotting.
+            // quiesce control so no background tasks remain before the first step.
             drop(att0);
             let mut life0 = node0.lifecycle();
             node0.kill();
@@ -1016,7 +998,6 @@ impl Cluster {
             skew_fences: 0,
             erasure_cycles: 0,
             corrupt_checks: 0,
-            pending_wal_peak: 1,
             max_skew_micros: 0,
             max_retries: 1,
             last: None,
@@ -1025,44 +1006,9 @@ impl Cluster {
         }
     }
 
-    /// True mid-run CoW snapshot of the distributed cluster (`CellMedia::fork_snapshot` +
-    /// `Model::fork_snapshot` + `LinearizabilityOracle::clone`) with zero replay from 0.
-    fn fork_snapshot(&self, branch_seed: u64, faults: Option<FaultPlan>) -> Self {
-        let cell = self
-            .cell
-            .fork_snapshot(Seed(branch_seed), faults)
-            .expect("CellMedia::fork_snapshot");
-        let typed_shadow = self.typed_shadow.fork_snapshot();
-        let oracle = self.oracle.clone();
-        Self {
-            root_seed: self.root_seed,
-            cell,
-            oracle,
-            typed_shadow,
-            next_key: self.next_key,
-            next_ephemeral_key: self.next_ephemeral_key,
-            erased_ephemeral_keys: self.erased_ephemeral_keys.clone(),
-            shadow_seq: self.shadow_seq,
-            step_count: self.step_count,
-            active_features: self.active_features,
-            failover_count: self.failover_count,
-            keeper_crashes: self.keeper_crashes,
-            lose_ack_settled: self.lose_ack_settled,
-            skew_fences: self.skew_fences,
-            erasure_cycles: self.erasure_cycles,
-            corrupt_checks: self.corrupt_checks,
-            pending_wal_peak: self.pending_wal_peak,
-            max_skew_micros: self.max_skew_micros,
-            max_retries: self.max_retries,
-            last: self.last,
-            wiped: self.wiped,
-            crashed: self.crashed,
-        }
-    }
-
-    /// Executes one surgical distributed fault burst directly from the mid-run snapshot, then
+    /// Executes one surgical distributed fault burst over the media that the step before left, then
     /// verifies linearizability, durability, bitemporal monotonicity, transfer conservation, and
-    /// erasure/fencing bounds before leaving the cluster quiescent for deeper CoW branching.
+    /// erasure/fencing bounds before leaving the cluster quiescent for the next step.
     fn run_surgical_burst(
         &mut self,
         branch_seed: u64,
@@ -1083,19 +1029,21 @@ impl Cluster {
         );
 
         let step_idx = self.step_count;
+        let traced = self.cell.trace().len();
 
         let step_features = self.cell.block_on(async {
             // The search decides which fault sites fire, but only under the load below.
             rtdb_buggify::set_enabled(false);
             let mut features = 0u32;
-            let members = self.cell.keepers().members();
-            assert_eq!(members.len(), 6);
+            let logs = self.cell.logs();
+            let keepers = logs.keepers();
+            assert_eq!(keepers.len(), 6);
 
-            // Boot fresh control + 2 pool nodes over the mid-run forked media (no genesis needed).
+            // Boot fresh control + 2 pool nodes over the media of the step before (no genesis needed).
             let (control, control_driver) = assemble(
                 sim_control_spec(self.root_seed, false),
                 self.cell
-                    .control_providers(ProcessIdentity::new(format!("ctrl-d{tree_depth}-s{step_idx}")))
+                    .control_providers(process("control", step_idx, mutation))
                     .await
                     .unwrap(),
             )
@@ -1103,22 +1051,21 @@ impl Cluster {
             .unwrap();
             let control_task = tokio::spawn(control_driver.run());
 
-            let node_a_name = format!("node-a-d{tree_depth}-s{step_idx}");
-            let node_b_name = format!("node-b-d{tree_depth}-s{step_idx}");
+            let [node_a_name, node_b_name] = ["node-a", "node-b"].map(|role| process(role, step_idx, mutation));
             let (node_a, node_a_driver) = assemble_with_retry(
                 || sim_node_spec(&self.cell, cache_a.path().to_owned(), "zone-a"),
-                || self.cell.providers(ProcessIdentity::new(node_a_name.clone()), "pool-a"),
+                || self.cell.providers(node_a_name.clone(), "pool-a"),
                 &effects,
-                &node_a_name,
+                "node-a",
             )
             .await;
             let node_a_task = tokio::spawn(node_a_driver.run());
 
             let (node_b, node_b_driver) = assemble_with_retry(
                 || sim_node_spec(&self.cell, cache_b.path().to_owned(), "zone-b"),
-                || self.cell.providers(ProcessIdentity::new(node_b_name.clone()), "pool-a"),
+                || self.cell.providers(node_b_name.clone(), "pool-a"),
                 &effects,
-                &node_b_name,
+                "node-b",
             )
             .await;
             let node_b_task = tokio::spawn(node_b_driver.run());
@@ -1130,80 +1077,34 @@ impl Cluster {
             control.lifecycle().serving().await.unwrap();
 
             // Surgical pre-attach faults depending on mutation:
-            let primary_keeper = members[zone_idx].keeper;
-            let peer_keeper = members[(zone_idx + 1) % members.len()].keeper;
-            let part_keeper = members[(zone_idx + 2) % members.len()].keeper;
-            let mut wall_ahead_active = None;
+            let primary_keeper = keepers[zone_idx];
+            let peer_zone = (zone_idx + 1) % 3;
+            let peer_keeper = keepers[peer_zone];
+            let part_keeper = keepers[(zone_idx + 2) % keepers.len()];
 
             match mutation {
                 Some(FaultMutation::CrashBeforeFsync) => {
-                    let skew = Skew {
-                        offset_micros: rng.range_i64(-250, 250),
-                        rate_ppm: NonZeroU32::new(1_000_000).unwrap(),
-                    };
-                    let dropped = self
-                        .cell
-                        .keepers()
-                        .crash_unfsynced(primary_keeper, skew)
-                        .unwrap();
-                    self.pending_wal_peak = self.pending_wal_peak.max((dropped as i64) + 1);
+                    logs.skew(primary_keeper, rng.range_i64(-250, 250));
+                    logs.crash(primary_keeper);
                     self.keeper_crashes += 1;
                     self.crashed |= 1 << zone_idx;
                     features |= DistFeature::UnfsyncedKeeperCrashAndStaleEpochFence.bit();
                 }
                 Some(FaultMutation::DelayQuorumPastLease) => {
                     let skew_us = rng.range_i64(250_000_000, 290_000_000);
-                    let ahead = Skew {
-                        offset_micros: skew_us,
-                        rate_ppm: NonZeroU32::new(1_000_250).unwrap(),
-                    };
-                    assert!(self.cell.keepers().stop(primary_keeper));
-                    self.cell
-                        .keepers()
-                        .start(primary_keeper, KeeperMedia::Fresh, ahead)
-                        .unwrap();
-                    wall_ahead_active = Some(primary_keeper);
+                    logs.skew(primary_keeper, skew_us);
+                    logs.replace_disk(primary_keeper);
                     self.max_skew_micros = self.max_skew_micros.max(skew_us);
                     self.skew_fences += 1;
                     self.wiped |= 1 << zone_idx;
                     features |= DistFeature::UnfsyncedKeeperCrashAndStaleEpochFence.bit();
                 }
                 Some(FaultMutation::BitflipUnflushedTail) => {
-                    // Prove real SimDisk negative controls reject corrupt closed WAL & slots!
-                    let report = self
-                        .cell
-                        .keepers()
-                        .verify_corrupt_controls(peer_keeper)
-                        .unwrap_or_else(|err| {
-                            panic!("{label}: corrupt control verification failed: {err:?}")
-                        });
-                    assert!(
-                        report.closed_wal > 0 && report.slot_total() > 0,
-                        "{label}: expected positive corrupt-control rejections, got {report:?}"
-                    );
+                    // The keeper refuses to open its damaged log, which `damage` asserts. It is down until it has another disk.
+                    logs.damage(peer_keeper);
                     self.corrupt_checks += 1;
+                    self.wiped |= 1 << peer_zone;
                     features |= DistFeature::SimdiskBitflipAndCorruptTailRejection.bit();
-
-                    // Scope harsh SimDisk faults to one replica (X-10 f=1).
-                    self.cell.keepers().set_replica_disk_faults(
-                        primary_keeper,
-                        SimDiskFaults {
-                            enabled: true,
-                            fail_before_write_ppm: 2,
-                            fail_partial_write_ppm: 2,
-                            fail_before_sync_ppm: 2,
-                            fail_on_read_ppm: 1,
-                            misdirected_io_ppm: 0,
-                            crash_tear_tail_ppm: 650,
-                            crash_reorder_ppm: 500,
-                            power_loss_ppm: 0,
-                            read_max_delay_us: 300,
-                            write_max_delay_us: 600,
-                            sync_max_delay_us: 1_500,
-                            gray_slow_ppm: 25,
-                            slow_delay_us: 12_000,
-                        },
-                    );
                 }
                 _ => {}
             }
@@ -1225,23 +1126,11 @@ impl Cluster {
 
             // Enable dynamic faults & BUGGIFY for the live workload burst.
             consultation.set_dynamic_enabled(true);
+            if let Some(fault) = mutation { slow_keeper(logs, fault, &mut rng); }
             rtdb_buggify::set_enabled(true);
 
-            let part_filter = SiteFilter::for_domain("keeper")
-                .with_process(ProcessIdentity::new(node_a_name.clone()))
-                .with_detail(format!("keeper/{}", part_keeper.0));
-            if mutation == Some(FaultMutation::PartitionDuringRepair) {
-                consultation.partition_call(
-                    part_filter.clone(),
-                    CallFault::Refuse(Anomaly::from_code(
-                        Code::new(
-                            "rtdb.sim-tree/keeper-partition",
-                            Kind::Unavailable(UnavailableKind::Unavailable),
-                        ),
-                        "transient keeper partition during repair",
-                    )),
-                );
-            }
+            let partitioned = mutation == Some(FaultMutation::PartitionDuringRepair);
+            if partitioned { self.cell.cut_keeper(&node_a_name, part_keeper, true); }
 
             let mut unsettled: Vec<(i64, String, ClientKey, String)> = Vec::new();
             let mut local_max_retries = 1u64;
@@ -1322,9 +1211,9 @@ impl Cluster {
                 .await;
 
                 // Heal partition mid-repair before erasing so erasure converges cleanly.
-                if mutation == Some(FaultMutation::PartitionDuringRepair) {
+                if partitioned {
                     effects.monotonic().sleep(Duration::from_millis(80)).await;
-                    consultation.heal_call(&part_filter);
+                    self.cell.cut_keeper(&node_a_name, part_keeper, false);
                 }
 
                 let erase_sql = format!("ERASE FROM ephemeral_docs WHERE _id = {eph_id}");
@@ -1413,25 +1302,22 @@ impl Cluster {
 
             // On CrashBeforeFsync, crash a keeper in the faulted zone right after killing node_a!
             if mutation == Some(FaultMutation::CrashBeforeFsync) {
-                let dropped = self
-                    .cell
-                    .keepers()
-                    .crash_unfsynced(primary_keeper, Skew::NONE)
-                    .unwrap();
-                self.pending_wal_peak = self.pending_wal_peak.max((dropped as i64) + 1);
+                logs.skew(primary_keeper, 0);
+                logs.crash(primary_keeper);
                 self.keeper_crashes += 1;
             }
 
             // Heal transient faults and restore wall-ahead keeper before node_b takeover & strict audit.
             consultation.heal_all();
             consultation.set_dynamic_enabled(false);
-            self.cell.keepers().set_disk_faults_enabled(false);
-            if let Some(wa_keeper) = wall_ahead_active {
-                assert!(self.cell.keepers().stop(wa_keeper));
-                self.cell
-                    .keepers()
-                    .start(wa_keeper, KeeperMedia::Fresh, Skew::NONE)
-                    .unwrap();
+            logs.heal();
+            match mutation {
+                Some(FaultMutation::DelayQuorumPastLease) => {
+                    logs.skew(primary_keeper, 0);
+                    logs.replace_disk(primary_keeper);
+                }
+                Some(FaultMutation::BitflipUnflushedTail) => logs.replace_disk(peer_keeper),
+                _ => {}
             }
             effects.monotonic().sleep(Duration::from_secs(10)).await;
 
@@ -1472,6 +1358,7 @@ impl Cluster {
                     .cell
                     .trace()
                     .iter()
+                    .skip(traced)
                     .any(|e| e.outcome == TraceOutcome::LoseAck)
                 {
                     self.lose_ack_settled += 1;
@@ -1675,7 +1562,7 @@ impl Cluster {
                 features |= DistFeature::CompoundTripleDepthFaultCascadeConvergence.bit();
             }
 
-            // Kill node_b abruptly (preserving live keeper WAL state for deeper CoW forks!) and
+            // Kill node_b abruptly (leaving live keeper WAL state for the next step) and
             // shut down control cleanly so zero runtime tasks remain.
             drop(att_b);
             let mut life_b = node_b.lifecycle();
@@ -1691,12 +1578,8 @@ impl Cluster {
         self.step_count += 1;
         self.active_features |= step_features;
         self.last = mutation;
-        DISKS.lock().expect("no step panics while it adds").add(&self.cell.keepers().disk_stats());
     }
 }
-
-/// What the disks of every step in this process counted.
-pub static DISKS: LazyLock<Mutex<SimDiskStats>> = LazyLock::new(Mutex::default);
 
 /// The longest run. One step is a takeover, a fault under load and a second takeover.
 pub const DEPTH: u32 = 8;
@@ -1710,16 +1593,9 @@ pub const MUST: &[&str] = &[
     "split_quorum_write_retry_linearizability",
 ];
 
-/// Every run starts from a copy of one cluster, because it takes longer to start than a step.
-pub fn start() -> Cluster {
-    thread_local! {
-        // Never dropped: its runtime cannot stop while the thread gives up its thread locals.
-        static ROOT: ManuallyDrop<Cluster> = ManuallyDrop::new(Cluster::bootstrap(1));
-    }
-    ROOT.with(|root| root.fork_snapshot(1, None))
-}
+pub fn start() -> Run { Run(None) }
 
-impl World for Cluster {
+impl World for Run {
     fn step(&mut self, choices: &mut Choices) -> Result<Flow, Broken> {
         const FAULTS: [&str; 7] = [
             "none", "CrashBeforeFsync", "DropCommitAck", "DelayQuorumPastLease", "PartitionDuringRepair",
@@ -1732,22 +1608,26 @@ impl World for Cluster {
         let zone = choices.pick("zone", 3) as usize;
         // Everything smaller follows from this one: delays, keys, and the calls that fail. Two steps with one seed must
         // not draw the same names, so the step is a part of it.
-        let seed = (self.step_count as u64 + 1) << 16 | u64::from(choices.pick("seed", 1 << 16));
-        let plan = fault.map_or_else(FaultPlan::empty, |fault| {
-            fault_plan_for_mutation(fault, &mut SplitMix64::new(seed))
-        });
-        let mut next = self.fork_snapshot(seed, Some(plan));
-        next.run_surgical_burst(seed, fault, zone);
-        let (version, time) = next.oracle.latest_committed();
+        let step = self.0.as_ref().map_or(0, |cluster| cluster.step_count);
+        let seed = (u64::from(step) + 1) << 16 | u64::from(choices.pick("seed", 1 << 16));
+        let cluster = self.0.get_or_insert_with(|| Cluster::bootstrap(seed));
+        cluster.run_surgical_burst(seed, fault, zone);
+        let (version, time) = cluster.oracle.latest_committed();
         choices.say(|| format!("version {version} was the last commit, at {}", time.0));
-        *self = next;
         Ok(Flow::Continue)
     }
 
+    /// The keepers and the runtime cannot be copied. A run that has not started holds neither.
     fn fork(&self) -> Option<Self> {
-        Some(self.fork_snapshot(1, None))
+        self.0.is_none().then(start)
     }
 
+    fn look(&self, look: &mut Look) {
+        if let Some(cluster) = &self.0 { cluster.look(look); }
+    }
+}
+
+impl Cluster {
     fn look(&self, look: &mut Look) {
         for (bit, name) in DIST_FEATURE_NAMES.into_iter().enumerate() {
             look.mark(name, self.active_features & (1 << bit) != 0);
@@ -1768,6 +1648,6 @@ impl World for Cluster {
             Some(_) => 2,
         };
         look.model(((((wiped * 4 + crashed) * 2 + settled) * 2 + erased) * 3) + fault_class);
-        look.more(self.pending_wal_peak.max(0) as u64);
+        look.more(self.max_retries.max(0) as u64);
     }
 }

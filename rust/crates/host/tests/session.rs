@@ -1249,7 +1249,6 @@ async fn a_pinned_clock_keeps_sub_microseconds_and_the_writer_assigns_system_tim
     assert_eq!(placed.head("rtdb").await.applied_version(), before);
 
     let writer_time = Timestamp(12_345_678);
-    placed.cell.set_keeper_interval(writer_time.0 - 1, writer_time.0);
     placed.clock.set(writer_time.0);
     placed.clock.hold(true);
     let result = state.execute_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap();

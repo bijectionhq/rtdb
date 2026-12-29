@@ -3,33 +3,26 @@ mod address_step;
 pub mod collaborators;
 
 use bytes::Bytes;
-use rtdb_cell::head_evidence::{BindingRefusal, ConfirmedHead, ConfirmedKind, NameGone, ParkedEvidence};
+use rtdb_cell::head_evidence::{BindingRefusal, ConfirmedHead, ConfirmedKind, NameGone};
 use rtdb_cell::floor_evidence::FloorEvidence;
+use rtdb_frame_evidence::certificate::Invalid;
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, Moved, Reason, refusal::{Gone, GoneCause, Rescope}}};
 use address_step::{Unbound, tells};
-use crate::protocol::seal_evidence::{birth_evidence, exact_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};
+use crate::protocol::seal_evidence::{ExactFrame, FloorProof, birth_evidence, birth_of, exact_frame, fork_birth, last_restore_evidence, parked_seal, write_floor};
 
-/// A confirmed head's evidence. A carried placed certificate (a fork birth's parent cut) is encoded by the installed verifier.
+/// A confirmed head's evidence.
 pub fn confirmed(
     database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead,
 ) -> Outcome<proto::HeadEvidence> {
     let cut = proto::Cut { database_id: database_id.clone(), position: Some(head.position), time_micros: head.time_micros };
     let (kind, floor) = match head.kind {
-        ConfirmedKind::Awake { genesis, restorable_floor } => (Kind::Awake(proto::AwakeHead {
-            sealed: Some(seal_evidence(&genesis, None, proto::SealKind::Covering)),
+        ConfirmedKind::Awake { restorable_floor } => (Kind::Awake(proto::AwakeHead {}), restorable_floor),
+        ConfirmedKind::Parked { through, root, sealed, restorable_floor } => (Kind::Parked(proto::ParkedHead {
+            through: through.0,
+            opaque_root_digest: Bytes::copy_from_slice(&root),
+            evidence: sealed.as_ref().and_then(parked_seal).map(proto::parked_head::Evidence::Exact),
         }), restorable_floor),
-        ConfirmedKind::Parked { through, chain, opaque_root_digest, proof, evidence, restorable_floor } => {
-            use proto::parked_head::Evidence;
-            (Kind::Parked(proto::ParkedHead {
-                through, opaque_root_digest: Bytes::copy_from_slice(&opaque_root_digest),
-                proof: Some(proto::HistoryProof::parked(&chain, &proof_bytes(&proof))),
-                evidence: evidence.map(|evidence| match evidence {
-                    ParkedEvidence::Exact(kept) => exact_evidence(&kept).map(Evidence::Exact),
-                    ParkedEvidence::FenceBacked(fenced) => Ok(Evidence::FenceBacked(fence_backed(fenced))),
-                }).transpose().map_err(|_| Reason::Unavailable(proto::Empty {}))?,
-            }), restorable_floor)
-        }
         ConfirmedKind::Moved { pool, route_generation } => return Err(moved(pool, route_generation)),
         ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::CutRetired { cut: Some(cut) })),
     };
@@ -37,14 +30,13 @@ pub fn confirmed(
         proto::ScopeRef { database_id: database_id.clone(), writer_epoch: head.writer_epoch.0 }, pool, cell,
     );
     let floor = floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-    let birth = head.birth.as_ref().map(|birth| birth_evidence(birth)).transpose().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+    let birth = head.birth.as_ref().map(birth_evidence).transpose().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     let last_restore = head.last_restore.as_ref()
-        .map(|restore| last_restore_evidence(&database_id, restore))
+        .map(|shown| last_restore_evidence(&database_id, &shown.packet, &shown.opening))
         .transpose()
         .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     Ok(proto::HeadEvidence {
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
-        frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
         incarnation_generation: None,
         regional_seal: Bytes::new(),
         challenge: None,
@@ -52,6 +44,7 @@ pub fn confirmed(
         restorable_floor: Some(floor),
         birth,
         last_restore,
+        ..Default::default()
     })
 }
 
@@ -59,23 +52,18 @@ pub(crate) fn floor_evidence(
     database_id: &Bytes, floor: FloorEvidence,
 ) -> rtdb_value::error::Result<proto::RestorableFloor> {
     use proto::restorable_floor::Evidence;
-    use crate::protocol::seal_evidence::{FloorProof, write_floor};
     let (position, time_micros, proof) = match floor {
-        FloorEvidence::Exact { floor, boundary } => {
-            let frame = boundary.frame();
-            (
-                boundary.cut().position(), floor.time_micros,
-                FloorProof::Exact((exact_evidence(&frame.witness)?, frame_evidence(&frame.frame)?)),
-            )
+        FloorEvidence::Exact { floor, at, packet } => {
+            let ExactFrame { sealed, frame, .. } = exact_frame(&packet, at)?;
+            (floor.position, floor.time_micros, FloorProof::Exact((sealed, frame)))
         }
-        FloorEvidence::Genesis(segment) => (0, None, FloorProof::Genesis(genesis_start(segment))),
-        FloorEvidence::Fork(birth) => {
-            let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
-            let (position, time_micros) = birth.forked(facts)?
-                .ok_or_else(rtdb_log::seal_pack::malformed)?
+        FloorEvidence::Genesis(_) => (0, None, FloorProof::Genesis(proto::GenesisStart::default())),
+        FloorEvidence::Fork(packet) => {
+            let (position, time_micros) = birth_of(&packet)?.forked()
+                .ok_or_else(|| Invalid::Malformed.anomaly())?
                 .point()
-                .map_or((0, None), |cut| (cut.cut.basis.version.0, cut.time_micros()));
-            (position, time_micros, FloorProof::Fork(fork_birth(&birth)?))
+                .map_or((0, None), |cut| (cut.cut.basis.version().0, cut.time_micros()));
+            (position, time_micros, FloorProof::Fork(fork_birth(&packet)?))
         }
     };
     let (proof, exact_frame) = write_floor(proof);
@@ -85,17 +73,6 @@ pub(crate) fn floor_evidence(
         FloorProof::Fork(birth) => Evidence::ForkBirth(birth),
     };
     Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros }), evidence: Some(evidence), exact_frame })
-}
-
-fn genesis_start(segment: Option<rtdb_log::physical::SegmentId>) -> proto::GenesisStart {
-    segment.map_or_else(proto::GenesisStart::default, |id| {
-        proto::GenesisStart::new(&id.0.to_be_bytes(), &rtdb_log::physical::chain_base(id), 0)
-    })
-}
-
-/// The proof of a head as every message carries it.
-pub fn proof_bytes(proof: &rtdb_log::physical::DurablePoint) -> Bytes {
-    rtdb_frame_evidence::fence_evidence::durable_point_bytes(proof).into()
 }
 
 /// A database that moved to another pool, at that pool's route generation.

@@ -160,37 +160,51 @@ impl ScopeJobWire {
     }
 }
 
-/// Stage within a head version's [`ReportPosition`]: `Cover < Sealed(lsn)` (T11a-P).
+/// Stage of a [`ReportPosition`] within its rank: `Cover < Sealed(lsn)` (T11a-P).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ReportStage {
-    /// Pre-seal hedge at the successor version `v + 1`; never outranks `Sealed` at `v + 1`.
+    /// Hedge of a write that may never land. It never outranks the report after that write.
     Cover,
-    /// Confirmed post-seal report at log position `lsn`.
+    /// Report of what stands at log position `lsn`.
     Sealed(Lsn),
 }
 
-/// Version-first ordering of due reports (T11a-P):
-/// 1. `head_version` decides first (so a restore's successor outranks an earlier park at a higher LSN).
-/// 2. Within one version, `Cover < Sealed(lsn)` so a cover never outranks the confirmed seal it covers.
-///
-/// A serving writer's tenure reports at one `head_version`, its writer epoch: the version of the seal that began the
-/// tenure. Rolls and annex writes advance the head past it, and a report ranked at such a version would make every
-/// later report of the same tenure stale.
+/// The order of due reports (T11a-P):
+/// 1. The epoch of the last writer that had the seat decides first. The log gives every opening a higher one.
+/// 2. Then the revision of the standing at which the database rests under that epoch, so a report of the record outranks
+///    every report of the writer that parked. A writer that serves reports at revision zero through all of its tenure. The
+///    record goes on beside it, and a report ranked at its revision would make every later one of the writer stale.
+/// 3. Then the stage, so a cover never outranks the report after the write that it hedges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReportPosition {
+    pub writer_epoch: u64,
     pub head_version: u64,
     pub stage: ReportStage,
 }
 
 impl ReportPosition {
-    pub const fn cover(successor_version: u64) -> Self {
-        Self { head_version: successor_version, stage: ReportStage::Cover }
+    /// What the writer of `writer_epoch` owes at `lsn` while it serves.
+    pub const fn of_writer(writer_epoch: u64, lsn: Lsn) -> Self {
+        Self { writer_epoch, head_version: 0, stage: ReportStage::Sealed(lsn) }
     }
 
-    pub const fn sealed(head_version: u64, lsn: Lsn) -> Self {
-        Self { head_version, stage: ReportStage::Sealed(lsn) }
+    /// What the database will owe once the writer of `writer_epoch` parked. It joins what the writer reported, which goes on
+    /// where the park is refused.
+    pub const fn before_park(writer_epoch: u64) -> Self { Self::cover(writer_epoch, 1) }
+
+    /// What the database will owe once the standing takes `successor_version`.
+    pub const fn cover(writer_epoch: u64, successor_version: u64) -> Self {
+        Self { writer_epoch, head_version: successor_version, stage: ReportStage::Cover }
     }
+
+    /// What the database owes as it rests at `head_version`, after its last writer of `writer_epoch`.
+    pub const fn sealed(writer_epoch: u64, head_version: u64, lsn: Lsn) -> Self {
+        Self { writer_epoch, head_version, stage: ReportStage::Sealed(lsn) }
+    }
+
+    /// The epoch and the revision as one number, which orders as the pair does.
+    const fn rank(self) -> u128 { ((self.writer_epoch as u128) << 64) | self.head_version as u128 }
 
     pub const fn is_cover(self) -> bool {
         due_step::cover(self.seal_number())
@@ -282,7 +296,7 @@ impl DueSet {
             };
         };
         let seal = |position: ReportPosition| position.sealed_lsn().map(|lsn| lsn.0);
-        match report_step(current_pos.head_version, seal(current_pos), incoming_pos.head_version, seal(incoming_pos)) {
+        match report_step(current_pos.rank(), seal(current_pos), incoming_pos.rank(), seal(incoming_pos)) {
             ReportStep::Keep => ReportApplied::Ignored,
             // The stored position stands, so neither the surviving writer's new obligations nor a landed park's hedged
             // duties are lost before a confirmed successor lands.
@@ -319,16 +333,49 @@ mod tests {
     use super::*;
 
     #[test]
-    fn report_position_orders_version_first_and_cover_below_sealed() {
-        assert!(ReportPosition::cover(5) < ReportPosition::sealed(5, Lsn(0)));
-        assert!(ReportPosition::sealed(4, Lsn(u64::MAX)) < ReportPosition::cover(5));
-        assert!(ReportPosition::sealed(5, Lsn(1)) < ReportPosition::sealed(5, Lsn(2)));
+    fn reports_order_by_tenure_then_revision_then_stage() {
+        let ascending = [
+            ReportPosition::sealed(4, u64::MAX, Lsn(u64::MAX)),
+            ReportPosition::of_writer(5, Lsn(0)),
+            ReportPosition::of_writer(5, Lsn(9)),
+            ReportPosition::before_park(5),
+            ReportPosition::cover(5, 7),
+            ReportPosition::sealed(5, 7, Lsn(0)),
+            ReportPosition::sealed(5, 7, Lsn(2)),
+            ReportPosition::of_writer(6, Lsn(0)),
+        ];
+        for pair in ascending.windows(2) {
+            assert!(pair[0] < pair[1] && pair[0].rank() <= pair[1].rank(), "{pair:?}");
+        }
     }
 
     #[test]
-    fn a_sealed_report_keeps_its_persisted_numeric_lsn() {
-        let value = serde_json::json!({"head_version": 5, "stage": {"Sealed": 10}});
-        let report = ReportPosition::sealed(5, Lsn(10));
+    fn a_writer_whose_park_was_refused_goes_on_reporting() {
+        let serving = DueSet::from_iter([DuePurpose::PinExpiry { at_micros: 500 }]);
+        let parked = DueSet::from_iter([DuePurpose::RowExpiry { at_micros: 900 }]);
+        let at = ReportPosition::of_writer(5, Lsn(9));
+        let ReportApplied::Updated { position, set, .. } =
+            DueSet::apply_report(Some((at, &serving)), ReportPosition::before_park(5), parked) else { panic!("the hedge joins") };
+        assert_eq!((position, set.entries.len()), (at, 2));
+        let next = ReportPosition::of_writer(5, Lsn(10));
+        let ReportApplied::Updated { position, set, .. } = DueSet::apply_report(Some((position, &set)), next, serving.clone())
+            else { panic!("the next report of the writer replaces it") };
+        assert_eq!((position, set), (next, serving));
+    }
+
+    #[test]
+    fn a_new_writer_outranks_every_revision_of_the_record_before_it() {
+        let stored = ReportPosition::sealed(3, 900, Lsn(40));
+        let ReportApplied::Updated { position, .. } =
+            DueSet::apply_report(Some((stored, &DueSet::empty())), ReportPosition::of_writer(4, Lsn(1)), DueSet::empty())
+            else { panic!("the tenure decides before the revision") };
+        assert_eq!(position, ReportPosition::of_writer(4, Lsn(1)));
+    }
+
+    #[test]
+    fn a_report_keeps_its_persisted_numbers() {
+        let value = serde_json::json!({"writer_epoch": 3, "head_version": 5, "stage": {"Sealed": 10}});
+        let report = ReportPosition::sealed(3, 5, Lsn(10));
         assert_eq!(serde_json::from_value::<ReportPosition>(value.clone()).unwrap(), report);
         assert_eq!(serde_json::to_value(report).unwrap(), value);
     }
@@ -374,7 +421,7 @@ mod tests {
             DuePurpose::PinExpiry { at_micros: 200 },
         ]);
 
-        let cover_pos = ReportPosition::cover(3);
+        let cover_pos = ReportPosition::cover(1, 3);
         let ReportApplied::Updated { set: merged, superseded, .. } =
             DueSet::apply_report(Some((cover_pos, &a)), cover_pos, b)
         else {
@@ -391,7 +438,7 @@ mod tests {
         // Post-seal exact report at same version outranks the cover and supersedes removed entries.
         let exact = DueSet::empty();
         let ReportApplied::Updated { superseded, .. } =
-            DueSet::apply_report(Some((cover_pos, &merged)), ReportPosition::sealed(3, Lsn(10)), exact.clone())
+            DueSet::apply_report(Some((cover_pos, &merged)), ReportPosition::sealed(1, 3, Lsn(10)), exact.clone())
         else {
             panic!("exact report must supersede cover");
         };
@@ -399,7 +446,7 @@ mod tests {
 
         // A losing racer's cover arriving after the winner's exact is ignored.
         assert_eq!(
-            DueSet::apply_report(Some((ReportPosition::sealed(3, Lsn(10)), &exact)), cover_pos, a),
+            DueSet::apply_report(Some((ReportPosition::sealed(1, 3, Lsn(10)), &exact)), cover_pos, a),
             ReportApplied::Ignored
         );
     }
@@ -428,26 +475,26 @@ mod tests {
     fn a_refused_parks_cover_never_outranks_the_tenure_that_stays() {
         let expiry = DueSet::from_iter([DuePurpose::RowExpiry { at_micros: 10 }]);
         let pin = DueSet::from_iter([DuePurpose::PinExpiry { at_micros: 500 }]);
-        let tenure = ReportPosition::sealed(4, Lsn(10));
+        let tenure = ReportPosition::sealed(1, 4, Lsn(10));
 
         let ReportApplied::Updated { position, set, superseded } =
-            DueSet::apply_report(Some((tenure, &pin)), ReportPosition::cover(9), expiry.clone())
+            DueSet::apply_report(Some((tenure, &pin)), ReportPosition::cover(1, 9), expiry.clone())
         else { panic!("the cover is hedged") };
         assert_eq!((position, &set), (tenure, &pin.join(&expiry)));
         assert!(superseded.is_empty());
-        assert_eq!(DueSet::apply_report(Some((position, &set)), ReportPosition::cover(9), expiry.clone()), ReportApplied::Ignored);
+        assert_eq!(DueSet::apply_report(Some((position, &set)), ReportPosition::cover(1, 9), expiry.clone()), ReportApplied::Ignored);
 
         assert_eq!(
-            DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(4, Lsn(11)), pin.clone()),
-            ReportApplied::Updated { position: ReportPosition::sealed(4, Lsn(11)), set: pin.clone(), superseded: vec![DueKey::RowExpiry] },
+            DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(1, 4, Lsn(11)), pin.clone()),
+            ReportApplied::Updated { position: ReportPosition::sealed(1, 4, Lsn(11)), set: pin.clone(), superseded: vec![DueKey::RowExpiry] },
             "the writer that stayed reports on",
         );
         assert_eq!(
-            DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(9, Lsn(10)), expiry.clone()),
-            ReportApplied::Updated { position: ReportPosition::sealed(9, Lsn(10)), set: expiry, superseded: vec![DueKey::PinExpiry] },
+            DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(1, 9, Lsn(10)), expiry.clone()),
+            ReportApplied::Updated { position: ReportPosition::sealed(1, 9, Lsn(10)), set: expiry, superseded: vec![DueKey::PinExpiry] },
             "a park that seals replaces its own cover",
         );
-        assert_eq!(DueSet::apply_report(Some((tenure, &pin)), ReportPosition::cover(4), DueSet::empty()), ReportApplied::Ignored);
+        assert_eq!(DueSet::apply_report(Some((tenure, &pin)), ReportPosition::cover(1, 4), DueSet::empty()), ReportApplied::Ignored);
     }
 
     #[test]

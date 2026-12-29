@@ -4,33 +4,21 @@
 // ends, is lost or moves (`rust/crates/cell/src/lifecycle/succession.rs`). `RTDB.System.Multi.SeatOwnership` composes the
 // decisions of the tenure with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
-use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, floor};
-use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, LostHead, MoveRefusal, MoveStep, Stage, adoption, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_route, loss_wait_fits, move_refusal, move_step, stand};
+use crate::tenure::{Decision, Permit, SealOver, SealedTenure, Serving, authorizes, floor};
+use crate::succession::{KeyAct, KeyQuestion, LossCall, LossRecord, LostHead, MoveRefusal, MoveStep, Stage, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_wait_fits, move_refusal, stand};
 use vstd::prelude::*;
 
 verus! {
 
-// The epoch an installed wake serves at is its own seal's version, above every retired epoch.
-pub fn an_installed_wake_serves_above_every_retired_epoch(
-    retired: u64, sealed: u64, pinned: bool, opened: u64, observed: u64, serving: Option<Serving>,
-)
+// An installed wake serves at the epoch at which its writer opened, above every retired epoch.
+pub fn an_installed_wake_serves_above_every_retired_epoch(retired: u64, opened: u64, serving: Option<Serving>)
     requires retired < u64::MAX,
 {
     let lowest = floor(retired);
-    if let Some(selected) = SealedTenure::select(sealed, lowest, pinned) {
-        if let Some(tenure) = selected.confirm(opened, observed, serving) {
-            assert(tenure.at() == sealed && opened == sealed && retired < tenure.at());
-            assert(observed == sealed && serving is Some && serving->Some_0.at() == sealed);
-        }
-    }
-}
-
-pub fn a_resume_is_installed_only_at_its_selected_epoch(
-    selected_epoch: u64, sealed: u64, opened: u64, observed: u64, serving: Option<Serving>,
-) {
-    if let Some(selected) = SealedTenure::select(sealed, selected_epoch, true) {
-        if let Some(tenure) = selected.confirm(opened, observed, serving) {
-            assert(tenure.at() == selected_epoch);
+    if let Some(selected) = SealedTenure::select(opened, lowest) {
+        if let Some(tenure) = selected.confirm(serving) {
+            assert(tenure.at() == opened && retired < tenure.at());
+            assert(serving is Some && serving->Some_0.at() == opened);
         }
     }
 }
@@ -49,34 +37,22 @@ pub fn another_nodes_writer_needs_evidence_at_the_sealed_version(me: [u8; 32], v
     assert(over is None);
 }
 
-// A handoff seal is pinned to the version its predecessor was fenced at.
+// A handoff seals over the version at which its predecessor stopped, and over that writer.
 pub fn a_handoff_seals_exactly_its_own_version(me: [u8; 32], version: u64, hot: Option<[u8; 32]>, at: u64, writer: [u8; 32]) {
     if let Some(over) = SealOver::admit(&me, version, hot, Permit::Handed { version: at, writer }) {
-        assert(over.at() == at && over.is_pinned());
+        assert(over.at() == at);
         assert(hot is Some && hot->Some_0@ == writer@);
     }
 }
 
-// Any annex edit after the seal moves the revision, so a quarantine recorded while the writer opened refuses it.
-pub fn a_moved_revision_or_a_replaced_writer_is_never_installed(selected: SealedTenure, opened: u64, later: u64, serving: Option<Serving>)
-    requires selected.at() < later,
+// A writer that the standing no longer names, or names at another epoch, is not installed.
+pub fn a_replaced_writer_is_never_installed(selected: SealedTenure, later: Serving)
+    requires selected.at() < later.at(),
 {
-    let moved = selected.confirm(opened, later, serving);
-    assert(moved is None);
-    let replaced = selected.confirm(opened, opened, None);
+    let replaced = selected.confirm(Some(later));
     assert(replaced is None);
-}
-
-pub fn a_scoped_roll_keeps_its_epoch(held: Tenure, opened: u64, serving: Option<Serving>) {
-    if let Some(next) = held.reseated(opened, true, serving) {
-        assert(next.at() == held.at());
-        assert(serving is Some && serving->Some_0.at() == held.at());
-    }
-}
-
-pub fn a_replaced_writer_never_reseats(held: Tenure, opened: u64, recorded: bool) {
-    let next = held.reseated(opened, recorded, None);
-    assert(next is None);
+    let gone = selected.confirm(None);
+    assert(gone is None);
 }
 
 // A controlled park decided for one tenure never ends a later one.
@@ -91,7 +67,7 @@ pub fn a_later_tenure_refuses_an_earlier_park(decided: Decision, current: Decisi
 pub fn a_changed_standing_refuses_the_park(epoch: u64, read: [u8; 32], now: [u8; 32])
     requires read@ != now@,
 {
-    let allowed = authorizes(Decision { epoch, basis: Basis::Standing(read) }, Decision { epoch, basis: Basis::Standing(now) });
+    let allowed = authorizes(Decision { epoch, standing: read }, Decision { epoch, standing: now });
     assert(!allowed);
 }
 
@@ -149,13 +125,6 @@ pub fn a_reachable_or_unmarked_fork_never_ends_by_itself(quarantined: bool, plac
 {
     let ends = ends_unplaced(quarantined, placed_elsewhere, routed);
     assert(!ends);
-}
-
-pub fn a_loss_ends_no_parked_or_ended_head(stage: Stage, covered: bool, onward: bool, declared: bool)
-    requires !(stage is Hot),
-{
-    let route = loss_route(stage, covered, onward, declared);
-    assert(!(route is Declare));
 }
 
 // Whoever holds a recorded plan sends exactly that plan, and acts only while the head is at the recorded version.
@@ -242,14 +211,6 @@ pub fn a_due_question_and_fresh_proof_move(first: u64, second: u64, since: u64, 
     assert(answer is Move);
 }
 
-// Once a destination's seal is the head's last, the source never finds the move still fenced and takes the database back.
-pub fn an_adopted_move_is_never_fenced_again(destination: bool, version: u64, last_seal: u64, cut: u64)
-    requires cut < last_seal, last_seal <= version,
-{
-    let at_source = move_step(true, destination, version, last_seal, cut);
-    assert(at_source != Some(MoveStep::Fenced));
-}
-
 // An operator can clear a quarantine. So a quarantine alone never lets a desk release the route: the head names the move first.
 pub fn a_quarantine_alone_never_refuses_a_move(quarantined: bool) {
     let read = move_refusal(false, false, quarantined, None);
@@ -273,12 +234,6 @@ pub fn an_adopted_head_is_never_taken_back(ended: bool, retired: bool, quarantin
 pub fn a_fenced_head_is_taken_back_only_by_its_mark(ended: bool, retired: bool, quarantined: bool) {
     let read = move_refusal(ended, retired, quarantined, Some(MoveStep::Fenced));
     assert(read is Retire);
-}
-
-// The source is told that a move did not land only if this node's own seal was not applied.
-pub fn an_applied_adoption_is_never_answered_as_lost(landing: Landing) {
-    let settled = adoption(landing, true);
-    assert(!(settled is Lost));
 }
 
 }

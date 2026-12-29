@@ -50,61 +50,6 @@ fn silence_defers_a_due_witness(wall: i64, premise: i64, prior: i64, delay: u32)
     assert(prior > wall ==> wake == prior);
 }
 
-/// A resumed head can advance only past the writer that owns the matching cut.
-fn resumed_writer_bound(cell: bool, pool: bool, scope: bool, cut: bool, writer: u64, version: u64, next: u64) {
-    let bound = watch::cursor_scope(cell, pool, scope, cut, writer, version);
-    let advances = watch::head_advances(Some(version), next);
-    assert(bound && advances ==> cell && pool && scope && cut && 0 < writer <= version < next);
-    assert(bound && writer == u64::MAX ==> !advances);
-}
-
-/// A prior time never moves to a new cut, even when a loss permits rollback.
-fn cursor_stamp(old: u64, at: u64, time: i64, lost: bool) {
-    let update = watch::head_cut(Some((old, Some(time))), at, None, lost);
-    assert((update is Keep) <==> (at < old && !lost));
-    assert((update == watch::HeadCut::Replace(Some(time))) <==> (at == old));
-}
-
-/// Only quorum evidence can advance a repeated seal. An ordinary advance cannot pass either signed bound.
-fn seal_progress(old: u64, base: u64, commit: u64, last: u64, quorum: u64) {
-    let duplicate = watch::seal_cut(false, None, commit, last, base, Some(old));
-    let refreshed = watch::seal_cut(false, Some(quorum), commit, last, base, Some(old));
-    let signed = watch::seal_cut(true, None, commit, last, base, Some(old));
-    assert(duplicate is None);
-    assert((refreshed == Some(quorum)) <==> (quorum >= base && quorum > old));
-    assert(signed matches Some(at) ==> at >= base && at > old && at <= commit && at <= last);
-}
-
-/// M59 for terminal segment framing, with the authenticated payloads left opaque.
-fn terminal_round_trip<G: Copy, B: Copy>(last: Option<G>, held: Option<B>) {
-    match watch::terminal_form(last, held) {
-        watch::TerminalFrame::Orphan => assert(last is None && held is Some),
-        watch::TerminalFrame::Absent => assert(last is None && held is None),
-        watch::TerminalFrame::Covering(genesis) => {
-            let opened = watch::open_terminal(false, genesis, None::<B>);
-            assert(last == Some(genesis) && opened == Some((genesis, held)));
-        },
-        watch::TerminalFrame::Exact(genesis, batch) => {
-            let opened = watch::open_terminal(true, genesis, Some(batch));
-            assert(last == Some(genesis) && opened == Some((genesis, held)));
-        },
-    }
-}
-
-fn terminal_reencodes<G: Copy, B: Copy>(exact: bool, genesis: G, seal: Option<B>) {
-    match watch::open_terminal(exact, genesis, seal) {
-        None => assert(exact != (seal is Some)),
-        Some((last, held)) => {
-            let form = watch::terminal_form(Some(last), held);
-            match form {
-                watch::TerminalFrame::Covering(g) => assert(!exact && g == genesis && seal is None),
-                watch::TerminalFrame::Exact(g, b) => assert(exact && g == genesis && seal == Some(b)),
-                _ => assert(false),
-            }
-        },
-    }
-}
-
 /// A spill strictly reduces the read without admitting the first deferred item.
 fn retry_bounds(index: usize, limit: usize) {
     let retry = watch::retry_limit(index, limit);
@@ -113,28 +58,6 @@ fn retry_bounds(index: usize, limit: usize) {
         let again = watch::retry_limit(index, smaller);
         assert(again is None);
     }
-}
-
-/// A final silent database stops the next probe even when the page still has room.
-fn due_probes(used: usize, capacity: usize, budget: usize, silent: bool)
-    requires used <= capacity, budget > 0,
-{
-    let left = watch::silence_left(1, silent, budget);
-    let next = watch::due_limit(left, used, capacity);
-    assert(next is None <==> silent);
-    assert(next matches Some(room) ==> used + room == capacity);
-    assert(!silent && used == capacity ==> next == Some(0usize));
-}
-
-/// A sweep never repairs a gap with an overdue observation or retries past an undelivered segment.
-fn repair_requires_a_fresh_head_and_a_consumed_predecessor(
-    overdue: bool, change: Option<u64>, cursor: Option<u64>, first: watch::Applied, rest: watch::Applied,
-) {
-    let observed = watch::observe_head(overdue, change, ());
-    let previous = watch::predecessor(first, cursor);
-    let retry = watch::retry_head(rest);
-    assert((observed is Ok && change is Some && previous is Some && retry) <==>
-        (!overdue && change is Some && cursor is Some && first is AwaitingPredecessor && rest is Consumed));
 }
 
 /// A commit beyond the start and the cursor is still ahead if either the recorded head or a seal covers it.

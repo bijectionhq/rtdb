@@ -12,6 +12,9 @@ pub mod plan {
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/leave_run.rs"]
 mod leave_run;
 
+#[path = "../../../rust/crates/cell/src/lifecycle/seats/movement_step.rs"]
+mod movement_step;
+
 mod laws;
 
 fn main() {}

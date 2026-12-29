@@ -21,7 +21,7 @@
     "proof::laws::a_wake_seats_only_over_the_head_that_it_read": "verification/verus/wake_run/laws.rs",
     "proof::laws::an_unreported_writer_is_released": "verification/verus/wake_run/laws.rs",
     "proof::laws::a_handoff_is_tried_once": "verification/verus/wake_run/laws.rs",
-    "proof::laws::the_waits_end": "verification/verus/wake_run/laws.rs",
+    "proof::laws::the_attempts_end": "verification/verus/wake_run/laws.rs",
     "proof::laws::an_equivocation_ends_the_wake": "verification/verus/wake_run/laws.rs",
     "proof::laws::a_restore_ends_before_the_head_is_read": "verification/verus/wake_run/laws.rs"
   },
@@ -48,8 +48,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "find": "    Next::Ask(Act::Keep, WakeRun { handed, left, waits, head: None, stage: Stage::Keeping })\n}",
-          "replace": "    Next::Ask(Act::Look, WakeRun { handed, left, waits, head: None, stage: Stage::Looking })\n}"
+          "find": "    Next::Ask(Act::Keep, WakeRun { handed, left, head: None, stage: Stage::Keeping })\n}",
+          "replace": "    Next::Ask(Act::Look, WakeRun { handed, left, head: None, stage: Stage::Looking })\n}"
         }
       ],
       "expect": [
@@ -97,8 +97,8 @@
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "find": "            (Stage::Reporting, Told::Failed(why)) => go(handed, left, waits, Act::Release, Stage::Releasing(why)),",
-          "replace": "            (Stage::Reporting, Told::Failed(_)) => go(handed, left, waits, Act::Tidy, Stage::Tidying),"
+          "find": "            (Stage::Reporting, Told::Failed(why)) => go(handed, left, Act::Release, Stage::Releasing(why)),",
+          "replace": "            (Stage::Reporting, Told::Failed(_)) => go(handed, left, Act::Tidy, Stage::Tidying),"
         }
       ],
       "expect": [
@@ -129,7 +129,7 @@
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "find": "            (Stage::Seating, Told::Seated(seat)) => go(handed, left, waits, Act::Report(seat), Stage::Reporting),",
+          "find": "            (Stage::Seating, Told::Seated(seat)) => go(handed, left, Act::Report(seat), Stage::Reporting),",
           "replace": "            (Stage::Seating, Told::Seated(_)) => Next::Done(Ok(End::Writing)),"
         }
       ],
@@ -156,8 +156,8 @@
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "find": "            (Stage::Seating, Told::Moved(why)) => if handed {\n                Next::Done(Err(Unfinished::Failed(why)))\n            } else {\n                read(handed, after, waits)\n            },",
-          "replace": "            (Stage::Seating, Told::Moved(_)) => read(handed, after, waits),"
+          "find": "            (Stage::Seating, Told::Moved(why)) => if handed {\n                Next::Done(Err(Unfinished::Failed(why)))\n            } else {\n                read(handed, after)\n            },",
+          "replace": "            (Stage::Seating, Told::Moved(_)) => read(handed, after),"
         }
       ],
       "expect": [
@@ -168,35 +168,13 @@
         }
       ]
     },
-    "a_wake_waits_without_end": {
-      "defect": "The contract and the step wait again without counting.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "find": "handed: self.handed, left: self.left, waits: (self.waits - 1) as usize, head: None, stage: Stage::Waiting,",
-          "replace": "handed: self.handed, left: self.left, waits: self.waits, head: None, stage: Stage::Waiting,"
-        },
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "find": "go(handed, left, waits - 1, Act::Wait(wait), Stage::Waiting)",
-          "replace": "go(handed, left, waits, Act::Wait(wait), Stage::Waiting)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "function": "on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_attempt_is_not_counted": {
       "defect": "The contract and the step read the head again without counting the attempt.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "find": "reads(self.handed, if self.left == 0 { 0 } else { (self.left - 1) as usize }, self.waits)",
-          "replace": "reads(self.handed, self.left, self.waits)"
+          "find": "reads(self.handed, if self.left == 0 { 0 } else { (self.left - 1) as usize })",
+          "replace": "reads(self.handed, self.left)"
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
@@ -217,8 +195,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "find": "    if left == 0 {\n        ends(Err(Unfinished::Contended))\n    } else {\n        Next::Ask(Act::Look, WakeRun { handed, left, waits, head: None, stage: Stage::Looking })\n    }",
-          "replace": "    Next::Ask(Act::Look, WakeRun { handed, left, waits, head: None, stage: Stage::Looking })"
+          "find": "    if left == 0 {\n        ends(Err(Unfinished::Contended))\n    } else {\n        Next::Ask(Act::Look, WakeRun { handed, left, head: None, stage: Stage::Looking })\n    }",
+          "replace": "    Next::Ask(Act::Look, WakeRun { handed, left, head: None, stage: Stage::Looking })"
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
@@ -256,23 +234,6 @@
         }
       ]
     },
-    "the_step_forgets_the_waits": {
-      "defect": "The step gives the next act a wait more than it had.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "find": ") -> Turn<H, S, T, R, W, O, F> {\n    Next::Ask(act, WakeRun { handed, left, waits, head: None, stage })",
-          "replace": ") -> Turn<H, S, T, R, W, O, F> {\n    Next::Ask(act, WakeRun { handed, left, waits: 0, head: None, stage })"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "function": "go",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_equivocation_is_tried_again": {
       "defect": "The contract and the step read the head again after a writer equivocated.",
       "mutate": [
@@ -283,8 +244,8 @@
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
-          "find": "            (Stage::Seating, Told::Equivocated(report)) =>\n                go(handed, left, waits, Act::Quarantine(report), Stage::Quarantining),",
-          "replace": "            (Stage::Seating, Told::Equivocated(_)) => read(handed, after, waits),"
+          "find": "            (Stage::Seating, Told::Equivocated(report)) =>\n                go(handed, left, Act::Quarantine(report), Stage::Quarantining),",
+          "replace": "            (Stage::Seating, Told::Equivocated(_)) => read(handed, after),"
         }
       ],
       "expect": [
@@ -334,19 +295,20 @@
         }
       ]
     },
-    "the_waits_law_returns_quarantined": {
-      "defect": "The waits-end law ends as Quarantined instead of running the wait step.",
+    "the_attempts_law_returns_quarantined": {"defect": "The attempts law ends as Quarantined in place of the step after a head that moved.", "mutate": [{"file": "verification/verus/wake_run/laws.rs", "find": "    let run: WakeRun<H, F> = WakeRun { handed: false, left, head: None, stage: Stage::Seating };\n    run.on(Told::Moved(why))\n", "replace": "    let _ = (left, why);\n    Next::Done(Err(Unfinished::Quarantined))\n"}], "expect": [{"file": "verification/verus/wake_run/laws.rs", "function": "the_attempts_end", "category": "postcondition not satisfied"}]},
+    "the_step_forgets_an_attempt": {
+      "defect": "The step gives the next act no attempt in place of those that are left.",
       "mutate": [
         {
-          "file": "verification/verus/wake_run/laws.rs",
-          "find": "    run.on(Told::Wait(wait, why))\n}",
-          "replace": "    let _ = (run, wait, why);\n    Next::Done(Err(Unfinished::Quarantined))\n}"
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": ") -> Turn<H, S, T, R, O, F> {\n    Next::Ask(act, WakeRun { handed, left, head: None, stage })",
+          "replace": ") -> Turn<H, S, T, R, O, F> {\n    Next::Ask(act, WakeRun { handed, left: 0, head: None, stage })"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/wake_run/laws.rs",
-          "function": "the_waits_end",
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "go",
           "category": "postcondition not satisfied"
         }
       ]

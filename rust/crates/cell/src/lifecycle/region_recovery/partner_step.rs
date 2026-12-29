@@ -1,4 +1,4 @@
-//! Regional partner admission before exposure, writer wake and genesis confirmation.
+//! Regional partner admission before exposure, writer wake and confirmation of the birth record.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -35,10 +35,6 @@ pub open spec fn sibling_end_spec(founder: u128, candidate: u128, held: i64, exp
 }
 
 pub open spec fn permitted(spent: bool, release: bool) -> bool { spent == release }
-pub open spec fn first(base: u64, empty: bool) -> bool { base == 1 && empty }
-pub open spec fn initial(database: bool, base: u64, empty: bool) -> bool {
-    database && first(base, empty)
-}
 pub open spec fn belongs(founder: u128, actual: u128) -> bool { actual == founder }
 
 // lean-link: loss_view = RTDB.System.RegionLoss.destinationMatches
@@ -91,32 +87,12 @@ pub(crate) fn has_root(founder: u128, root: Option<u128>) -> bool {
     }
 }
 
+/// Whether a log still stands on the root that it was born on. `root`: the installed root is that one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (root && empty),
+    ensures out <==> (root && through == 0),
 ))]
-pub(crate) fn parked(root: bool, empty: bool) -> bool {
-    root && empty
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> first(base, empty),
-))]
-pub(crate) fn first_segment(base: u64, empty: bool) -> bool {
-    base == 1 && empty
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> initial(database, base, empty),
-))]
-pub(crate) fn initial_head(database: bool, base: u64, empty: bool) -> bool {
-    database && first_segment(base, empty)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (database && empty && fork),
-))]
-pub(crate) fn genesis_matches(database: bool, empty: bool, fork: bool) -> bool {
-    database && empty && fork
+pub(crate) fn stands_on_birth_root(root: bool, through: u64) -> bool {
+    root && through == 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -175,6 +151,13 @@ mod tests {
         assert!(!whole_source(1, 1, 0, 1));
         assert!(!whole_source(1, 2, 2, 1));
         assert!(!whole_source(1, 1, 2, 2));
+    }
+
+    #[test]
+    fn a_replacement_opens_only_on_the_root_of_its_birth_with_nothing_above_it() {
+        assert!(stands_on_birth_root(true, 0));
+        assert!(!stands_on_birth_root(false, 0));
+        assert!(!stands_on_birth_root(true, 1));
     }
 
     #[test]

@@ -6,8 +6,8 @@ def completionMatches (expected epoch version writer : Nat) : Prop :=
 
 def mayCheck (planned version : Nat) : Prop := version = planned
 
-def mayHold (quarantined retired resuming room : Bool) : Prop :=
-  (quarantined || retired || resuming) = false ∧ room = true
+def mayHold (quarantined retired resuming : Bool) : Prop :=
+  (quarantined || retired || resuming) = false
 
 theorem unique_completion {expected epoch v w v' w' : Nat}
     (first : completionMatches expected epoch v w)
@@ -17,8 +17,8 @@ theorem unique_completion {expected epoch v w v' w' : Nat}
 theorem later_head_supersedes {planned version : Nat} (later : planned < version) :
     ¬ mayCheck planned version := Nat.ne_of_gt later
 
-theorem resume_excludes_hold (quarantined retired room : Bool) :
-    ¬ mayHold quarantined retired true room := by
+theorem resume_excludes_hold (quarantined retired : Bool) :
+    ¬ mayHold quarantined retired true := by
   simp [mayHold]
 
 end RTDB.System.Multi.CellLifecycle

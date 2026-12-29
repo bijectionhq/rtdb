@@ -41,7 +41,7 @@ pub async fn dial(trust: &Path, source: &IdentitySource, environment: &Environme
     Ok(OperatorDialer::new(network, identity, ACT_TIMEOUT, Arc::clone(effects.wall())))
 }
 
-/// The head that a look reads: Logkeeper's registers bucket, and the database by its text.
+/// The end that a look reads: the cell's registers bucket, and the database by its text.
 #[derive(Clone, Copy, Debug)]
 pub struct Head<'a> {
     pub bucket: &'a str,
@@ -72,24 +72,22 @@ pub async fn look_at_head(
     Ok(Answer { report: looked.report, exit_code: looked.exit_code })
 }
 
-/// Reads the birth of the database of `head` as its first writer signed it, and nothing else that the head holds.
+/// Reads the birth of the database of `head` as its first writer signed it, and nothing else that the record holds.
 pub async fn look_at_birth(head: Head<'_>, environment: &Environment, effects: &Effects) -> Result<Answer<Value>> {
     let looked = providers::look_at_signed_birth(head.bucket, head.region, &head.asked()?, environment, effects).await?;
-    Ok(Answer { report: birth_report(head.database, &looked)?, exit_code: looked.exit_code() })
+    Ok(Answer { report: birth_report(head.database, &looked), exit_code: looked.exit_code() })
 }
 
-fn birth_report(database: &str, looked: &BirthLook) -> Result<Value> {
-    Ok(match looked {
+fn birth_report(database: &str, looked: &BirthLook) -> Value {
+    match looked {
         BirthLook::Signed(birth) => json!({
             "answer": word_of(Told::Signed), "database_id": database,
-            "birth_evidence": rtdb_storage_encoding::ordered_hex::hex_bytes(
-                &rtdb_adapter_services::protocol::seal_evidence::birth_evidence_bytes(birth)?,
-            ),
+            "birth_evidence": rtdb_storage_encoding::ordered_hex::hex_bytes(birth),
         }),
         BirthLook::Unsigned => json!({ "answer": word_of(Told::Unsigned) }),
         BirthLook::NeverBorn => json!({ "answer": word_of(Told::NeverBorn) }),
         BirthLook::Unreadable { because } => json!({ "answer": word_of(Told::Unreadable), "because": because }),
-    })
+    }
 }
 
 /// Provisions or rotates the wrapped key that a pool signs its due tickets under. The key lies in the key home of the storage

@@ -348,14 +348,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats/wake.rs"
-      ],
-      "require": {
-        "a handed predecessor can only use the exact keeper seal": "over:\\s*self\\.seal_over\\(db,\\s*\\&current\\.head,\\s*permit\\),[\\s\\S]*?Act::Seal\\s*\\{\\s*look:\\s*Below\\s*\\{\\s*current,\\s*looked \\},\\s*over\\s*\\}\\s*=>\\s*\\{[\\s\\S]*?self\\.seal_hot\\(db,\\s*over,\\s*\\&current\\.head,\\s*&looked\\.way, continues\\)\\.await\\?[\\s\\S]*?SealOver::admit\\(\\&self\\.me,\\s*head\\.version\\.0,\\s*hot,\\s*permit\\)[\\s\\S]*?let\\s*result\\s*=\\s*if\\s*over\\.pinned\\(\\)\\s*\\{\\s*log\\.seal_hot_at\\(expected\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "require": {
@@ -395,6 +387,28 @@
       ],
       "require": {
         "a node proves its keys only to the writer of the head that the question names": "asked\\.successor != self\\.seats\\.me\\(\\)[\\s\\S]*?let named = head\\.version\\.0 == asked\\.head && head\\.value\\.segment\\(\\)\\.is_some_and\\(\\|current\\| current\\.id == segment\\)\\s*&& matches!\\(&head\\.value, Head::Open \\{ writer, \\.\\. \\} if \\*writer == asker\\);\\s*if !named \\{\\s*return Err\\([\\s\\S]*?self\\.log\\(\\)\\.database\\(asked\\.db\\.0\\)\\.probe_keys\\(segment\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-membership/src/membership.rs"
+      ],
+      "require": {
+        "a refresher that loses the race for a log version publishes nothing": "if\\s+records\\.append_membership_delta\\(pool,\\s*&delta\\)\\.await\\?\\.applied\\(\\)\\.is_none\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}",
+        "a refresher folds every log entry past its view before it diffs the member records": "while\\s+let\\s+Some\\(delta\\)\\s*=\\s*records\\.read_membership_delta\\(pool,\\s*log\\.through\\(\\)\\s*\\+\\s*1\\)\\.await\\?\\s*\\{[\\s\\S]*?adverts\\s*=\\s*adverts\\.applied\\(&delta\\);\\s*log\\.push\\(delta\\)\\?;\\s*\\}[\\s\\S]*?let census = records\\.list_members\\(pool,\\s*request,\\s*clock\\)\\.await\\?;\\s*let\\s+mut\\s+members\\s*=\\s*census\\.members;[\\s\\S]*?let changes = adverts\\.changes_to\\(&members, &census\\.unresolved\\);",
+        "a census withdraws only an absent and resolved advertisement": "fn changes_to\\(&self, live: &\\[MemberRecord\\], unresolved: &BTreeSet<NodeId>\\)[\\s\\S]*?let present: BTreeSet<&NodeId> = live\\.iter\\(\\)\\.map\\(\\|record\\| &record\\.node\\)\\.collect\\(\\);\\s*changes\\.extend\\(self\\.iter\\(\\)\\s*\\.filter\\(\\|advert\\| !present\\.contains\\(&advert\\.node\\) && !unresolved\\.contains\\(&advert\\.node\\)\\)\\s*\\.map\\(\\|advert\\| MemberChange::Withdrawn\\(advert\\.node\\.clone\\(\\)\\)\\)\\);",
+        "a direct absence leaves an in-progress summary read available": "let \\(\\(\\), direct\\) = futures::join!\\(authority, direct\\);\\s*match direct",
+        "the summary uses the census coverage": "coverage:\\s*census\\.coverage",
+        "neither published membership lookup asserts absence from an incomplete census": "pub\\s+fn\\s+by_writer_key\\([\\s\\S]*?LookupStatus::Absent\\s+if\\s+self\\.coverage\\(\\)\\.is_complete\\(\\)\\s*=>\\s*MemberStatus::Absent,[\\s\\S]*?pub\\s+fn\\s+by_node\\([\\s\\S]*?LookupStatus::Absent\\s+if\\s+self\\.coverage\\(\\)\\.is_complete\\(\\)\\s*=>\\s*MemberStatus::Absent,",
+        "the summary is replaced only by CAS on the observed tag, and a lost CAS publishes nothing": "let\\s+Some\\(tag\\)\\s*=\\s*records\\.put_membership_summary\\(pool,\\s*current\\.map\\(\\|view\\|\\s*&view\\.tag\\),\\s*&summary\\)\\.await\\?\\.applied\\(\\)\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\};",
+        "compaction retires the log only after the summary naming its floor is published": "put_membership_summary\\([\\s\\S]*?self\\.replace\\(pool,\\s*current,\\s*Some\\(PoolView::new\\(tag,\\s*summary,\\s*adverts,\\s*log\\)\\?\\)\\);\\s*if\\s+compacts\\s*\\{\\s*records\\.retire_membership\\(pool,\\s*log_floor,\\s*log_floor\\)\\.await\\?;\\s*\\}",
+        "compaction raises the log floor to the previous checkpoint": "if\\s+compacts\\s*\\{\\s*records\\.write_membership_view\\(pool,\\s*through,\\s*adverts\\.iter\\(\\)\\.cloned\\(\\)\\)\\.await\\?;\\s*log_floor\\s*=\\s*checkpoint;\\s*checkpoint\\s*=\\s*through;\\s*\\}",
+        "a reader catches up from the log only at or above the summary's log floor": "\\(summary\\.log_floor\\.\\.=summary\\.through\\)\\.contains\\(&view\\.through\\(\\)\\)",
+        "a view's log takes only the entry after its log version": "fn\\s+push\\(&mut\\s+self,\\s*delta:\\s*MembershipDelta\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+delta\\.version\\s*!=\\s*self\\.through\\(\\)\\s*\\+\\s*1\\s*\\{\\s*return\\s+Err\\(",
+        "a view serves log entries only above its retained floor": "fn\\s+since\\(&self,\\s*after:\\s*u64\\)\\s*->\\s*Option<Vec<MembershipDelta>>\\s*\\{\\s*if\\s+after\\s*<\\s*self\\.floor\\s*\\|\\|\\s*after\\s*>\\s*self\\.through\\(\\)\\s*\\{\\s*return\\s+None;\\s*\\}",
+        "a view replaces another only at a higher summary version": "if\\s+current\\.as_ref\\(\\)\\.is_some_and\\(\\|view\\|\\s*summary\\.value\\.version\\s*<=\\s*view\\.version\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}",
+        "pool snapshot install delegates monotonicity to should_install_snapshot": "let\\s+held\\s*=\\s*pools\\.get\\(pool\\)\\.map\\(\\|view\\|\\s*view\\.version\\);[\\s\\S]*?if\\s+should_install_snapshot\\(held,\\s*next\\.version\\)\\s*\\{\\s*pools\\.insert\\(pool\\.clone\\(\\),\\s*Arc::new\\(next\\)\\);\\s*\\}",
+        "pool lookups delegate writer-key and node queries to snapshot_step": "pub\\s+fn\\s+by_writer_key\\(&self,\\s*writer_key:\\s*\\[u8;\\s*32\\],\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?let view = SnapshotView \\{ refresh_by_millis: self\\.refresh_by\\(\\), members: &members \\};\\s*match\\s+lookup_by_writer_key\\(Some\\(view\\),\\s*writer_key,\\s*now_millis\\)[\\s\\S]*?pub\\s+fn\\s+by_node\\(&self,\\s*node:\\s*&NodeId,\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?let view = SnapshotView \\{ refresh_by_millis: self\\.refresh_by\\(\\), members: &members \\};\\s*match\\s+lookup_by_node\\(Some\\(view\\),\\s*&node\\.as_str\\(\\),\\s*now_millis\\)"
       }
     }
   ]

@@ -17,7 +17,7 @@ use source_step as step;
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use {logkeeper_contract::{Checkpoint, EvidenceVerifier, Generation, Lsn}, logkeeper_proto::SegmentRef};
+use rtdb_log::{CommittedPacket, Generation};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_crypto::Signer;
 use rtdb_history::attachment::access::AttachmentAccess;
@@ -35,13 +35,12 @@ use rtdb_domain::stale_work::StaleWorkBound;
 use rtdb_crypto::evidence::PoolSigner;
 use rtdb_trust::policy::unavailable;
 use rtdb_auth::policy_cache::PolicyCache;
-use rtdb_storage_encoding::coord::WriterEpoch;
+use rtdb_storage_encoding::coord::{Lsn, WriterEpoch};
 use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
-use rtdb_writer::ParkImage;
 use rtdb_dr_export::image_export::{ExportCut, ExportedHistory};
 use uuid::Uuid;
 
-use crate::{databases::WriterDatabases, residency::Residency};
+use crate::{databases::WriterDatabases, lifecycle::seats::ParkImage, observed::{LogPlace, Observed}, residency::Residency};
 
 pub(super) struct SourceCapture {
     pub family: Arc<FamilyHead>,
@@ -108,48 +107,38 @@ impl WriterImageSource {
 
     pub(super) async fn capture(
         &self, cell: &str, at: &BarrierDatabase, bucket_time: Timestamp,
-    ) -> Result<(SourceCapture, SegmentRef)> {
+    ) -> Result<(SourceCapture, Generation)> {
         if cell != self.cell.as_str() {
             return Err(fault("The image source captures only its own Cell's databases"));
         }
-        let log = self.logs.database(at.database);
-        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        let segment = observed.head.value.segment().ok_or_else(superseded)?;
-        if !step::serving_cut(
-            segment.genesis.log_ref == log.log_ref(),
-            observed.matches_recorded_tenure(&segment, WriterEpoch(at.writer_epoch.get()), log.scoped_heads().is_some()),
-        ) {
-            return Err(superseded());
-        }
-        let head = observed.into_head();
+        let serving = serving(&self.records, &self.cell, &self.logs, at).await?;
         let cut = ExportCut {
             position: Lsn(at.position), recorded_time: at.recorded_time, writer_epoch: WriterEpoch(at.writer_epoch.get()),
         };
-        let history = super::exporter(self.databases.opener()).export_image(log, head, cut).await?;
+        let history = super::exporter(self.databases.opener()).export_image(self.logs.log.as_ref(), at.database, cut).await?;
         let authority = self.binding.bind(cell, at.database, Some(bucket_time)).await?;
         let LentTenure { generation, signer } = self.binding.tenures.lend(at.database, at.writer_epoch, at.position).await?;
-        if !generation.is_of(segment.id) {
+        if generation != serving {
             return Err(superseded());
         }
         let capture = self.assemble(at.writer_epoch, history, authority, signer).await?;
-        self.confirm_capture(at, &segment).await?;
-        Ok((capture, segment))
+        self.confirm_capture(at, &serving).await?;
+        Ok((capture, serving))
     }
 
-    pub(super) async fn confirm_capture(&self, at: &BarrierDatabase, segment: &SegmentRef) -> Result<()> {
-        confirm_segment(&self.logs.database(at.database), at.writer_epoch, segment).await
+    /// Refuses once another writer, or a later generation of the same one, has the log.
+    pub(super) async fn confirm_capture(&self, at: &BarrierDatabase, captured: &Generation) -> Result<()> {
+        if serving(&self.records, &self.cell, &self.logs, at).await? != *captured { return Err(superseded()); }
+        Ok(())
     }
 
+    /// The image of the parked `park`, under the tenure of the writer that committed the end of its log. That writer need not be
+    /// the one that parked it.
     pub(super) async fn capture_park(&self, park: ParkImage<'_>, stated: &StatedTenures) -> Result<SourceCapture> {
-        let ParkImage { database, epoch, root, segment, generation, checkpoint } = park;
-        let epoch = NonZeroU64::new(epoch.0).ok_or_else(|| fault("A parking writer has epoch zero"))?;
-        if !generation.is_of(segment) {
-            return Err(superseded());
-        }
+        let ParkImage { database, root, packet, .. } = park;
         let authority = self.binding.bind(self.cell.as_str(), database, None).await?;
-        let log = self.logs.database(database);
-        let writer = stated.state(&checkpoint, &generation, epoch, root.through.0, log.verifier.as_ref()).await?;
-        let history = super::exporter(self.databases.opener()).export_park_image(&log, root).await?;
+        let (epoch, writer) = stated.state(packet, root.through.0).await?;
+        let history = super::exporter(self.databases.opener()).export_park_image(database, root).await?;
         if !step::park_matches(history.through().0, root.through.0) {
             return Err(fault("A park image disagrees with the final position of its tenure"));
         }
@@ -249,23 +238,23 @@ impl HeldPoolSigner for PolicyCache {
 pub struct StatedTenures {
     tenures: Arc<PoolTenures>,
     signer: Arc<dyn HeldPoolSigner>,
+    logs: ScopedLog,
 }
 
 impl StatedTenures {
-    pub fn new(tenures: Arc<PoolTenures>, signer: Arc<dyn HeldPoolSigner>) -> Self {
-        Self { tenures, signer }
+    /// `logs` are those of this node's own pool, which verify what it states.
+    pub fn new(tenures: Arc<PoolTenures>, signer: Arc<dyn HeldPoolSigner>, logs: ScopedLog) -> Self {
+        Self { tenures, signer, logs }
     }
 
-    /// The signer for a certificate of cut `through`, once the statement that `checkpoint` proves of `generation` is in the
-    /// witness. The statement and the certificate have the same key, also when the pool takes a new one meanwhile.
-    pub(super) async fn state(
-        &self, checkpoint: &Checkpoint, generation: &Generation, epoch: NonZeroU64, through: u64,
-        verifier: &dyn EvidenceVerifier,
-    ) -> Result<Arc<dyn Signer>> {
+    /// The signer for a certificate of cut `through`, once the statement that the committed `packet` proves is in the witness,
+    /// and the epoch that it states. The statement and the certificate have the same key, also when the pool takes a new one
+    /// meanwhile.
+    pub(super) async fn state(&self, packet: &CommittedPacket, through: u64) -> Result<(NonZeroU64, Arc<dyn Signer>)> {
         let signer = self.signer.held()?;
-        let statement = TenureStatement::verified(checkpoint, generation, epoch, verifier)?;
+        let statement = TenureStatement::committed(self.logs.scope.pool.domain.as_str(), packet, self.logs.log.as_ref())?;
         self.tenures.record(&statement, through, signer.as_ref()).await?;
-        Ok(signer)
+        Ok((statement.epoch(), signer))
     }
 }
 
@@ -285,19 +274,18 @@ pub trait LendTenure: Send + Sync {
 /// The serving node's [`LendTenure`], over the seats that it holds.
 ///
 /// - Only the seat of the certified database whose seal won writer epoch `epoch` here is stated, never an erase-only seat.
-/// - Its writer names its hold and proves the certified cut with a committed checkpoint of it
+/// - Its writer names its hold and gives the packet that it committed the certified cut in
 ///   (`WriterHandle::committed_tenure`), which this node verifies before it signs ([`StatedTenures`]).
 /// - A cut that its writer already rolled past is of an earlier hold: no signer is lent, and the next barrier certifies a
 ///   cut of the current one.
 pub struct ResidentTenures {
     stated: Arc<StatedTenures>,
-    logs: ScopedLog,
     residency: Arc<Residency>,
 }
 
 impl ResidentTenures {
-    pub fn new(stated: Arc<StatedTenures>, logs: ScopedLog, residency: Arc<Residency>) -> Self {
-        Self { stated, logs, residency }
+    pub fn new(stated: Arc<StatedTenures>, residency: Arc<Residency>) -> Self {
+        Self { stated, residency }
     }
 }
 
@@ -312,9 +300,9 @@ impl LendTenure for ResidentTenures {
         if !step::seat_can_lend(seated.writer_epoch(), epoch.get(), seated.transient_erase()) {
             return Err(not_held());
         }
-        let (generation, checkpoint) = seated.seat.writer().committed_tenure(WriterEpoch(epoch.get()), Lsn(through)).await?;
-        let log = self.logs.database(database);
-        let signer = self.stated.state(&checkpoint, &generation, epoch, through, log.verifier.as_ref()).await?;
+        let (generation, packet) = seated.seat.writer().committed_tenure(WriterEpoch(epoch.get()), Lsn(through)).await?;
+        let (stated, signer) = self.stated.state(&packet, through).await?;
+        if stated != epoch { return Err(not_held()); }
         let current = self.residency.get(Db(database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
         if !step::still_seated(Arc::ptr_eq(&current.seat, &seated.seat), current.writer_epoch(), epoch.get(), current.transient_erase())
             || !current.seat.writer().status().occupancy.holds(epoch.get())
@@ -343,18 +331,22 @@ fn covering<'a>(
         ))
 }
 
-async fn confirm_segment(log: &rtdb_log::DatabaseLog, epoch: NonZeroU64, segment: &SegmentRef) -> Result<()> {
-    let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-    if !observed.matches_recorded_tenure(segment, WriterEpoch(epoch.get()), log.scoped_heads().is_some()) {
+/// The generation that appends to the live database of `at`, while it is the one whose epoch the cut names. A cut that the
+/// writer has rolled past is of an earlier generation, and the next barrier certifies one of the current.
+async fn serving(records: &ControlRecords, cell: &Cell, logs: &ScopedLog, at: &BarrierDatabase) -> Result<Generation> {
+    let observed = Observed::read(records, cell, logs, Db(at.database)).await?.ok_or_else(superseded)?;
+    let LogPlace::Writing(generation) = observed.log else { return Err(superseded()) };
+    let live = !observed.standing.is_ended();
+    if !live || !step::serving_cut(observed.db == Db(at.database), generation.epoch().0 == at.writer_epoch.get()) {
         return Err(superseded());
     }
-    Ok(())
+    Ok(generation)
 }
 
 fn superseded() -> Anomaly {
     Anomaly::from_code(
         Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
-        "The barrier database's writer segment has been superseded",
+        "The writer generation of the barrier's cut has been superseded",
     )
 }
 
@@ -384,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_needs_its_own_segment_and_the_same_serving_seat_after_recording() {
+    fn a_capture_needs_its_own_database_and_the_same_serving_seat_after_recording() {
         assert!(step::serving_cut(true, true));
         assert!(!step::serving_cut(false, true));
         assert!(!step::serving_cut(true, false));
@@ -396,60 +388,61 @@ mod tests {
 
     #[tokio::test]
     async fn a_shipment_cannot_return_the_old_cut_after_a_takeover() {
-        use logkeeper_proto::{Next, SealEnvelope};
+        use crate::{maintenance::due_store::DueStore, test_support::cell_logs::CellLogs};
         let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
         let db = Uuid::from_u128(19);
         cell.create(db).await;
         let _writer = cell.writer(db, 1).await;
-        let log = cell.logs().observer(db);
-        let observed = log.observe_head().await.unwrap();
-        let segment = observed.head.value.segment().unwrap();
-        let epoch = NonZeroU64::new(observed.head.version.0).unwrap();
-        confirm_segment(&log, epoch, &segment).await.unwrap();
-        let next = cell.logs().database_log(Arc::new(cell.logs().handle(2)), db);
-        next.heads().seal(SealEnvelope::new(
-            &next.log_ref(), observed.head.version, Next::Open { checkpoint: None, last_allowed: None },
-        )).await.unwrap();
-        let refused = confirm_segment(&log, epoch, &segment).await.unwrap_err();
+        let (records, own) = (DueStore::in_memory().control_records(), Cell::new("cell"));
+        let logs = ScopedLog { scope: CellLogs::scope(), log: cell.observer_log() };
+        records.create_standing(&own, Db(db), &rtdb_cell_registers::standing::Standing::at_birth()).await.unwrap();
+        let Some(rtdb_log::State::Writing(captured)) = logs.log.state(db.into()).await.unwrap() else { panic!("a writer has the log") };
+        let at = BarrierDatabase {
+            database: db, writer_epoch: NonZeroU64::new(captured.epoch().0).unwrap(), position: 0, recorded_time: Timestamp(10),
+        };
+        assert_eq!(serving(&records, &own, &logs, &at).await.unwrap(), captured);
+        logs.log.open_writer(db.into()).await.unwrap();
+        let refused = serving(&records, &own, &logs, &at).await.unwrap_err();
         assert!(refused.is(&Kind::Conflict(rtdb_value::error::ConflictKind::Fenced)));
     }
 
     #[tokio::test]
     async fn a_node_lends_no_tenure_signer_for_a_database_it_does_not_hold() {
         let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
-        let (stated, tenures) = stated(PoolSigner::new(1, &[7; 32]));
-        let resident = ResidentTenures::new(stated, cell.logs().observer_pool(), Arc::new(Residency::new(1, 1)));
+        let (stated, tenures) = stated(PoolSigner::new(1, &[7; 32]), cell.logs().observer_pool());
+        let resident = ResidentTenures::new(stated, Arc::new(Residency::new(1, 1)));
         let refused = resident.lend(Uuid::from_u128(1), NonZeroU64::new(4).unwrap(), 10).await.err().expect("no seat is held");
         assert!(refused.is(&Kind::Conflict(rtdb_value::error::ConflictKind::Fenced)));
         assert!(tenures.tenure(&bucket(Uuid::from_u128(1)), NonZeroU64::new(4).unwrap(), 10).await.is_err(), "no tenure is recorded");
     }
 
     #[tokio::test]
-    async fn a_statement_is_recorded_only_for_the_hold_that_committed_its_checkpoint_and_only_with_a_held_signer() {
+    async fn a_statement_is_recorded_only_from_a_packet_that_the_log_committed_and_only_with_a_held_signer() {
         let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
-        let (one, other) = (Uuid::from_u128(19), Uuid::from_u128(20));
-        let mut held = Vec::new();
-        for db in [one, other] {
-            cell.create(db).await;
-            let writer = cell.writer(db, 1).await;
-            let epoch = NonZeroU64::new(cell.logs().observer(db).observe_head().await.unwrap().head.version.0).unwrap();
-            writer.transact(crate::lifecycle::region_recovery::whole_way::put(1)).await.unwrap();
-            let through = cell.logs().committed(db).await.unwrap();
-            held.push((writer.committed_tenure(WriterEpoch(epoch.get()), through).await.unwrap(), epoch, through.0));
-        }
-        let ((generation, checkpoint), epoch, through) = &held[0];
-        let ((foreign, _), ..) = &held[1];
-        let verifier = cell.logs().verifier();
+        let db = Uuid::from_u128(19);
+        cell.create(db).await;
+        let writer = cell.writer(db, 1).await;
+        let Some(rtdb_log::State::Writing(held)) = cell.observer_log().state(db.into()).await.unwrap() else { panic!("a writer has the log") };
+        writer.transact(crate::lifecycle::region_recovery::whole_way::put(1)).await.unwrap();
+        let through = cell.logs().committed(db).await.unwrap();
+        let (generation, packet) = writer.committed_tenure(held.epoch(), through).await.unwrap();
+        assert_eq!(generation, held);
+        let epoch = NonZeroU64::new(held.epoch().0).unwrap();
 
-        let (stated, tenures) = stated(PoolSigner::new(1, &[7; 32]));
-        assert!(stated.state(checkpoint, foreign, *epoch, *through, verifier.as_ref()).await.is_err());
-        assert!(stated.state(checkpoint, generation, *epoch, *through + 1, verifier.as_ref()).await.is_err());
-        let closed = StatedTenures::new(tenures.clone(), Arc::new(NoSigner));
-        assert!(closed.state(checkpoint, generation, *epoch, *through, verifier.as_ref()).await.is_err());
-        assert!(tenures.tenure(&bucket(one), *epoch, *through).await.is_err(), "nothing was recorded");
+        let logs = cell.logs().observer_pool();
+        let (stated, tenures) = stated(PoolSigner::new(1, &[7; 32]), logs.clone());
+        let mut frames = packet.frames().to_vec();
+        frames[0].body = bytes::Bytes::from_static(b"another record");
+        let forged = CommittedPacket::new(packet.first(), frames, packet.proof().clone()).unwrap();
+        assert!(stated.state(&forged, through.0).await.is_err());
+        assert!(stated.state(&packet, through.0 + 1).await.is_err(), "the packet does not hold the cut");
+        let closed = StatedTenures::new(tenures.clone(), Arc::new(NoSigner), logs);
+        assert!(closed.state(&packet, through.0).await.is_err());
+        assert!(tenures.tenure(&bucket(db), epoch, through.0).await.is_err(), "nothing was recorded");
 
-        let signer = stated.state(checkpoint, generation, *epoch, *through, verifier.as_ref()).await.unwrap();
-        assert_eq!(tenures.tenure(&bucket(one), *epoch, *through).await.unwrap().signers, [signer.public_key().clone()]);
+        let (stated, signer) = stated.state(&packet, through.0).await.unwrap();
+        assert_eq!(stated, epoch);
+        assert_eq!(tenures.tenure(&bucket(db), epoch, through.0).await.unwrap().signers, [signer.public_key().clone()]);
     }
 
     struct Held(Arc<PoolSigner>);
@@ -462,13 +455,13 @@ mod tests {
         fn held(&self) -> Result<Arc<PoolSigner>> { Err(unavailable()) }
     }
 
-    fn stated(signer: PoolSigner) -> (Arc<StatedTenures>, Arc<PoolTenures>) {
+    fn stated(signer: PoolSigner, logs: ScopedLog) -> (Arc<StatedTenures>, Arc<PoolTenures>) {
         use rtdb_dr_recovery::family_head::recovery::witness::{WitnessTime, memory::MemoryWitnessTable, tenure::PoolSignerKeys};
         let table = MemoryWitnessTable::new(["eu-west-1", "eu-west-2", "eu-central-1"]);
         let wall = rtdb_effects::manual::SharedWall::over(Arc::new(std::sync::atomic::AtomicI64::new(150)));
         let witness = Arc::new(RecoveryWitness::new(table.replica("eu-west-1"), WitnessTime::new(wall, std::time::Duration::ZERO)));
         let tenures = Arc::new(PoolTenures::new(witness, PoolSignerKeys::new(signer.slot().key().clone(), [])));
-        (Arc::new(StatedTenures::new(tenures.clone(), Arc::new(Held(Arc::new(signer))))), tenures)
+        (Arc::new(StatedTenures::new(tenures.clone(), Arc::new(Held(Arc::new(signer))), logs)), tenures)
     }
 
     fn bucket(database: Uuid) -> Bucket {

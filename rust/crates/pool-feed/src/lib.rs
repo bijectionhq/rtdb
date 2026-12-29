@@ -391,14 +391,6 @@ mod tests {
     }
 
     #[test]
-    fn hot_point_waits_only_while_behind_and_requires_the_chain_at_the_cut() {
-        assert_eq!(page_step::hot_point(3, 4, false), Some(false));
-        assert_eq!(page_step::hot_point(4, 4, true), Some(true));
-        assert_eq!(page_step::hot_point(4, 4, false), None);
-        assert_eq!(page_step::hot_point(5, 4, true), None);
-    }
-
-    #[test]
     fn only_a_declared_loss_can_be_told_as_a_loss() {
         let lost = FeedStanding::Ended(HeadEnd::Lost { successor: None });
         let closed = State::Closed { through: Lsn(3) };

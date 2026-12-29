@@ -32,7 +32,8 @@ inductive Stage where
   | sealed (lsn : Nat)
   deriving DecidableEq
 
-/-- `ReportPosition`, ordered version first. -/
+/-- `ReportPosition`, ordered by its rank first. `version` is that rank: `writer_epoch * 2 ^ 64 + head_version`, which orders
+as the pair of the epoch of the last writer and the revision of the standing. -/
 structure Position where
   version : Nat
   stage : Stage

@@ -10,8 +10,6 @@ use rtdb_domain::birth::MAX_FEED_KEY;
 use super::*;
 use super::head_reads::HeadRead;
 use bijection_effects::Tick;
-use rtdb_cell::head_access::CommittedEnd;
-use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_storage_encoding::coord::Version;
 
 use proto::{pool_watch_ended::Cause, pool_watch_head::Head as WatchedHead, subscription_event::Event};
@@ -251,10 +249,10 @@ impl Subscriber {
             // The round follows the sampled tail, so a commit lies at or below its end or after the sample.
             // Only the last event carries the cursor: an earlier one would resume past an unreported end.
             if opening && !self.ended {
-                let end = node.access.committed_end(watch.serving_pool(), self.database).await
-                    .map_err(|error| watch_subscription_refusal(&error))?;
+                let head = node.access.read_feed_head(watch.serving_pool(), self.database).await
+                    .map_err(|error| watch_subscription_refusal(&error))?.ok_or(Reason::Unavailable(Empty {}))?;
                 self.read_line(&node, watch).await?;
-                self.opened(end)?;
+                self.opened(&head)?;
             }
             self.stamp(first)?;
             self.retain()?;
@@ -331,9 +329,6 @@ impl Subscriber {
         self.head_due = now.saturating_add(HEAD_READ_PERIOD);
         let target = AccessTarget::FeedOf { id: *self.database.as_bytes(), birth_key: &self.interval.start };
         let capability = watch.admit(node, &self.principal, &watch.pool, target).map_err(forbidden)?;
-        let verifier = node.access.feed_verifier(&watch.pool).await
-            .map_err(|error| watch_subscription_refusal(&error))?
-            .ok_or(Reason::Unavailable(Empty {}))?;
         let head = node.access.read_feed_head(&watch.pool, self.database).await.map_err(|error| watch_subscription_refusal(&error));
         let (change, unread) = subscription_step::head_answer(head, Reason::Unavailable(Empty {}));
         if change.is_some() { self.read_line(node, watch).await?; }
@@ -343,7 +338,7 @@ impl Subscriber {
         let cursors = database_cursors(self.resume.database.iter().cloned().collect());
         let mut changes = PageChanges::default();
         let reader = super::FeedReader {
-            node, principal: &self.principal, capability: &capability, verifier: &verifier, ranges: std::slice::from_ref(&self.interval),
+            node, principal: &self.principal, capability: &capability, ranges: std::slice::from_ref(&self.interval),
         };
         let read = HeadRead { reader, database: self.database, from, by_id: false };
         let settled = watch.settle_head(&read, change, &mut self.heads, &cursors, &mut changes).await;
@@ -407,28 +402,16 @@ impl Subscriber {
         }));
     }
 
-    /// Reports what committed between the starting cut and the feed position the subscription opened at.
-    fn opened(&mut self, end: CommittedEnd) -> Outcome<()> {
-        match end {
-            CommittedEnd::At(end) => {
-                // Without a line the database has committed nothing of its own, and its first frame reaches the feed.
-                if self.line.is_none() { return Ok(()); }
-                let version = self.version(end.0)?;
-                let Some(position) = self.reported.report(version) else { return Ok(()) };
-                let through = proto::Cut { database_id: self.database_id.clone(), position: Some(position), time_micros: None };
-                self.emit(Event::Changed(proto::SubscriptionChanged { through: Some(through), sealed: None }));
-            }
-            CommittedEnd::Ended { address, observed } => {
-                let end = rtdb_log::ended::head_end(&observed.head).map_err(|error| refusal(&rtdb_log::log_error(error)))?;
-                let head = wire_head(&observed, end.as_ref(), &address, &self.database_id)?;
-                self.changed(proto::PoolWatchChange {
-                    database_id: self.database_id.clone(),
-                    lifecycle: vec![proto::PoolWatchLifecycle { head: Some(head), ..Default::default() }],
-                    ..Default::default()
-                })?;
-            }
+    /// Reports what committed between the starting cut and the feed position the subscription opened at, from the `head` that was
+    /// read after that position.
+    fn opened(&mut self, head: &FeedChange) -> Outcome<()> {
+        if let FeedChangeKind::Ended(_) = head.kind {
+            let event = proto::PoolWatchLifecycle { head: Some(wire_head(head)?), ..Default::default() };
+            return self.lifecycle_ends(event).map(drop);
         }
-        Ok(())
+        self.committed(Some(proto::Cut {
+            database_id: self.database_id.clone(), position: Some(head.through.0), time_micros: None,
+        }))
     }
 
     fn changed(&mut self, change: proto::PoolWatchChange) -> Outcome<()> {
@@ -438,7 +421,7 @@ impl Subscriber {
         if let Some(scope) = change.scope {
             self.rescope(scope);
         }
-        self.committed(change.committed, change.cursor.and_then(|cursor| cursor.last))
+        self.committed(change.committed)
     }
 
     /// Reports one event of the database's life, and answers whether the subscription ends with it.
@@ -462,16 +445,13 @@ impl Subscriber {
         Ok(false)
     }
 
-    /// Reports what `committed` adds, with the seal `held` where that shows it.
-    fn committed(&mut self, committed: Option<proto::Cut>, held: Option<proto::SealEvidence>) -> Outcome<()> {
-        if let Some(committed) = subscription_step::own_commit(self.line.is_some(), held.is_some(), committed) {
-            let at = Lsn(told(&committed)?);
-            let through = self.cut(committed)?;
-            let version = told(&through)?;
-            if self.reported.report(version).is_none() { return Ok(()); }
-            // A seal names log positions alone. Where they are not the versions it would not show `through`.
-            let sealed = held.filter(|_| version == at.0).filter(|evidence| seal_shows(evidence, at));
-            self.emit(Event::Changed(proto::SubscriptionChanged { through: Some(through), sealed }));
+    /// Reports what `committed` adds. A log without a record has only the history that the database began with.
+    fn committed(&mut self, committed: Option<proto::Cut>) -> Outcome<()> {
+        let Some(committed) = committed else { return Ok(()) };
+        if !subscription_step::holds_records(told(&committed)?) { return Ok(()); }
+        let through = self.cut(committed)?;
+        if self.reported.report(told(&through)?).is_some() {
+            self.emit(Event::Changed(proto::SubscriptionChanged { through: Some(through), ..Default::default() }));
         }
         Ok(())
     }
@@ -494,11 +474,6 @@ fn successor(cause: Option<Cause>) -> Bytes {
     }
 }
 
-fn seal_shows(evidence: &proto::SealEvidence, at: Lsn) -> bool {
-    decode(evidence)
-        .is_ok_and(|(_, seal)| seal.is_some_and(|seal| subscription_step::seal_shows(seal.holds(at), seal.commit.0, at.0)))
-}
-
 /// The position of a cut that this node made or the resume cursor brought. Without it the subscription ends, and is never at zero.
 fn told(cut: &proto::Cut) -> Outcome<u64> { cut.told().map(|cut| cut.position).map_err(|_| Reason::IncompleteHistory(Empty {})) }
 
@@ -508,10 +483,9 @@ fn forbidden(reason: Reason) -> Reason {
 }
 
 fn feed_wait_error(error: FeedPollError) -> Anomaly {
+    use StorageRefusal::{Invalid, Transient, Unauthorized};
     match error {
-        FeedPollError::KeeperRefused(r @ (rtdb_log::physical::Cause::NotInScope | rtdb_log::physical::Cause::Malformed | rtdb_log::physical::Cause::Busy | rtdb_log::physical::Cause::StorageDenied { .. })) => {
-            rtdb_log::log_error(r)
-        }
+        FeedPollError::KeeperRefused(refused @ (Unauthorized | Invalid | Transient)) => refused.anomaly(),
         FeedPollError::Unread(error) => error,
         FeedPollError::KeeperRefused(_) => feed_unavailable("The pool change feed could not answer"),
     }
@@ -530,25 +504,16 @@ mod tests {
     #[test]
     fn a_database_watch_reports_definite_keeper_wait_refusals() {
         use crate::protocol::watch_subscription_refusal;
-        use logkeeper_proto::Cause;
         use rtdb_value::error::Retry;
 
         for (refused, expected) in [
-            (Cause::NotInScope, Reason::Forbidden(Empty {})),
-            (Cause::Malformed, Reason::Internal(Empty {})),
+            (StorageRefusal::Unauthorized, Reason::Forbidden(Empty {})),
+            (StorageRefusal::Invalid, Reason::Internal(Empty {})),
         ] {
             let error = feed_wait_error(FeedPollError::KeeperRefused(refused));
             assert_eq!(error.retry(), Retry::Never);
             assert_eq!(watch_subscription_refusal(&error), expected);
         }
-    }
-
-    #[test]
-    fn a_database_watch_preserves_keeper_busy() {
-        let error = feed_wait_error(FeedPollError::KeeperRefused(logkeeper_proto::Cause::Busy));
-        assert_eq!(watch_subscription_refusal(&error), Reason::Busy(proto::Busy {
-            code: rtdb_log::errors::REFUSED_BUSY.name.to_owned(), ..Default::default()
-        }));
     }
 
     #[test]
@@ -568,94 +533,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_subscription_allows_an_idle_database_to_park() {
-        use rtdb_cell_records::outcome::Outcome;
-        use crate::cell::test_support::cell::{FakeStorage, SharedLog, key, node};
-        use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
-
-        use rtdb_cell_registers::pool_logs::PoolLogs;
-        use rtdb_identity::{NodeIdentity, local::LocalAuthority, UrnSubjectCodec};
-        use rtdb_identity_records::{NodeSubject, PoolAddress};
-        use rtdb_store::register::{Db, Pool};
-        use rtdb_domain::stale_work::StaleWorkBound;
-
-        struct TestLogs(rtdb_log::PoolLog);
-        #[async_trait::async_trait]
-        impl PoolLogs for TestLogs {
-            async fn of(&self, _: &Pool) -> Result<rtdb_log::PoolLog> { Ok(self.0.clone()) }
-        }
-
-        let registers = crate::cell::test_support::cell::registers();
-        let storage = Arc::new(FakeStorage::default());
-        let pool = Pool::new("pool");
-        let host = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "host", key(1));
-        let db = Db(uuid::Uuid::new_v4());
-        let cell = host.acts.cell();
-        let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), std::time::Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
-        let node = rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
-        let subject = NodeSubject::member(node, PoolAddress::control(cell.as_str()).unwrap());
-        let control = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
-        registers.control_records().create_founder_authority(cell, db, &pool, StaleWorkBound::Undeclared, &control).await.unwrap();
-        assert_eq!(host.create(db, "orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap(), db);
-        assert!(matches!(host.wake(db).await.unwrap(), Outcome::Writing { .. }));
-        let database_id = Bytes::copy_from_slice(db.0.as_bytes());
-        let LifecycleReadAnswer::Head(Some(view)) = host.acts.read(LifecycleRead::Head { db }).await.unwrap()
-            else { panic!("expected head view") };
-        let wire_scope = proto::ServingScope::placed(
-            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: view.writer_epoch },
-            pool.as_str(), host.acts.cell().as_str(),
-        );
+    async fn a_subscription_reports_a_commit_by_its_version_and_none_before_the_first_record() {
+        use crate::cell::heads::route::test_fixtures::{Fixture, reader};
+        let database = uuid::Uuid::from_u128(5);
+        let database_id = Bytes::copy_from_slice(database.as_bytes());
         let mut subscriber = Subscriber {
-            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.acts.cell().clone()), &rtdb_frame_evidence::frame_facts::AlignedFacts, Default::default()),
-            principal: crate::cell::heads::route::test_fixtures::reader(&["orders"]).await,
-            database: db.0, database_id: database_id.clone(), interval: database_interval(database_id.to_vec()),
-            reported: opening::Reported::starting_at(0), resume: Resume::default(), prior: None, scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
+            node: Arc::clone(&Fixture::new().heads), principal: reader(&["orders"]).await,
+            database, database_id: database_id.clone(), interval: database_interval(database_id.to_vec()),
+            reported: opening::Reported::starting_at(0), resume: Resume::default(), prior: None, scope: None, pending: VecDeque::new(), ended: false,
             memory: rtdb_budget::memory::MemoryBudget::new(1 << 20), retained: None, catch_up: true,
             head_due: rtdb_effects::system::monotonic().now(), heads: HeadReads::new(), line: Some(FrameCoordinates::default()),
         };
-
-        host.acts.park(db).await.unwrap();
-        let parked = host.db(db).head().await.unwrap();
-        assert!(matches!(parked.value, Head::Sealed { .. }));
-        assert!(host.seats.held(db).is_none());
-        subscriber.changed(proto::PoolWatchChange {
-            database_id: database_id.clone(),
-            committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(0), time_micros: None }),
-            scope: Some(wire_scope),
-            ..Default::default()
-        }).unwrap();
-        assert!(!subscriber.ended);
-        assert!(subscriber.pending.is_empty());
-
-        subscriber.changed(proto::PoolWatchChange {
-            database_id: database_id.clone(),
-            committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(1), time_micros: None }),
-            ..Default::default()
-        }).unwrap();
-        let event = subscriber.pending.pop_front().unwrap();
-        assert_eq!(event.database_id, database_id);
-        assert!(matches!(event.event, Some(Event::Changed(_))));
-
-        // The same feed on a database restored at version 40: its position 2 is version 42, which passes a reader at 41.
-        subscriber.line = Some(FrameCoordinates::aligned(40));
-        subscriber.reported = opening::Reported::starting_at(41);
         let committed = |position| proto::PoolWatchChange {
             database_id: database_id.clone(),
             committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros: None }),
             ..Default::default()
         };
+        let mut told = |subscriber: &mut Subscriber| match subscriber.pending.pop_front().map(|event| event.event) {
+            None => None,
+            Some(Some(Event::Changed(changed))) => changed.through.unwrap().position,
+            Some(other) => panic!("expected a change, not {other:?}"),
+        };
+        subscriber.changed(committed(0)).unwrap();
+        assert_eq!(told(&mut subscriber), None);
         subscriber.changed(committed(1)).unwrap();
-        assert!(subscriber.pending.is_empty(), "the reader holds version 41");
+        assert_eq!(told(&mut subscriber), Some(1));
+        subscriber.changed(committed(1)).unwrap();
+        assert_eq!(told(&mut subscriber), None, "one advance is told once");
+
+        // The same feed on a database restored at version 40: its position 2 is version 42, which passes a reader at 41.
+        subscriber.line = Some(FrameCoordinates::aligned(40));
+        subscriber.reported = opening::Reported::starting_at(41);
+        subscriber.changed(committed(1)).unwrap();
+        assert_eq!(told(&mut subscriber), None, "the reader holds version 41");
         subscriber.changed(committed(2)).unwrap();
-        let Some(Event::Changed(changed)) = subscriber.pending.pop_front().unwrap().event else { panic!("expected a change") };
-        assert_eq!(changed.through.unwrap().position, Some(42));
+        assert_eq!(told(&mut subscriber), Some(42));
+
         subscriber.line = None;
         subscriber.changed(committed(0)).unwrap();
-        assert!(subscriber.pending.is_empty(), "a database that never committed reports nothing");
-        let batch = proto::PoolWatchDatabaseCursor { last: Some(proto::SealEvidence::default()), ..Default::default() };
-        let unplaced = subscriber.changed(proto::PoolWatchChange { cursor: Some(batch), ..committed(3) });
-        assert!(matches!(unplaced, Err(Reason::Unavailable(_))), "a commit is never passed over");
+        assert_eq!(told(&mut subscriber), None, "a database that never committed reports nothing");
+        assert!(matches!(subscriber.changed(committed(3)), Err(Reason::Unavailable(_))), "a commit is never passed over");
+        assert!(!subscriber.ended);
     }
 
     #[test]

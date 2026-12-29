@@ -2,7 +2,6 @@
 
 use crate::desk_w50_step::{Tag, encoded};
 use crate::node_heads_w50_step::{check_before_mark, check_after_park};
-use crate::roll_w50_step::{Opening, reopened};
 use crate::terminal_w50_step::{frontier, same_cut};
 use crate::wake_w50_step::pinned;
 use vstd::prelude::*;
@@ -11,12 +10,6 @@ verus! {
 
 proof fn handoff_overrides_the_located_version(located: u64, handed: u64)
     ensures pinned(located, Some(handed)) == handed, pinned(located, None) == located,
-{
-}
-
-proof fn a_strayed_writer_keeps_the_prior_epoch(prior: u64, writer: Option<u64>, continues: bool)
-    requires !continues || writer.is_none(),
-    ensures reopened(prior, writer, continues) == Opening::Strayed(prior),
 {
 }
 

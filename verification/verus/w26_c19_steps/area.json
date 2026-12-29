@@ -15,14 +15,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::seat_step::after_fence": "rust/crates/cell/src/seat_step.rs",
-    "proof::seat_step::after_move": "rust/crates/cell/src/seat_step.rs",
-    "proof::seat_step::must_stop": "rust/crates/cell/src/seat_step.rs",
     "proof::seat_step::maintenance": "rust/crates/cell/src/seat_step.rs",
     "proof::seat_step::binding": "rust/crates/cell/src/seat_step.rs",
-    "proof::seat_step::shutdown": "rust/crates/cell/src/seat_step.rs",
-    "proof::seat_step::end": "rust/crates/cell/src/seat_step.rs",
-    "proof::seat_step::before_park": "rust/crates/cell/src/seat_step.rs",
     "proof::values_funded_step::list_slots": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::summed": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::cloudwatch_step::publisher_bytes": "rust/crates/telemetry/src/metric_export/cloudwatch_step.rs",
@@ -52,7 +46,6 @@
     "proof::errors_step::needed_entry": "rust/crates/schema/src/errors_step.rs",
     "proof::errors_step::field_name": "rust/crates/schema/src/errors_step.rs",
     "proof::errors_step::read_limit": "rust/crates/schema/src/errors_step.rs",
-    "proof::laws::only_an_unsent_fence_keeps_jobs": "verification/verus/w26_c19_steps/laws.rs",
     "proof::laws::a_variable_null_leaves_the_offset_unchanged": "verification/verus/w26_c19_steps/laws.rs",
     "proof::laws::fixed_null_padding_matches_an_explicit_row": "verification/verus/w26_c19_steps/laws.rs",
     "proof::laws::an_admitted_batch_has_a_representable_size": "verification/verus/w26_c19_steps/laws.rs",
@@ -69,57 +62,6 @@
       "defect": "A hidden fixed row admits the empty width even if the declared width would overflow.",
       "mutate": [{"file":"verification/verus/w26_c19_steps/laws.rs","find":"let hidden = floats::list_slots(None, Some(width));","replace":"let hidden = floats::list_slots(Some(0), Some(width));"}],
       "expect": [{"file":"verification/verus/w26_c19_steps/laws.rs","function":"fixed_null_padding_matches_an_explicit_row","category":"assertion failed"}]
-    },
-    "w26_c19_seat_after_fence": {
-      "defect": "Stops jobs even when the fence was never sent.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "find": "    match fence {\n        Fence::NotSent => Jobs::Keep,\n        Fence::Confirmed | Fence::Unknown => Jobs::Stop,\n    }\n",
-          "replace": "    match fence {\n        Fence::NotSent => Jobs::Stop,\n        Fence::Confirmed | Fence::Unknown => Jobs::Stop,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "function": "after_fence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_seat_after_move": {
-      "defect": "Keeps jobs after a failed move call.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "find": "    match reply {\n        Some(fence) => after_fence(fence),\n        None => Jobs::Stop,\n    }\n",
-          "replace": "    match reply {\n        Some(fence) => after_fence(fence),\n        None => Jobs::Keep,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "function": "after_move",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_seat_must_stop": {
-      "defect": "Ignores a stop instruction.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "find": "    match action { Jobs::Stop => true, Jobs::Keep => false }\n",
-          "replace": "    match action { Jobs::Stop => false, Jobs::Keep => false }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "function": "must_stop",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "w26_c19_seat_maintenance": {
       "defect": "Grants maintenance to a follower.",
@@ -151,57 +93,6 @@
         {
           "file": "rust/crates/cell/src/seat_step.rs",
           "function": "binding",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_seat_shutdown": {
-      "defect": "Leaves tasks bound during shutdown.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "find": "    (Jobs::Stop, Close::Shutdown)\n",
-          "replace": "    (Jobs::Keep, Close::Shutdown)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "function": "shutdown",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_seat_end": {
-      "defect": "Shuts down without releasing the database.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "find": "    (Jobs::Stop, Close::End)\n",
-          "replace": "    (Jobs::Stop, Close::Shutdown)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "function": "end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_seat_before_park": {
-      "defect": "Leaves tasks bound during a cold park.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "find": "    Jobs::Stop\n",
-          "replace": "    Jobs::Keep\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seat_step.rs",
-          "function": "before_park",
           "category": "postcondition not satisfied"
         }
       ]

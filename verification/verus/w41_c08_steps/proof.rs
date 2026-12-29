@@ -8,8 +8,6 @@ mod embedded_w41_step;
 mod query_w41_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs"]
 mod rows_w41_step;
-#[path = "../../../rust/crates/cell/src/lifecycle/seats/seats_w41_step.rs"]
-mod seats_w41_step;
 
 mod laws;
 

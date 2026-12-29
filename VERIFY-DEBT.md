@@ -1523,6 +1523,145 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Qualify end to end on a hosted cell: a healthy remote writer (live at read start: the awake due redirects and answers Done, and no quorum-fence round is read); a writer whose exact read is Unknown and whose segment a quorum fenced (seated at the exact Hot revision); the same with one keeper unreachable (Unknown round: the due retries, no seal); a settled absence (fenced through the wake as before); and a writer's own roll racing the recovery (one exact CAS wins).
   Run the `tenure-fences` source mutation controls for the restored live-redirect law and the rebound quorum-fence law.
 
+- [ ] refactor(verify): follow the hosted crates onto the scoped log (unverified)
+  - [ ] Run `python3 -B verification/preflight.py --all`, the in-place Verus runs of the hosted crates, and the Verus areas `seat_run`, `park_run`, `due_report`, `seat_ownership`, `w11_cchb`, `w18_c09`, `w18_c10`, `w19_c02`, `w19_c09`, `w35_c02`, `w41_c08` and `w50_a10` with their controls.
+    `seat_run` and `park_run` have new laws and controls, and no prover has read them.
+  - [ ] Run `lake build RTDB.Due.Report` and `python3 -B verification/rtdb/link/run.py --no-cache --area fork_disposal --area history_page --area watch_opening --area seat_ownership --area due_report`.
+  - [ ] Run `python3 -B verification/rtdb/shell_gate.py`, `python3 -B verification/rtdb/shell_gate.py --selftest`, `python3 -B verification/rtdb/census.py`, `python3 -B tools/crate-graph/ideal.py`, `python3 -B tools/crate-graph/tools/test_ideal.py` and `python3 -B tools/crate-graph/tools/test_production_features.py`.
+  - [ ] Decide for each law below whether the new design still needs it, and then link it to its new implementation or delete it.
+    These Lean laws stand, and no Rust function implements them any more.
+    `RTDB.Cell.ForkList.selectedEnd` held where the head had ended at the position that the disposal selected.
+    `RTDB.Cell.ForkList.selectedRevision` took a revision only from an ordered drop whose whole stored record is the selected one.
+    `RTDB.Cell.ForkList.openHeldTail` opened a held tail only where the child was neither retired nor admitted.
+    `RTDB.Cell.ForkList.checkInheritance` checked the inheritance of a child only for a drop whose head is dropped.
+    `RTDB.Cell.ForkList.keepBirth` kept the birth record while a discard ran or after it was done.
+    `RTDB.Cell.ForkList.disposeHead` let a head go only where it is this database, ended, and at the selected position.
+    `RTDB.Cell.ForkList.inspectIncident` read the incident only of an ended child without a root.
+    `RTDB.Cell.ForkList.armRegisters` keeps its arming part, and its discarding part has no implementation.
+    `RTDB.Read.WatchOpening.cursorScope` tied a cursor to its cell, pool and database, and bounded its writer epoch by its version.
+    `RTDB.Read.WatchOpening.headAdvances` made each reported head strictly newer than the one before.
+    `RTDB.Serve.RestoreChain.historyNeedsBoundary` asked for a signed floor frame at every home version except zero.
+    `RTDB.System.Multi.SeatOwnership.continues` let a roll with a recorded tenure open only at the epoch that it held.
+    `RTDB.System.Multi.SeatOwnership.reseat` named the tenure after a roll.
+    `RTDB.System.Multi.SeatOwnership.fenceMatches` tied a certified fence to the segment of the hot head.
+    `RTDB.System.Multi.Succession.lossRoute` chose the answer to a declared loss from the stage of the head and from what covers the position.
+  - [ ] Decide the same for the Verus laws that went with their functions.
+    Each name states its law, and `git log -p -- verification/verus/<area>/laws.rs` before this change has the contract.
+    `directory_page`: `a_page_ends_where_the_next_opens`.
+    `drop_judge`: `a_restore_that_can_be_finished_keeps_its_database`.
+    `drop_judge`: `another_incident_is_refused`.
+    `due_route`: `a_due_without_a_route_does_not_wait_for_ever`.
+    `followed_head`: `a_fenced_prefix_is_not_told_as_the_head`.
+    `history_page`: `only_the_live_opening_can_be_superseded`.
+    `history_page`: `only_the_requested_seal_can_advance_the_page`.
+    `history_page`: `a_roll_has_one_last_chance_to_supply_the_archive`.
+    `history_page`: `only_a_nonempty_page_can_end_the_read`.
+    `history_page`: `the_opening_is_the_first_boundary`.
+    `hot_run`: `a_takeover_sends_until_a_head_says_that_the_version_is_gone`.
+    `hot_run`: `a_handoff_ends_at_an_edit`.
+    `hot_run`: `a_wake_seals_over_an_edit`.
+    `hot_run`: `a_lost_seal_is_a_moved_head`.
+    `hot_run`: `a_seal_in_doubt_stays_in_doubt`.
+    `operator_evidence`: `nobody_is_named_of_a_segment_without_members`.
+    `order_form`: `a_head_excuses_no_broken_seal`.
+    `park_run`: `a_park_drops_only_what_is_on_record`.
+    `park_run`: `a_fenced_writer_is_released`.
+    `park_run`: `an_uncertified_image_keeps_the_writer`.
+    `park_run`: `a_park_rolls_again_once`.
+    `park_run`: `a_seal_is_repeated_only_for_the_last_root`.
+    `park_run`: `a_lasting_refusal_is_not_repeated`.
+    `replica_turn`: `a_fenced_replica_claims_nothing_new`.
+    `roll_run`: `a_roll_never_leaves_two_writers`.
+    `roll_run`: `a_vacated_seat_is_released`.
+    `roll_run`: `a_failed_withdrawal_releases`.
+    `roll_run`: `a_refused_writer_is_closed`.
+    `roll_run`: `a_marked_head_is_not_rolled`.
+    `roll_run`: `a_refused_seal_reopens`.
+    `seat_ownership`: `a_resume_is_installed_only_at_its_selected_epoch`.
+    `seat_ownership`: `a_moved_revision_or_a_replaced_writer_is_never_installed`.
+    `seat_ownership`: `a_scoped_roll_keeps_its_epoch`.
+    `seat_ownership`: `a_replaced_writer_never_reseats`.
+    `seat_ownership`: `a_loss_ends_no_parked_or_ended_head`.
+    `seat_run`: `a_seat_seals_once_over_the_head_that_it_judged`.
+    `seat_run`: `a_resume_takes_no_other_writer`.
+    `seat_run`: `a_replayed_resume_has_its_epoch`.
+    `w13_c09_steps`: `skipped_coverage_requires_a_selected_child_without_writes`.
+    `w13_c10_steps`: `resumed_writer_bound`.
+    `w13_c10_steps`: `cursor_stamp`.
+    `w13_c10_steps`: `seal_progress`.
+    `w13_c10_steps`: `terminal_round_trip`.
+    `w13_c10_steps`: `terminal_reencodes`.
+    `w13_c10_steps`: `due_probes`.
+    `w13_c10_steps`: `repair_requires_a_fresh_head_and_a_consumed_predecessor`.
+    `w18_c09_steps`: `a_segment_continues_one_end`.
+    `w18_c10_steps`: `a_digest_requires_a_positive_position`.
+    `w19_c02_steps`: `another_log_shows_only_what_reaches_its_cut`.
+    `w19_c17_steps`: `only_the_first_segment_may_resume`.
+    `w19_c19_steps`: `every_nonempty_batch_has_a_first_position`.
+    `w23_c14_steps`: `a_roll_ends_the_failure`.
+    `w35_c02_steps`: `each_pause_is_longer`.
+    `w35_c02_steps`: `a_lost_writer_is_not_spent`.
+    `w35_c02_steps`: `a_full_round_is_deleted`.
+    `w35_c02_steps`: `a_rest_follows_the_end`.
+    `w35_c02_steps`: `a_beat_leaves_less`.
+    `w41_c08_steps`: `only_a_loss_is_continued`.
+    `w50_a03_steps`: `terminal_scope_and_incident`.
+    `w50_a10_steps`: `a_strayed_writer_keeps_the_prior_epoch`.
+  - [ ] Decide the same for the 53 shell laws that named deleted functions, which left these manifests under `verification/rtdb/shells/`.
+    `adapter-evidence`: The serving log admits valid bounds and requires them on capability routes.
+    `archive-floor-coordinates`: kept evidence paging uses the observed physical end.
+    `disposal-tombstone`: an ended head refuses an ID claim.
+    `disposal-tombstone`: disposal checks the selected head of the same pool and database at the witnessed end.
+    `disposal-tombstone`: only a dropped fork without a registered root that ended where its log is born is disposed as unwritten.
+    `drop-deadline`: a disposal asking to fire later re-fires when it asked, and an admitted drop whose head never seals is a failure that escalates.
+    `drop-deadline`: Drop opens evidence from the selected version and database.
+    `floor-evidence`: nonzero floors require an exact boundary and unavailable evidence fails closed.
+    `floor-evidence`: history resolves the signed floor before checking both restored page boundaries.
+    `floor-evidence`: a history endpoint falls back to the same retained position on a live miss.
+    `fork-discard-fence`: an unborn slot counts as fenced only by the answer of the log to its derived retirement, or by the receipt that the log holds.
+    `fork-discard-fence`: the retirement of an unborn birth names the child, its recorded feed key, and a reservation and a decision derived from the child.
+    `hold-private-rewind`: the due of a restore ends only after the head is shown and no mark can land.
+    `inherited-restore`: a proved fork floor uses the predecessor for imported histories and cannot exceed its cut.
+    `inherited-restore`: an open inherited floor follows predecessor evidence to the signed first frame and propagates loss.
+    `inherited-restore`: hot seal delegates directly to Seat::seal_hot.
+    `kept-evidence`: `verify_parked_fence` judges kept evidence.
+    `kept-evidence`: `verify_genesis` judges kept evidence.
+    `membership`: the checked head supplies the installation compared with the certified fence.
+    `membership`: a handed predecessor can only use the exact keeper seal.
+    `region-answer`: a confirmation asks the fence of the pool that it confirms.
+    `region-answer`: a scope is confirmed only from a cell whose region still answers.
+    `restore-chain`: restore pages authenticate this pool's live head or obtain departure evidence.
+    `restore-chain`: restore pages read and stop as the verified walk decides under the observed floor.
+    `route-journal`: a recovery barrier passes over a birth record without a route only when its head slot holds no database.
+    `seal-evidence`: terminal standing reads evidence selected by the committed End head.
+    `seal-evidence`: an unknown exact End only replays its own selected envelope.
+    `seal-evidence`: a held win opens the same incident and batch before returning.
+    `seal-evidence`: an unknown exact End only replays its own successor version.
+    `seal-evidence`: a refused resend after an unknown End send is settled by the head.
+    `seal-evidence`: a damaged record of an End is told as damaged and any other failed read as unsettled.
+    `seal-evidence`: the shared exact seal verifier authenticates an inline exact seal.
+    `seal-evidence`: a custody seal when present is exact and holds the cut.
+    `seal-evidence`: the first hot feed observation must authenticate its genesis.
+    `seal-evidence`: the feed authenticates its scoped genesis through Logkeeper.
+    `seal-evidence`: the adapter authenticates the held seal under the cursor database's genesis.
+    `seal-evidence`: a parked fence check uses the observed scope cut chain and basis.
+    `seal-evidence`: a park keeps Exact or FenceBacked evidence before dropping the segment.
+    `sql-pinned-capture`: a pool follower opens only after its pool, head and standing are checked and keeps the same scope for later reads.
+    `standing`: fresh held admission requires positive Drop publication before opening the tail.
+    `standing`: the exact observed incident chooses a bounded terminal seal.
+    `standing`: a rootless Drop reopens the incident against the last genesis and exact successor.
+    `tenure-fences`: the awake timer asks a writer live at read start to settle its hold lease before any quorum-fence round, and a redirect ends nothing (PC-D37 live redirect).
+    `tenure-fences`: the evidence for an awake recovery is the certified fence of the segment that the head names (PC-D37 quorum fence).
+    `terminal-disposal`: proven database disposal clears unselected staging and retains the End's evidence.
+    `terminal-successor`: the terminal ending passes the requested position to the versioned seal.
+    `terminal-successor`: a last Park repeats its seal with the cut root before it releases the writer.
+    `terminal-successor`: the empty segment of a Drop is sealed over the head that was judged, and keeps no writer.
+    `checkpoint-made`: what continues a loss is the durable point that its successor was born from.
+    `suspension`: teardown passes the admission sampled after withdrawal.
+    `seat-roll`: the node roll sends the writer an ordered command.
+    `seat-roll`: the lifecycle tears down a fenced or lost roll and never tries it again in place.
+    `seat-roll`: a takeover asks the keepers for their open votes once, before it seals over the segment.
+
 ## RG-833 certified Cell projection
 
 - `feat(keys): project each certified database with its live bucket end and witness time`: written and unrun `cargo test --locked -p rtdb-adapter-api --lib evidence::recovery_certificate::tests::wire_recovery_rejects_an_omitted_database_stale_chain_and_destroyed_or_expired_generation` and `cargo check --locked -p rtdb-keys -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-cell --tests`.
@@ -13628,3 +13767,31 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The seven selftests named laws, RPCs or text that no longer ship. They passed under `shell_gate.py`'s own test case; nothing was compiled or proved.
   - [ ] Run `cargo test --locked -p rtdb-geometry extent`, `cargo test --locked -p rtdb-geometry predicates`, `cargo test --locked -p rtdb-lang spatial` and `cargo test --locked -p rtdb-reclaim-ledger seal_archive`.
   - [ ] Run `python3 verification/rtdb/shell_gate.py --selftest`; the laws that the scoped-log cutover broke still fail there.
+
+- [ ] refactor(cell): move the hosted crates onto the scoped log (unverified, 2026-12-29)
+  Nothing of the hosted crates was compiled, linted, tested or proved over the scoped log. Each line below names one behaviour and the crates that show it.
+  - [ ] Seats, wakes, parks, moves, restores, quarantine, drops and declared losses: run `cargo test --locked -p rtdb-cell`.
+  - [ ] The records behind them: run `cargo test --locked -p rtdb-cell-registers` and `cargo test --locked -p rtdb-cell-membership`. They changed again after their last run.
+  - [ ] The certification after a park, the recovery witness and its packets: run `cargo test --locked -p rtdb-dr-recovery` and `cargo test --locked -p rtdb-cell region_recovery`.
+  - [ ] The chain of losses read from the standings, the judge of the log identities and the start of a node: run `cargo test --locked -p rtdb-host` and `cargo test --locked -p rtdb-deploy`.
+  - [ ] Pool watch, head evidence and the lifecycle verbs: run `cargo test --locked -p rtdb-adapter-services` and `cargo test --locked -p rtdb-pool-feed`.
+  - [ ] Replicas and served reads: run `cargo test --locked -p rtdb-database` and `cargo test --locked -p rtdb-engine-memory`.
+  - [ ] The simulation: run `cargo test --locked -p rtdb-testkit` and `cargo test --locked -p rtdb-sim`.
+  - [ ] The crate graph with the edges `rtdb-dr-recovery -> rtdb-log` and `rtdb-deploy -> logkeeper-net`: run `python3 -B tools/crate-graph/ideal.py --check`.
+  - [ ] Decide for the laws of the six deleted Verus areas whether the new design needs them.
+    `adopt_run`: `what_follows_the_cut_stands_for_good`, `a_repeat_hands_over_the_adopted_head`.
+    `answer_run`: `an_unknown_order_left_nothing`.
+    `end_run`: `a_head_never_goes_back`, `a_passed_head_takes_no_late_send`, `a_landed_envelope_stands_whatever_is_sent_again`, `a_delayed_send_that_beats_the_next_one_is_told_as_sealed`, `the_last_send_without_an_answer_is_told_as_such`.
+    `fork_admission`: `an_ended_parent_without_the_cut_is_not_forked`, `a_continuation_is_never_filtered`.
+    `place_run`: `the_last_one_or_another`, `a_disputed_drop_ends_where_the_quorum_stands`, `an_end_without_an_answer_is_the_last_one`, `a_late_order_ends_nothing`, `a_head_that_can_be_parked_is_left_alone`.
+    `settle_run`: `an_ended_restore_has_its_timers`, `a_new_restore_replaces_the_judged_head`.
+
+- [ ] The write fence of the cell over the scoped log (unverified, 2026-12-29)
+  - [ ] No log is taken over by a cell that the fence refuses: run `cargo test --locked -p rtdb-cell --test lifecycle a_cell_that_its_write_fence_refuses_takes_no_log_over`.
+  - [ ] A follower holds no fence, so nothing refuses its reads once its region was replaced (open gap).
+
+- [ ] The seeds of the simulation fleet over the scoped log (unverified, 2026-12-29)
+  Needs a machine: `dev/run-dst-fleet.py` with `--suite sim,model,pgwire,adapter_wire --seeds 8 --fail-fast`, which no check of the plan runs.
+
+- [ ] docs(cell): describe the hosted cell over the scoped log (unverified, 2026-12-29)
+  - [ ] Run `allium check spec/control-plane.allium`, `allium check spec/history.allium`, `allium check spec/read.allium`, `allium check spec/rtdb.allium` and `dev/lint-vocabulary.sh`.

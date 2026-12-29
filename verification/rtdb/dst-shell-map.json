@@ -19,7 +19,7 @@
    "note": "Fixed scenario: two nodes are dropped in turn while object writes fail."},
   {"name": "sim_ports",
    "files": ["rust/crates/host/tests/sim.rs"],
-   "roots": ["keeper_restart_retained_with_skew_and_node_kill_preserve_assembled_cell_lifecycle", "cell_media_decorates_follower_ingress_and_segment_key_ports", "seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink", "register_put_lose_ack_commits_storage_and_records_trace_outcome"],
+   "roots": ["keeper_restart_with_skew_and_node_kill_preserve_assembled_cell_lifecycle", "cell_media_decorates_follower_and_ingress_ports", "seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink", "register_put_lose_ack_commits_storage_and_records_trace_outcome"],
    "run": "cargo test --locked -p rtdb-host --test sim",
    "note": "Fixed scenarios of the port decorators and of one keeper restart."},
   {"name": "sim_model",

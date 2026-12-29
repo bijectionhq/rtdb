@@ -5,7 +5,10 @@ use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Arc, time::Duratio
 use bijection_object_store::Objects;
 use logkeeper::{ClusterBootstrap, ClusterConfig, ClusterId, KeeperEndpoint, KeeperId, LogConfig, LogKeyHome,
     Member, NodeCredentials, NodePorts, ScopeId, StoreIncarnation, Zone};
+use logkeeper_net::{ReloadingIdentity, RetiredCaFile};
+use rtdb_identity::cell_authority::EvidenceVerifier;
 use rtdb_identity_aws::network::AwsService;
+use rtdb_identity_records::PoolAddress;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -81,6 +84,8 @@ fn members(entries: Vec<Endpoint>, zones: &[String]) -> Result<(Vec<KeeperEndpoi
 pub struct PoolConnection {
     pub cluster: ClusterConnection,
     pub sources: Vec<SourceId>,
+    /// Who certifies the keepers and writers of the pool, also those that a retired CA certified.
+    pub identities: Arc<dyn EvidenceVerifier>,
 }
 
 impl PoolConnection {
@@ -111,6 +116,10 @@ impl PoolConnection {
         let ports = NodePorts {
             wall: effects.wall().clone(), entropy: effects.entropy().clone(), monotonic: effects.monotonic().clone(),
         };
+        let retired = config.retired.iter().map(|(pem, at)| RetiredCaFile { pem: pem.clone(), retired_at_ms: *at }).collect();
+        let identities = ReloadingIdentity::load_with_retired(
+            config.certificate.clone(), config.private_key.clone(), config.ca.clone(), retired, ports.wall.clone(),
+        ).map_err(|_| StorageRefusal::Unauthorized.anomaly())?;
         let credentials = NodeCredentials::from_pem_files(
             config.certificate, config.private_key, config.ca, config.retired, ports.wall.clone(),
         ).map_err(|_| StorageRefusal::Unauthorized.anomaly())?;
@@ -120,7 +129,7 @@ impl PoolConnection {
         let bootstrap = ClusterBootstrap::new(cluster, registers(bound)?, keys, ports)
             .map_err(|error| invalid(error.to_string()))?;
         let cluster = ClusterConnection { bootstrap: Arc::new(bootstrap), credentials };
-        Ok((scope, Self { cluster, sources }))
+        Ok((scope, Self { cluster, sources, identities: Arc::new(identities) }))
     }
 }
 
@@ -132,6 +141,15 @@ pub struct HostedLogs {
 impl HostedLogs {
     fn pool(&self, scope: &Scope) -> Result<&PoolConnection> {
         self.pools.get(scope).ok_or_else(|| StorageRefusal::Unauthorized.anomaly())
+    }
+
+    /// Who certifies the keepers and writers of the pool that `scope` is an identity of.
+    pub(super) fn identities(&self, scope: &PoolAddress) -> Result<Arc<dyn EvidenceVerifier>> {
+        self.pools.iter()
+            .find(|(held, _)| step::names_same(held.cell.as_str(), scope.cell.as_str())
+                && step::names_same(held.pool.name.as_str(), scope.pool.as_str()))
+            .map(|(_, connection)| Arc::clone(&connection.identities))
+            .ok_or_else(|| StorageRefusal::Unauthorized.anomaly())
     }
 }
 

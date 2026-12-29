@@ -693,13 +693,13 @@
         }
       ]
     },
-    "w11_hosted_step_restore_import_valid_ignores_predecessor": {
-      "defect": "restore_import_valid ignores empty predecessor check.",
+    "w11_hosted_step_restore_import_valid_ignores_the_window": {
+      "defect": "restore_import_valid takes an import that is no longer open.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
-          "find": ") -> bool {\n    same_child && same_cell && cap_matches && predecessor_empty && import_open\n}",
-          "replace": ") -> bool {\n    same_child && same_cell && cap_matches && import_open\n}"
+          "find": "    same_child && same_cell && cap_matches && import_open\n}",
+          "replace": "    same_child && same_cell && cap_matches\n}"
         }
       ],
       "expect": [

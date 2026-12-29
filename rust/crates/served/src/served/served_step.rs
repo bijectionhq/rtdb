@@ -25,6 +25,41 @@ pub fn follows(seen: u64, at: u64, same_cut: bool) -> bool { seen < u64::MAX && 
 ))]
 pub fn reaches(last: u64, through: u64) -> bool { last == through }
 
+/// Where the history of a database ends for a claim in it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum History {
+    /// Nothing takes back what lies up to here. The log may go on.
+    SafeThrough(u64),
+    /// A declared loss took back what lies above.
+    LostAbove(u64),
+}
+
+/// What a position needs before a reader shows it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Needs {
+    Nothing,
+    /// The log has to confirm it, and the journal a claim on it.
+    Claim,
+    /// It is not shown any more.
+    Revoked,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Nothing <==> (match history { History::SafeThrough(end) => position <= end, History::LostAbove(end) => position <= end }),
+        out is Revoked <==> (history matches History::LostAbove(end) && position > end),
+))]
+pub fn needs(position: u64, history: History) -> Needs {
+    match history {
+        History::SafeThrough(end) => if position <= end { Needs::Nothing } else { Needs::Claim },
+        History::LostAbove(end) => if position <= end { Needs::Nothing } else { Needs::Revoked },
+    }
+}
+
 /// The first 16 bytes of a digest, which name a node's own database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires digest@.len() >= 16,

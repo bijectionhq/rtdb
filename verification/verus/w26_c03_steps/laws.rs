@@ -18,23 +18,6 @@ proof fn only_written_tags_are_read(tag: u8, present: bool)
 {
 }
 
-/// It does not matter which of the two bounds is the one behind, and a wider bound never narrows the spread.
-proof fn a_spread_is_symmetric_and_monotone(behind: u64, ahead: u64, wider: u64)
-    requires behind <= wider,
-    ensures
-        position_step::spread(behind, ahead) == position_step::spread(ahead, behind),
-        position_step::spread(behind, ahead) <= position_step::spread(wider, ahead),
-{
-}
-
-/// A time scan says that there is no batch only where the segment starts no later than what was asked for.
-proof fn a_scan_is_whole_only_within_its_segment(before: u64, start: u64)
-    ensures
-        position_step::whole(before, position_step::floor_of(before, start)) <==> start <= before,
-        position_step::floor_of(before, start) >= start,
-{
-}
-
 /// Two records of one kind and one digest are the same record, so a copy is remembered under nothing else.
 proof fn a_mark_names_one_record(
     one: recovery_point_step::Recorded, other: recovery_point_step::Recorded, none: [u8; 32],

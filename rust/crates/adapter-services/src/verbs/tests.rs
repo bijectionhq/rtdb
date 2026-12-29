@@ -19,7 +19,10 @@ use super::*;
 use crate::verbs;
 use crate::protocol::{
     change_feed::{self, CHANGE_FEED_BYTES}, interests::WatchedWitness,
+    seal_evidence::{batch_end, birth_evidence, fork_birth, test_log::{PacketWriter, Shown, covering, shown, terms}, verify_frame},
 };
+use rtdb_frame_evidence::frame_header::FrameCoordinates;
+use rtdb_storage_encoding::coord::Lsn;
 
 const DATABASE: [u8; 16] = [17; 16];
 const BOUND: DatabaseId = DatabaseId(DATABASE);
@@ -274,69 +277,35 @@ impl TestBackend {
     }
 }
 
-/// Applies every submission at its requested time as its position, sealed in the segment `segments` names for it with
-/// the seal of the batch ending there, of kind `kind`.
-struct SealedSubmits {
-    segments: Vec<(logkeeper_contract::Signer, logkeeper_proto::SegmentGenesis)>,
-    kind: proto::SealKind,
-}
+/// The log of this database behind its birth. Its versions lie `offset` above its positions.
+async fn own_log(offset: i64) -> PacketWriter { PacketWriter::created(BOUND, FrameCoordinates::aligned(offset)).await.0 }
 
-impl SealedSubmits {
-    fn new(segments: usize) -> Self {
-        let segments = (0..segments).map(|index| {
-            let signer = logkeeper_contract::Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
-            let mut genesis = crate::protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, crate::protocol::seal_evidence::tests::empty());
-            genesis.log_ref.log = logkeeper_contract::LogId(u128::from_be_bytes(DATABASE));
-            let genesis = logkeeper_testkit::bind_writer(genesis);
-            (signer, genesis)
-        }).collect();
-        Self { segments, kind: proto::SealKind::Exact }
+/// The cut of a transaction that [`PacketWriter::commit_group`] committed.
+fn timed(version: u64) -> proto::Cut { proto::Cut { time_micros: Some(version as i64), ..cut(version) } }
+
+/// The reply that says that a submit was applied at `cut`, by the evidence of a frame. Its decision has the right shape and
+/// opens nothing.
+fn applied_at(cut: proto::Cut, (sealed, frame): Shown) -> proto::Applied {
+    proto::Applied {
+        cut: Some(cut),
+        batch_digest: Bytes::from_static(&[9; 32]),
+        sealed: Some(sealed),
+        frame: Some(frame),
+        decision: Some(proto::DecisionEvidence { salt: Bytes::from_static(&[4; 32]) }),
+        ..Default::default()
     }
 }
 
-impl SealedSubmits {
-    fn submit_session(self, requests: impl IntoIterator<Item = rtdb_adapter_api::v1::TransactRequest>) -> BoxStream<'static, Result<rtdb_adapter_api::v1::Receipt, Status>> {
-        let sealed = Arc::new(self);
-        submit_session(TestBackend::new().bind_writer(), move |_, request, _| {
-            let sealed = Arc::clone(&sealed);
-            async move { sealed.submit(request) }
-        }, requests)
-    }
-
-    fn submit(&self, request: rtdb_adapter_api::v1::TransactRequest) -> Outcome<SubmitResult> {
-        let time = submit_tag(&request);
-        let (signer, genesis) = &self.segments[usize::try_from(time / 10).unwrap()];
-        let chain = logkeeper_contract::chain_base(genesis.id());
-        let last = u64::try_from(time).unwrap();
-        let (sealed, frame) = match self.kind {
-            proto::SealKind::Exact => {
-                let (sealed, frame) = crate::protocol::seal_evidence::tests::sealed_frame(signer, genesis, last - 1, last, last, 0);
-                (sealed, Some(frame))
-            }
-            kind => {
-                let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
-                (crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), kind), None)
-            }
-        };
-        Ok(SubmitResult::Applied(proto::Applied {
-            cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: Some(last), time_micros: Some(time) }),
-            batch_digest: Bytes::from_static(&[9; 32]),
-            sealed: Some(sealed),
-            decision: frame.as_ref().map(|_| crate::protocol::seal_evidence::tests::opening()),
-            frame,
-            adds: vec![],
-
-            erasures: vec![],
-            replayed: false,
-            commit: None,
-        }))
-    }
-}
-
-async fn applied_seals(backend: SealedSubmits) -> Vec<Result<proto::SealEvidence, tonic::Code>> {
+/// The seals that leave when the submits of one session are answered by `replies`, in their order.
+async fn applied_seals(replies: Vec<proto::Applied>) -> Vec<Result<proto::SealEvidence, tonic::Code>> {
     use rtdb_adapter_api::v1::receipt::Outcome;
 
-    let mut output = backend.submit_session([1, 2].map(submit));
+    let requests = (1..).take(replies.len()).map(submit).collect::<Vec<_>>();
+    let mut replies = replies.into_iter();
+    let mut output = submit_session(TestBackend::new().bind_writer(), move |_, _, _| {
+        let reply = replies.next().unwrap();
+        async move { Ok(SubmitResult::Applied(reply)) }
+    }, requests);
     let mut seals = Vec::new();
     while let Some(reply) = output.next().await {
         seals.push(match reply {
@@ -352,79 +321,62 @@ async fn applied_seals(backend: SealedSubmits) -> Vec<Result<proto::SealEvidence
 
 #[tokio::test]
 async fn every_applied_submit_carries_its_own_frame_under_the_seal_of_its_own_batch() {
-    let seals = applied_seals(SealedSubmits::new(1)).await;
-    assert_eq!(seals.len(), 2);
-    for (seal, position) in seals.iter().zip([1, 2]) {
-        let seal = seal.as_ref().unwrap();
-        assert_eq!(seal.kind(), proto::SealKind::Exact);
-        assert_eq!(logkeeper_contract::BatchSeal::decode(seal.batch_fields().unwrap()[2]).unwrap().last.0, position, "the batch that holds the cut");
-        assert!(seal.batch_fields().is_some(), "a later reply never leaves its genesis to an earlier one");
+    let mut log = own_log(0).await;
+    let mut replies = Vec::new();
+    for at in [2, 3] {
+        replies.push(applied_at(timed(at), shown(&log.commit_group(at, None).await, at)));
     }
-    let covering = SealedSubmits { kind: proto::SealKind::Covering, ..SealedSubmits::new(1) };
-    assert_eq!(applied_seals(covering).await, [Err(tonic::Code::Internal)], "a commit is never answered with a covering seal");
+    let seals = applied_seals(replies.clone()).await;
+    assert_eq!(seals.len(), 2);
+    for (seal, position) in seals.iter().zip([2, 3]) {
+        let seal = seal.as_ref().unwrap();
+        assert_eq!(batch_end(&BOUND, seal).unwrap(), Lsn(position), "an exact seal with its genesis, of the batch that holds the cut");
+    }
+    let sealed = replies[0].sealed.as_ref().map(covering);
+    let answered = applied_seals(vec![proto::Applied { sealed, ..replies[0].clone() }]).await;
+    assert_eq!(answered, [Err(tonic::Code::Internal)], "a commit is never answered with a covering seal");
 }
 
-#[test]
-fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() {
-    use crate::protocol::seal_evidence::tests::{sealed_frame, seal};
-
-    let segments = SealedSubmits::new(1);
-    let (signer, genesis) = &segments.segments[0];
-    let timed = |position: u64, time: i64| proto::Cut { time_micros: Some(time), ..cut(position) };
-    let applied = |cut: proto::Cut, (sealed, frame): (proto::SealEvidence, proto::FrameEvidence)| proto::Applied {
-        cut: Some(cut),
-        batch_digest: Bytes::from_static(&[9; 32]),
-        sealed: Some(sealed),
-        frame: Some(frame),
-        decision: Some(crate::protocol::seal_evidence::tests::opening()),
-        adds: vec![],
-
-        erasures: vec![],
-        replayed: false,
-        commit: None,
-    };
-
+#[tokio::test]
+async fn an_applied_exact_seal_carries_the_proof_of_the_submits_own_frame() {
     use rtdb_adapter_api::evidence::certificate;
+
+    let group = own_log(0).await.commit_group(4, None).await;
+    let raised = own_log(10).await.commit_group(4, None).await;
+    let refused = |reply: &proto::Applied| data::applied(reply, &DATABASE).is_err();
+
     let mut headers = std::collections::BTreeSet::new();
-    for at in 1..=3 {
-        let own = applied(timed(at, at as i64), sealed_frame(signer, genesis, 0, 3, at, 0));
+    for at in 2..=4 {
+        let own = applied_at(timed(at), shown(&group, at));
         let opened = certificate::exact_applied_frame(&own, DATABASE).unwrap();
-        let member = certificate::sealed_frame(own.sealed.as_ref().unwrap(), own.frame.as_ref().unwrap()).unwrap();
-        assert_eq!(opened.header_digest, member.opening.header.digest());
+        let member = verify_frame(own.sealed.as_ref().unwrap(), own.frame.as_ref().unwrap()).unwrap();
+        assert_eq!(opened.header_digest, member.opening.opening().header.digest());
         assert!(headers.insert(opened.header_digest));
         assert!(certificate::exact_applied_frame(&own, [18; 16]).is_err());
-        assert!(data::applied(&own, &DATABASE).is_ok(), "frame {at} of a three-frame group's batch");
+        assert!(!refused(&own), "frame {at} of a batch with three frames");
     }
-    assert!(data::applied(&applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 3, 0)), &DATABASE).is_err(),
-        "a neighbour's frame in the same batch is not the submit's own");
-    assert!(data::applied(&applied(timed(2, 7), sealed_frame(signer, genesis, 0, 3, 2, 0)), &DATABASE).is_err(),
-        "the frame's header carries the cut's time");
-    assert!(data::applied(&applied(timed(12, 12), sealed_frame(signer, genesis, 0, 3, 2, 10)), &DATABASE).is_ok(),
-        "the cut is the frame's version through its coordinates, not its log position");
-    assert!(data::applied(&applied(timed(2, 12), sealed_frame(signer, genesis, 0, 3, 2, 10)), &DATABASE).is_err(),
+    assert!(refused(&applied_at(timed(3), shown(&group, 4))), "a neighbour's frame in the same batch is not the submit's own");
+    assert!(refused(&applied_at(proto::Cut { time_micros: Some(7), ..timed(3) }, shown(&group, 3))), "the frame's header carries the cut's time");
+    assert!(!refused(&applied_at(timed(12), shown(&raised, 2))), "the cut is the frame's version through its coordinates, not its log position");
+    assert!(refused(&applied_at(proto::Cut { time_micros: Some(12), ..timed(2) }, shown(&raised, 2))),
         "a frame's log position is not its version under an offset");
 
-    let mut forged = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
-    forged.frame.as_mut().unwrap().record_leaf = Bytes::from_static(&[0; 32]);
-    assert!(data::applied(&forged, &DATABASE).is_err(), "the opening is the one the batch's root commits to");
-    let mut moved = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
-    moved.frame.as_mut().unwrap().batch_index = 0;
-    assert!(data::applied(&moved, &DATABASE).is_err(), "the path names the frame's own index");
-    let mut other_batch = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
-    let (signed_elsewhere, _) = sealed_frame(signer, genesis, 0, 2, 2, 0);
-    other_batch.sealed = Some(signed_elsewhere);
-    assert!(data::applied(&other_batch, &DATABASE).is_err(), "the proof opens under the seal it is sent with");
-
-    let mut unproven = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
-    unproven.frame = None;
-    assert!(data::applied(&unproven, &DATABASE).is_err(), "an Exact seal never comes without its frame's proof");
-    let mut unopened = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
-    unopened.decision = None;
-    assert!(data::applied(&unopened, &DATABASE).is_err(), "an Exact reply always opens its signed decision");
-    let mut covering = applied(timed(3, 3), sealed_frame(signer, genesis, 0, 3, 3, 0));
-    let chain = logkeeper_contract::chain_base(genesis.id());
-    covering.sealed = Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal(signer, genesis, 0, 3, chain, chain, 3)), proto::SealKind::Covering));
-    assert!(data::applied(&covering, &DATABASE).is_err(), "a covering seal carries no frame proof");
+    let own = applied_at(timed(3), shown(&group, 3));
+    let framed = |edit: fn(&mut proto::FrameEvidence)| {
+        let mut frame = own.frame.clone().unwrap();
+        edit(&mut frame);
+        proto::Applied { frame: Some(frame), ..own.clone() }
+    };
+    assert!(refused(&framed(|frame| {
+        let mut payload = frame.payload.to_vec();
+        *payload.last_mut().unwrap() ^= 1;
+        frame.payload = payload.into();
+    })), "the payload is the one whose tag the batch holds");
+    assert!(refused(&framed(|frame| frame.batch_index = 0)), "the opening names the frame's own index");
+    assert!(refused(&proto::Applied { sealed: Some(shown(&raised, 3).0), ..own.clone() }), "the frame opens under the seal it is sent with");
+    assert!(refused(&proto::Applied { frame: None, ..own.clone() }), "an Exact seal never comes without its frame's proof");
+    assert!(refused(&proto::Applied { decision: None, ..own.clone() }), "an Exact reply always opens its signed decision");
+    assert!(refused(&proto::Applied { sealed: own.sealed.as_ref().map(covering), ..own.clone() }), "a covering seal carries no frame proof");
 }
 
 #[tokio::test]
@@ -789,31 +741,17 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
     assert!(output.next().await.is_none());
 }
 
-#[test]
-fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
-    let segments = SealedSubmits::new(1);
-    let (signer, genesis) = &segments.segments[0];
-    let (sealed, frame) = crate::protocol::seal_evidence::tests::sealed_frame(signer, genesis, 0, 1, 1, 0);
-    let mut applied = proto::Applied {
-        cut: Some(proto::Cut { time_micros: Some(1), ..cut(1) }),
-        batch_digest: Bytes::from_static(&[9; 32]),
-        sealed: Some(sealed),
-        frame: Some(frame),
-        decision: Some(crate::protocol::seal_evidence::tests::opening()),
-        adds: vec![],
-
-        erasures: vec![],
-        replayed: false,
-        commit: None,
-    };
+#[tokio::test]
+async fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
+    let packet = own_log(0).await.commit_group(2, None).await;
+    let applied = applied_at(timed(2), shown(&packet, 2));
     assert!(data::applied(&applied, &DATABASE).is_ok());
     let mut untimed = applied.clone();
     untimed.cut.as_mut().unwrap().time_micros = None;
     assert!(data::applied(&untimed, &DATABASE).is_err());
     let bare = proto::Applied { sealed: None, frame: None, decision: None, ..applied.clone() };
     assert!(data::applied(&bare, &DATABASE).is_err(), "a commit reply without its proof is a fault");
-    applied.batch_digest = Bytes::new();
-    assert!(data::applied(&applied, &DATABASE).is_err());
+    assert!(data::applied(&proto::Applied { batch_digest: Bytes::new(), ..applied }, &DATABASE).is_err());
 }
 
 /// What a scripted epoch grants an interest: every place or only named ones, until when.
@@ -2153,12 +2091,8 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
         require_cut_evidence: true,
         ..Default::default()
     };
-    let segments = SealedSubmits::new(1);
-    let (writer, genesis) = &segments.segments[0];
-    let chain = logkeeper_contract::chain_base(genesis.id());
-    let seal = crate::protocol::seal_evidence::tests::seal(writer, genesis, 7, 8, chain, chain, 8);
-    let sealed = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
-    let evidence = |byte| proto::ReadCutEvidence { sealed: Some(sealed.clone()), ..held_evidence(byte) };
+    let (sealed, frame) = shown(&own_log(0).await.commit_group(8, None).await, 8);
+    let evidence = |byte| proto::ReadCutEvidence { sealed: Some(sealed.clone()), frame: Some(frame.clone()), ..held_evidence(byte) };
     let (first, second) = (evidence(7), evidence(8));
     let expected = first.clone();
     let reader = move |request: DecodedRead| async move {
@@ -2310,8 +2244,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         head: Some(proto::head_evidence::Head::Parked(proto::ParkedHead {
             through: 0,
             opaque_root_digest: Bytes::from_static(&[1; 32]),
-            proof: Some(proto::HistoryProof::parked(&[0; 32], &[0])),
-            ..Default::default()
+            evidence: None,
         })),
         frame_digest: None,
         restorable_floor: Some(proto::RestorableFloor {
@@ -2373,9 +2306,15 @@ fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_versio
     assert!(directory::head_evidence(&request, &[evidence], &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
 }
 
-#[test]
-fn heads_refuses_a_missing_or_mismatched_fork_floor() {
+#[tokio::test]
+async fn heads_refuses_a_missing_or_mismatched_fork_floor() {
     use proto::restorable_floor::Evidence;
+    use rtdb_history::lineage::{Birth, ForkOrigin, ForkedBirth};
+    use rtdb_storage_encoding::coord::Cut;
+
+    let child = DatabaseId([1; 16]);
+    let fork = ForkedBirth::new(child, ForkOrigin::Branch { from: Cut::new([2; 16], 7) }, terms()).unwrap();
+    let born = PacketWriter::first(child, FrameCoordinates::aligned(7)).await.birth(Birth::Forked(fork)).await;
 
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None, challenge: None };
     let mut evidence = parked(1);
@@ -2384,7 +2323,7 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
     head.through = 8;
     evidence.restorable_floor = Some(proto::RestorableFloor {
         cut: Some(proto::Cut { database_id: evidence.database_id.clone(), position: Some(7), time_micros: None }),
-        evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7))),
+        evidence: Some(Evidence::ForkBirth(fork_birth(&born).unwrap())),
         exact_frame: None,
     });
     assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), &rtdb_frame_evidence::frame_facts::AlignedFacts).is_ok());
@@ -2396,44 +2335,38 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
     assert!(directory::head_evidence(&request, &[legacy], &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
 }
 
-#[test]
-fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
+#[tokio::test]
+async fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None, challenge: None };
-    let mut evidence = parked(1);
-    evidence.version = 2;
-    evidence.scope.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch = 2;
-    let created = crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "c");
-    evidence.birth = Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created)) });
-    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), &rtdb_frame_evidence::frame_facts::AlignedFacts).is_ok());
+    let head = |cell: &str, epoch: u64, birth: Option<proto::BirthEvidence>| {
+        let scope = proto::ScopeRef { database_id: head_query(1).database_id, writer_epoch: epoch };
+        proto::HeadEvidence { scope: Some(proto::ServingScope::placed(scope, "pool", cell)), birth, ..parked(1) }
+    };
+    let stands = |evidence: proto::HeadEvidence| {
+        directory::head_evidence(&request, &[evidence], &rtdb_frame_evidence::frame_facts::AlignedFacts).is_ok()
+    };
+    let (log, born) = PacketWriter::created(DatabaseId([1; 16]), FrameCoordinates::default()).await;
+    let (epoch, birth) = (log.epoch.0, birth_evidence(&born).unwrap());
+    let (_, foreign) = PacketWriter::created(DatabaseId([2; 16]), FrameCoordinates::default()).await;
 
-    let mut wrong_db = evidence.clone();
-    wrong_db.birth = Some(proto::BirthEvidence {
-        birth: Some(proto::birth_evidence::Birth::Created(
-            crate::protocol::seal_evidence::tests::created_birth_evidence([2; 16], 2, "p", "c"),
-        )),
-    });
-    assert!(directory::head_evidence(&request, &[wrong_db], &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
-
-    let mut wrong_cell = evidence.clone();
-    wrong_cell.birth = Some(proto::BirthEvidence {
-        birth: Some(proto::birth_evidence::Birth::Created(
-            crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "other"),
-        )),
-    });
-    assert!(directory::head_evidence(&request, &[wrong_cell], &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
+    assert!(stands(head("cell", epoch, Some(birth.clone()))));
+    assert!(stands(head("cell", epoch + 1, Some(birth.clone()))), "a later writer keeps the birth");
+    assert!(!stands(head("cell", epoch, Some(birth_evidence(&foreign).unwrap()))));
+    assert!(!stands(head("other", epoch, Some(birth.clone()))));
+    assert!(!stands(head("cell", 0, Some(birth))), "a birth is signed by a writer");
+    assert!(stands(head("cell", 0, None)), "a database that never had a writer has the epoch 0");
 }
 
 #[test]
-fn heads_proto_discards_reserved_query_and_awake_tags() {
+fn heads_proto_discards_the_reserved_tags_of_a_query_and_of_a_head() {
     let query = head_query(1);
     let mut request = query.encode_to_vec();
     request.extend_from_slice(&[0x10, 0x07]);
     assert_eq!(proto::HeadQuery::decode(request.as_slice()).unwrap(), query);
 
-    let awake = proto::AwakeHead { sealed: Some(proto::SealEvidence::default()) };
-    let mut evidence = awake.encode_to_vec();
-    evidence.extend_from_slice(&[0x12, 0x01, 0x07]);
-    assert_eq!(proto::AwakeHead::decode(evidence.as_slice()).unwrap(), awake);
+    assert_eq!(proto::AwakeHead::decode(&[0x0a, 0x00, 0x12, 0x01, 0x07][..]).unwrap(), proto::AwakeHead {});
+    assert_eq!(proto::ParkedHead::decode(&[0x08, 0x07, 0x52, 0x00][..]).unwrap(), proto::ParkedHead { through: 7, ..Default::default() });
+    assert_eq!(proto::PoolWatchDatabaseCursor::decode(&[0x1a, 0x00][..]).unwrap(), proto::PoolWatchDatabaseCursor::default());
 }
 
 #[test]
@@ -2462,32 +2395,31 @@ fn capabilities_state_each_compiled_commit_and_leave_an_unsupplied_one_empty() {
     assert_eq!(reply.logkeeper_revision, option_env!("RTDB_LOGKEEPER_REVISION").unwrap_or_default());
 }
 
-#[test]
-fn seals_after_requires_a_start_and_the_same_database() {
+#[tokio::test]
+async fn seals_after_requires_a_start_and_the_same_database() {
     use proto::seals_after_request::Start;
+    let (mut log, _) = PacketWriter::created(DatabaseId([1; 16]), FrameCoordinates::default()).await;
+    let (sealed, _) = shown(&log.commit_group(3, None).await, 2);
     let database_id = head_query(1).database_id;
-    let request = proto::SealsAfterRequest {
-        database_id: database_id.clone(),
-        start: Some(Start::After(proto::SealEvidence {
-            proof: Some(proto::CommitProof::batch(&[0; 16], b"genesis", &[0; logkeeper_contract::BATCH_SEAL_BYTES])), kind: 0,
-        })),
-        through: Some(proto::Cut { database_id, position: Some(5), time_micros: None }),
-        writer_epoch: None,
+    let request = |start, through| proto::SealsAfterRequest {
+        database_id: database_id.clone(), start,
+        through: Some(proto::Cut { database_id: database_id.clone(), position: Some(through), time_micros: None }), writer_epoch: None,
     };
-    let decoded = DecodedSealsAfter::try_from(request.clone()).unwrap();
-    assert_eq!(decoded.through.position, 5);
-    assert!(decoded.start.is_err());
-    let genesis = proto::SealsAfterRequest {
-        start: Some(Start::Genesis(proto::GenesisStart::new(&[1; 16], &[2; 32], 0))),
-        ..request.clone()
-    };
-    let decoded = DecodedSealsAfter::try_from(genesis.clone()).unwrap();
-    assert!(matches!(decoded.start, Ok(rtdb_seal_history::HistoryStart::Genesis {
-        segment: logkeeper_contract::SegmentId(segment), chain, position: rtdb_storage_encoding::coord::Lsn(0),
-    }) if segment.to_be_bytes() == [1; 16] && chain == [2; 32]));
-    assert!(DecodedSealsAfter::try_from(proto::SealsAfterRequest { start: None, ..genesis }).is_err());
-    let other = proto::SealsAfterRequest { database_id: head_query(2).database_id, ..request };
+    let behind = || Some(Start::After(sealed.clone()));
+    let decoded = DecodedSealsAfter::try_from(request(behind(), 5)).unwrap();
+    assert_eq!((decoded.after, decoded.through.position), (Lsn(3), 5), "a page goes on behind the whole batch");
+    let whole = Some(Start::Genesis(proto::GenesisStart::default()));
+    assert_eq!(DecodedSealsAfter::try_from(request(whole, 5)).unwrap().after, Lsn(0));
+
+    let elsewhere = Some(Start::Genesis(proto::GenesisStart { position: 1, ..Default::default() }));
+    for (start, through) in [(None, 5), (elsewhere, 5), (Some(Start::After(covering(&sealed))), 5), (behind(), 2)] {
+        assert!(DecodedSealsAfter::try_from(request(start, through)).is_err());
+    }
+    let other = proto::SealsAfterRequest { database_id: head_query(2).database_id, ..request(behind(), 5) };
     assert!(DecodedSealsAfter::try_from(other).is_err());
+    let through = Some(proto::Cut { database_id: head_query(2).database_id, position: Some(5), time_micros: None });
+    let other = proto::SealsAfterRequest { database_id: head_query(2).database_id, through, ..request(behind(), 5) };
+    assert!(DecodedSealsAfter::try_from(other).is_err(), "the seal names its own database");
 }
 
 #[test]
@@ -2517,13 +2449,7 @@ fn pool_watch_rejects_duplicate_cursors() {
     assert_eq!(prior.intervals, decoded.feed.intervals);
     assert!(prior.cursor.unwrap().is_empty());
 
-    let cursor = proto::PoolWatchDatabaseCursor {
-        database_id: head_query(1).database_id,
-        last: Some(proto::SealEvidence {
-            proof: Some(proto::CommitProof::batch(&[0; 16], b"genesis", &[0; logkeeper_contract::BATCH_SEAL_BYTES])), kind: 0,
-        }),
-        ..Default::default()
-    };
+    let cursor = proto::PoolWatchDatabaseCursor { database_id: head_query(1).database_id, ..Default::default() };
     assert!(DecodedPoolWatch::try_from(proto::PoolWatchRequest { databases: vec![cursor.clone()], ..request.clone() }).is_ok());
     let duplicate = proto::PoolWatchRequest { databases: vec![cursor.clone(), cursor.clone()], ..request.clone() };
     assert_eq!(DecodedPoolWatch::try_from(duplicate).unwrap_err().code(), tonic::Code::InvalidArgument);
@@ -2561,19 +2487,15 @@ fn confirm_scopes_names_up_to_1024_distinct_databases() {
         [DatabaseId(7u128.to_be_bytes()), DatabaseId(2u128.to_be_bytes())]);
 }
 
-#[test]
-fn a_read_asking_for_cut_evidence_gets_the_seal_of_its_cuts_batch() {
-    let segments = SealedSubmits::new(1);
-    let (signer, genesis) = &segments.segments[0];
-    let chain = logkeeper_contract::chain_base(genesis.id());
-    let sealed = |last: u64, kind: proto::SealKind| {
-        let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
-        Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), kind))
-    };
-    let evidence = |sealed| proto::ReadCutEvidence { sealed, ..held_evidence(1) };
+#[tokio::test]
+async fn a_read_asking_for_cut_evidence_gets_the_seal_of_its_cuts_batch() {
+    let mut log = own_log(0).await;
+    let own = shown(&log.commit_group(4, None).await, 3);
+    let next = shown(&log.commit_group(5, None).await, 5);
+    let evidence = |(sealed, frame): Shown| proto::ReadCutEvidence { sealed: Some(sealed), frame: Some(frame), ..held_evidence(1) };
     let at = cut(3);
     let provenance = |evidence: &proto::ReadCutEvidence| fields::read_provenance(&at, Some(evidence), true);
-    let exact = evidence(sealed(3, proto::SealKind::Exact));
+    let exact = evidence(own.clone());
     assert!(provenance(&exact).is_ok() && fields::seal_kind(exact.sealed.as_ref(), proto::SealKind::Exact).is_ok());
     assert!(check_read_page_seal(&at, Some(&exact), true, false).is_ok());
     assert!(check_read_page_seal(&at, Some(&exact), true, true).is_err());
@@ -2592,11 +2514,9 @@ fn a_read_asking_for_cut_evidence_gets_the_seal_of_its_cuts_batch() {
     };
     assert!(check_read_page_seal(&genesis_cut, Some(&anchor), true, false).is_ok());
     assert!(check_read_page_seal(&genesis_cut, Some(&anchor), true, true).is_err());
-    assert!(provenance(&evidence(sealed(4, proto::SealKind::Exact))).is_err(), "an exact seal is of the cut's own batch");
-    let spanning = crate::protocol::seal_evidence::tests::seal(signer, genesis, 1, 4, chain, chain, 4);
-    let inside = evidence(Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&spanning), proto::SealKind::Exact)));
-    assert!(provenance(&inside).is_ok(), "a cut inside a batch has that batch's exact seal");
-    let covering = evidence(sealed(4, proto::SealKind::Covering));
+    assert!(provenance(&evidence(next)).is_err(), "an exact seal is of the cut's own batch");
+    assert!(provenance(&proto::ReadCutEvidence { frame: None, ..exact.clone() }).is_err(), "a seal alone names no version");
+    let covering = evidence((covering(&own.0), own.1));
     assert!(check_read_page_seal(&at, Some(&covering), true, false).is_err());
     assert!(fields::seal_kind(covering.sealed.as_ref(), proto::SealKind::Exact).is_err(), "never a covering seal for an exact ask");
     assert!(fields::seal_kind(None, proto::SealKind::Exact).is_err(), "never no seal for an exact ask");
@@ -2716,15 +2636,12 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
 }
 
 /// A database restored from another region numbers its versions above its log positions, and its ended history says so.
-#[test]
-fn a_sealed_page_of_an_imported_database_is_judged_by_its_versions() {
-    use crate::protocol::seal_evidence::tests::sealed_frame;
+#[tokio::test]
+async fn a_sealed_page_of_an_imported_database_is_judged_by_its_versions() {
     use proto::read_cut_evidence::{Anchor, Record};
 
-    let segments = SealedSubmits::new(1);
-    let (signer, genesis) = &segments.segments[0];
-    let offset = 100;
-    let (sealed, frame) = sealed_frame(signer, genesis, 1, 4, 3, offset);
+    let batch = own_log(100).await.commit_group(4, None).await;
+    let (sealed, frame) = shown(&batch, 3);
     let interests = SealedInterests::decode(&[proto::Interest { id: Some(9), target: Some(proto::interest::Target::Selection(proto::Selection {
         table: Some(proto::Table { schema: "app".into(), name: "bytes".into() }), ..Default::default()
     })) }]).unwrap().admit(ScopeFilter::Database).0;
@@ -2751,7 +2668,7 @@ fn a_sealed_page_of_an_imported_database_is_judged_by_its_versions() {
     assert!(directory::sealed_read_page(&read(103, None), &DATABASE, 103, 0, false).is_err());
 
     let pin = |position, digest| proto::SealedChangesRegistryPin { cut: Some(cut(position)), digest: Bytes::from_static(digest) };
-    let (next_sealed, next_frame) = sealed_frame(signer, genesis, 1, 4, 4, offset);
+    let (next_sealed, next_frame) = shown(&batch, 4);
     let changed = proto::SealedChangesRegistryChanged {
         prefix: Some(proto::IndexedSealedChangesPage {
             page: Some(page(103, Some(frame))), registry_frontier: Some(pin(103, &[1; 32])), comparison_birth: None,
@@ -2765,8 +2682,8 @@ fn a_sealed_page_of_an_imported_database_is_judged_by_its_versions() {
     assert!(directory::sealed_registry_changed(&doubled, range, &interests).is_err(), "one opening for one cut");
 }
 
-#[test]
-fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_the_feed() {
+#[tokio::test]
+async fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_the_feed() {
     use crate::protocol::SealedChangeResponse;
     let table = proto::Table { schema: "app".into(), name: "bytes".into() };
     let open = proto::ChangesOpen { database_id: to_wire(BOUND), after: 1, limit_groups: 2, ..Default::default() };
@@ -2800,39 +2717,38 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
     };
     assert!(DecodedSealedChanges::page(&open, &too_many).is_err(), "a paged read names at most 64 interests");
 
-    let segments = SealedSubmits::new(1);
-    let (signer, genesis) = &segments.segments[0];
-    let chain = logkeeper_contract::chain_base(genesis.id());
-    let seal = |last: u64, kind: proto::SealKind| {
-        let batch = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
-        crate::protocol::seal_evidence::seal_evidence(genesis, Some(&batch), kind)
-    };
-    let page = |sealed| proto::RowChangePage {
-        certificate: None, frame: None, owner_complete_through: None,
-        after: 1,
-        through: Some(cut(3)),
-        groups: vec![proto::RowChangeGroup {
-            at: Some(3),
-            events: vec![proto::RowEvent {
-                interest: Some(9),
-                table: Some(table.clone()),
-                event: Some(proto::row_event::Event::ErasedAddress(proto::Empty {})),
-                writer_receipt: Some(proto::ChangeWriterReceipt { commit: Some(cut(3)), event_key: vec![6; 32].into() }),
-                ..Default::default()
+    let mut log = own_log(0).await;
+    let own = shown(&log.commit_group(3, None).await, 3);
+    let next = shown(&log.commit_group(4, None).await, 4);
+    let page = |evidence: Option<Shown>| {
+        let (sealed, frame) = evidence.unzip();
+        proto::RowChangePage {
+            certificate: None, frame, owner_complete_through: None,
+            after: 1,
+            through: Some(cut(3)),
+            groups: vec![proto::RowChangeGroup {
+                at: Some(3),
+                events: vec![proto::RowEvent {
+                    interest: Some(9),
+                    table: Some(table.clone()),
+                    event: Some(proto::row_event::Event::ErasedAddress(proto::Empty {})),
+                    writer_receipt: Some(proto::ChangeWriterReceipt { commit: Some(cut(3)), event_key: vec![6; 32].into() }),
+                    ..Default::default()
+                }],
             }],
-        }],
-        rows: Vec::new(),
-        sealed,
-        after_event: None, through_event: None,
-        range_completeness: Vec::new(), inherited: None, left_out: None,
+            rows: Vec::new(),
+            sealed,
+            after_event: None, through_event: None,
+            range_completeness: Vec::new(), inherited: None, left_out: None,
+        }
     };
 
-    for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
+    for invalid in [None, Some((covering(&own.0), own.1.clone())), Some(next)] {
         let answer = Ok(RowChangeResponse::Page(page(invalid)));
         assert_eq!(sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests()))).err().unwrap().code(), tonic::Code::Internal);
     }
 
-    let answer = Ok(RowChangeResponse::Page(page(Some(seal(3, proto::SealKind::Exact)))));
+    let answer = Ok(RowChangeResponse::Page(page(Some(own.clone()))));
     let reply = sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests()))).unwrap();
     assert!(reply.next.is_none(), "the page ends at the version the range was asked to");
     assert!(reply.frame.control().is_none(), "a sealed page leaves only under its release");
@@ -2858,7 +2774,7 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
         range_completeness: Vec::new(), inherited: None, left_out: None,
     };
     assert!(directory::sealed_change_page(&zero_page, zero_request, &interests()).is_ok());
-    let zero_with_seal = proto::RowChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };
+    let zero_with_seal = proto::RowChangePage { sealed: Some(own.0), ..zero_page };
     assert!(directory::sealed_change_page(&zero_with_seal, zero_request, &interests()).is_err());
 
     let expired = proto::Reason::BasisRetired(proto::refusal::BasisRetired {

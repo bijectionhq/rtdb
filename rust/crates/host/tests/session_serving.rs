@@ -1,7 +1,7 @@
 #![recursion_limit = "256"]
 
 use rtdb_value::error::public;
-use rtdb_cell::seat::Seat;
+use rtdb_cell::{seat::Seat, test_support::{claims, keepers::CellKeepers}};
 use rtdb_database::serving::HostedDatabase;
 mod fixtures;
 
@@ -158,7 +158,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut() {
     let first = writer.transact(initial).await.unwrap();
     let head = CapturedHead::from(writer.applied_head().await.unwrap());
     let original = head.read(head.cut(), &[TableRef::new("public", "notes")]).await.unwrap();
-    let follower = Arc::new(Attachment::new(HostedDatabase::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&memory))));
+    let follower = Arc::new(Attachment::new(HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await), claims::kept()).await.unwrap(), Arc::clone(&memory))));
     let second = writer.transact(write(2, "two", Some(Timestamp(20)))).await.unwrap();
     let cancellation = CancellationToken::new();
     let reader = follower.query();
@@ -209,7 +209,7 @@ async fn a_linearizable_read_at_a_followed_database_holds_every_commit_acknowled
     cell.create(id).await;
     let writer = DatabaseHandle::open(Arc::new(cell.writer(id, 1).await));
     writer.transact(write(1, "one", None).into()).await.unwrap();
-    let handle = DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap();
+    let handle = DatabaseHandle::follow(Arc::new(cell.reader(id).await), claims::kept()).await.unwrap();
     let follower = Attachment::new(HostedDatabase::new(handle, Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
     for key in 2..10 {
@@ -470,10 +470,10 @@ async fn a_requested_block_flushes_a_writer_whose_policy_calls_for_a_cut() {
     assert!(unflushed_bytes < before, "the cut absorbs the write");
 }
 
-/// A single test clock advances both the writer's wall time and the keeper witness used to stamp commits.
+/// The wall time that a cell's writers stamp their commits with. The keepers' time never stays behind it.
 struct HostedClock {
     wall: Arc<AtomicI64>,
-    logs: fixtures::cell_logs::CellLogs,
+    keepers: CellKeepers,
 }
 
 impl HostedClock {
@@ -481,7 +481,7 @@ impl HostedClock {
         let wall = Arc::new(AtomicI64::new(micros));
         let current = Arc::clone(&wall);
         let cell = HostedCell::new(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))));
-        let clock = Self { wall, logs: cell.logs().clone() };
+        let clock = Self { wall, keepers: cell.keepers().clone() };
         clock.advance_to(micros);
         (cell, clock)
     }
@@ -490,9 +490,9 @@ impl HostedClock {
         Timestamp(self.wall.load(Ordering::SeqCst))
     }
 
-    /// The keepers' time may lie further on, where a test let the writes before an erase pass.
+    /// The keepers' time may lie further on, because their clocks start hours after a test's and go on by themselves.
     fn advance_to(&self, micros: i64) {
-        self.logs.reach_interval(micros, micros + 1);
+        fixtures::hosted_cell::reach_time(&self.keepers, micros);
         self.wall.store(micros, Ordering::SeqCst);
     }
 
@@ -943,7 +943,7 @@ async fn a_held_prefix_survives_correction_but_rewrite_cannot_renew_its_delivery
     let erased = writer.write().transact(erase_note(3, 1).into(), &cancel).await.unwrap();
     rewrite_erasures(&cell, Uuid::from_u128(1), &seat).await;
     let cutoff = fixtures::lineage::erase_serve_cutoff(erased.system_time);
-    cell.set_keeper_interval(cutoff.0 - 1, cutoff.0);
+    cell.witness_reaches(cutoff).await;
     assert_eq!(writer.placed().check_erased_since(&basis, &cancel).await.unwrap_err().code.name,
         "rtdb/erased-since-basis");
     drop(held);
@@ -967,13 +967,13 @@ async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_b
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
     let deadline = fixtures::lineage::erase_deadline(t_e);
     let cutoff = fixtures::lineage::erase_serve_cutoff(t_e);
-    cell.set_keeper_interval(cutoff.0 - 2, cutoff.0 - 1);
+    cell.witness_before(cutoff).await;
     writer.placed().check_erased_since(&basis, &cancellation).await.expect("a read witnessed wholly before the cutoff is served");
-    cell.set_keeper_interval(cutoff.0 - 1, cutoff.0);
+    cell.witness_reaches(cutoff).await;
     let refused = writer.placed().check_erased_since(&basis, &cancellation).await.unwrap_err();
     assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
-        "a witness whose lower bound is before the cutoff but whose upper bound reaches it is refused");
-    cell.set_keeper_interval(deadline.0 - 2, deadline.0 - 1);
+        "a witness whose upper bound reaches the cutoff is refused");
+    cell.witness_before(deadline).await;
     let inside_margin = writer.placed().check_erased_since(&basis, &cancellation).await.unwrap_err();
     assert_eq!((inside_margin.code.name, inside_margin.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
         "a witness inside the delivery margin before the deadline is refused");
@@ -1000,9 +1000,9 @@ async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_t
     cell.pass_writes();
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
     let cutoff = fixtures::lineage::erase_serve_cutoff(t_e);
-    cell.set_keeper_interval(cutoff.0 - 2, cutoff.0 - 1);
+    cell.witness_before(cutoff).await;
     writer.placed().check_erased_since(&basis, &cancellation).await.expect("a transaction read witnessed before the cutoff is served");
-    cell.set_keeper_interval(cutoff.0 - 1, cutoff.0);
+    cell.witness_reaches(cutoff).await;
     let refused = writer.placed().check_erased_since(&basis, &cancellation).await.unwrap_err();
     assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
 }
@@ -1023,9 +1023,9 @@ async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_rais
     let raised = cell.with_erase_inflight(fixtures::lineage::widest_erase_inflight());
     let failed_over = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(raised.writer(id, 2).await)), Arc::clone(&cell.memory)));
     let recorded = fixtures::lineage::erase_serve_cutoff(t_e);
-    cell.set_keeper_interval(recorded.0 - 2, recorded.0 - 1);
+    cell.witness_before(recorded).await;
     failed_over.placed().check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
-    cell.set_keeper_interval(recorded.0 - 1, recorded.0);
+    cell.witness_reaches(recorded).await;
     let refused = failed_over.placed().check_erased_since(&basis, &cancellation).await.unwrap_err();
     assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
         "a later raise of the cell's bound does not extend an erase recorded before it");
@@ -3605,6 +3605,13 @@ async fn a_typed_read_hides_a_row_expired_at_the_head_even_at_an_earlier_cut() {
     assert!(ids(&earlier).is_empty());
 }
 
+/// The packet that shows the cut of an exact read, which ends one of its frames.
+fn shown_packet(read: &rtdb_adapter_feeds::feeds::AdapterRows) -> &rtdb_log::CommittedPacket {
+    let Some(rtdb_adapter_feeds::feeds::CutCommit::Frame { at, packet }) = &read.commit else { panic!("the read shows a frame: {:?}", read.commit) };
+    assert_eq!(packet.frame(*at).expect("the packet holds the named frame").cut.version(), read.cut.basis.version());
+    packet
+}
+
 #[tokio::test]
 async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact;
@@ -3619,7 +3626,7 @@ async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     driver.adapter_submit(epoch, [4; 32], define, None, DecisionScope::unrestricted(), &cancel).await.unwrap();
-    let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
+    let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await), claims::kept()).await.unwrap(), Arc::clone(&cell.memory));
 
     clock.advance_by(10);
     let (receipt, frame) = driver.adapter_submit(epoch, [4; 32], put, None, DecisionScope::unrestricted(), &cancel).await.unwrap();
@@ -3630,9 +3637,7 @@ async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
 
     let (read, _) = follower.adapter_read(vec![notes_rows(1, false, None)], Some(position), Exact, &ScopeFilter::Database, &cancel, false).await.unwrap();
     assert_eq!(read.cut.basis, receipt.basis);
-    assert_eq!(read.frame_digest, Some(original.digest()));
-    assert_eq!(read.exact_seal.as_ref(), Some(&original.witness));
-    assert_eq!(follower.adapter_exact_seal(position, &cancel).await.unwrap().as_ref(), Some(&original.witness));
+    assert_eq!(shown_packet(&read), &original);
     assert_eq!(follower.handle().adapter_cut_evidence(position).await.unwrap(), Some(original));
 }
 
@@ -3679,7 +3684,7 @@ async fn a_bounded_follower_read_that_an_erase_and_its_merge_overtake_is_admitte
     seat.maintenance().retained_root(None).await.unwrap();
     let replaced = submit(3, vec![subject("second")]).await;
 
-    let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
+    let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await), claims::kept()).await.unwrap(), Arc::clone(&cell.memory));
     let handle = follower.handle();
     let until = handle.monotonic().now().saturating_add(Duration::from_secs(60));
     let lagging = handle.admitted_head(replaced, until).await.unwrap();
@@ -3726,29 +3731,36 @@ async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let mut writer = cell.writer(id, 1).await;
+    let writer = cell.writer(id, 1).await;
     clock.advance_by(10);
     let kept = writer.transact(note(1, 1, "kept")).await.unwrap();
     clock.advance_by(10);
     writer.transact(note(2, 2, "undone")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    let cold = writer.seal_parked(parked).await.unwrap();
-    let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
-    let restorer = cell.storage().reader_database(id).await.unwrap();
-    let (restored, _) = restorer.restore_cold(&log, kept.system_time, cold.version).await.unwrap();
-    let marker = restored.value.recorded().0;
-    assert!(marker > cold.value.recorded().0);
+    let predecessor_epoch = writer.adapter_writer().await.unwrap().epoch;
+    let parked = cell.park(id, &writer).await;
+    drop(writer);
+    let restorer = cell.writer(id, 2).await;
+    let to = rtdb_storage_encoding::coord::TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    let scope = rtdb_history::lineage::restore::RestoreScopeChange {
+        database: id.into_bytes(), retry_digest: [7; 32], predecessor_epoch,
+        successor_epoch: restorer.adapter_writer().await.unwrap().epoch,
+        pool: "pool".into(), cell: "cell".into(), cut_time_micros: None, proof: None,
+    };
+    let restored = restorer.restore_cut(to, scope).await.unwrap();
+    let (marker, marker_at) = (restored.restore.at, restored.marker_position().unwrap());
+    assert!(marker_at > parked.end.through);
+    cell.park(id, &restorer).await;
+    drop(restorer);
 
     let reader = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let (read, _) = reader.adapter_read(vec![], Some(marker), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
-    let seal = read.exact_seal.unwrap();
-    assert!(read.frame_digest.is_some());
-    assert_eq!(seal.genesis.base.0, marker);
-    assert!(seal.seal.unwrap().verifies_batch(&seal.genesis.header()));
-    assert_eq!(reader.adapter_exact_seal(marker, &cancel).await.unwrap(), Some(seal));
+    let packet = shown_packet(&read);
+    assert!(packet.frame(marker_at).is_some_and(|frame| frame.cut.version().0 == marker));
+    packet.verify(cell.logs().observer_log().as_ref()).unwrap();
+    assert_eq!(packet.encode().unwrap(), restored.marker.sealed, "the receipt of the restore holds the same packet");
     let (read, _) = reader.adapter_read(vec![], Some(kept.basis.position()), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
-    assert!(read.exact_seal.is_some());
+    shown_packet(&read);
 }
 
 #[tokio::test]
@@ -3780,8 +3792,7 @@ async fn an_adapter_read_reports_only_the_recorded_time_across_restore_and_reope
     writer.restore_to(kept.system_time).await.unwrap();
     assert_eq!(read(None).await, kept.system_time);
 
-    let parked = writer.park_cold().await.unwrap();
-    writer.seal_parked(parked).await.unwrap();
+    cell.park(id, &writer).await;
     assert_eq!(read(None).await, kept.system_time);
 }
 
@@ -3791,11 +3802,14 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_log_trim(
     use rtdb_submit::submit::Evidence;
     use rtdb_storage_encoding::coord::Version;
 
-    let (cell, clock) = HostedClock::new(100);
+    // The receipts expire by the keepers' time, so the writer's clock starts after theirs and moves by minutes.
+    const START: i64 = 7_200_000_000;
+    let at = |minutes: i64| START + minutes * 60_000_000;
+    let (cell, clock) = HostedClock::new(START);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
-    writer.set_history_window(Duration::from_micros(1_500)).await.unwrap();
+    writer.set_history_window(Duration::from_secs(15 * 60)).await.unwrap();
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let request = |retry, text: &str| typed_submit(writer.database_id(), retry, vec![note_write(b"k", Some(text))]);
     let defined = typed_submit(writer.database_id(), 9, vec![notes_definition()]);
@@ -3814,18 +3828,16 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_log_trim(
     let query = || vec![notes_rows(1, false, None)];
     let (live, _) = driver.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     assert_eq!(first.system_time, live.cut.system_time);
-    let live_digest = live.frame_digest.expect("the committed frame has a digest");
-    assert_ne!(live_digest, *batch_digest);
-    let original = original.expect("an Exact submit carries its own frame");
-    original.verify().expect("the frame opens under its batch's original seal");
-    assert_eq!(original.digest(), live_digest, "the reply proves the frame a read at its cut names");
-    let original_seal = Some(original.witness.clone());
-    assert_eq!(driver.adapter_exact_seal(position, &cancel).await.unwrap(), original_seal);
-    assert_eq!(live.exact_seal, original_seal);
+    let original = original.expect("an Exact submit carries its own packet");
+    original.verify(cell.logs().observer_log().as_ref()).expect("the log proves the packet");
+    let committed = original.frames().iter().find(|frame| frame.cut.version().0 == position).expect("the packet holds the submit");
+    let opened = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&committed.body).unwrap();
+    assert_ne!(opened.opening.header.digest(), *batch_digest);
+    assert_eq!(shown_packet(&live), &original, "a read at the cut shows the packet that the reply carried");
     seat.maintenance().flush().await.unwrap();
-    seat.handle().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
+    seat.handle().pin_time("original", first.system_time, Timestamp(at(100))).await.unwrap();
 
-    clock.advance_to(1_000);
+    clock.advance_to(at(10));
     driver.adapter_submit(epoch, principal, second, None, DecisionScope::unrestricted(), &cancel).await.unwrap();
     use futures::StreamExt;
     use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
@@ -3850,14 +3862,13 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_log_trim(
     let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial.clone(), None, DecisionScope::unrestricted(), &cancel).await.unwrap();
     // The receipt no longer carries a replay flag: a replay is the first receipt again.
     assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
-    assert_eq!(seal, Some(original), "a retry after the drop returns the original frame and seal from the archive");
+    assert_eq!(seal.as_ref(), Some(&original), "a retry after the drop returns the original packet from the archive");
 
     let (read, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
-    assert_eq!(read.frame_digest, Some(live_digest));
-    assert_eq!(read.exact_seal, original_seal);
+    assert_eq!(shown_packet(&read), &original);
     assert_eq!(note_text(&answered_rows(&read).0[0].0), Some("one"));
 
-    clock.advance_to(2_000);
+    clock.advance_to(at(20));
     let (third, _) = reopened.adapter_submit(next_epoch, principal, third, None, DecisionScope::unrestricted(), &cancel).await.unwrap();
     // Retry expiry uses keeper time folded by a Beacon, and the sample must exceed the data head.
     clock.advance_to(third.system_time.0 + 1);
@@ -3867,11 +3878,11 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_log_trim(
     assert!(matches!(expired.adapter, Some(Evidence::Unrecorded(rtdb_submit::submit::Refusal::KeyExpired))), "{:?}", expired.adapter);
     assert!(seal.is_none());
     let (pinned, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
-    assert_eq!(pinned.exact_seal, original_seal);
+    assert_eq!(shown_packet(&pinned), &original);
     assert_eq!(note_text(&answered_rows(&pinned).0[0].0), Some("one"));
 
     reopened_seat.handle().release_pin("original").await.unwrap();
-    clock.advance_to(3_000);
+    clock.advance_to(at(30));
     reopened.adapter_submit(next_epoch, principal, fourth, None, DecisionScope::unrestricted(), &cancel).await.unwrap();
     reopened_seat.maintenance().flush().await.unwrap();
     let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.err().unwrap();
@@ -4192,7 +4203,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     assert_eq!((second.rows[0].0).0.key.suffix.as_slice(), b"b");
     let observed = page.query_dependencies[0].clone().unwrap();
     let sealed = page.hold_answer(&driver.read_tokens(), &observed).await.unwrap();
-    let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
+    let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await), claims::kept()).await.unwrap(), Arc::clone(&cell.memory));
     let until = follower.handle().monotonic().now().saturating_add(Duration::from_secs(10));
     follower.handle().admitted_head(page.cut.basis.position(), until).await.unwrap();
     let head = follower.adapter_witness_head().await.unwrap();
@@ -5676,8 +5687,7 @@ async fn hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_hist
         assert_eq!(rtdb_adapter_feeds::read_capture::exact(&head, &files, exact_marker).await.unwrap().basis, exact_marker);
     };
     read(DatabaseHandle::open(Arc::new(cell.reader(db).await))).await;
-    let parked = writer.park_cold().await.unwrap();
-    writer.seal_parked(parked).await.unwrap();
+    cell.park(db, &writer).await;
     read(DatabaseHandle::open(Arc::new(cell.reader(db).await))).await;
 }
 
@@ -5706,7 +5716,7 @@ async fn a_time_pin_inside_an_undone_interval_keeps_the_floor_at_the_restore_cap
     clock.fetch_add(100, Ordering::SeqCst);
     let survivor = writer.transact(note(3, 3, "new")).await.unwrap();
 
-    writer.pin_time("inside", undone.system_time, Timestamp(10_000)).await.unwrap();
+    writer.pin_time("inside", undone.system_time, Timestamp(36_000_000_000)).await.unwrap();
     let requested = survivor.basis.position();
     let raised = writer.raise_floor(requested).await.unwrap();
     assert_eq!(raised.clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: cap.position() }));
@@ -5950,7 +5960,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
         .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
         .with_cold_promotion_now(Some(Timestamp(2 * HOURS * HOUR)));
     let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);
-    let clock = HostedClock { wall, logs: cell.logs().clone() };
+    let clock = HostedClock { wall, keepers: cell.keepers().clone() };
     clock.advance_to(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
@@ -6032,7 +6042,7 @@ async fn a_change_page_holds_the_writes_into_the_past_that_were_archived() {
         .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
         .with_cold_promotion_now(Some(Timestamp(400 * DAY)));
     let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);
-    let clock = HostedClock { wall, logs: cell.logs().clone() };
+    let clock = HostedClock { wall, keepers: cell.keepers().clone() };
     clock.advance_to(400 * DAY);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
@@ -6083,7 +6093,7 @@ async fn a_window_of_the_typed_feeds_names_a_write_into_the_past_that_was_archiv
         .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
         .with_cold_promotion_now(Some(Timestamp(400 * DAY)));
     let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);
-    let clock = HostedClock { wall, logs: cell.logs().clone() };
+    let clock = HostedClock { wall, keepers: cell.keepers().clone() };
     clock.advance_to(400 * DAY);
     let id = Uuid::from_u128(1);
     cell.create(id).await;

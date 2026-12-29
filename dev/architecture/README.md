@@ -364,8 +364,7 @@ It also owns sealed log wire records and verifies their evidence, using the fram
 Its module `release_evidence` carries the ledger's evidence for log reclamation in `TrimCut`, `AccountedHistory`, `HistoryGivenUp`, `RetiredParkedPrefix` and `KeeperJournaled`.
 What makes one is a free function of that module, and the crate root re-exports the types alone.
 Only `rtdb-reclaim-ledger` may name the module, in tests either: `EXCLUSIVE_MODULES` in `ideal.py` reads the sources of every other crate for it, and no entry under [Known violations](#known-violations) can exempt one.
-`rtdb-log`'s `database_scope` binds Logkeeper access to a pool and database.
-Its `segment_log` reads retained segments and appends through the writer seat.
+Its `Adapter` binds a Logkeeper client to one scope, and the other crates read and write a log through the port `RtdbLog` and the `Writer` that it opens.
 `rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-aws-dr` implements it over KMS.
 `rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, the physical storage key of shared pages, the key generations that a pool signs and seals session state under, and protected-read token key custody.
 `rtdb-dr-recovery` owns what a Cell does about the loss of its region: the witnessed head of each fork family, the shipping of certified images to the partner region, the settlement of their keys and the succession of the lost writer.
@@ -397,6 +396,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
   It is the decision core of reclamation: key custody, the fork family and the ledger act on its verdicts, so it sits below all three and names none of them.
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.
 - `rtdb-dr-recovery -> rtdb-keys` for the regional key generations and the lineage keys that a certified image is sealed under, and for the codes of a key home that does not answer.
+- `rtdb-dr-recovery -> rtdb-log` for the committed packet that proves the tenure of a parking writer, which the recovery witness records (`CommittedPacket`, read through `RtdbLog`).
 - `rtdb-dr-recovery -> rtdb-recovery-proof` for the certificates and cuts that it publishes and admits.
 - `rtdb-read-tiers -> rtdb-blob` for sealed-byte reads and `IoRegion` admission.
 - `rtdb-read-tiers -> rtdb-identity` and `rtdb-read-tiers -> rtdb-net`, under `peer-server` alone, for the channels of the peer cache.
@@ -732,6 +732,8 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
 
 **Allowed dependencies.** Foundation plus these named edges.
 
+- `rtdb-deploy -> logkeeper-net` for the certificate, the key and the CAs of the keeper connection, live and retired (`ReloadingIdentity`).
+  From the same files it gives the host the judge of evidence that the pool's keepers and writers signed (`NodeProviders::log_identities`).
 - `rtdb-deploy` admits GCS and Azure mounts and binds the drivers in `bijection-object-store` to an exact `bijection-outbound` origin.
 - `rtdb-s3` implements the read-only issuer port of `rtdb-identity-records`.
   Its `provider` feature uses `rtdb-outbound` to open a bucket with deployment credentials.
@@ -758,14 +760,15 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
   It also has the list of the acts that this product sends to storage, keys and witness with the AWS right of each, `acts`, and the table of who sends which, `storage_rights`. It opens no provider and knows no process.
 - `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
   It knows no cell, account, listener or provider, and `rtdb-host` serves its node from a cell.
-- `rtdb-engine-memory` opens one database over that node, in-process keepers and memory objects, with its writer and its erasure and due work, for a process that has no cell.
+- `rtdb-engine-memory` opens one database over that node, the local log of `logkeeper-local` in memory and memory objects, with its writer and its erasure and due work, for a process that has no cell.
   Only the SQL embedding and tests link it.
 - `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the node settings of a test cell over its own memory media.
 - `rtdb-host` decodes a process's engine settings, connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
   Memory media sit behind `rtdb-host`'s `memory` feature, which only tests enable.
-  Only `rtdb-log/memory` and tests pull the keeper implementation into the hosted log crate for an in-process keeper set.
-  Virtual-clock keepers (`MemoryMedia::simulated`, over `rtdb-log/sim` and `logkeeper-keeper/sim`) sit behind `sim` for deterministic simulation and tests.
+  Their logs run over the in-process keepers of `logkeeper-testkit`, which the host takes only behind that feature.
+  `rtdb-cell` runs its own tests over the same keepers behind `test-support`.
+  `MemoryMedia::simulated`, whose keepers read the clock of the simulated runtime, sits behind `sim` for deterministic simulation and tests.
   No production build (the `rtdb` binary, `rtdb-ffi`, `rtdb-ffi-ephemeral`, `rtdb-ffi-sql`, `rtdb-embedded`, `rtdb-identity-issuer`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`, `rtdb-conformance`, `rtdb-testkit` or `rtdb-sim`.
   A bare `cargo build` at the root leaves out `rtdb-acceptance`, `rtdb-conformance` and the two simulation harnesses `rtdb-sim` and `rtdb-testkit` (`default-members`), whose dependencies would turn these features on for every crate that they share.
   `rtdb-embedded` declares `sim` and `test-support` for the tests of its consumers, and `tools/crate-graph/production_features.py` checks that nothing else in it reaches them.
@@ -1032,8 +1035,11 @@ Remove its entry when an edge disappears.
 No build script may depend on the engine, and a dev edge grants no production access.
 
 Band 2 leaves only the designated `LOGKEEPER_PORTS` for normal and dev dependencies.
-`rtdb-log` uses `logkeeper`, and `rtdb-local-log` uses `logkeeper` and `logkeeper-local`.
-Only `rtdb-testkit`, `rtdb-sim` and `rtdb-acceptance` have a designated `logkeeper-testkit` port.
+`rtdb-log` uses `logkeeper`.
+`rtdb-local-log` and `rtdb-engine-memory` use `logkeeper` and `logkeeper-local`, because each opens a log in its own process.
+`rtdb-cell` and `rtdb-host` use `logkeeper`, `logkeeper-contract` and `logkeeper-testkit` as optional dependencies: the cell only behind `test-support`, and the host only behind `memory`.
+No production build enables either feature, and `production_features.py` refuses one that links `logkeeper-testkit`.
+The remaining `logkeeper-testkit` ports are `rtdb-testkit`, `rtdb-sim` and `rtdb-acceptance`.
 
 **Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-xtql`.
 

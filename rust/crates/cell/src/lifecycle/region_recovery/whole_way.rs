@@ -20,7 +20,7 @@ use rtdb_dr_recovery::{
 };
 use rtdb_recovery_proof::{Bucket, Window, cell::{BarrierDatabase, CellBarrier, DatabaseCut}};
 use rtdb_keys::{memory::register_bucket, names::LineageId};
-use rtdb_log::PoolLog;
+use rtdb_cell_registers::{pool_logs::ScopedLog, standing::Standing};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use rtdb_crypto::evidence::PoolSigner;
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window as WriteWindow};
@@ -33,7 +33,7 @@ use {
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 
 use super::{
-    partner::*, root::{ImportedRoots, tests::Databases}, shipping::*, source::*, *,
+    partner::*, root::{ImportedRoots, tests::{Databases, own_log}}, shipping::*, source::*, *,
 };
 use crate::test_support::hosted_cell::HostedCell;
 
@@ -53,7 +53,6 @@ const REPLACEMENTS: [Uuid; 2] = [Uuid::from_u128(71), Uuid::from_u128(72)];
 /// The seats of the source Cell's writers.
 struct Seats {
     stated: Arc<StatedTenures>,
-    logs: PoolLog,
     held: Mutex<BTreeMap<Uuid, Arc<WriterHandle>>>,
 }
 
@@ -62,9 +61,8 @@ impl LendTenure for Seats {
     async fn lend(&self, database: Uuid, epoch: NonZeroU64, through: u64) -> Result<LentTenure> {
         let held = self.held.lock().get(&database).cloned();
         let writer = held.ok_or_else(|| Anomaly::from_code(Kind::Conflict(ConflictKind::Fenced).code(), "No seat is held"))?;
-        let (generation, checkpoint) = writer.committed_tenure(WriterEpoch(epoch.get()), Lsn(through)).await?;
-        let log = self.logs.database(database);
-        let signer = self.stated.state(&checkpoint, &generation, epoch, through, log.verifier.as_ref()).await?;
+        let (generation, packet) = writer.committed_tenure(WriterEpoch(epoch.get()), Lsn(through)).await?;
+        let (_, signer) = self.stated.state(&packet, through).await?;
         Ok(LentTenure { generation, signer })
     }
 }
@@ -78,7 +76,7 @@ impl HeldPoolSigner for PoolKey {
 /// Reserves the committed cut of every database, at the barrier that the test's clock numbers.
 struct Barriers {
     storage: DatabaseOpener,
-    logs: PoolLog,
+    logs: ScopedLog,
     witness: Arc<RecoveryWitness>,
     clock: Arc<AtomicI64>,
 }
@@ -88,9 +86,7 @@ impl BarrierReservation for Barriers {
     async fn reserve(&self, cell: &str) -> Result<NonZeroU64> {
         let mut databases = Vec::new();
         for database in DATABASES {
-            let log = self.logs.database(database);
-            let head = log.head().await.map_err(rtdb_log::log_error)?;
-            let at = super::exporter(&self.storage).committed_cut(log, head).await?;
+            let at = super::exporter(&self.storage).committed_cut(self.logs.log.as_ref(), database).await?;
             databases.push(BarrierDatabase {
                 database, writer_epoch: NonZeroU64::new(at.writer_epoch.0).unwrap(), position: at.position.0,
                 recorded_time: at.recorded_time,
@@ -126,6 +122,15 @@ impl ImageHolders for Holder {
         self.0.ship(shipment).await
     }
     async fn refresh_park(&self, _: Db, _: u64) -> Result<()> { unreachable!("no database is parked") }
+}
+
+/// The test opens each replacement itself, so no request of it asks the witness.
+struct Unwatched;
+
+impl rtdb_domain::write_fence::CellWriteFence for Unwatched {
+    fn check(&self, _: &CellName) -> futures::future::BoxFuture<'_, std::result::Result<(), rtdb_domain::write_fence::WriteRefusal>> {
+        unreachable!("the test opens no writer through the node")
+    }
 }
 
 /// What the recovery region alone still holds.
@@ -217,9 +222,9 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     let signer = Arc::new(PoolSigner::new(1, &[7; 32]));
     let pool_keys = PoolSignerKeys::new(signer.slot().key().clone(), []);
     let tenures = Arc::new(PoolTenures::new(witness.clone(), pool_keys.clone()));
-    let stated = Arc::new(StatedTenures::new(tenures.clone(), Arc::new(PoolKey(signer))));
-    let logs = source.logs().observer_pool();
-    let seats = Arc::new(Seats { stated: stated.clone(), logs: logs.clone(), held: Mutex::default() });
+    let logs = own_log(&source);
+    let stated = Arc::new(StatedTenures::new(tenures.clone(), Arc::new(PoolKey(signer)), logs.clone()));
+    let seats = Arc::new(Seats { stated: stated.clone(), held: Mutex::default() });
     let write = async |id: i64| for database in DATABASES {
         let writer = seats.held.lock().get(&database).cloned().unwrap();
         writer.transact(put(id)).await.unwrap();
@@ -228,6 +233,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
         source.create(database).await;
         let named = NamedRecord::at_birth(None, Some(BirthStatement::new([0x5a; 32]).unwrap()));
         assert!(matches!(records.create_named(&Cell::new(SOURCE_CELL), Db(database), &named).await.unwrap(), CasOutcome::Applied(_)));
+        assert!(matches!(records.create_standing(&Cell::new(SOURCE_CELL), Db(database), &Standing::at_birth()).await.unwrap(), CasOutcome::Applied(_)));
         keys.lineages.create(LineageId(database.into_bytes())).await.unwrap();
         let bucket = schedule.covering(database, database, Timestamp(10)).unwrap();
         generations.create(&bucket).await.unwrap();
@@ -342,13 +348,14 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     };
     let name = CellName::try_from(PARTNER_CELL.to_owned()).unwrap();
     let roots = ImportedRoots::new(
-        Cell::new(PARTNER_CELL), Databases::of(&partner), partner.logs().observer_pool(), DueStore::in_memory(), "node-1".into(),
+        Cell::new(PARTNER_CELL), Databases::of(&partner), own_log(&partner), DueStore::in_memory(), "node-1".into(),
     );
     let families = rtdb_unit_store::birth_records::StorageKeys::new(partner.store().clone(), partner.storage().units().keys().lineages().unwrap().clone());
     let node = PartnerRecovery::new(PartnerRecoveryPorts {
         active, cell: name.clone(), region: RECOVERY.into(), clock: Arc::new(KeeperAt(clock.clone())),
         view: partner_witness.clone(), source: Arc::new(surviving),
         plane: ReplacementPlane::new(name, partner.store().clone(), families, Arc::new(roots), Arc::new(KeeperAt(clock.clone()))),
+        fence: Arc::new(Unwatched),
     });
     let (certificate, view) = partner_witness.latest(SOURCE_CELL).await.unwrap().unwrap();
     let point = verify_cell_cut(&certificate, SOURCE_CELL, &view).unwrap();

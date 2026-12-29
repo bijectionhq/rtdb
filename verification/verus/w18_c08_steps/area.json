@@ -21,7 +21,6 @@
     "proof::answer_step::is_claim": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
     "proof::answer_step::part_word": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
     "proof::suspension_step::is_outlived": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
-    "proof::suspension_step::is_seated_at": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
     "proof::suspension_step::is_forgotten": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
     "proof::suspension_step::receipt_tells": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
     "proof::budget_step::decoded_share": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
@@ -40,7 +39,6 @@
     "proof::turn_step::is_parked_at": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
     "proof::turn_step::still_holds": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
     "proof::turn_step::note_of": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
-    "proof::turn_step::waits_spent": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
     "proof::read_step::add_weight": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
     "proof::read_step::indexed_weight": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
     "proof::read_step::page_charge": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
@@ -184,23 +182,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
           "function": "is_outlived",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c08_suspension_is_seated_at": {
-      "defect": "Takes the writer of a later head for that of this one.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
-          "find": "Some(at) => at == version,",
-          "replace": "Some(at) => at >= version,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
-          "function": "is_seated_at",
           "category": "postcondition not satisfied"
         }
       ]
@@ -456,23 +437,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
           "function": "note_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c08_turn_waits_spent": {
-      "defect": "Counts every wait as spent.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
-          "find": "{ limit - left }",
-          "replace": "{ limit }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
-          "function": "waits_spent",
           "category": "postcondition not satisfied"
         }
       ]

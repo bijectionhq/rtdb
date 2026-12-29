@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for fired-database pages, move refusals, seat timing, witness reads and owed erases.",
+  "summary": "Pure decisions for seat timing, witness reads and owed erases.",
   "caller_sources": [
-    "rust/crates/cell/src/lifecycle/pool_heads.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/cell/src/agent/residency.rs",
     "rust/crates/erasure/src/passes/erasure/expiry_names.rs",
@@ -15,7 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::pool_heads_w34_step::takes_no_mark": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
     "proof::residency_w34_step::place_count": "rust/crates/cell/src/agent/residency_w34_step.rs",
     "proof::residency_w34_step::pause_nanos": "rust/crates/cell/src/agent/residency_w34_step.rs",
     "proof::residency_w34_step::signed_nanos": "rust/crates/cell/src/agent/residency_w34_step.rs",
@@ -29,23 +27,6 @@
     "proof::laws::more_places_never_count_less": "verification/verus/w34_c09_steps/laws.rs"
   },
   "controls": {
-    "w34_c09_pool_heads_takes_no_mark": {
-      "defect": "A quarantined head with versions left takes a mark.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
-          "find": "quarantined || only_ends\n",
-          "replace": "quarantined && only_ends\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
-          "function": "takes_no_mark",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w34_c09_residency_place_count": {
       "defect": "More places than can be counted count as none.",
       "mutate": [

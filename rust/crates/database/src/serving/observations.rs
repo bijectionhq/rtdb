@@ -1,11 +1,12 @@
 //! One admitted writer head covers every predecessor, page and closure lookup.
 use rtdb_value::error::public;
-use super::{CutOpening, HostedDatabase, TypedCut, interrupted};
+use super::{CutOpening, HostedDatabase, TypedCut, cut_frame, interrupted};
 use crate::read_progress::read_past_erase;
 use rtdb_adapter_feeds::{read::ReadAdmission, read_capture::CapturedHead, read_files::DatabaseFiles};
 use std::collections::BTreeSet;
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use tokio_util::sync::CancellationToken;
+use rtdb_frame_evidence::stored_frame::StoredFrame;
 use rtdb_history::archive::{Digest, Refusal};
 use rtdb_read::{filter::Keyset, query::{Answer, Query}, read::{Read, TypedAnswer}};
 use rtdb_history::replication::{observation::{Capture, Captured, ClosureBasis, HostedCapture, Population, Request}, Frontier};
@@ -87,10 +88,11 @@ impl Capture for ObservationCapture<'_> {
     async fn ancestry(&self, position: u64) -> Observed<Option<Digest>> {
         self.admission.require_cut(position).map_err(|_| Refusal::OutsideArchive)?;
         let opening = self.db.handle.read_cut_opening(position).await.map_err(|_| Refusal::OutsideArchive)?;
-        match opening {
-            Some(CutOpening::Frame(exact)) if !exact.frame.opening.header.requires_extension() => Ok(Some(exact.digest())),
-            _ => Err(Refusal::OutsideArchive),
-        }
+        let Some(CutOpening::Frame(packet)) = opening else { return Err(Refusal::OutsideArchive) };
+        let (_, frame) = cut_frame(&packet, position).map_err(|_| Refusal::OutsideArchive)?;
+        let header = StoredFrame::decode(&frame.body).map_err(|_| Refusal::OutsideArchive)?.opening.header;
+        if header.requires_extension() { return Err(Refusal::OutsideArchive); }
+        Ok(Some(header.digest()))
     }
 
     async fn stamp(&self, position: u64) -> Observed<Cut> {

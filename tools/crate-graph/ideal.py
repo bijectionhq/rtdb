@@ -114,7 +114,7 @@ USES = {
     'telemetry': 'net outbound',
     'store': 'blob',
     'keys': 'blob reclaim',
-    'dr-recovery': 'keys',
+    'dr-recovery': 'keys log',  # A pool witness proves its tenure by the log.
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob identity identity-records net',  # The peer cache serves over the member channels of the cell.
     'unit-store': 'blob dr-recovery keys lineage read-tiers reclaim scratch store',
@@ -368,21 +368,24 @@ EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi', 'rtdb-ffi-ephemeral', 'rtdb-f
 LOGKEEPER_PORTS = {
     'rtdb-log': {'logkeeper'},
     'rtdb-local-log': {'logkeeper', 'logkeeper-local'},
+    'rtdb-engine-memory': {'logkeeper', 'logkeeper-local'},
+    # Both take these only behind a feature that no production build enables: `test-support` of the cell and `memory` of the
+    # host. They run the keepers of the testkit in the process.
+    'rtdb-cell': {'logkeeper', 'logkeeper-contract', 'logkeeper-testkit'},
+    'rtdb-host': {'logkeeper', 'logkeeper-contract', 'logkeeper-testkit'},
     'rtdb-testkit': {'logkeeper-testkit'},
     'rtdb-sim': {'logkeeper-testkit'},
     'rtdb-acceptance': {'logkeeper-testkit'},
 }
 # Band 1 edges outside the designated ports, frozen by dependency kind. Remove each as its owner cuts over.
 LOGKEEPER_BAND_ONE = {
-    ('dev', 'rtdb-dr-recovery'): {'logkeeper-testkit'},
+    ('dev', 'rtdb-dr-recovery'): {'logkeeper-contract'},
     ('dev', 'rtdb-erasure'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto', 'logkeeper-testkit'},
     ('dev', 'rtdb-identity'): {'logkeeper-net'},
     ('dev', 'rtdb-writer'): {'logkeeper', 'logkeeper-testkit'},
-    ('normal', 'rtdb-deploy'): {'logkeeper'},
-    ('normal', 'rtdb-dr-recovery'): {'logkeeper-contract', 'logkeeper-proto'},
+    ('normal', 'rtdb-deploy'): {'logkeeper', 'logkeeper-net'},
     ('normal', 'rtdb-frame-evidence'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
     ('normal', 'rtdb-identity'): {'logkeeper-contract', 'logkeeper-pki'},
-    ('normal', 'rtdb-seal-history'): {'logkeeper-contract'},
 }
 # The documented list concerns the log contract. Key custody has one owner across all bands.
 LOG_CONTRACT_QUARANTINE = {

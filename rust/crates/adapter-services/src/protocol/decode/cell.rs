@@ -7,15 +7,12 @@ use prost::Message as _;
 use rtdb_cell_registers::{name::DatabaseName, records::{RestoreBasis, RestoreStatement}};
 use rtdb_adapter_api::carried::{self, RestoreForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
-use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
-    Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition,
+    Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef,
 };
-use rtdb_seal_history::HistoryStart;
 use rtdb_domain::feed_key::FeedInterval;
-use rtdb_log::writer_seal::WriterSeal;
 use rtdb_pool_feed::FeedPosition;
-use rtdb_storage_encoding::coord::{DatabaseId, TerminalCut, Version};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, TerminalCut, Version};
 use rtdb_value::error::Anomaly;
 use rtdb_storage_encoding::reach::limit_of;
 use rtdb_wire::told::{cut::{Named, NamedForm, named_of}, field::{Refused, present}};
@@ -24,10 +21,10 @@ use tonic::Status;
 use super::cell_step::{
     confirm_scopes_nonempty, lifecycle_mode_admitted,
     pool_watch_follow_within, restore_chain_marker_valid, route_wait_clamped,
-    scope_writer_epoch_valid, seal_history_genesis_within, writer_continuation_restored_valid,
+    seal_history_within, writer_continuation_restored_valid,
 };
-use super::order_step::{CursorFault, SealBytes, cursor_fault, is_inline_seal};
 use crate::protocol::proto;
+use crate::protocol::seal_evidence::batch_end;
 use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, retry_key};
 
 fn decode_database_id(bytes: &[u8]) -> Result<DatabaseId, Status> {
@@ -218,45 +215,37 @@ fn route_limit(limit: u32, message: &'static str) -> Result<usize, Status> {
     admit_page_limit(limit, 256, 1024, message)
 }
 
+/// The committed batches of `database` that end after `after`, through the one that holds `through`.
 pub struct DecodedSealsAfter {
     pub database: DatabaseId,
     pub through: TerminalCut,
-    pub start: Result<HistoryStart<WriterSeal>, crate::protocol::seal_evidence::SealRefused>,
+    /// The end of the last batch that the caller has. Zero is the beginning of the log.
+    pub after: Lsn,
 }
 
 impl TryFrom<proto::SealsAfterRequest> for DecodedSealsAfter {
     type Error = Status;
 
     fn try_from(request: proto::SealsAfterRequest) -> Result<Self, Status> {
-        use crate::protocol::seal_evidence::SealRefused;
-        use rtdb_log::physical::{Lsn, SegmentId};
         use proto::seals_after_request::Start;
 
         let database = decode_database_id(&request.database_id)?;
         let through = present("through", request.through).map_err(field_refused)?.told().map_err(field_refused)?;
         require(through.database == database.0, "seal history cut names another database")?;
-        let start = match request.start.ok_or_else(|| invalid_request_status("missing seal history anchor"))? {
-            Start::After(after) => {
-                require(is_inline_seal(seal_bytes(&after), rtdb_log::physical::BATCH_SEAL_BYTES),
-                    "seal history requires a batch seal with inline genesis")?;
-                crate::protocol::seal_evidence::decode(&after).and_then(|(genesis, seal)| {
-                    let seal = seal.ok_or(SealRefused::Malformed)?;
-                    Ok(HistoryStart::After(WriterSeal { genesis, seal: Some(seal) }))
-                })
-            }
+        let after = match request.start.ok_or_else(|| invalid_request_status("missing seal history anchor"))? {
+            // The signed batch names its own database, so its end is a position of the log that was asked about.
+            Start::After(after) => batch_end(&database, &after)
+                .map_err(|_| invalid_request_status("seal history requires an exact batch seal of its database with inline genesis"))?,
             Start::Genesis(genesis) => {
-                let invalid = || invalid_request_status("invalid seal history genesis anchor");
-                let [id, chain] = genesis.opening().ok_or_else(invalid)?;
-                let segment = SegmentId(u128::from_be_bytes(id.try_into().map_err(|_| invalid())?));
-                let chain = chain.try_into().map_err(|_| invalid())?;
-                require(seal_history_genesis_within(genesis.position, through.position), "invalid seal history genesis anchor")?;
-                Ok(HistoryStart::Genesis { segment, chain, position: Lsn(genesis.position) })
+                require(genesis == proto::GenesisStart::default(), "invalid seal history genesis anchor")?;
+                Lsn(0)
             }
         };
+        require(seal_history_within(after.0, through.position), "seal history anchor lies past its cut")?;
         Ok(Self {
             database,
             through: TerminalCut { position: through.position, time_micros: through.time_micros },
-            start,
+            after,
         })
     }
 }
@@ -339,11 +328,6 @@ pub struct DecodedPoolWatch {
     pub follow: BTreeSet<uuid::Uuid>,
 }
 
-fn seal_bytes(sent: &proto::SealEvidence) -> SealBytes {
-    let [id, genesis, seal] = sent.batch_fields().unwrap_or([&[]; 3]);
-    SealBytes { genesis: genesis.len(), segment: id.len(), seal: seal.len() }
-}
-
 impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
     type Error = Status;
 
@@ -358,13 +342,7 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
             for cut in cursor.committed.iter().chain(cursor.head.as_ref().and_then(|head| head.cut.as_ref())) {
                 cut.told().map_err(field_refused)?;
             }
-            let last = cursor.last.as_ref().map(seal_bytes);
-            if let Some(fault) = cursor_fault(cursor.head.is_some(), last, rtdb_log::physical::BATCH_SEAL_BYTES) {
-                return Err(invalid_request_status(match fault {
-                    CursorFault::NoEvidence => "adapter pool watch database cursor has no evidence",
-                    CursorFault::Seal => "adapter pool watch requires the cursor seal and inline genesis",
-                }));
-            }
+            require(cursor.head.is_some(), "adapter pool watch database cursor has no evidence")?;
         }
         require(pool_watch_follow_within(request.follow.len(), MAX_FOLLOWED_BY_ID), "adapter pool watch follows at most 1024 databases by id")?;
         let mut follow = BTreeSet::new();
@@ -520,11 +498,11 @@ impl TryFrom<&proto::ResumeRequest> for DecodedResume {
     }
 }
 
+/// The scope that a request names, as it was told. The epoch 0 is that of a database that never had a writer.
 fn decode_scope(scope: Option<&proto::ScopeRef>) -> std::result::Result<ScopeRef, Status> {
     let scope = scope.ok_or_else(|| invalid_request_status("adapter request must name its serving scope"))?;
     let database = decode_database_id(&scope.database_id)?;
     let database_id = Db(uuid::Uuid::from_bytes(database.0));
-    require(scope_writer_epoch_valid(scope.writer_epoch), "adapter scope reference requires an installed writer epoch")?;
     Ok(ScopeRef { database_id, writer_epoch: scope.writer_epoch })
 }
 
@@ -575,6 +553,8 @@ mod tests {
         request.expected_version = Some(4);
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().expected_version, 4);
         request.scope.as_mut().unwrap().writer_epoch = 0;
+        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().scope.writer_epoch, 0);
+        request.scope = None;
         assert!(DecodedDrop::try_from(request).is_err());
     }
 

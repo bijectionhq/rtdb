@@ -79,7 +79,7 @@ pub(crate) fn request_for(kind: DueKind) -> Result<Option<Work>, ()> {
         DueKind::RowExpiry
         | DueKind::FinishErase | DueKind::IndexActivation => Ok(None),
         DueKind::Unbound | DueKind::ForkEdge | DueKind::LateBirth
-        | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => Err(()),
+        | DueKind::Dispose | DueKind::RegisterDisposal => Err(()),
     }
 }
 

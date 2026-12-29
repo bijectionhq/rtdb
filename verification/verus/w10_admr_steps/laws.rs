@@ -89,20 +89,16 @@ proof fn domain_jobs_root_and_offload_sound(
 {
 }
 
-/// Cell wire decoders enforce positive writer epochs, reject place counts above `max_places`,
-/// and clamp route wait durations within `max_wait_millis`.
-proof fn cell_decode_epoch_and_wait_sound(
-    writer_epoch: u64,
+/// Cell wire decoders reject place counts above `max_places` and clamp route wait durations within `max_wait_millis`.
+proof fn cell_decode_places_and_wait_sound(
     wait_millis: u32,
     max_wait_millis: u64,
     count: usize,
     max_places: usize,
 )
     requires
-        writer_epoch == 0,
         count > max_places,
     ensures
-        !(writer_epoch > 0),
         !(count <= max_places),
         ({
             let w = wait_millis as u64;

@@ -24,7 +24,6 @@
     "proof::reader_w31_step::leaves_unnamed": "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs",
     "proof::reader_w31_step::candidate_bytes": "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs",
     "proof::terminal_w31_step::drop_found": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
-    "proof::terminal_w31_step::refuses_evidence": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
     "proof::terminal_w31_step::asks_the_head": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
     "proof::terminal_w31_step::reserved": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
     "proof::laws::what_a_target_includes_is_a_prefix": "verification/verus/w31_c03_steps/laws.rs",
@@ -218,23 +217,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
           "function": "drop_found",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c03_terminal_refuses_evidence": {
-      "defect": "Takes refuted evidence for a head that nobody could read.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
-          "find": "    insufficient || refuted\n",
-          "replace": "    insufficient\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
-          "function": "refuses_evidence",
           "category": "postcondition not satisfied"
         }
       ]

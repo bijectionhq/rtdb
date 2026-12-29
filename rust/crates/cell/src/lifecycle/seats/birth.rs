@@ -67,21 +67,6 @@ pub(super) fn bore_nothing(db: Db, why: bear_run::Unborn<Anomaly>) -> Anomaly {
 }
 
 impl Seats {
-    pub(super) async fn birth_origin(&self, db: Db) -> Result<Option<rtdb_log::scoped_head::BirthOrigin>> {
-        use rtdb_log::scoped_head::BirthOrigin;
-        use rtdb_unit_store::lineage::lineage;
-
-        let buffers = self.databases.opener().buffers();
-        let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;
-        if let Some(parent) = manifest.born_of {
-            let lost = birth_step::succeeds_loss(descent_of(&parent.birth));
-            return Ok(Some(if lost { BirthOrigin::DeclaredLoss(parent.database) } else { BirthOrigin::Fork(parent.database) }));
-        }
-        // A regional replacement's source was never born in this storage domain, so no manifest names it: its imported
-        // birth root does.
-        Ok(self.imported_birth(db.0).await?.map(|imported| BirthOrigin::DeclaredLoss(imported.predecessor())))
-    }
-
     /// `db`'s imported birth root, when it was born a regional replacement or an in-Cell successor of one.
     pub(super) async fn imported_birth(&self, db: uuid::Uuid) -> Result<Option<rtdb_fold_persisted::durable_roots::ImportedRoot>> {
         let store = self.databases.opener().store();
@@ -212,7 +197,7 @@ impl Seats {
 
     /// Whether the standing of `db` is that of its birth, written now or by an earlier attempt.
     async fn stands_at_birth(&self, db: Db) -> Result<bool> {
-        match self.records.create_standing(&self.cell, db, None, &Standing::at_birth()).await? {
+        match self.records.create_standing(&self.cell, db, &Standing::at_birth()).await? {
             CasOutcome::Applied(_) => Ok(true),
             CasOutcome::Conflict => {
                 birth_head::is_untouched(&self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?.value)
@@ -269,9 +254,9 @@ impl Seats {
     /// signed birth.
     pub(crate) async fn signed_source(&self, db: Db) -> Result<Option<Option<Db>>> {
         let Some(observed) = self.observe(db).await? else { return Ok(None) };
-        let log = self.log(db);
-        let Some(birth) = log.birth_evidence(&observed.head.value).await? else { return Ok(None) };
-        Ok(Some(birth.forked(log.facts())?.and_then(|forked| forked.point()).map(|point| Db(point.cut.basis.database.uuid()))))
+        let Some(packet) = crate::floor_evidence::birth_packet(&self.own, &observed, None).await? else { return Ok(None) };
+        let birth = crate::floor_evidence::stated_birth(&self.own, &observed, Some(&packet)).await?;
+        Ok(birth.map(|birth| birth.forked().and_then(|forked| forked.point()).map(|point| Db(point.cut.basis.database.uuid()))))
     }
 
     /// The declared-loss predecessor recorded in `db`'s lineage manifest, if any.

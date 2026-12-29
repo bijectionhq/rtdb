@@ -683,7 +683,6 @@ mod tests {
             .unwrap();
             let (plane, _appender) = ControlPlane::with_dispatcher(
                 self.registers.clone(),
-                rtdb_log::scoped_head::HeadCensus::new(rtdb_keys::memory::register_bucket("heads")),
                 self.cell.clone(),
                 dialer,
                 member_agent.instance(),

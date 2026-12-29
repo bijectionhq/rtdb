@@ -1,114 +1,110 @@
-//! Evidence for the restorable floor of a durable head.
+//! Evidence for the restorable floor of a database.
+//!
+//! The standing says where the floor is. What proves it to a client is a packet that the log committed. The log gives its
+//! records without a proof, so a packet comes from the archive or from the standing.
 
-use rtdb_fold_persisted::durable_roots::StoredRoots;
-use rtdb_log::physical::{EMPTY_CHAIN, Head, Lsn, Predecessor, SealedCut, SegmentId, SegmentRef};
-use rtdb_log::{DatabaseLog, RootBasis, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
-use rtdb_log::sealed_frame::{SealedBirth, SignedHomeBoundary};
-use rtdb_storage_encoding::coord::Version;
+use futures::TryStreamExt as _;
+use rtdb_cell_registers::pool_logs::ScopedLog;
+use rtdb_fold_persisted::{durable_roots::{RootBasis, StoredRoots}, restorable_floor::RestorableFloor};
+use rtdb_frame_evidence::stored_frame::StoredFrame;
+use rtdb_history::lineage::Birth;
+use rtdb_log::{CommittedPacket, Frame, StorageRefusal};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_writer::runtime::{FloorFrameRead, VerifiedFloorFrames};
 
+use crate::observed::Observed;
 use crate::stored_seal_history::StoredSealHistory;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor_step;
 
+/// The first record of a log.
+const BIRTH: Lsn = Lsn(1);
+
 pub enum FloorEvidence {
-    Exact { floor: RestorableFloor, boundary: SignedHomeBoundary },
-    Genesis(Option<SegmentId>),
-    Fork(SealedBirth),
+    /// A raise put the floor at the version that the record `at` of `packet` made.
+    Exact { floor: RestorableFloor, at: Lsn, packet: CommittedPacket },
+    /// The database began empty and no floor was raised. The packet holds its birth, where one is kept.
+    Genesis(Option<CommittedPacket>),
+    /// The packet holds the birth of a fork, below which only the parent has history.
+    Fork(CommittedPacket),
 }
 
-fn floor_unavailable() -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The observed restorable floor's evidence is unavailable")
+pub(crate) fn floor_unavailable() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::SEAL_UNAVAILABLE, "The observed restorable floor's evidence is unavailable")
 }
 
+/// The birth that the first record of a log states. A log that starts with any other record is damaged.
+fn birth_in(first: &Frame) -> Result<Birth> {
+    StoredFrame::decode(&first.body)?.opening.header.birth()
+        .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED, "The first record of the log is not a birth"))
+}
+
+/// The floor that the standing records. Before the first raise it is zero, also for a fork.
+pub(crate) fn recorded_floor(observed: &Observed) -> RestorableFloor {
+    let floor = observed.record.value.retained().floor;
+    RestorableFloor { position: floor.position, time_micros: floor.time_micros }
+}
+
+/// The birth of a database that committed a record: from its packet, and else by the word of its log. `None` where nothing was
+/// committed.
+pub(crate) async fn stated_birth(log: &ScopedLog, observed: &Observed, packet: Option<&CommittedPacket>) -> Result<Option<Birth>> {
+    if let Some(packet) = packet { return birth_in(packet.frame(BIRTH).ok_or_else(floor_unavailable)?).map(Some); }
+    if observed.position(log).await? == Lsn(0) { return Ok(None); }
+    let mut frames = log.log.read(DatabaseId::from(observed.db.0), BIRTH, BIRTH).map_err(StorageRefusal::anomaly)?;
+    let (_, first) = frames.try_next().await.map_err(StorageRefusal::anomaly)?.ok_or_else(floor_unavailable)?;
+    birth_in(&first).map(Some)
+}
+
+/// The packet that holds the birth of a database: the one that its standing keeps, and else the archived one. `None` where
+/// neither has it, which says nothing of the birth.
+pub(crate) async fn birth_packet(
+    log: &ScopedLog, observed: &Observed, history: Option<&StoredSealHistory>,
+) -> Result<Option<CommittedPacket>> {
+    let Some(kept) = observed.record.value.birth() else {
+        return match history {
+            Some(history) => history.archive(log, observed.db).birth().await,
+            None => Ok(None),
+        };
+    };
+    let damaged = || Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED, "The standing keeps no birth of its own database");
+    let packet = CommittedPacket::decode(bytes::Bytes::copy_from_slice(kept)).map_err(|_| damaged())?;
+    if packet.database() != DatabaseId::from(observed.db.0) || packet.first() != BIRTH { return Err(damaged()); }
+    packet.verify(log.log.as_ref()).map_err(StorageRefusal::anomaly)?;
+    Ok(Some(packet))
+}
+
+/// The evidence of the floor of `observed`, whose birth [`birth_packet`] read as `birth`.
 pub(crate) async fn restorable_floor(
-    log: &DatabaseLog, head: &HeadObservation, history: Option<&StoredSealHistory>,
+    log: &ScopedLog, observed: &Observed, birth: Option<&CommittedPacket>, history: Option<&StoredSealHistory>,
 ) -> Result<FloorEvidence> {
-    let floor = RestorableFloor::from_head(&head.head).map_err(log_error)?;
-    if floor.position > 0 {
-        let boundary = exact_floor_frame(&VerifiedFloorFrames, log, head, history, Version(floor.position)).await?;
-        return Ok(FloorEvidence::Exact { floor, boundary });
+    if let Some((at, packet)) = raised_floor(log, observed, history).await? {
+        return Ok(FloorEvidence::Exact { floor: recorded_floor(observed), at, packet });
     }
-    if let Some(birth) = head.fork_birth(&log.db).map_err(log_error)? {
-        return Ok(FloorEvidence::Fork(birth));
+    // An empty birth needs no proof, because it hides nothing. A fork has to show its parent, so its reader asks again.
+    match (stated_birth(log, observed, birth).await?, birth) {
+        (Some(stated), Some(packet)) if stated.forked().is_some() => Ok(FloorEvidence::Fork(packet.clone())),
+        (Some(stated), None) if stated.forked().is_some() => Err(floor_unavailable()),
+        (Some(_), packet) => Ok(FloorEvidence::Genesis(packet.cloned())),
+        (None, _) if born_empty(log, observed, history).await? => Ok(FloorEvidence::Genesis(None)),
+        (None, _) => Err(floor_unavailable()),
     }
-    if log.scoped_heads().is_none()
-        && let Some(history) = history
-        && let Some(birth) = history.kept_birth(log).await?
-    {
-        return Ok(FloorEvidence::Fork(birth));
-    }
-    created_floor(log, head, history).await
 }
 
-/// The evidence of a log whose head shows no floor and no fork.
-async fn created_floor(log: &DatabaseLog, head: &HeadObservation, history: Option<&StoredSealHistory>) -> Result<FloorEvidence> {
-    let value = &head.head.value;
-    if let Head::Sealed { cut, .. } = value && cut.through == Lsn(0) {
-        return unwritten_floor(log, cut, None, history).await;
-    }
-    if let Some(birth) = head.birth(&log.db).map_err(log_error)?.filter(SealedBirth::is_created) {
-        return Ok(FloorEvidence::Genesis(Some(birth.witness.genesis.id())));
-    }
-    followed_floor(log, value, history).await
-}
-
-/// The evidence of a database that never held a record of its own. Its log does not tell a fork from a created database, so
-/// the root that it was born on does. `opened`: the segment that its first writer opened.
-async fn unwritten_floor(
-    log: &DatabaseLog, birth: &SealedCut, opened: Option<SegmentId>, history: Option<&StoredSealHistory>,
-) -> Result<FloorEvidence> {
+/// The record that made the version of a raised floor, with its packet. `None` before the first raise.
+pub(crate) async fn raised_floor(
+    log: &ScopedLog, observed: &Observed, history: Option<&StoredSealHistory>,
+) -> Result<Option<(Lsn, CommittedPacket)>> {
+    let floor = observed.record.value.retained().floor;
+    let Some(raise) = floor.frame else { return Ok(None) };
     let history = history.ok_or_else(floor_unavailable)?;
-    let image = StoredRoots(history.store()).image(&log.db, birth).await?.ok_or_else(floor_unavailable)?;
-    if floor_step::is_empty_image(birth.through.0, matches!(image.basis, RootBasis::Empty)) {
-        return Ok(FloorEvidence::Genesis(opened));
-    }
-    Err(floor_unavailable())
+    history.archive(log, observed.db).home(Version(floor.position), Lsn(raise)).await?.ok_or_else(floor_unavailable).map(Some)
 }
 
-/// The evidence of the first segment of a log. The first frame in it is the birth of the database, and says whether it is a fork.
-async fn first_floor(log: &DatabaseLog, first: &SegmentRef, history: Option<&StoredSealHistory>) -> Result<FloorEvidence> {
-    let Predecessor::Empty { opaque_root_digest } = first.genesis.predecessor else { return Err(floor_unavailable()) };
-    if let Some(batch) = log.retained_frame_batch(first, first.genesis.base, None).await?.into_option_or_loss()? {
-        return Ok(born_floor(SealedBirth::from_batch(batch)?));
-    }
-    let birth = SealedCut { through: Lsn(0), chain: EMPTY_CHAIN, opaque_root_digest };
-    unwritten_floor(log, &birth, Some(first.id), history).await
-}
-
-fn born_floor(birth: SealedBirth) -> FloorEvidence {
-    if birth.is_forked() { FloorEvidence::Fork(birth) } else { FloorEvidence::Genesis(Some(birth.witness.genesis.id())) }
-}
-
-/// Follows an open head's segments to the one that the log started with, and reads the kept evidence where they do not reach it.
-async fn followed_floor(log: &DatabaseLog, value: &Head, history: Option<&StoredSealHistory>) -> Result<FloorEvidence> {
-    let mut segment = value.segment();
-    while let Some(current) = segment {
-        if matches!(current.genesis.predecessor, Predecessor::Empty { .. }) { return first_floor(log, &current, history).await; }
-        segment = log.predecessor_evidence(&current).await.map_err(log_error)?
-            .into_segment_or_loss()?
-            .map(|(older, _)| older);
-    }
-    kept_floor(log, value, history).await
-}
-
-/// Reads the birth from the kept frames, and else the first segment from the keepers.
-async fn kept_floor(log: &DatabaseLog, value: &Head, history: Option<&StoredSealHistory>) -> Result<FloorEvidence> {
-    if let Some(history) = history && let Some(birth) = history.kept_any_birth(log).await? { return Ok(born_floor(birth)); }
-    if !matches!(value, Head::Sealed { .. }) { return Err(floor_unavailable()); }
-    let (first, _) = log.segment_holding_from(value, Lsn(1)).await.map_err(log_error)?.into_segment_or_loss()?
-        .ok_or_else(floor_unavailable)?;
-    first_floor(log, &first, history).await
-}
-
-/// Resolves a floor version by searching physical positions. Only signed home versions order the search.
-pub(crate) async fn exact_floor_frame(
-    read: &(impl FloorFrameRead + ?Sized),
-    log: &DatabaseLog, head: &HeadObservation, history: Option<&StoredSealHistory>, version: Version,
-) -> Result<SignedHomeBoundary> {
-    let archive = history.map(|history| history.archive(log));
-    read.floor_frame(log, head, archive.as_ref(), version).await?
-        .ok_or_else(floor_unavailable)
+/// Whether a log without a record began empty. The log does not tell a fork from a created database, so its root does.
+async fn born_empty(log: &ScopedLog, observed: &Observed, history: Option<&StoredSealHistory>) -> Result<bool> {
+    let history = history.ok_or_else(floor_unavailable)?;
+    let root = log.log.durable_root(DatabaseId::from(observed.db.0)).await.map_err(StorageRefusal::anomaly)?.ok_or_else(floor_unavailable)?;
+    let image = StoredRoots(history.store()).image_of_root(observed.db.0, &root).await?.ok_or_else(floor_unavailable)?;
+    Ok(floor_step::is_empty_image(root.cursor().through().0, matches!(image.basis, RootBasis::Empty)))
 }

@@ -1,4 +1,4 @@
-//! Where a writer opens, and when this node seats the next one.
+//! When an opened writer has its seat, and when it asks for it again.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -6,104 +6,42 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What the first segment above a parked head names below itself.
+/// What a writer does after a write of its seat that did not say that it landed.
 #[derive(Clone, Copy)]
-pub(super) enum Link {
-    /// Nothing: the log begins with it.
-    Start,
-    /// A checkpoint or a root through this position, with or without the chain of the parked end.
-    At { through: u64, same_chain: bool },
-    /// Another segment, which a parked head never has below it.
-    Segment,
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum After {
+    /// The record names it.
+    Seated,
+    /// Nothing that the seat was judged over changed, so it asks again over the record as it is now.
+    Again,
+    /// Another fact stands in the record, which nobody judged for this seat.
+    Moved,
+    /// No read settled the write.
+    Unsettled,
 }
 
-/// Whether a writer opens on the head that its seal installed.
-#[derive(Clone, Copy)]
-pub(super) enum Gate {
-    Opens,
-    /// The head is not `Open`.
-    NoSegment,
-    /// The writer would append to another segment.
-    OtherSegment,
-}
-
-/// What a caller is told of a seat at an epoch that may not serve.
-#[derive(Clone, Copy)]
-pub(super) enum Outside {
-    /// The Resume selected another epoch.
-    OtherSelection,
-    /// The epoch is retired.
-    Retired,
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// The position that a segment goes on from, where it goes on from one.
-pub(super) open spec fn goes_on_from(link: Link) -> Option<u64> {
-    match link {
-        Link::Start => Some(0),
-        Link::At { through, same_chain } => if same_chain { Some(through) } else { None },
-        Link::Segment => None,
-    }
-}
-
-}
-
-/// Whether a woken segment continues a head that was parked at `end`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> goes_on_from(link) == Some(end),
-))]
-pub(super) fn continues_end(link: Link, end: u64) -> bool {
-    match link {
-        Link::Start => end == 0,
-        Link::At { through, same_chain } => same_chain && through == end,
-        Link::Segment => false,
-    }
-}
-
-/// Whether a writer opens, where `same` says of a `Open` head whether the writer appends to the segment that it names.
+/// `named`: the record names this writer. `same`: what the seat was judged over still stands. `left` more writes are allowed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Opens <==> same == Some(true),
-        out is NoSegment <==> same is None,
-        out is OtherSegment <==> same == Some(false),
+        out is Seated <==> named,
+        out is Again <==> (!named && same && left > 0),
+        out is Moved <==> (!named && !same),
+        out is Unsettled <==> (!named && same && left == 0),
 ))]
-pub(super) fn gate_of(same: Option<bool>) -> Gate {
-    match same {
-        Some(true) => Gate::Opens,
-        Some(false) => Gate::OtherSegment,
-        None => Gate::NoSegment,
-    }
+pub(super) fn after_write(named: bool, same: bool, left: u32) -> After {
+    if named { After::Seated } else if !same { After::Moved } else if left > 0 { After::Again } else { After::Unsettled }
 }
 
-/// Whether a writer covers fenced segments below its own, as after a roll, a failover or a move.
+/// Whether a writer covers records of earlier writers above the newest root, as after a failover or a move.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> tail > 0,
+    ensures out <==> root < found,
 ))]
-pub(super) fn has_tail(tail: usize) -> bool {
-    tail != 0
+pub(super) fn has_tail(root: u64, found: u64) -> bool {
+    root < found
 }
 
-/// What a seat at an epoch outside of its order is told as.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is OtherSelection <==> resuming,
-        out is Retired <==> !resuming,
-))]
-pub(super) fn outside_of(resuming: bool) -> Outside {
-    if resuming { Outside::OtherSelection } else { Outside::Retired }
-}
-
-/// Whether a roll left its database without a writer, so that the next one is due.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (!refused || held),
-))]
-pub(super) fn lost_writer(refused: bool, held: bool) -> bool {
-    refused && !held
-}
-
-/// Whether the due of the next writer is armed. A head that could not be read may owe one, so it is armed then too.
+/// Whether the due of the next writer is armed. A database that could not be read may owe one, so it is armed then too.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> owed == Some(false),
 ))]
@@ -114,10 +52,22 @@ pub(super) fn arms_next(owed: Option<bool>) -> bool {
     }
 }
 
-/// Whether this node owes a database its writer: the head names this node, and the database is served and not under quarantine.
+/// Whether this node owes a database its writer: the record names this node, and the database is served and not under quarantine.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (here && serving && !quarantined),
 ))]
 pub(super) fn owes_seat(here: bool, serving: bool, quarantined: bool) -> bool {
     here && serving && !quarantined
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_writer_asks_again_only_over_what_it_was_judged_over() {
+        assert_eq!(after_write(true, false, 0), After::Seated, "a landed write counts whatever came after it");
+        assert_eq!((after_write(false, true, 1), after_write(false, true, 0)), (After::Again, After::Unsettled));
+        assert_eq!(after_write(false, false, 3), After::Moved);
+    }
 }

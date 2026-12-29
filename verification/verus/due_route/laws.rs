@@ -1,5 +1,5 @@
 // What a merge of two shards and a writer with an old map rely on.
-use crate::route_step::{closes_route, goes_to_the_head, takes_by_route};
+use crate::route_step::{closes_route, takes_by_route};
 use vstd::prelude::*;
 
 verus! {
@@ -26,12 +26,6 @@ fn a_later_split_opens_the_shard_again(before: Option<u64>, generation: u64, lat
     };
     let takes = takes_by_route(closed, later);
     assert(takes);
-}
-
-/// A due without a route does not wait for one: it goes where the head is.
-fn a_due_without_a_route_does_not_wait_for_ever() {
-    let goes = goes_to_the_head(None);
-    assert(goes);
 }
 
 }

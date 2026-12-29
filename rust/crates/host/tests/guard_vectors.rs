@@ -83,7 +83,12 @@ fn filter(json: &Json) -> Filter {
 /// the clock, and it must stay before the next step.
 const TICK: i64 = 1_000_000;
 
-fn instant(json: &Json) -> i64 { json.as_i64().expect("an instant") * TICK }
+/// Where the vectors begin to count: after the time at which the keepers start, so that a test's steps move theirs on too.
+const BEGINS: i64 = 7_200_000_000;
+
+fn at(ticks: i64) -> i64 { BEGINS + ticks * TICK }
+
+fn instant(json: &Json) -> i64 { at(json.as_i64().expect("an instant")) }
 
 fn valid_time(json: &Json) -> ValidTime {
     ValidTime { from: instant(&json[0]), to: Some(&json[1]).filter(|to| !to.is_null()).map(instant) }
@@ -143,7 +148,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
     let vectors: Json = serde_json::from_str(VECTORS).expect("the shared vectors parse");
     for (ordinal, case) in vectors["guards"].as_array().expect("guards").iter().enumerate() {
         let name = case["name"].as_str().expect("a scenario name");
-        let clock = Arc::new(AtomicI64::new(0));
+        let clock = Arc::new(AtomicI64::new(BEGINS));
         let cell = HostedCell::new({
             let clock = Arc::clone(&clock);
             Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
@@ -159,9 +164,9 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         };
 
         let advance = |time: i64| {
-            let time = time * TICK;
+            let time = at(time);
             clock.store(time, Ordering::SeqCst);
-            cell.set_keeper_interval(time, time + 1);
+            cell.reach_time(time);
         };
         advance(1);
         let defined = writer.adapter_submit(epoch, [4; 32], submit(1, Vec::new(), vec![adapter::Mutation::Define(definition(None))]),
@@ -196,7 +201,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
 async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor() {
     use serde_json::json;
 
-    let clock = Arc::new(AtomicI64::new(0));
+    let clock = Arc::new(AtomicI64::new(BEGINS));
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
@@ -207,9 +212,9 @@ async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor(
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes();
     let write = async |time: i64, guards: Vec<Guard>, op: adapter::Mutation| {
-        let time = time * TICK;
+        let time = at(time);
         clock.store(time, Ordering::SeqCst);
-        cell.set_keeper_interval(time, time + 1);
+        cell.reach_time(time);
         let request = adapter::Submit {
             blinding: None, database_id,
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(time.to_be_bytes().to_vec()).unwrap(),

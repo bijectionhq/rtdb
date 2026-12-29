@@ -16,13 +16,13 @@ impl LifecycleActs {
     /// Idle park of a held database: the plan writes both cover and exact (its cover equals its
     /// exact set) after the serving region ended, and releases the tenancy once the seal lands.
     ///
-    /// A failure says that the park may have been done where the writer's segment may be closed. The writer says that itself.
+    /// A failure says that the park may have been done where the writer's log may be closed. The writer says that itself.
     pub async fn park(&self, db: Db) -> Result<SealOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         let held = tenancy.held();
         let parked = self.park_locked(db, &tenancy).await;
-        let closed = held.is_some_and(|seated| seated.seat.writer().status().may_be_fenced());
+        let closed = held.is_some_and(|seated| seated.seat.writer().status().occupancy.releases(seated.writer_epoch()));
         behind_what_stands(closed, parked)
     }
 

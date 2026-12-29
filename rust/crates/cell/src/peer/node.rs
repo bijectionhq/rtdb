@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_identity::network_caps::CellChannel;
 use rtdb_identity_records::Certified;
-use logkeeper_contract::{HeadVersion, Lsn, SegmentId};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_net::NetStream;
 use rtdb_cell_membership::membership::Membership;
@@ -81,9 +81,9 @@ pub struct NodeHandler {
     pub grpc: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     pub membership: Arc<Membership>,
-    /// The pool's log over the node's own served log, where it keeps the claims of its pool's readers.
-    pub served: rtdb_log::PoolLog,
-    /// Shows other nodes of the pool whether its keepers take a new segment.
+    /// The node's own served log, where it keeps the claims of its pool's readers. `None` in a process that keeps none.
+    pub served: Option<Arc<rtdb_served::served::Revocations>>,
+    /// Shows other nodes of the pool whether its log takes records.
     pub keeper_probe: Option<Arc<rtdb_cell_registers::probe::NodeProbe>>,
     /// The partner Cell's import plane, on the Cell's one designated recovery node.
     pub partner: Option<Arc<crate::lifecycle::region_recovery::partner::PartnerRecovery>>,
@@ -98,14 +98,14 @@ pub struct NodeHandler {
 }
 
 impl NodeHandler {
-    async fn open_served_claims(&self) -> Result<()> {
-        let own = self.served.claims().own().ok_or_else(|| {
+    /// The served log that keeps the claims of the pool's readers.
+    fn served_log(&self) -> Result<&rtdb_served::served::Revocations> {
+        self.served.as_deref().ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_registers::errors::SERVED_CLAIMS, "This node keeps no served log")
-        })?;
-        own.open().await.map(|_| ())
+        })
     }
 
-    /// How many milliseconds ago the roll began that shows that the keepers take a segment, rounded up.
+    /// How many milliseconds ago the probe began that shows that the log takes records, rounded up.
     async fn probe_keepers(&self) -> Result<u64> {
         let probe = self.keeper_probe.as_ref().ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_registers::errors::SERVED_CLAIMS, "This node keeps no log of its own")
@@ -219,7 +219,7 @@ impl NodeHandler {
     ) -> Result<(Answer, Option<crate::agent::residency::InUse>)> {
         let answer = match request {
             Request::SealHandoff { db_id, handed, last_writer } => {
-                let (verdict, held) = self.node.residency().seal_handoff(db_id, HeadVersion(handed), last_writer).await?;
+                let (verdict, held) = self.node.residency().seal_handoff(db_id, handed, last_writer).await?;
                 return Ok((Answer::Verdict(verdict), held));
             }
             Request::Act(act) => self.lifecycle_act(act, deadline).await?,
@@ -275,9 +275,9 @@ impl NodeHandler {
 
     async fn pool_service(&self, request: Request) -> Result<Answer> {
         match request {
-            Request::OpenServedClaims => self.open_served_claims().await?,
-            Request::KeepServedClaim { db, segment, position } => {
-                self.served.keep_for_reader(db.0, SegmentId(segment.as_u128()), Lsn(position)).await?;
+            Request::OpenServedClaims => self.served_log()?.open().await?,
+            Request::KeepServedClaim { db, position } => {
+                self.served_log()?.serve_position(DatabaseId::from(db.0), Lsn(position)).await?;
             }
             Request::RootsRotated { version } => (self.roots_rotated)(version),
             Request::PoolKek(request) => return self.pool_keks.answer(self.node.pool(), request).await.map(Answer::PoolKek),

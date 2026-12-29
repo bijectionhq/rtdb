@@ -10,7 +10,6 @@ use rtdb_domain::scope::DecisionScope;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
-use {logkeeper_proto::Head, rtdb_storage_encoding::coord::Lsn};
 use rtdb_adapter_services::protocol::{
     decode::data::{DecodedRead, DecodedSealedChanges},
     proto::{
@@ -18,7 +17,6 @@ use rtdb_adapter_services::protocol::{
         Reason, refusal::{BasisRetired, RetiredCause},
         row_event::Event,
     },
-    seal_evidence::decode,
 };
 use rtdb_adapter_services::cell::heads::route::{BoundHeads, NodeHeads};
 use rtdb_adapter_services::protocol::proto::refusal::cursor_expired::End;
@@ -28,15 +26,15 @@ use rtdb_auth::{
     Principal,
 };
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell_registers::pool_logs::PoolLogs;
-use rtdb_cell::head_access::{AdmittedDatabase, HeadAccess};
-use rtdb_cell::maintenance::due_store::DueStore;
+use rtdb_cell_registers::{
+    pool_logs::PoolLogs,
+    records::StandingRecord,
+    standing::{Service, Standing, SuspensionCut, SuspensionId, SuspensionParty},
+};
+use rtdb_cell::{head_access::{AdmittedDatabase, HeadAccess}, test_support::claims};
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
-use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
-use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalRecord, fixture_decisions};
-use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
-use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, cut_views, register_database, sealed_changes_reader, seal_with_hold}};
+use rtdb_store::register::{CasOutcome, Cell, Db, Pool, Tagged};
+use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, raise_floor, register_database, sealed_changes_reader, seal_with_hold}};
 use rtdb_submit::submit as adapter;
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
@@ -146,6 +144,9 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
 
 const KEY_PREFIX: &[u8] = b"home";
 
+/// The end of a retention hold, hours after the time at which the keepers start.
+const HOLD_ENDS: Timestamp = Timestamp(36_000_000_000);
+
 fn table() -> TableName {
     TableName::new("app", "rows").unwrap()
 }
@@ -252,15 +253,10 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
 fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
     let through = page.through.as_ref().expect("page carries through cut");
     assert_eq!(through.position, Some(expected_cut));
-    let sealed = page.sealed.as_ref().expect("positive-position page carries Exact seal");
-    assert_eq!(sealed.kind, i32::from(proto::SealKind::Exact));
-    assert!(sealed.batch_fields().is_some(), "Exact seal inlines segment genesis");
-    let (genesis, seal) = decode(sealed).expect("Exact seal decodes with inline genesis");
-    let seal = seal.expect("Exact seal carries a batch seal");
-    VerifiedSeal::verify(&genesis, &seal).expect("Exact seal verifies cryptographically");
-    assert!(seal.holds(Lsn(expected_cut)), "Exact seal holds the page cut");
-    rtdb_adapter_services::protocol::fields::sealed_at(Some(sealed), page.frame.as_ref(), through).expect("the page's own frame is under the seal");
-    assert!(page.frame.is_some() && page.inherited.is_none());
+    let (sealed, frame) = (page.sealed.as_ref().expect("a page carries its seal"), page.frame.as_ref().expect("a page carries its frame"));
+    rtdb_adapter_services::protocol::fields::seal_kind(Some(sealed), proto::SealKind::Exact).expect("the seal is exact and states its signer");
+    rtdb_adapter_services::protocol::fields::sealed_at(Some(sealed), Some(frame), through).expect("the seal holds the frame of the cut");
+    assert!(page.inherited.is_none());
 }
 
 #[tokio::test]
@@ -300,7 +296,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
     ).await.unwrap();
     let at = receipt.basis.version();
     let through = Version(at.0 + 1);
-    let access = HeadAccess::new(DueStore::in_memory(), Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell"));
+    let access = HeadAccess::new(cell.registers().clone(), Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell"));
     let reader = || sealed_changes_reader(&cell);
     let passive = access.open_owner_archive(&reader(), "pool", AdmittedDatabase::unasked(database)).await.unwrap();
     assert!(!access.advance_idle_owner_time("pool", &passive, at, through).await.unwrap());
@@ -331,8 +327,8 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    }).with_scoped_heads();
-    let registers = DueStore::in_memory();
+    });
+    let registers = cell.registers().clone();
     let db = Db(Uuid::from_u128(0x4e31));
     register_database(&registers, "orders", db).await;
     cell.create(db.0).await;
@@ -350,13 +346,11 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let receipt = submit(2, vec![put(b"one", b"value", b"unit-one")]).await.unwrap().0;
     let through = receipt.basis.position();
     let oid = writer.confirmed_head().await.unwrap().snapshot().table_entry(&table().table_ref()).unwrap().oid;
-    let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_proto::Head::Sealed { .. }));
+    cell.park(db.0, &writer).await;
     drop(writer);
 
     let logs = Arc::new(CellLogs(cell.logs().clone()));
-    cell.logs().set_time(125);
-    seal_with_hold(&logs, &registers, "orders", db, Db(Uuid::from_u128(0x4e32)), None, Some(Timestamp(1_000))).await;
+    seal_with_hold(&cell, db, Db(Uuid::from_u128(0x4e32)), None, Some(HOLD_ENDS)).await;
     let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
         sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
@@ -367,10 +361,10 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
         cells: Some(proto::CellWindow { start: Some(0), end: None }),
         owner_hint: Some(0),
     });
-    let page = sealed_changes(&authorized, request).await.unwrap();
+    let page = sealed_changes(&authorized, request.clone()).await.unwrap();
     assert_eq!(events(&page), [(through, b"one".to_vec(), "put")]);
     let selection = Selection { tables: vec![oid], windows: vec![CellRange::ALL] };
-    let mut state = ClientState::default().with_keeper_verifier(cell.logs().observer(db.0).verifier.clone());
+    let mut state = ClientState::default();
     let verified = verify_owner_change_page(&page, database, after, &selection, 0, &mut state).unwrap();
     assert_eq!(verified.window, CellRange::ALL);
     let progress = verified.owner_page.unwrap();
@@ -379,6 +373,12 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let mut tampered = page.clone();
     tampered.owner_complete_through.as_mut().unwrap().time_micros = Some(receipt.system_time.0 + 1);
     assert!(verify_owner_change_page(&tampered, database, after, &selection, 0, &mut state).is_err());
+
+    cell.witness_past(HOLD_ENDS).await;
+    assert_eq!(
+        sealed_changes(&authorized, request).await.err(),
+        Some(Reason::BasisRetired(BasisRetired { cause: RetiredCause::HoldExpired.into(), floor: None, guard_index: None }))
+    );
 }
 
 
@@ -391,8 +391,8 @@ struct ParkedOwner {
 
 impl ParkedOwner {
     async fn new(id: u128) -> Self {
-        let cell = HostedCell::new(Arc::new(|| Timestamp(100))).with_scoped_heads();
-        let registers = DueStore::in_memory();
+        let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
+        let registers = cell.registers().clone();
         let db = Db(Uuid::from_u128(id));
         register_database(&registers, "orders", db).await;
         cell.create(db.0).await;
@@ -403,8 +403,6 @@ impl ParkedOwner {
         let heads = route.bind(reader(&["orders"]).await, None);
         Self { cell, db, heads }
     }
-
-    fn log(&self) -> rtdb_log::DatabaseLog { self.cell.logs().observer(self.db.0) }
 
     /// Commits `ops` and answers the version of the commit.
     async fn commit(&self, writer: &rtdb_writer::WriterHandle, retry: u8, ops: Vec<adapter::Mutation>) -> u64 {
@@ -417,44 +415,38 @@ impl ParkedOwner {
         }, None, DecisionScope::unrestricted()).await.unwrap().0.basis.position()
     }
 
-    /// Parks as a cell does: seals the head cold, then drops the segment that the parked root covers.
-    async fn park(&self, writer: rtdb_writer::WriterHandle) {
-        let log = self.log();
-        let Head::Open { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is hot") };
-        let segment = logkeeper_proto::SegmentRef::new(genesis);
-        let parked = writer.park_cold().await.unwrap();
-        let cold = writer.seal_parked(parked).await.unwrap();
-        writer.drop_parked_history(&log, cold.value.checkpoint().unwrap()).await.unwrap();
+    async fn park(&self, writer: rtdb_writer::WriterHandle) { self.cell.park(self.db.0, &writer).await; }
+
+    async fn restand(&self, prior: &Tagged<StandingRecord>, next: &Standing) {
+        let written = self.cell.records().replace_standing(&Cell::new("cell"), prior, next).await.unwrap();
+        assert!(matches!(written, CasOutcome::Applied(_)));
     }
 
     /// Suspends the parked database and answers the log position of its fence.
     async fn suspend(&self) -> u64 {
-        use rtdb_cell_registers::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
-
-        let log = self.log();
-        let observed = log.observe_head().await.unwrap();
-        let fence = observed.head.value.recorded().0;
-        let standing = Standing::default().suspend_at(
+        let prior = self.cell.logs().standing(self.db.0).await.unwrap();
+        let end = *prior.value.parked_at(self.cell.logs().committed(self.db.0).await.unwrap()).unwrap();
+        let standing = prior.value.standing().unwrap().suspend_at(
             SuspensionId {
-                database_id: self.db.0, writer_epoch: observed.writer_epoch.0, retry_key: b"restore".to_vec(),
+                database_id: self.db.0, writer_epoch: prior.value.last_epoch(), retry_key: b"restore".to_vec(),
                 began_by: SuspensionParty::caller("owner"),
             },
-            SuspensionCut { head_position: fence, cut_version: rtdb_storage_encoding::coord::Version(fence), head_version: observed.head.version.0 + 1, time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest },
+            SuspensionCut {
+                head_position: end.through, head_version: prior.value.revision() + 1, cut_version: end.version, time_micros: end.time_micros,
+                frame_digest: None,
+            },
             None,
         ).unwrap();
-        log.compare_control_annex(observed.into_head(), standing.encode().unwrap()).await.unwrap();
-        fence
+        self.restand(&prior, &standing).await;
+        end.through
     }
 
     /// Ends the suspension as a completed resume leaves it, and answers the epoch that it retired.
     async fn resume(&self) -> u64 {
-        use rtdb_cell_registers::standing::{Service, Standing};
-
-        let log = self.log();
-        let observed = log.observe_head().await.unwrap();
-        let retired_through = observed.writer_epoch.0;
+        let prior = self.cell.logs().standing(self.db.0).await.unwrap();
+        let retired_through = prior.value.last_epoch();
         let serving = Standing::Live { service: Service::Serving { retired_through, resumed: None }, quarantine: None, retired_move: None, unbound: false };
-        log.compare_control_annex(observed.into_head(), serving.encode().unwrap()).await.unwrap();
+        self.restand(&prior, &serving).await;
         retired_through
     }
 
@@ -507,11 +499,10 @@ async fn a_suspended_database_lists_every_tables_commits_through_its_fence_and_w
     let last = owner.commit(&writer, 6, vec![put(b"gone", b"private", b"unit-gone")]).await;
     owner.park(writer).await;
 
-    let log = owner.log();
-    let observed = log.observe_head().await.unwrap();
-    log.raise_restorable_floor(observed, RestorableFloor { position: cut, time_micros: Some(100) }, Lsn(cut)).await.unwrap();
+    raise_floor(&owner.cell, owner.db, (cut, 100)).await;
     let fence = owner.suspend().await;
-    let suspended = log.head().await.unwrap();
+    let (standing, log) = (owner.cell.logs().standing(owner.db.0).await.unwrap(), owner.cell.observer_log());
+    let parked = log.state(owner.db.0.into()).await.unwrap();
 
     assert_eq!(owner.list("files", cut, last).await, [(first, b"new".to_vec(), "put")]);
     let rows = owner.list("rows", cut, last).await;
@@ -527,7 +518,8 @@ async fn a_suspended_database_lists_every_tables_commits_through_its_fence_and_w
     assert_eq!(floor.position, Some(cut));
     assert_eq!(sealed_changes(&owner.heads, sealed_request(owner.db, cut, None, 2)).await.err(), Some(Reason::NoDecision(Empty {})),
         "without an owner scope only an ended database is read");
-    assert_eq!(log.head().await.unwrap(), suspended, "no read seats a writer or moves the head");
+    assert_eq!(owner.cell.logs().standing(owner.db.0).await.unwrap().value, standing.value, "no read seats a writer");
+    assert_eq!(log.state(owner.db.0.into()).await.unwrap(), parked, "no read takes the log over");
 
     // An erase is the one commit that a suspended database takes.
     let writer = fixtures::suspension::suspended(&owner.cell, owner.db.0, 2, fence).await;
@@ -586,13 +578,13 @@ async fn a_commit_that_writes_a_row_twice_or_ends_it_again_lists_each_write_with
 }
 
 #[tokio::test]
-async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_refuses_outside_hold_or_floor() {
+async fn sealed_changes_pages_exact_writes_within_hold_and_refuses_below_the_floor_or_after_disposal() {
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    }).with_scoped_heads();
-    let registers = DueStore::in_memory();
+    });
+    let registers = cell.registers().clone();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
         registers.clone(),
@@ -653,23 +645,12 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     let erase_pos = writer.adapter_submit(epoch, [4; 32], submit(7, 160, vec![erase(b"unit-erased")]),
         None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
-    let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_proto::Head::Sealed { .. }));
+    cell.park(db.0, &writer).await;
     drop(writer);
 
-    let retain_until = Timestamp(1_000_000_000);
-    cell.logs().set_time(500_000_000);
-    let end = seal_with_hold(
-        &logs,
-        &registers,
-        "orders",
-        db,
-        successor,
-        Some((floor_pos, 110)),
-        Some(retain_until),
-    ).await;
+    let end = seal_with_hold(&cell, db, successor, Some((floor_pos, 110)), Some(HOLD_ENDS)).await;
     let terminal = erase_pos;
-    assert!(end > terminal, "Parking adds log records after the terminal row change");
+    assert!(end >= terminal);
 
     let authorized = route.bind(reader(&["orders", "live"]).await, None);
 
@@ -693,16 +674,6 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     // Page 4: reaches the erase batch and terminal cut.
     let page4 = sealed_changes(&authorized, sealed_request(db, tail_put, None, 10)).await.unwrap();
     assert_exact_seal(&page4, terminal);
-
-    // Dropping the sealed database during its retention hold keeps serving the same Exact pages.
-    let cell_id = Cell::new("cell");
-    let sealed = rtdb_log::terminal_register::TerminalRegisters::new(registers.directory().shared()).terminal(&cell_id, db).await.unwrap().unwrap();
-    let TerminalRecord::Sealed(decision) = sealed.value.record else { panic!("expected a sealed fixture"); };
-    let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision), ..sealed.value };
-    assert!(matches!(fixture_decisions(registers.directory().shared()).cas(rtdb_store::register::Expected::held(&sealed.tag), &dropped).await.unwrap(), CasOutcome::Applied(_)));
-    let after_drop = sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.unwrap();
-    assert_exact_seal(&after_drop, receipt_put);
-    assert_eq!(events(&after_drop), [(receipt_put, b"receipt".to_vec(), "put")]);
 
     // Refusals: below pinned floor (including cursor 0), above terminal, writer_epoch, unauthorized, live db.
     for below in [0, floor_pos - 1] {
@@ -734,20 +705,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         Some(Reason::NoDecision(Empty {}))
     );
 
-    // Hold expired: keeper lower bound reaches retain_until.
-    cell.logs().set_time(retain_until.0);
-    assert_eq!(
-        sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.err(),
-        Some(Reason::BasisRetired(BasisRetired {
-            cause: RetiredCause::HoldExpired.into(),
-            floor: None,
-            guard_index: None,
-        }))
-    );
-
-    // Disposed: even with keeper time inside the hold window (a keeper that lost its media witnesses 500_000_000, so
-    // the witnessed lower bound falls back below retain_until), a disposal tombstone refuses BasisRetired{Disposed}.
-    cell.logs().replace_keeper(logkeeper_contract::KeeperId(1), 500_000_000);
+    // Disposed: a disposal tombstone refuses also within the hold.
     CollectionRecords::new(cell.store().as_ref()).write_tombstone(db.0, None, rtdb_reclaim_ledger::collection::DisposalEnd::Unborn).await.unwrap();
     assert_eq!(
         sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.err(),
@@ -790,10 +748,10 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     clock.store(200, Ordering::SeqCst);
     let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"kept", b"v", b"unit-kept")]),
         None, DecisionScope::unrestricted()).await.unwrap();
-    writer.park().await.unwrap();
+    cell.park(db.0, &writer).await;
     drop(writer);
 
-    let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap());
+    let follower = Arc::new(DatabaseHandle::follow(Arc::new(cell.reader(db.0).await), claims::kept()).await.unwrap());
     let stale = follower.follower_head().unwrap().cut();
     let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
     let cancellation = CancellationToken::new();
@@ -833,8 +791,8 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    }).with_scoped_heads();
-    let registers = DueStore::in_memory();
+    });
+    let registers = cell.registers().clone();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
         registers.clone(),
@@ -890,11 +848,10 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let kept_pos = child.adapter_submit(child_epoch, [4; 32], submit(3, 220, vec![put(b"child_kept", b"ok", b"unit-kept")]),
         None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
-    let parked = child.park_cold().await.unwrap();
-    assert!(matches!(child.seal_parked(parked).await.unwrap().value, logkeeper_proto::Head::Sealed { .. }));
+    cell.park(child_db.0, &child).await;
     drop(child);
 
-    let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(child_db.0).await)).await.unwrap());
+    let follower = Arc::new(DatabaseHandle::follow(Arc::new(cell.reader(child_db.0).await), claims::kept()).await.unwrap());
     let stale = follower.follower_head().unwrap();
     let held = InflightBasis::of(&stale);
     let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
@@ -939,20 +896,10 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(follower.check_erased_since(&held).await.unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     assert!(delivery.grant(&cancellation).await.is_err());
     drop(live);
-    let parked = child.park_cold().await.unwrap();
-    assert!(matches!(child.seal_parked(parked).await.unwrap().value, Head::Sealed { .. }));
+    cell.park(child_db.0, &child).await;
     drop(child);
 
-    cell.logs().set_time(500_000_000);
-    let _terminal = seal_with_hold(
-        &logs,
-        &registers,
-        "child",
-        child_db,
-        successor,
-        None,
-        Some(Timestamp(1_000_000_000)),
-    ).await;
+    seal_with_hold(&cell, child_db, successor, None, Some(HOLD_ENDS)).await;
 
     let authorized = route.bind(reader(&["child"]).await, None);
     let after_erase = sealed_changes(&authorized, sealed_request(child_db, fork_at, None, 1)).await.unwrap();
@@ -1057,10 +1004,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     let floor = newer.basis.position();
     assert!(older < floor);
     assert_eq!(writer.speculative_head(Some(epoch), None).await.unwrap().1, generation);
-    let log = cell.logs().observer(db.0);
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor {
-        position: floor, time_micros: Some(newer.system_time.0),
-    }, rtdb_storage_encoding::coord::Lsn(floor)).await.unwrap();
+    raise_floor(&cell, db, (floor, newer.system_time.0)).await;
 
     assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_fold_persisted::errors::CUT_RETIRED);
     let (_, current, live, position) = capture().await.unwrap();
@@ -1075,8 +1019,8 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    }).with_scoped_heads();
-    let registers = DueStore::in_memory();
+    });
+    let registers = cell.registers().clone();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
         registers.clone(),
@@ -1111,24 +1055,20 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     };
 
     clock.store(105, Ordering::SeqCst);
-    cell.logs().set_time(105);
     let (definition, _) = writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""),
         None, DecisionScope::unrestricted()).await.unwrap();
     let floor_pos = definition.basis.position();
 
     clock.store(110, Ordering::SeqCst);
-    cell.logs().set_time(110);
     let (cap_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), None, DecisionScope::unrestricted()).await.unwrap();
     let (cap_pos, cap_time) = (cap_receipt.basis.position(), cap_receipt.system_time);
     writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
-    cell.logs().set_time(120);
     let (undone_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), None, DecisionScope::unrestricted()).await.unwrap();
     assert!(cap_time < undone_receipt.system_time);
     let undone_pos = undone_receipt.basis.position();
     clock.store(125, Ordering::SeqCst);
-    cell.logs().set_time(125);
     cell.pass_writes();
     writer.adapter_submit(epoch, [4; 32], submit(4, 125, b""), None, DecisionScope::unrestricted()).await.unwrap();
     writer.flush().await.unwrap();
@@ -1138,15 +1078,11 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     assert!(cap_pos < undone_pos && undone_pos < marker);
 
     clock.store(150, Ordering::SeqCst);
-    cell.logs().reach_interval(150, 150);
     let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
-    let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, Head::Sealed { .. }));
+    cell.park(db.0, &writer).await;
     drop(writer);
 
-    let retain_until = Timestamp(1_000_000_000);
-    cell.logs().set_time(500_000_000);
-    let terminal = seal_with_hold(&logs, &registers, "orders", db, successor, None, Some(retain_until)).await;
+    let terminal = seal_with_hold(&cell, db, successor, None, Some(HOLD_ENDS)).await;
     assert!(terminal >= after_restore);
 
     let authorized = route.bind(reader(&["orders"]).await, None);
@@ -1215,8 +1151,8 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    }).with_scoped_heads();
-    let registers = DueStore::in_memory();
+    });
+    let registers = cell.registers().clone();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
         sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
@@ -1260,10 +1196,8 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let changed = write(5, vec![grant(new), data(b"boundary", old)]).await;
     let tail = write(6, vec![data(b"old-tail", old), data(b"new-tail", new)]).await;
     let reverted = write(7, vec![grant(old)]).await;
-    let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_proto::Head::Sealed { .. }));
-    cell.logs().set_time(500_000_000);
-    let terminal = seal_with_hold(&logs, &registers, "orders", db, successor, None, Some(Timestamp(1_000_000_000))).await;
+    cell.park(db.0, &writer).await;
+    let terminal = seal_with_hold(&cell, db, successor, None, Some(HOLD_ENDS)).await;
     assert!(reverted <= terminal);
     let heads = route.bind(reader(&["orders"]).await, None);
 

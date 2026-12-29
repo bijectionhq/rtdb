@@ -41,7 +41,7 @@ fn hosted_cut_survives_a_keeper_restart_and_a_client_partition() {
         let at = database.read(&read).await?.cut;
         let version = at.basis.version();
         let proof = database.commit_proof(version).await?;
-        assert!(cell.stop_keeper(0)?);
+        cell.stop_keeper(0)?;
         first.disconnect();
         let other = second.database(order.database, &order.name);
         assert_eq!(other.read(&read).await?.cut, at);

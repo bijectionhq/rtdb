@@ -5,14 +5,14 @@ mod residency_w34_step;
 use rtdb_value::error::public;
 use std::{sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
 
-use {logkeeper_proto::Head, logkeeper_contract::{HeadVersion, KeyDigest, SegmentId}};
 use futures::future::BoxFuture;
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_identity::Standing;
-use rtdb_log::{PoolLog, log_error};
+use rtdb_cell_registers::{pool_logs::ScopedLog, records::SeatedWriter};
+use rtdb_log::StorageRefusal;
 use rtdb_store::register::{Db, Pool};
 use {rtdb_storage_encoding::coord::DatabaseId, rtdb_value::error::{Anomaly, Kind, Result, UnsupportedKind}, bijection_effects::Monotonic};
-use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
+use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage};
 use crate::residency::occupancy;
 use crate::residency::held_step::{Asking, AskingAct, AskingNews};
 use crate::residency::visit_step::{Owed, Pauses, SeatUse, crowded_pause, next_visit, park_at};
@@ -27,10 +27,11 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::{databases::{WriterDatabases, catalog_name}, decide::Place, peer::Verdict, seat::{Seat, SeatKind}};
 use crate::tenure::Serving;
-use crate::lifecycle::{dispatch_unavailable, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, Seats, erase_only_refusal}};
+use crate::lifecycle::{dispatch_unavailable, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Seats, erase_only_refusal}};
 use rtdb_cell_records::outcome::Outcome;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{HotWriter, NamedWriter}};
-use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
+use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK, executor::hot_writer};
+use crate::observed::Observed;
 
 use super::{
     AgentOptions,
@@ -77,7 +78,7 @@ impl InUse {
     /// A birth singleton survives handoff. Confirm the writer which answered this wake
     /// against the very observation from which the singleton was opened.
     pub(crate) async fn require_active_writer(
-        &self, scope: &rtdb_cell_registers::records::ServingScope, observed: &rtdb_log::scoped_head::HeadObservation,
+        &self, scope: &rtdb_cell_registers::records::ServingScope, observed: &Observed,
     ) -> Result<()> {
         let node = self.residency.upgrade().ok_or_else(not_held)?;
         let seat = self.attachment.upgrade().ok_or_else(not_held)?;
@@ -183,7 +184,8 @@ impl HeldDesk<'_> {
 
     async fn follow(&mut self) -> Result<AskingNews> {
         let node = self.node;
-        let writer = handed_off_writer(node.log(), Db(self.db_id.uuid()), node.seats.me()).await?.ok_or_else(not_held)?;
+        let observed = node.seats.observe(Db(self.db_id.uuid())).await?.ok_or_else(not_held)?;
+        let writer = handed_off_to(observed.writer(), node.seats.me()).ok_or_else(not_held)?;
         let to = node.presence.node_of(node.seats.cell(), writer, self.budget).await;
         self.answer = Some(Ok((Verdict::Redirect { to }, None)));
         Ok(AskingNews::Settled)
@@ -251,7 +253,7 @@ impl NodeServing {
         &self,
         db_id: DatabaseId,
         scope: &rtdb_cell_registers::records::ServingScope,
-        observed: &rtdb_log::scoped_head::HeadObservation,
+        observed: &Observed,
         seat: &Arc<Seat>,
         epoch: u64,
     ) -> bool {
@@ -287,7 +289,7 @@ impl NodeServing {
     pub fn seats(&self) -> &Arc<Seats> { &self.seats }
     /// The table of this node's held databases, which a writer tenure signer reads its seat from.
     pub fn table(&self) -> &Arc<Residency> { &self.residency }
-    fn log(&self) -> &PoolLog { self.seats.pool_log() }
+    fn log(&self) -> &ScopedLog { self.seats.pool_log() }
     pub(super) fn standing(&self) -> Receiver<Standing> { self.standing.clone() }
     pub(super) fn utilization(&self) -> f64 {
         self.admission.utilization(self.load(), self.attachments.memory().limit_bytes() as u64)
@@ -300,24 +302,18 @@ impl NodeServing {
             .collect()
     }
 
-    pub(super) fn seats_in_key_doubt(&self) -> Vec<(DatabaseId, KeySeat)> {
-        self.residency.holdings.lock().in_key_doubt().into_iter()
-            .map(|(db_id, writer_epoch, segment)| (db_id, KeySeat { writer_epoch, segment }))
+    /// Every serving writer of this node.
+    pub(super) fn key_seats(&self) -> Vec<(DatabaseId, KeySeat)> {
+        self.residency.holdings.lock().serving_epochs().into_iter()
+            .map(|(db_id, writer_epoch)| (db_id, KeySeat { writer_epoch }))
             .collect()
     }
 
-    /// The writer that this node still holds for `db_id`, and its segment.
+    /// The writer that this node still holds for `db_id`.
     pub(super) fn key_seat(&self, db_id: DatabaseId) -> Option<KeySeat> {
         let seated = self.residency.get(Db(db_id.uuid()))?.held().filter(|seated| !seated.transient_erase())?;
-        let segment = seated.seat.writer().status().segment()?;
-        Some(KeySeat { writer_epoch: seated.writer_epoch(), segment })
-    }
-
-    /// This node used its keys for `seat`, so a send that was refused for want of one says nothing any more.
-    pub(super) fn keys_work(&self, db_id: DatabaseId, seat: KeySeat) {
-        if let Some((seated, _)) = self.residency.holdings.lock().get(&db_id).filter(|(seated, _)| seated.writer_epoch() == seat.writer_epoch) {
-            seated.seat.writer().status().keys_work(seat.segment);
-        }
+        let writer_epoch = seated.writer_epoch();
+        occupancy(&seated.seat).holds(writer_epoch).then_some(KeySeat { writer_epoch })
     }
 
     pub(super) fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> { self.databases.collection().incidents() }
@@ -374,8 +370,8 @@ impl NodeServing {
             return self.unplaced(db).await;
         };
         let Some(observed) = self.seats.observe(db).await? else { return self.unplaced(db).await };
-        self.log().database(db.0).require_not_moving(&observed.head).await.map_err(log_error)?;
-        Ok(match records.departure(cell, source, db, || crate::head_evidence::route_holder(&observed.head)).await? {
+        observed.record.value.require_not_moving()?;
+        Ok(match records.departure(cell, source, db, observed.life()).await? {
             Departure::Moved(route) => match residency_step::departed_move_verdict(route.pool == binding.pool, route.generation == binding.route_generation) {
                 residency_step::DepartedMoveVerdict::Moved => Verdict::Moved { pool: route.pool, route_generation: route.generation },
                 residency_step::DepartedMoveVerdict::InFlight => return Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
@@ -425,9 +421,9 @@ impl NodeServing {
         answer
     }
 
-    /// Seats the successor at the predecessor pinned by the source writer.
+    /// Seats the successor over the writer that hands over, at the revision of the standing which that writer pinned.
     /// A database held here for a transient erase answers `rtdb/suspended`.
-    pub async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<(Verdict, Option<InUse>)> {
+    pub async fn seal_handoff(&self, db_id: DatabaseId, version: u64, last_writer: [u8; 32]) -> Result<(Verdict, Option<InUse>)> {
         let budget = &DispatchBudget::standard(&self.monotonic);
         if !self.may_hold_now() { return Ok((Verdict::Redirect { to: None }, None)); }
         let db = Db(db_id.uuid());
@@ -435,35 +431,33 @@ impl NodeServing {
             return verdict;
         }
         let node = self.me.upgrade().ok_or_else(not_held)?;
-        let handed = Handed { version: handed.0, last_writer };
+        let handed = Handed { version, last_writer };
         let budget = budget.clone();
         self.acts.started().to_its_end(async move { node.take_handoff(db, handed, &budget).await }).await
     }
 
-    /// Uses this node's segment keys once for `asker`, the writer of the head that `asked` names, as a takeover would:
-    /// it reads that segment's key, then creates and deletes one of its own (`logkeeper::Log::probe_keys`). `Ok` is about
-    /// this moment. A node that would refuse the handoff proves nothing.
-    pub async fn prove_keys(&self, asked: &crate::peer::ProbeKeys, asker: KeyDigest) -> Result<()> {
-        let successor_matches = !(asked.successor != self.seats.me());
-        if !residency_step::prove_keys_admitted(self.may_hold_now(), successor_matches) {
+    /// Uses this node's keys of the log once for `asker`, the writer that has the seat at the revision which `asked` names. `Ok`
+    /// is about this moment. A node that would refuse the handoff proves nothing.
+    pub async fn prove_keys(&self, asked: &crate::peer::ProbeKeys, asker: [u8; 32]) -> Result<()> {
+        if !residency_step::prove_keys_admitted(self.may_hold_now(), asked.successor == self.seats.me()) {
             return Err(not_held());
         }
-        let segment = SegmentId(asked.segment.as_u128());
         DispatchBudget::standard(&self.monotonic)
-            .run(self.prove_keys_observed(asked, asker, segment))
+            .run(self.prove_keys_observed(asked, asker))
             .await
             .ok_or_else(dispatch_unavailable)?
     }
 
-    async fn prove_keys_observed(&self, asked: &crate::peer::ProbeKeys, asker: KeyDigest, segment: SegmentId) -> Result<()> {
-        let head = self.seats.observe(asked.db).await?.ok_or_else(not_held)?.into_head();
-        let named = head.version.0 == asked.head && head.value.segment().is_some_and(|current| current.id == segment)
-            && matches!(&head.value, Head::Open { writer, .. } if *writer == asker);
-        if !named {
-            return Err(Anomaly::from_code(rtdb_cell_registers::errors::WRITER_MOVING, "The head is not the one the question names"));
+    async fn prove_keys_observed(&self, asked: &crate::peer::ProbeKeys, asker: [u8; 32]) -> Result<()> {
+        let observed = self.seats.observe(asked.db).await?.ok_or_else(not_held)?;
+        if observed.version() != asked.version || observed.writer().is_none_or(|writer| writer.key != asker) {
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::WRITER_MOVING, "The standing is not the one that the question names"));
         }
-        self.log().database(asked.db.0).probe_keys(segment).await
+        self.keys_ready().await
     }
+
+    /// Whether this node can use the keys of its pool's log now.
+    pub(super) async fn keys_ready(&self) -> Result<()> { self.log().log.readiness().await.keys.map_err(StorageRefusal::anomaly) }
 
     async fn take_handoff(&self, db: Db, handed: Handed, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         let admitted = match budget.run(self.admit(Activation::Failover, db)).await.ok_or_else(dispatch_unavailable)? {
@@ -486,10 +480,10 @@ impl NodeServing {
         Ok((self.verdict(db, outcome, budget).await?, None))
     }
 
-    /// The verdict over the writer held here, accepted only while the head names that writer's own tenure: a head this
+    /// The verdict over the writer held here, accepted only while the standing names that writer's own tenure: a seat that this
     /// node won again since the hold began, or that left it, is not the one the held writer may answer for. Such a
-    /// writer is released, and `None` lets the caller wake from the head as it is.
-    /// Once the adapter handoff withdraws a writer, redirects follow the successor's checked head.
+    /// writer is released, and `None` lets the caller wake from the standing as it is.
+    /// Once the adapter handoff withdraws a writer, redirects follow the successor that the standing names.
     async fn held_verdict(&self, db_id: DatabaseId, kind: WakeKind, budget: &DispatchBudget) -> Option<Result<(Verdict, Option<InUse>)>> {
         let mut desk = HeldDesk { node: self, db_id, kind, budget, entered: None, answer: None };
         match drive_exclusive(Asking::Entering, &mut desk, &mut ()).await {
@@ -515,11 +509,11 @@ impl NodeServing {
     async fn verdict(&self, db: Db, outcome: Result<Outcome<Db, Pool>>, budget: &DispatchBudget) -> Result<Verdict> {
         match outcome {
             Ok(Outcome::Redirect { writer }) => Ok(Verdict::Redirect { to: self.presence.node_of(self.seats.cell(), writer, budget).await }),
-            // The source's head names only the next pool of a chain of moves; the route names where it lives now.
+            // The source knows only that the log left it; the route names where the database lives now.
             Ok(Outcome::Elsewhere { .. }) => {
                 let records = self.seats.registers().control_records();
                 let observed = self.seats.observe(db).await?.ok_or_else(not_held)?;
-                Ok(match records.departure(self.seats.cell(), self.seats.pool(), db, || crate::head_evidence::route_holder(&observed.head)).await? {
+                Ok(match records.departure(self.seats.cell(), self.seats.pool(), db, observed.life()).await? {
                     rtdb_cell_registers::records::Departure::Moved(route) => {
                         Verdict::Moved { pool: route.pool, route_generation: route.generation }
                     }
@@ -533,24 +527,21 @@ impl NodeServing {
         }
     }
 
-    /// The writer key of `db`'s head when another node writes it.
-    pub async fn remote_writer(&self, db: Db) -> Result<Option<KeyDigest>> {
+    /// The key of the writer of `db` when another node writes it.
+    pub async fn remote_writer(&self, db: Db) -> Result<Option<[u8; 32]>> {
         Ok(match self.acts.locate(db).await? {
             Some((_, Place::Writer(writer))) => Some(writer),
             _ => None,
         })
     }
 
-    /// The wake's basis. When `db`'s checked head is `Open` for another node's writer, Membership resolves that exact
-    /// writer, bound to its node by the genesis's verified writer binding, and only its settled absence lets the wake
-    /// fence it. The keepers then compare the same head version. A live or unresolved writer gets a redirect.
+    /// The wake's basis. When another node's writer has the seat of `db`, Membership resolves that exact writer by the node that
+    /// the standing names, and only its settled absence lets the wake take the log over. A live or unresolved writer gets a
+    /// redirect.
     async fn wake_basis(&self, db: Db, budget: &DispatchBudget) -> WakeBasis {
-        let log = self.log().database(db.0);
-        let head = match budget.run(log.head()).await {
-            Some(Ok(head)) if matches!(&head.value, Head::Open { writer, .. } if *writer != self.seats.me()) => head,
-            _ => return WakeBasis::Ordinary,
-        };
-        let Some(subject) = HotWriter::bound(&log, &head) else { return WakeBasis::Ordinary };
+        let Some(Ok(Some(observed))) = budget.run(self.seats.observe(db)).await else { return WakeBasis::Ordinary };
+        if handed_off_to(observed.writer(), self.seats.me()).is_none() { return WakeBasis::Ordinary; }
+        let Some(subject) = hot_writer(self.log(), &observed) else { return WakeBasis::Ordinary };
         match self.presence.writer_standing(self.seats.cell(), subject, budget).await {
             NamedWriter::Absent(absence) => {
                 absence.trace_nomination();
@@ -642,55 +633,12 @@ impl NodeServing {
         }
     }
 
-    /// Rolls `db` if `expected` is still held and must roll (`LifecycleActs::roll_seat`), in place unless its segment
-    /// may be fenced, logging a failure: the writer tick's and an append error's check. A roll covers the segment it
-    /// left at once, as an open does.
-    async fn reseal_for(&self, db: Db, expected: &Arc<Seat>) {
-        if rtdb_buggify::buggify!("cell.residency.yield_before_reseal", 150_000) {
-            rtdb_effects::yield_now().await;
-        }
-        // A roll is not a move: a session on the database reads on across the reopen of its serving attachment.
-        let db_id = DatabaseId::from(db.0);
-        let name = catalog_name(db_id);
-        let attachments = Arc::clone(&self.attachments);
-        let reopening: Reopening = Box::new(move || attachments.reopen(&name));
-        let _kept = self.residency.tenancy(db);
-        match self.acts.roll_seat(db, expected, reopening).await {
-            Ok(Rolled::InPlace) => self.after_in_place_roll(db, db_id, expected).await,
-            Ok(Rolled::Reseated(_reopen)) => self.after_reseated_roll(db).await,
-            Ok(Rolled::Kept | Rolled::Released) => {}
-            Err(error) => tracing::warn!(%db, code = %error.code.name, "A self-seal failed; the next request or the awake timer seals onward"),
-        }
-    }
-
-    async fn after_in_place_roll(&self, db: Db, db_id: DatabaseId, expected: &Arc<Seat>) {
-        tracing::info!(%db, "The writer rolled onto a fresh segment");
-        let serving = self.residency.holdings.lock().get(&db_id)
-            .filter(|(seated, _)| Arc::ptr_eq(&seated.seat, expected))
-            .map(|(seated, _)| Arc::clone(&seated.seat));
-        if let Some(serving) = serving {
-            self.cover_rolled(db, serving).await;
-        }
-    }
-
-    /// Holding the reopen until the fresh writer serves keeps a session of this tenure waiting for it. A takeover
-    /// in between serves another epoch, which the session refuses.
-    async fn after_reseated_roll(&self, db: Db) {
-        tracing::info!(%db, "The writer resealed onto a fresh segment");
-        // The fresh writer's serving region covers the fenced segment below it.
-        if let Err(error) = self.serve_seated(db, WakeKind::Erasure).await {
-            tracing::warn!(%db, code = %error.code.name, "The resealed writer did not start serving; the next request seals onward");
-        }
-    }
-
-    /// After a writer rolls in place, or opens above a fenced segment (a self-seal, directly or through a wake, or a
-    /// failover or a move above another writer's), runs its flush at once (IDEAL §0.1): it cuts a root over that
-    /// segment if none covers it yet, and drops it, so an idle awake database keeps no rolled segment's `K_S` until its
-    /// next write or its park. The writer is installed and serving by then: a failure is logged and counted, never withdraws it, and
-    /// leaves the drop to the next flush, park or roll.
+    /// After a writer opened above records that another writer left over the newest root (a failover or a move), runs its flush
+    /// at once (IDEAL §0.1): it cuts a root over those records and lets them go, so an idle awake database does not keep them until
+    /// its next write or its park. The writer is installed and serving by then: a failure is logged and counted, never withdraws
+    /// it, and leaves them to the next flush or park.
     async fn cover_rolled(&self, db: Db, serving: Arc<Seat>) {
-        // Under the turn, so a park never fences the segment under this flush; a writer parked or resealed meanwhile
-        // is no longer the one this open or roll left, and its successor covers on its own.
+        // Under the turn, so no park runs beside this flush. A writer that replaced this one covers on its own.
         let Some(tenancy) = self.acts.residency().get(db) else { return };
         let _turn = tenancy.lock_turn().await;
         let current = self.residency.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(|(seated, _)| Arc::ptr_eq(&seated.seat, &serving));
@@ -698,13 +646,13 @@ impl NodeServing {
         let flushed = serving.writer().flush().await;
         if let Err(error) = flushed {
             self.cover_failures.fetch_add(1, Ordering::Relaxed);
-            tracing::warn!(%db, code = %error.code.name, "The fenced segment below the new writer was not covered and dropped; the next flush drops it");
+            tracing::warn!(%db, code = %error.code.name, "The records below the new writer are not covered by a root yet; the next flush covers them");
         }
     }
 
     /// Starts the serving region over the writer of `db` seated here (`Tenancy::held`), unless it already serves:
-    /// the node's open slot is reserved after the seat, and a refused slot or attach releases the seat, leaving the
-    /// head `Open{me}` with no writer for the next wake to seal onward.
+    /// the node's open slot is reserved after the seat, and a refused slot or attach releases the seat. The next
+    /// wake opens the log over it.
     async fn serve_seated(&self, db: Db, kind: WakeKind) -> Result<(InUse, u64)> {
         let db_id = DatabaseId::from(db.0);
         let tenancy = self.acts.residency().get(db).ok_or_else(not_held)?;
@@ -720,7 +668,7 @@ impl NodeServing {
             })?;
             let placement = AttachmentGeneration { database: db_id, writer_epoch };
             let erase_only = if seated.transient_erase() {
-                erase_only_refusal(seated.grant, &self.log().database(db.0).db)
+                erase_only_refusal(seated.grant, &self.log().scope.db(db.0))
             } else {
                 None
             };
@@ -736,7 +684,7 @@ impl NodeServing {
     }
 
     /// Starts the serving region over `serving`, a writer of `db` just seated here: its progress reaches the writer
-    /// tick and it is attached to the serving node and held. A serving roll covers its fenced segments.
+    /// tick and it is attached to the serving node and held. A serving writer covers what earlier writers left.
     async fn serve(&self, db: Db, serving: Arc<Seat>, region: ServingRegion) -> Result<InUse> {
         let ServingRegion { placement, permit, feed_key, rolled, erase_only } = region;
         let db_id = DatabaseId::from(db.0);
@@ -1094,10 +1042,10 @@ impl NodeServing {
         parked
     }
 
-    /// Park when idle (`Open{me} → Sealed{root, through: E}`), once no request uses `expected`: the [`Parking`] guard
+    /// Park when idle, once no request uses `expected`: the [`Parking`] guard
     /// keeps requests out until the park's seal lands or fails. A seat replaced by a newer owner before this guard is
     /// taken is left undisturbed.
-    /// Returns whether the park ran. A serving writer due for reseal is left to the tick's chores.
+    /// Returns whether the park ran.
     async fn park_idle_seat(&self, db_id: DatabaseId, expected: &Arc<Seat>, transient_erase: bool) -> Result<bool> {
         let parking = {
             let mut holdings = self.residency.holdings.lock();
@@ -1105,7 +1053,6 @@ impl NodeServing {
             if !Arc::ptr_eq(&seated.seat, expected)
                 || tenancy.usage != Usage::Serving(0)
                 || tenancy.erase_only.is_some() != transient_erase
-                || needs_reseal(seated, tenancy)
             {
                 return Ok(false);
             }
@@ -1181,8 +1128,9 @@ impl NodeServing {
         if !self.visit_before_park(db_id, db, &serving, usage, transient_erase, now).await { return; }
         if residency_step::parking_due(park_due) && self.finish_idle_visit(db_id, &serving, transient_erase).await { return; }
         if !residency_step::visit_runs_maintenance(transient_erase, usage == Usage::Parking) { return; }
-        let again = self.chores_for(db, &serving).await;
-        self.schedule_next_visit(db_id, &serving, again);
+        // A writer that was released has no next visit.
+        self.release_withdrawn(db, &serving).await;
+        self.schedule_next_visit(db_id, &serving);
     }
 
     async fn finish_idle_visit(&self, db_id: DatabaseId, serving: &Arc<Seat>, transient_erase: bool) -> bool {
@@ -1196,20 +1144,18 @@ impl NodeServing {
         }
     }
 
-    fn schedule_next_visit(&self, db_id: DatabaseId, serving: &Arc<Seat>, again: bool) {
+    fn schedule_next_visit(&self, db_id: DatabaseId, serving: &Arc<Seat>) {
         let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let notify = {
             let mut holdings = self.residency.holdings.lock();
-            let Some((seated, tenancy)) = holdings.get(&db_id).filter(|(seated, _)| Arc::ptr_eq(&seated.seat, serving)) else { return };
+            let Some((_, tenancy)) = holdings.get(&db_id).filter(|(seated, _)| Arc::ptr_eq(&seated.seat, serving)) else { return };
             let owed = Owed {
-                roll: seated.seat.writer().status().roll_due.map(|at| nanos_from(now, at)),
-                again,
                 park: self.park_due(&holdings, tenancy, now),
                 standing_due: nanos_from(now, tenancy.standing_due),
                 standing_read: nanos_from(now, tenancy.standing_read),
             };
             // A seat that neither appends nor idles still finds out within a minute that its head left it.
-            let pauses = Pauses { again: nanos(self.tick), least: nanos(MIN_TICK), unread: nanos(STANDING_QUIET_EVERY) };
+            let pauses = Pauses { least: nanos(MIN_TICK), unread: nanos(STANDING_QUIET_EVERY) };
             holdings.schedule(db_id, now + Duration::from_nanos(next_visit(owed, pauses).unsigned_abs()))
         };
         if notify {
@@ -1253,7 +1199,7 @@ impl NodeServing {
     /// Releases every seat whose head no read has found here for [`SEAT_UNREAD_FOR`]: another node may have sealed over
     /// it, and an erase that node applies never reaches the live rows held here. The time that passed proves nothing about
     /// the head or about what the keepers still take from this writer. The release only drops memory of this process, and it
-    /// is safe either way: the next wake opens through a seal, which fences the segment and keeps what a quorum has. This runs beside the visits, which wait for the keepers one
+    /// is safe either way: the next wake opens the log, which fences this writer and keeps what a quorum has. This runs beside the visits, which wait for the keepers one
     /// database at a time, and each release runs on its own, so none waits for another.
     pub(super) fn release_unread(self: &Arc<Self>) {
         let now = Instant::from_std(self.monotonic.now().into_std());
@@ -1430,27 +1376,13 @@ impl NodeServing {
         }
     }
 
-    /// Whether the writer `expected` serving `db` here still needs its roll (`SeatStatus::needs_reseal`).
-    fn needs_reseal_for(&self, db: Db, expected: &Arc<Seat>) -> bool {
-        self.residency.holdings.lock().get(&DatabaseId::from(db.0))
-            .is_some_and(|(seated, attachment)| Arc::ptr_eq(&seated.seat, expected) && needs_reseal(seated, attachment))
-    }
-
-    /// Observes the seated head and retries a writer roll only while `expected` is still held and owed.
-    async fn chores_for(&self, db: Db, expected: &Arc<Seat>) -> bool {
-        let serving = self.residency.holdings.lock().get(&DatabaseId::from(db.0))
-            .filter(|(seated, _)| Arc::ptr_eq(&seated.seat, expected))
-            .map(|(seated, _)| Arc::clone(&seated.seat));
-        let Some(serving) = serving else { return false };
-        if let Err(error) = serving.writer().observe_head().await {
-            tracing::debug!(%db, code = %error.code.name, "A writer tick could not read the head");
+    /// Releases the writer that still serves `expected` once it withdrew by itself. The next one opens above it.
+    async fn release_withdrawn(&self, db: Db, expected: &Arc<Seat>) {
+        let _kept = self.residency.tenancy(db);
+        if let Err(error) = self.acts.release_withdrawn(db, expected).await {
+            tracing::warn!(%db, code = %error.code.name, "A writer that withdrew is not released; the next visit tries again");
         }
-        if self.needs_reseal_for(db, &serving) {
-            self.reseal_for(db, &serving).await;
-        }
-        self.needs_reseal_for(db, &serving)
     }
-
 }
 
 /// How often a visited seat reads its head for a quarantine another node wrote. One register read per period and
@@ -1486,16 +1418,10 @@ pub(crate) fn adaptive_idle_park(base: Duration, open: usize, max_open: usize) -
     crowded_pause(nanos(base), nanos(MIN_TICK), open, max_open).map_or(base, Duration::from_nanos)
 }
 
-/// The writer a request for a handed-off database goes to: the one `db`'s checked head names, if not `me`. `None`
-/// while the head still names `me` (the successor has not sealed yet).
-async fn handed_off_writer(log: &PoolLog, db: Db, me: KeyDigest) -> Result<Option<KeyDigest>> {
-    let log = log.database(db.0);
-    let current = log.head().await.map_err(log_error)?;
-    rtdb_log::checked_head(&log, &current.value)?;
-    Ok(match current.value {
-        Head::Open { writer, .. } if writer != me => Some(writer),
-        _ => None,
-    })
+/// The writer that a request for a handed-off database goes to: the one that has the `seat`, if it is not `me`. `None` while the
+/// successor has not taken the seat.
+fn handed_off_to(seat: Option<&SeatedWriter>, me: [u8; 32]) -> Option<[u8; 32]> {
+    seat.map(|seat| seat.key).filter(|writer| *writer != me)
 }
 
 pub(super) fn not_held() -> Anomaly {
@@ -1715,57 +1641,15 @@ async fn lru_idle_victims_orders_oldest_idle_first_and_skips_active_and_parking_
     assert_eq!(residency.holdings.lock().lru_idle_victims(), vec![ids[2], ids[0]]);
 }
 
-/// Paired history (same-node A -> B -> A reincarnation vs same-tenure roll, and stale seat callback isolation):
-/// - Without scoped head registers, `WriterHandle::{owns_observed_head, matches_observed_head}` accepts the seat's
-///   active segment and in-place rolled segment, yet rejects a new tenure won again on the exact same node and pool.
-/// - Replacing a seat detaches the old `Arc<Seat>` so stale callbacks bound to the old seat cannot reschedule,
-///   mark progress on, or mutate the replacement owner's holding.
 #[cfg(test)]
 #[tokio::test]
-async fn owned_segment_tenure_rejects_same_node_reincarnation_and_isolates_replacement_callbacks() {
-    use logkeeper_proto::{Next, SealEnvelope, Sealed};
-    use rtdb_storage_encoding::coord::WriterEpoch;
-
+async fn a_replaced_seat_marks_no_progress_on_its_successor() {
     let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
     let db = DatabaseId::from_log_number(19);
     cell.create(db.uuid()).await;
-
-    let writer_a = cell.writer(db.uuid(), 1).await;
-    let epoch_a = match writer_a.status().role {
-        rtdb_writer::Role::Writer(WriterEpoch(epoch)) => epoch,
-        other => panic!("expected writer role, got {other:?}"),
-    };
-    let obs_initial = cell.logs().observer(db.uuid()).observe_head().await.unwrap();
-    assert!(writer_a.matches_observed_head(&obs_initial, epoch_a).is_some());
-    assert!(writer_a.owns_observed_head(&obs_initial, epoch_a).is_some());
-
-    // A -> B -> A: node 2 takes over, then node 1 wins a brand-new tenure on the exact same node and pool.
-    let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), db.uuid());
-    let Sealed::Hot { head: hot_b, .. } = log_b
-        .heads()
-        .seal(SealEnvelope::new(&log_b.log_ref(), obs_initial.head.version, Next::Open { checkpoint: None, last_allowed: None }))
-        .await
-        .unwrap()
-    else {
-        panic!("expected Hot B");
-    };
-    let log_a2 = cell.logs().database_log(Arc::new(cell.logs().handle(1)), db.uuid());
-    let Sealed::Hot { .. } = log_a2
-        .heads()
-        .seal(SealEnvelope::new(&log_a2.log_ref(), hot_b.version, Next::Open { checkpoint: None, last_allowed: None }))
-        .await
-        .unwrap()
-    else {
-        panic!("expected Hot A2");
-    };
-    let obs_a2 = cell.logs().observer(db.uuid()).observe_head().await.unwrap();
-    assert!(writer_a.owns_observed_head(&obs_a2, epoch_a).is_none(), "A -> B -> A same-node reincarnation must be rejected");
-    assert!(writer_a.matches_observed_head(&obs_a2, epoch_a).is_none());
-
-    // Stale callback isolation: replacing seat_1 with seat_2 prevents old seat_1 handles from mutating seat_2.
     let residency = Residency::new(10, 10);
     let now = Instant::now();
-    let seat_1 = Arc::new(Seat::new(writer_a));
+    let seat_1 = Arc::new(Seat::new(cell.writer(db.uuid(), 1).await));
     let seat_2 = Arc::new(Seat::new(cell.reader(db.uuid()).await));
     attach_for_test(&residency, db, Arc::clone(&seat_1), None, now);
     let old_weak = Arc::downgrade(&seat_1);
@@ -1774,41 +1658,16 @@ async fn owned_segment_tenure_rejects_same_node_reincarnation_and_isolates_repla
     assert!(residency.holdings.lock().get(&db).is_some_and(|(seated, _)| Arc::ptr_eq(&seated.seat, &seat_2)));
 }
 
+/// Right after an adapter handoff the old node answers no `Accept`: while the standing still names it, it answers not-held, and
+/// once the successor took the seat, a redirect to it.
 #[cfg(test)]
-mod handoff_tests {
-    use std::sync::Arc;
-    use std::time::Duration;
+#[test]
+fn a_handed_off_database_sends_requests_to_the_seat_and_not_to_the_old_writer() {
+    use rtdb_storage_encoding::coord::{Lsn, WriterEpoch};
 
-    use bytes::Bytes;
-    use {logkeeper_proto::{Heads, Maintenance, Next}, logkeeper_contract::KeyDigest};
-    use rtdb_store::register::Db;
-    use rtdb_log::{PoolLog, memory::KeeperCell};
-
-    use super::handed_off_writer;
-
-    /// Right after an adapter handoff the old node answers no `Accept`: while the head still names it (the successor
-    /// has not sealed), it answers not-held, and once the successor's seal moved the head, a redirect to it.
-    #[tokio::test]
-    async fn a_handed_off_database_sends_requests_to_the_head_not_to_the_old_writer() {
-        let (old_key, new_key): (KeyDigest, KeyDigest) = ([1; 32], [2; 32]);
-        let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
-        let node = |key: KeyDigest| {
-            let handle = keepers.handle(key[0]);
-            PoolLog::new(Arc::new(handle), keepers.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, keepers.scope())
-        };
-        let (old, successor) = (node(old_key), node(new_key));
-        let db = Db(uuid::Uuid::from_u128(99));
-        let (old_db, successor_db) = (old.database(db.0), successor.database(db.0));
-        let created = old_db.create(Bytes::from_static(b"empty")).await.expect("create");
-        let woken = old.heads().seal(logkeeper_proto::SealEnvelope::new(&old_db.log_ref(), created.version, Next::Open { checkpoint: None, last_allowed: None })).await.expect("wake");
-        let segment = woken.head().value.segment().expect("hot");
-        // The old node keeps its capability until its handoff withdrew it; dropping it here fences nothing.
-        let (woken, _old_writer) = woken.into_parts();
-        // The handoff fenced the old writer's segment and withdrew it; the successor's seal has not landed.
-        old_db.fence(&segment).await.expect("fence");
-        assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), None, "not held: retry");
-        // The successor seals over the handed-off version.
-        successor.heads().seal(logkeeper_proto::SealEnvelope::new(&successor_db.log_ref(), woken.version, Next::Open { checkpoint: None, last_allowed: None })).await.expect("seal");
-        assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), Some(new_key), "redirected to the successor");
-    }
+    let (old, new) = ([1; 32], [2; 32]);
+    let seat = |key: [u8; 32], epoch| SeatedWriter::new(rtdb_store::register::NodeId::new("n"), key, WriterEpoch(epoch), Lsn(4));
+    assert_eq!(handed_off_to(Some(&seat(old, 1)), old), None);
+    assert_eq!(handed_off_to(None, old), None, "nobody has the seat between the two writers");
+    assert_eq!(handed_off_to(Some(&seat(new, 2)), old), Some(new));
 }

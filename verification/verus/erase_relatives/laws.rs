@@ -12,12 +12,11 @@
 //! A child leaves only once nothing is linked to it (area `lineage_membership`), so no descendant of one is left either.
 //!
 //! Read and not proved: that these steps run in this order in `prepare_fork` and `Seats::birth` (shell `suspension`,
-//! `RTDB.Cell.ForkList`), that a birth in one step refuses an ended parent as [`parent_answer`] does (`fork_root` judges it by a test of
-//! its own, shell `suspension`), that an end is for good, and that the successor of a loss writes nothing before the end of the lost
+//! `RTDB.Cell.ForkList`), that `Seats::require_fork_parent` lets no fork through over an ended parent, unless its standing retains
+//! the cut (shell `suspension`), that an end is for good, and that the successor of a loss writes nothing before the end of the lost
 //! database stands: the end is sealed only while the successor's head is still that of its birth (`Seats::judge_loss`).
 
 use crate::beside_loss::has_other_reader;
-use crate::fork_admission::{ParentAnswer, ParentHead, parent_answer};
 use crate::head_step::{Lookup, advances, is_retired, locate, reached, router_evidence_matches, settled_mask_admitted};
 use crate::membership::{Bearing, Fate, Membership, refused};
 use crate::record::Retirement;
@@ -199,14 +198,14 @@ fn an_edge_that_opens_keeps_it<P, E>(Ghost(w): Ghost<Door>, Ghost(n): Ghost<nat>
     parent.opens()
 }
 
-/// **No attempt passes the judgement of a parent that ended.** It judges after its edge stands.
-fn a_judgement_of_the_parent_keeps_it(Ghost(w): Ghost<Door>, Ghost(n): Ghost<nat>, head: ParentHead) -> (answer: ParentAnswer)
+/// **No attempt passes the judgement of a parent that ended.** It judges after its edge stands. `passes` is the answer of
+/// `Seats::require_fork_parent`, and that it lets nobody through over such a parent is read there, not proved.
+proof fn a_judgement_of_the_parent_keeps_it(w: Door, n: nat, passes: bool)
     requires
         (w.began)(n),
-        w.ended ==> head == (ParentHead::Ended { moving: false, keeps_cut: false }),
-    ensures answer is Forkable ==> keeps(w, let_through(w, n)),
+        passes ==> !w.ended,
+    ensures passes ==> keeps(w, let_through(w, n)),
 {
-    parent_answer(head)
 }
 
 /// An attempt that was let through links the child. `over` is what the child's own register says.

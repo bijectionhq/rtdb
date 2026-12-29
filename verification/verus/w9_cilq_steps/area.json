@@ -60,9 +60,7 @@
     "proof::fork_fence_step::meets_fence": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::fork_fence_step::slot_retire_blocked": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::executor_step::suspension_elapsed_outlasts": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-    "proof::executor_step::restore_incident_due": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
     "proof::executor_step::dispose_waited_since": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-    "proof::executor_step::awake_dispatch": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
     "proof::executor_step::classify_standing_head": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
     "proof::executor_step::maintenance_dispatch": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
     "proof::executor_step::archive_owes_collection": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
@@ -872,23 +870,6 @@
         }
       ]
     },
-    "w9_dues_restore_incident_strict_gt": {
-      "defect": "Restore incident check uses strict > instead of >=.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-          "find": "    waited >= threshold\n}",
-          "replace": "    waited > threshold\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-          "function": "restore_incident_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w9_dues_dispose_waited_ignores_zero": {
       "defect": "Dispose waited since ignores zero sentinel.",
       "mutate": [
@@ -902,57 +883,6 @@
         {
           "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "dispose_waited_since",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_dues_awake_live_fenced": {
-      "defect": "The awake timer starts a quorum round for a live writer.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-          "find": "        WriterRead::Live => AwakeStanding::Ask,",
-          "replace": "        WriterRead::Live => AwakeStanding::ProveFence,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-          "function": "awake_dispatch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_dues_awake_absence_lost": {
-      "defect": "The awake timer discards the settled absence of the bound writer.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-          "find": "        WriterRead::Absent(absence) => AwakeStanding::Wake(absence),",
-          "replace": "        WriterRead::Absent(absence) => AwakeStanding::ProveFence,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-          "function": "awake_dispatch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_dues_awake_unknown_asked": {
-      "defect": "The awake timer asks an unresolved writer without proving its segment fence.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-          "find": "        WriterRead::Unknown => AwakeStanding::ProveFence,",
-          "replace": "        WriterRead::Unknown => AwakeStanding::Ask,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-          "function": "awake_dispatch",
           "category": "postcondition not satisfied"
         }
       ]

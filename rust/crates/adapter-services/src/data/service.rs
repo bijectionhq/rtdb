@@ -2536,7 +2536,7 @@ mod tests {
         use tonic::body::Body;
         use tower::Service;
         use uuid::Uuid;
-        use crate::cell::test_support::hosted_cell::HostedCell;
+        use rtdb_cell::test_support::hosted_cell::HostedCell;
 
         struct OneAttachment {
             name: String,
@@ -2853,7 +2853,7 @@ mod tests {
         use tonic::body::Body;
         use tower::Service;
         use uuid::Uuid;
-        use crate::cell::test_support::hosted_cell::HostedCell;
+        use rtdb_cell::test_support::hosted_cell::HostedCell;
 
         struct OneAttachment {
             name: String,
@@ -3124,7 +3124,7 @@ mod tests {
         use tonic::body::Body;
         use tower::Service;
         use uuid::Uuid;
-        use crate::cell::test_support::hosted_cell::HostedCell;
+        use rtdb_cell::test_support::hosted_cell::HostedCell;
 
         struct OneAttachment {
             name: String,

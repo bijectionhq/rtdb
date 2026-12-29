@@ -18,9 +18,6 @@ mod owed_erase_step;
 mod derive_step;
 #[path = "../../../rust/crates/writer/src/runtime_step.rs"]
 mod runtime_step;
-#[path = "../../../rust/crates/cell/src/lifecycle/seats/movement_step.rs"]
-mod movement_step;
-
 mod laws;
 
 fn main() {}

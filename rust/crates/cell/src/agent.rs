@@ -1,4 +1,4 @@
-//! Wires the serving node to the cell lifecycle, whose head seals decide writer authority.
+//! Wires the serving node to the cell lifecycle. The log decides who may write a database, and its standing who has the seat.
 
 pub mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -26,11 +26,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::stream;
-use logkeeper_contract::KeyDigest;
 use bijection_effects::WallClock;
 use rtdb_effects::actor::run_passes;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, MemberDialer}};
-use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_identity_records::issuer_records::StorageBinding;
 use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
 use rtdb_storage_encoding::coord::DatabaseId;
@@ -44,8 +42,8 @@ use rtdb_cell_registers::passes::{Due, Job, run_job};
 use crate::passes::{every, stopped_by};
 use crate::lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
 use crate::maintenance::{due_runner::{DueClaims, DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
-use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, PresenceState}}, rank::MemberKey};
-use rtdb_cell_registers::{records::MemberRole, registers::ring_position};
+use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, PresenceState, WriterLoad}}, rank::MemberKey};
+use rtdb_cell_registers::{pool_logs::ScopedLog, records::MemberRole, registers::ring_position, timing::ValidatedClockBounds};
 use rtdb_maintenance::jobs::JobDispatcher;
 
 use admission::AdmissionOptions;
@@ -106,7 +104,7 @@ impl DisplacedDrain for NodeDisplacedDrain {
             cursor = Some(last);
             for (db_id, _) in page {
                 if let Err(error) = residency.park(db_id).await {
-                    tracing::warn!(%db_id, code = %error.code.name, "Displaced park failed; successor seals will fence");
+                    tracing::warn!(%db_id, code = %error.code.name, "Displaced park failed; the successor's open fences the writer");
                 }
             }
         }
@@ -134,8 +132,8 @@ impl NodePresence {
     pub(super) fn new(
         entropy: &dyn bijection_effects::Entropy,
         monotonic: Arc<dyn bijection_effects::Monotonic>, wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
-        registers: DueStore, opened: StorageBinding, writer: KeyDigest, certified: rtdb_identity_records::PoolRole, addr: String,
-        options: &AgentOptions, append_capacity: Option<Arc<AppendCapacity>>,
+        registers: DueStore, opened: StorageBinding, writer: [u8; 32], certified: rtdb_identity_records::PoolRole, addr: String,
+        options: &AgentOptions, writer_load: Option<Arc<dyn WriterLoad>>,
         read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
         schemas: rtdb_history::admission::AdvertisedSchemas,
     ) -> Result<Self> {
@@ -165,7 +163,7 @@ impl NodePresence {
             config,
             registers.control_records(),
             Arc::clone(&drain) as Arc<dyn DisplacedDrain>,
-        )?.with_opened(opened).with_append_capacity(append_capacity).with_read_placement(read_placement));
+        )?.with_opened(opened).with_writer_load(writer_load).with_read_placement(read_placement));
         Ok(Self { monotonic, wall, pool, node, rank_id, membership, registers, agent, drain, ttl, due_claims })
     }
 
@@ -207,7 +205,7 @@ impl NodePresence {
         }
     }
 
-    /// The standing of the writer a checked `Open` predecessor of this pool names, within the caller's budget.
+    /// Whether the writer that has the seat of a database of this pool is live, within the caller's budget.
     pub(super) async fn writer_standing(&self, cell: &Cell, subject: HotWriter, budget: &DispatchBudget) -> NamedWriter {
         if budget.expired() { return NamedWriter::Unknown; }
         self.membership.writer_standing(
@@ -216,13 +214,13 @@ impl NodePresence {
     }
 
     /// The member advertising writer key `writer`, as a redirect names it.
-    pub(super) async fn node_of(&self, cell: &Cell, writer: KeyDigest, budget: &DispatchBudget) -> Option<NodeRef> {
+    pub(super) async fn node_of(&self, cell: &Cell, writer: [u8; 32], budget: &DispatchBudget) -> Option<NodeRef> {
         let member = self.writer_peer(cell, writer, budget).await?;
         Some(NodeRef { node: member.node().to_string(), addr: Some(member.addr().to_owned()) })
     }
 
     pub(super) async fn writer_peer(
-        &self, cell: &Cell, writer: KeyDigest, deadline: &DispatchBudget,
+        &self, cell: &Cell, writer: [u8; 32], deadline: &DispatchBudget,
     ) -> Option<WriterPeer> {
         match self.membership.resolve_local_writer(
             &self.registers.control_records(), cell, &self.pool, writer, self.wall.as_ref(), deadline,
@@ -403,6 +401,8 @@ pub struct AgentParts {
     pub options: AgentOptions,
     /// The acts of the whole pool. The new agent serves those of this node.
     pub pool_acts: Arc<PoolActs>,
+    /// What the node's writers measured of their appends, which its member record advertises.
+    pub writer_load: Option<Arc<dyn WriterLoad>>,
     pub read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
     /// The node's one cut-view opener, shared with its retained-history reads.
     pub views: crate::cut_views::CutViews,
@@ -434,7 +434,7 @@ struct DueWiring<'a> {
     monotonic: Arc<dyn bijection_effects::Monotonic>,
     wall: Arc<dyn WallClock>,
     registers: DueStore,
-    log: rtdb_log::PoolLog,
+    log: ScopedLog,
     databases: Arc<dyn WriterDatabases>,
     disposal: Arc<dyn EndedDisposal>,
     ownership: Arc<dyn crate::maintenance::due_runner::ShardOwnership>,
@@ -454,7 +454,7 @@ impl DueWiring<'_> {
         let work = Arc::new(NodePoolDueWork::new(
             cell.clone(), pool.clone(), registers.clone(), log.clone(), databases, disposal, Arc::clone(residency.acts()),
         ).with_family_peers(Arc::clone(mover)));
-        let config = DueRunnerConfig::standard(log.clock_bounds())?;
+        let config = DueRunnerConfig::standard(ValidatedClockBounds::DEFAULT.into())?;
         let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
             cell: cell.clone(), pool: pool.clone(), acts: Arc::clone(residency.acts()), pool_acts,
             monotonic: Arc::clone(&monotonic), registers: registers.clone(), memory, log, work, wall: Arc::clone(&wall), disposal: register_disposal, incidents,
@@ -474,10 +474,10 @@ impl Agent {
         let AgentParts {
             due_budget,
             network, job_client, monotonic, wall, identity, registers, logs, databases, disposal, opened,
-            attachments, addr, standing, store_admitted, options, pool_acts, read_placement, views,
+            attachments, addr, standing, store_admitted, options, pool_acts, writer_load, read_placement, views,
         } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
-        let writer_key: KeyDigest = identity.key().digest();
+        let writer_key: [u8; 32] = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
         let MemberWiring { membership, ownership, jobs } = member_wiring(databases.as_ref(), &pool, &member, job_client, &wall);
         let untaken_jobs = Arc::clone(jobs.untaken());
@@ -491,7 +491,7 @@ impl Agent {
         let presence = Arc::new(NodePresence::new(
             databases.opener().store().keys().entropy().as_ref(),
             Arc::clone(&monotonic), Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), opened, writer_key, identity.role(), addr, &options,
-            log.append_capacity().cloned(), read_placement, databases.opener().read_schemas()?.advertised(),
+            writer_load, read_placement, databases.opener().read_schemas()?.advertised(),
         )?);
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
         // registry adds none of its own.
@@ -503,8 +503,7 @@ impl Agent {
         ));
         // Complete registration before installing any pool acts, serving traffic or
         // advertising membership. A binding alone carries no clock authority.
-        let policy = rtdb_cell_registers::timing::ValidatedClockBounds::new(log.policy_floor())?;
-        route_control.register_receipt_policy(policy).await?;
+        route_control.register_receipt_policy(ValidatedClockBounds::DEFAULT).await?;
         let asked_passes = Arc::new(asked_passes::AskedPasses::default());
         let residency = Arc::new_cyclic(|me| {
             presence.bind_residency(me.clone());
@@ -513,7 +512,7 @@ impl Agent {
                 databases: databases.clone(), registers: registers.clone(), residency: Arc::clone(&tenancies),
 
             }));
-            let heads = PoolHeads::new(cell_id.clone(), pool.clone(), log.clone(), Arc::clone(&logs.pools), registers.control_records());
+            let heads = PoolHeads::new(cell_id.clone(), pool.clone(), log.clone(), registers.control_records());
             let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic), Arc::clone(&wall)));
             let reporter = crate::maintenance::due_runner::CellDueReporter::new(registers.clone(), cell_id.clone(), pool.clone(), presence.node().as_str());
             let acts = Arc::new(LifecycleActs::new(Arc::clone(&monotonic),
@@ -658,7 +657,7 @@ impl Agent {
     }
 
     async fn report_keeper_floor(&self) -> Result<()> {
-        let witness = self.residency.seats().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?;
+        let witness = self.residency.seats().fork_time(ValidatedClockBounds::DEFAULT).await?;
         self.residency.control().reclaim_expired_receipt_births(witness, IDLE_RECLAIM_LIMIT).await.map(drop)
     }
 

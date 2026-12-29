@@ -128,7 +128,7 @@ impl LifecycleDesk {
             None => {
                 let name = self.recorded_name(database).await?;
                 let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::fork_time(), budget).await?
-                    else { return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop").into()); };
+                    else { return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, "The pool did not answer the time for Drop").into()); };
                 (name, self.drop_record(lo_micros, origin, basis, counters)?)
             }
         };
@@ -174,7 +174,7 @@ impl LifecycleDesk {
     async fn fresh_suspension(
         &self, pool: &Pool, db: Db, retry_key: Vec<u8>, began_by: SuspensionParty, budget: &DispatchBudget,
     ) -> Result<SuspensionId> {
-        let read = self.dispatcher.read(pool, LifecycleRead::Basis { db }, budget).await?;
+        let read = self.dispatcher.read(pool, LifecycleRead::Head { db }, budget).await?;
         let writer_epoch = match read {
             LifecycleReadAnswer::Head(Some(head)) => head.writer_epoch,
             LifecycleReadAnswer::Head(None) => return Err(Anomaly::from_code(
@@ -400,8 +400,8 @@ impl LifecycleDesk {
                     },
                 }
             }
-            LifecycleRequest::ClearQuarantine { name, db, seal, .. } => {
-                LifecycleAct::ClearQuarantine { name: name.clone(), db: *db, seal: seal.clone() }
+            LifecycleRequest::ClearQuarantine { name, db, quarantine_digest, .. } => {
+                LifecycleAct::ClearQuarantine { name: name.clone(), db: *db, quarantine_digest: *quarantine_digest }
             }
             LifecycleRequest::SealTerminal { db, evidence, .. } => {
                 self.check_terminal_hold(evidence.database == *db, evidence.retain_for)?;

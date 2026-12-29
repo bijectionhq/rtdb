@@ -5,15 +5,6 @@ use vstd::prelude::*;
 
 verus! {
 
-fn skipped_coverage_requires_a_selected_child_without_writes(
-    recorded: u64, selected: u64, forked: bool, terminal: bool,
-) {
-    if disposal_step::selected_end(terminal, recorded, selected) {
-        let skip = disposal_step::unwritten_fork(forked, selected);
-        assert(skip ==> terminal && forked && recorded == 0 && selected == 0);
-    }
-}
-
 proof fn release_needs_a_different_replacement(same: bool, elsewhere: bool)
     ensures
         installer_step::may_bind(true, same) ==> !same,

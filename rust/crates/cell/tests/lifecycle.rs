@@ -1,70 +1,91 @@
 #![recursion_limit = "256"]
 
 //! Gate tests over the cell fixture (`LifecycleActs`, `Seats`, `NodeHeads`, `PoolHeads`, `DueRunner`)
-//! with hooked in-memory Logkeeper logs.
+//! over the logs of its pools on in-process keepers.
 
 #[allow(dead_code)]
 mod support;
 
 use rtdb_storage_encoding::coord::HOME_OWNER;
-use rtdb_store::ObjectRead;
 use support::cell::*;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
-use logkeeper_contract::NO_ROOT;
 use rtdb_history::attachment::due::DuePurpose;
 use rtdb_cell::lifecycle::desk::{
     ActDispatcher, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     LifecycleRequest,
 };
 use rtdb_cell::seat::SeatKind;
-use rtdb_cell::maintenance::due_store::DueStore;
-use rtdb_cell_registers::standing::ReceiptKey;
-use rtdb_cell_registers::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
+use rtdb_cell_registers::standing::{ReceiptKey, Standing};
+use rtdb_cell_registers::records::{DropRecord, HistoryPolicy, NameRecord, QuarantineEvidenceRecord, RouteGeneration};
 use rtdb_cell_membership::routing::{MembershipRouter as Edge, Next as EdgeNext, RouteControl as Control};
 
-async fn created<L>(registers: &DueStore, node: &Node<L>, name: &str) -> Db {
+/// All that an act on a database could change.
+fn state_of(observed: &Observed) -> (u64, LogPlace, Standing) { (observed.version(), observed.log.clone(), observed.standing.clone()) }
+
+/// The writer of `db` that `node` seated last met a fault in its log.
+async fn fault(registers: &DueStore, node: &Node, db: Db) -> QuarantineEvidenceRecord {
+    let incident = QuarantineEvidenceRecord {
+        database: db, writer_epoch: node.observed(registers, db).await.writer_epoch(), fault: rtdb_log::errors::LOG_CORRUPTED.name.to_owned(),
+    };
+    node.acts.heads().record_incident(&incident).await.expect("quarantine");
+    assert!(node.observed(registers, db).await.standing.is_quarantined());
+    incident
+}
+
+async fn created(registers: &DueStore, node: &Node, name: &str) -> Db {
     node.create(registers, name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.expect("create")
 }
 
 // -------------------------------------------------------------------------------------------------
-// Gate 1: one winning seal
+// Gate 1: one winning seat
 
 #[tokio::test]
-async fn two_wakes_from_one_head_install_one_writer() {
+async fn two_wakes_over_one_standing_seat_one_writer() {
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
+    let storage = Arc::new(FakeStorage::new(&registers));
     let p = pool("p");
-    let shared = SharedLog::default();
-    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
-    let hooked = shared.as_writer(key(2));
-    let y = node(&registers, &storage, vec![(p, hooked.clone())], "y", key(2));
+    let logs = SharedLogs::default();
+    let x = logs.node(&registers, &storage, &[p.clone()], "x", 1);
+    let (y, rival) = logs.raced_node(&registers, &storage, &p, "y", 2);
     let db = created(&registers, &x, "n").await;
 
-    parked_checkpoint(&x, db).await;
-    let before = head(&x.log, db).await.version;
-    let rival = Arc::clone(&x.acts);
-    hooked.before_seal(move || Box::pin(async move {
-        assert_eq!(rival.wake(db, rtdb_cell::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.expect("x wakes"), Outcome::Writing { db });
-    }));
+    let before = x.parked(&registers, db).await.version();
+    let first = Arc::clone(&x.acts);
+    rival.comes_first(async move {
+        assert_eq!(first.wake(db, rtdb_cell::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.expect("x wakes"), Outcome::Writing { db });
+    });
     assert_eq!(y.wake(db).await.expect("y wakes"), Outcome::Redirect { writer: key(1) });
-    let current = head(&x.log, db).await;
-    assert!(matches!(current.value, Head::Open { writer, .. } if writer == key(1)));
-    assert_eq!(current.version, HeadVersion(before.0 + 1), "exactly one seal won");
+    let current = x.observed(&registers, db).await;
+    assert_eq!(current.writer().map(|writer| writer.key), Some(key(1)));
+    assert_eq!(current.version(), before + 1, "exactly one seat was written");
     assert!(x.seats.held(db).is_some());
     assert!(y.seats.held(db).is_none());
 }
 
+#[tokio::test]
+async fn a_cell_that_its_write_fence_refuses_takes_no_log_over() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::new(&registers));
+    let node = SharedLogs::default().node(&registers, &storage, &[pool("p")], "x", 1);
+    let db = created(&registers, &node, "n").await;
+    let parked = node.parked(&registers, db).await;
+
+    storage.fence.close();
+    assert_eq!(node.wake(db).await.unwrap_err().code, rtdb_log::StorageRefusal::Fenced.anomaly().code);
+    assert_eq!(state_of(&node.observed(&registers, db).await), state_of(&parked));
+    assert!(node.seats.held(db).is_none());
+}
+
 // -------------------------------------------------------------------------------------------------
-// Gate 2: a pool move rehomes the checkpoint in its single head
+// Gate 2: a pool move gives the parked log to the other pool
 
 struct MoveDispatch {
     source: Arc<LifecycleActs>,
     destination: Arc<LifecycleActs>,
-    source_log: PoolLog,
-    parked: Mutex<Option<Versioned<Head>>>,
-    after_prepare: Box<dyn Fn(&Versioned<Head>) + Send + Sync>,
+    records: ControlRecords,
+    source_log: ScopedLog,
+    /// What the source showed once it had prepared the move.
+    parked: Mutex<Option<Observed>>,
 }
 
 #[async_trait::async_trait]
@@ -77,9 +98,7 @@ impl ActDispatcher for MoveDispatch {
         };
         let result = acts.act(act).await?;
         if let Some(db) = prepared {
-            let observed = head(&self.source_log, db).await;
-            (self.after_prepare)(&observed);
-            *self.parked.lock() = Some(observed);
+            *self.parked.lock() = Observed::read(&self.records, self.source.cell(), &self.source_log, db).await?;
         }
         Ok(result)
     }
@@ -91,17 +110,16 @@ impl ActDispatcher for MoveDispatch {
     async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
-async fn run_move<L>(
-    registers: &DueStore, source: &Node<L>, destination: &Node<L>, name: DatabaseName, db: Db,
-    after_prepare: impl Fn(&Versioned<Head>) + Send + Sync + 'static,
-) -> Result<(LifecycleOutcome, Versioned<Head>)> {
+async fn run_move(
+    registers: &DueStore, source: &Node, destination: &Node, name: DatabaseName, db: Db,
+) -> Result<(LifecycleOutcome, Observed)> {
     let records = registers.control_records();
     for pool in [source.acts.pool(), destination.acts.pool()] {
         records.bind_pool_domain(pool, &rtdb_identity_records::issuer_records::StorageBinding::in_memory("one")).await?;
     }
     let dispatch = Arc::new(MoveDispatch {
-        source: source.acts.clone(), destination: destination.acts.clone(), source_log: source.log.clone(),
-        parked: Mutex::new(None), after_prepare: Box::new(after_prepare),
+        source: source.acts.clone(), destination: destination.acts.clone(), records: records.clone(),
+        source_log: source.log.clone(), parked: Mutex::new(None),
     });
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), source.acts.cell().clone(), records, HistoryPolicy::default(), 30_000,
         dispatch.clone(), rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND);
@@ -111,33 +129,33 @@ async fn run_move<L>(
         name: Some(name), db, from_pool: source.acts.pool().clone(), to_pool: destination.acts.pool().clone(),
         route_generation: RouteGeneration::FIRST,
     }).await?;
-    let parked = dispatch.parked.lock().take().expect("expected the prepared source head");
+    let parked = dispatch.parked.lock().take().expect("expected the prepared source");
     Ok((outcome, parked))
 }
 
 #[tokio::test]
-async fn a_pool_move_rehomes_the_same_parked_head() {
+async fn a_pool_move_rehomes_the_same_parked_log() {
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
+    let storage = Arc::new(FakeStorage::new(&registers));
     let (a, b) = (pool("a"), pool("b"));
-    let logs = ScopedLogs::new();
-    let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
-    let y = logs.node(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2));
+    let logs = SharedLogs::default();
+    let x = logs.node(&registers, &storage, &[a.clone(), b.clone()], "x", 1);
+    let y = logs.node(&registers, &storage, &[b.clone(), a.clone()], "y", 2);
     let name = DatabaseName::parse("n").unwrap();
     let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
 
-    let (outcome, parked) = run_move(&registers, &x, &y, name, db, |_| {}).await.expect("move");
+    let (outcome, parked) = run_move(&registers, &x, &y, name, db).await.expect("move");
     assert!(matches!(
         outcome,
         LifecycleOutcome::PoolMoved { database, to_pool, route_generation: RouteGeneration(2), .. } if database == db && to_pool == b
     ));
 
-    let adopted = head(&y.log, db).await;
-    assert_eq!(adopted.owner, group_of(&b));
-    assert_eq!(adopted.value, parked.value);
-    assert_eq!(head(&x.log, db).await, adopted);
-    assert_eq!(adopted.version, HeadVersion(parked.version.0 + 2));
+    let adopted = y.observed(&registers, db).await;
+    assert!(adopted.is_parked() && parked.is_parked());
+    assert_eq!(adopted.position(&y.log).await.unwrap(), parked.position(&x.log).await.unwrap());
+    assert!(adopted.version() > parked.version());
+    assert!(x.observed(&registers, db).await.left(), "one pool has the log");
     assert!(matches!(
         registers.control_records().name(&a, "n").await.expect("name").map(|n| n.value),
         Some(NameRecord::Moved { pool, .. }) if pool == b
@@ -153,8 +171,8 @@ async fn a_pool_move_rehomes_the_same_parked_head() {
 /// Two pools with one node each, and a parked database `n` in the first whose move to the second the route admits.
 struct AdmittedMove {
     registers: DueStore,
-    x: Node<logkeeper::Log>,
-    y: Node<logkeeper::Log>,
+    x: Node,
+    y: Node,
     a: Pool,
     b: Pool,
     db: Db,
@@ -165,11 +183,11 @@ struct AdmittedMove {
 impl AdmittedMove {
     async fn new() -> Self {
         let registers = registers();
-        let storage = Arc::new(FakeStorage::default());
+        let storage = Arc::new(FakeStorage::new(&registers));
         let (a, b) = (pool("a"), pool("b"));
-        let logs = ScopedLogs::new();
-        let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
-        let y = logs.node(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2));
+        let logs = SharedLogs::default();
+        let x = logs.node(&registers, &storage, &[a.clone(), b.clone()], "x", 1);
+        let y = logs.node(&registers, &storage, &[b.clone(), a.clone()], "y", 2);
         let db = created(&registers, &x, "n").await;
         let (order, authority) = admit_move(&registers, x.acts.cell(), &a, &b, db, 1).await;
         Self { registers, x, y, a, b, db, order, authority }
@@ -193,16 +211,7 @@ impl AdmittedMove {
         self.registers.control_records().abort_admitted_move(self.x.acts.cell(), self.db, &self.a, &self.order).await.unwrap();
     }
 
-    async fn quarantine(&self) {
-        use rtdb_cell_registers::{records::QuarantineEvidenceRecord, standing::Quarantine};
-        let incident = QuarantineEvidenceRecord { database: self.db, genesis: vec![1], held: Some(vec![2]), sent: vec![3] };
-        let evidence_digest = incident.digest();
-        let records = self.registers.control_records();
-        let at = records.quarantine_evidence_key(self.x.acts.cell(), self.db, &evidence_digest).unwrap();
-        records.quarantine_evidence().create(&at, &incident).await.unwrap();
-        let mark = Quarantine { evidence_digest, verified_through: None };
-        self.x.acts.heads().apply_seal(self.db, rtdb_cell::lifecycle::acts::SealOp::RecordQuarantine { mark }).await.unwrap();
-    }
+    async fn quarantine(&self) { fault(&self.registers, &self.x, self.db).await; }
 
     /// The operator accepts the disputed history.
     async fn clear(&self) {
@@ -226,7 +235,7 @@ async fn admit_move(
 }
 
 /// Desk A judges the quarantined source, the operator clears the quarantine, and desk B sends the same move again before A
-/// releases the route. B finds the refusal on the head, so the route and the head stay in one pool. A later move is free.
+/// releases the route. B finds the refusal in the standing, so the route and the log stay in one pool. A later move is free.
 #[tokio::test]
 async fn a_refused_move_is_never_made_after_its_quarantine_is_cleared() {
     let m = AdmittedMove::new().await;
@@ -235,19 +244,19 @@ async fn a_refused_move_is_never_made_after_its_quarantine_is_cleared() {
     assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_registers::errors::MOVE_CONFLICT.name));
     m.clear().await;
 
-    let before = head(&m.x.log, m.db).await;
+    let before = state_of(&m.x.observed(&m.registers, m.db).await);
     assert_eq!(m.fence().await.unwrap_err().code, rtdb_cell_registers::errors::MOVE_CONFLICT);
     assert!(m.adopt().await.is_err());
-    assert_eq!(head(&m.x.log, m.db).await, before);
+    assert_eq!(state_of(&m.x.observed(&m.registers, m.db).await), before);
     assert_eq!(m.refuse().await.unwrap(), refused, "a retry of either desk gets the same refusal");
     m.abort().await;
-    assert!(m.refuse().await.is_err(), "a late refusal cannot touch a head whose route left the move");
+    assert!(m.refuse().await.is_err(), "a late refusal cannot touch a standing whose route left the move");
 
     let (_, authority) = admit_move(&m.registers, m.x.acts.cell(), &m.a, &m.b, m.db, 2).await;
     let next = AdmittedMove { authority, ..m };
     next.fence().await.unwrap();
     next.adopt().await.unwrap();
-    assert_eq!(head(&next.x.log, next.db).await.owner, group_of(&next.b));
+    assert!(next.x.observed(&next.registers, next.db).await.left() && next.y.observed(&next.registers, next.db).await.is_parked());
 }
 
 /// The other orders of the same race: the clearance or the adoption comes before the refusal. The move then stands, and the desk
@@ -263,10 +272,10 @@ async fn a_move_that_can_still_be_made_is_not_refused() {
     assert_eq!(closes().await.unwrap_err().code, rtdb_cell_registers::errors::POOL_NOT_EMPTY);
     cleared.adopt().await.unwrap();
     assert!(cleared.refuse().await.is_err());
-    assert_eq!(closes().await.unwrap_err().code, rtdb_cell_registers::errors::POOL_NOT_EMPTY, "the head is in this pool");
+    assert_eq!(closes().await.unwrap_err().code, rtdb_cell_registers::errors::POOL_NOT_EMPTY, "the log is in this pool");
 }
 
-/// The destination never answers. The source takes the fenced head back and writes again, a late fence and a late adoption find
+/// The destination never answers. The source takes the fenced database back and writes again, a late fence and a late adoption find
 /// the refusal, and a new move is free. Unrun.
 #[tokio::test]
 async fn a_fenced_source_takes_its_database_back() {
@@ -309,7 +318,7 @@ impl ActDispatcher for StoppingDispatch {
         let stop = *self.stop.lock();
         // Two processes under one `join!` then take turns at every act.
         tokio::task::yield_now().await;
-        let stopped = || Err(Anomaly::from_code(rtdb_log::errors::REFUSED_UNAVAILABLE, "the control process stopped"));
+        let stopped = || Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "the control process stopped"));
         if matches!((stop, &act), (Stop::BeforeAdoption, LifecycleAct::Adopt { .. }) | (Stop::BeforeMark, LifecycleAct::MarkMoved { .. })) {
             return stopped();
         }
@@ -331,8 +340,8 @@ impl ActDispatcher for StoppingDispatch {
 /// A move of `n` from `a` to `b` whose control process stopped, and the recovery page found it.
 struct StoppedMove {
     registers: DueStore,
-    x: Node<logkeeper::Log>,
-    y: Node<logkeeper::Log>,
+    x: Node,
+    y: Node,
     a: Pool,
     b: Pool,
     db: Db,
@@ -347,11 +356,11 @@ struct StoppedMove {
 impl StoppedMove {
     async fn new(stop: Stop) -> Self {
         let registers = registers();
-        let storage = Arc::new(FakeStorage::default());
+        let storage = Arc::new(FakeStorage::new(&registers));
         let (a, b) = (pool("a"), pool("b"));
-        let logs = ScopedLogs::new();
-        let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
-        let y = logs.node(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2));
+        let logs = SharedLogs::default();
+        let x = logs.node(&registers, &storage, &[a.clone(), b.clone()], "x", 1);
+        let y = logs.node(&registers, &storage, &[b.clone(), a.clone()], "y", 2);
         let db = created(&registers, &x, "n").await;
         let records = registers.control_records();
         for pool in [&a, &b] {
@@ -387,7 +396,7 @@ impl StoppedMove {
         self.desk.admit(&self.caller, &self.key, 4, self.request.clone()).await.map_err(Into::into)
     }
 
-    /// The route, the name and the head agree on `b`, nothing is left to recover, and `b` writes.
+    /// The route, the name and the log agree on `b`, nothing is left to recover, and `b` writes.
     async fn assert_moved(&self) {
         let records = self.registers.control_records();
         let cell = self.x.acts.cell();
@@ -395,7 +404,7 @@ impl StoppedMove {
         let route = records.read_named_route(cell, "n").await.unwrap().unwrap().value;
         assert_eq!((&route.pool, route.generation), (&self.b, RouteGeneration(2)));
         assert!(matches!(records.name(&self.a, "n").await.unwrap().map(|name| name.value), Some(NameRecord::Moved { pool, .. }) if pool == self.b));
-        assert_eq!(head(&self.y.log, self.db).await.owner, group_of(&self.b));
+        assert!(self.x.observed(&self.registers, self.db).await.left(), "the log left the source");
         assert_eq!(self.y.wake(self.db).await.unwrap(), Outcome::Writing { db: self.db });
     }
 }
@@ -457,67 +466,14 @@ async fn a_stopped_move_is_finished_once_when_its_client_comes_back_during_the_r
 }
 
 // -------------------------------------------------------------------------------------------------
-// Gate 3: forged head certificates are refused before any CAS or adoption
+// Gate 3: a wake reports due state before returning, and a drop arms its disposal report
 
 #[tokio::test]
-async fn a_parked_move_with_a_forged_certificate_is_refused_before_adoption() {
+async fn a_drop_records_its_end_and_reports_disposal() {
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let (a, b) = (pool("a"), pool("b"));
-    let logs = ScopedLogs::new();
-    let forged = logs.forged_move_view();
-    let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
-    let y = logs.node_with_registers(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2), forged.clone());
-    let db = created(&registers, &x, "n").await;
-    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
-    x.seats.append_history_window(db, Duration::from_secs(60 * 60)).await.unwrap();
-    let name = DatabaseName::parse("n").unwrap();
-    let prepared = Arc::new(Mutex::new(None));
-    let refusal = run_move(&registers, &x, &y, name, db, {
-        let forged = forged.clone();
-        let prepared = prepared.clone();
-        move |head| {
-            *prepared.lock() = Some(head.clone());
-            forged.arm();
-        }
-    }).await.unwrap_err();
-    assert!(forged.was_read());
-    assert_eq!(refusal.code.name, "rtdb/fence-certificate");
-    let prepared = prepared.lock().take().expect("the source prepared the move");
-    assert_eq!(prepared.owner, group_of(&a));
-    assert_eq!(head(&x.log, db).await, prepared);
-    assert!(registers.control_records().name(&b, "n").await.expect("name").is_none());
-}
-
-#[tokio::test]
-async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its_cas() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
+    let storage = Arc::new(FakeStorage::new(&registers));
     let p = pool("p");
-    let shared = SharedLog::default();
-    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
-    let forged = shared.as_writer(key(2));
-    let y = node(&registers, &storage, vec![(p, forged.clone())], "y", key(2));
-    let db = created(&registers, &x, "n").await;
-    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
-    x.acts.park(db).await.expect("park");
-    let parked = head(&x.log, db).await;
-    forged.forge(forged_minority);
-
-    assert_eq!(y.wake(db).await.unwrap_err().code.name, "rtdb/fence-certificate");
-    assert_eq!(head(&x.log, db).await, parked, "no CAS");
-    assert!(y.seats.held(db).is_none());
-}
-
-// -------------------------------------------------------------------------------------------------
-// Gate 4: a wake reports due state before returning, and a drop arms its disposal report
-
-#[tokio::test]
-async fn a_drop_seals_end_and_reports_disposal() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
+    let x = SharedLogs::default().node(&registers, &storage, &[p.clone()], "x", 1);
     let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
 
@@ -525,7 +481,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
     let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
     let outcome = x.acts.drop_database(db, &name, record, DropScope::Ordinary).await.expect("drop");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
-    assert!(matches!(head(&x.log, db).await.value, Head::Ended { cause: EndCause::Closed { .. }, .. }));
+    assert!(x.observed(&registers, db).await.standing.is_ended());
     assert!(registers.control_records().dropped(&p, db).await.unwrap().is_some());
 
     let records = registers.control_records();
@@ -534,120 +490,21 @@ async fn a_drop_seals_end_and_reports_disposal() {
     assert!(report.set.entries.iter().any(|purpose| matches!(purpose, DuePurpose::Dispose { .. })));
 }
 
-/// At `u64::MAX - 2` no wake or takeover fits. An Open head whose writer is gone can then neither park nor be seated,
-/// so the drop ends it directly, on its own node or on another. With one more version left the same drop is refused, and
-/// so is a drop on another node while the writer's own node still advertises itself.
+/// The standing only names the receipt of the packet at its fence. The Resume answers with that packet, so a receipt that is gone
+/// or is of another park refuses the Resume before the standing changes, and a cut without a packet is never what the caller
+/// reads.
 #[tokio::test]
-async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
-    for elsewhere in [false, true] {
-        let registers = registers();
-        let storage = Arc::new(FakeStorage::default());
-        let p = pool("p");
-        let logs = ScopedLogs::new();
-        let x = logs.node(&registers, &storage, vec![p.clone()], "x", key(1));
-        let y = logs.node(&registers, &storage, vec![p.clone()], "y", key(2));
-        let db = created(&registers, &x, "n").await;
-        assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
-        x.seats.append_history_window(db, Duration::from_secs(60 * 60)).await.unwrap();
-        x.seats.release(db).await;
-        tokio::time::sleep(Duration::from_secs(1)).await;
-
-        let dropper = if elsewhere { &y } else { &x };
-        let name = DatabaseName::parse("n").unwrap();
-        let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
-        let address = x.log.database(db.0).db.clone();
-        logs.advance_head(&address, HeadVersion(u64::MAX - 3)).await;
-        let refused = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
-        assert!(matches!(head(&x.log, db).await.value, Head::Open { .. }));
-
-        logs.advance_head(&address, HeadVersion(u64::MAX - 2)).await;
-        assert!(dropper.wake(db).await.is_err());
-        if elsewhere {
-            advertise(&registers, &p, &log_member(key(1)), key(1)).await;
-            let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.unwrap_err();
-            assert_eq!(routed.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD, "the dispatcher sends the drop to its writer");
-            assert!(matches!(head(&x.log, db).await.value, Head::Open { .. }));
-            expire(&registers, &p, &log_member(key(1))).await;
-        }
-        let outcome = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect("the direct End");
-        assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
-        let ended = head(&x.log, db).await;
-        assert_eq!(ended.version, HeadVersion(u64::MAX - 1));
-        assert!(matches!(&ended.value, Head::Ended { cut, cause: EndCause::Closed { last: Some(_), .. } } if cut.opaque_root_digest == NO_ROOT));
-        assert!(registers.control_records().dropped(&p, db).await.unwrap().is_some());
-    }
-}
-
-/// A park cuts its root before its seal. At the last versions no later writer could cut that root again, so a register that
-/// refuses the seal for a moment must not cost the drop its root.
-#[tokio::test]
-async fn a_drop_at_the_last_versions_keeps_the_root_its_park_cut_across_refused_seals() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let logs = ScopedLogs::new();
-    let heads = logs.refusing_heads();
-    let x = logs.node_with_registers(&registers, &storage, vec![p.clone()], "x", key(1), heads.clone());
-    let db = created(&registers, &x, "n").await;
-    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
-    x.seats.append_history_window(db, Duration::from_secs(60 * 60)).await.unwrap();
-    logs.advance_head(&x.log.database(db.0).db.clone(), HeadVersion(u64::MAX - 2)).await;
-
-    heads.refuse(2);
-    let name = DatabaseName::parse("n").unwrap();
-    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
-    x.acts.drop_database(db, &name, record, DropScope::Ordinary).await.expect("the same drop parks, then ends");
-    assert_eq!(heads.outstanding(), 0, "the seal met both refusals");
-    let ended = head(&x.log, db).await;
-    assert_eq!(ended.version, HeadVersion(u64::MAX));
-    assert!(matches!(&ended.value, Head::Ended { cut, .. } if cut.opaque_root_digest != NO_ROOT));
-}
-
-/// A suspension that landed is answered from the head it sealed, so a register that then stops answering reads does not make
-/// it look failed.
-#[tokio::test]
-async fn a_suspension_that_landed_is_answered_without_another_read_of_the_head() {
-    use rtdb_cell::lifecycle::acts::{SealOp, SealOutcome};
-    use rtdb_cell_registers::standing::{SuspensionId, SuspensionParty};
-
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let logs = ScopedLogs::new();
-    let heads = logs.refusing_heads();
-    let x = logs.node_with_registers(&registers, &storage, vec![p.clone()], "x", key(1), heads.clone());
-    let db = created(&registers, &x, "n").await;
-    let before = x.seats.observe(db).await.unwrap().unwrap();
-    let identity = SuspensionId {
-        database_id: db.0, writer_epoch: before.writer_epoch.0, retry_key: vec![7; 16], began_by: SuspensionParty::caller("owner"),
-    };
-
-    heads.refuse_reads_after_next_write();
-    let landed = x.acts.heads().apply_seal(db, SealOp::Suspend { expected_version: before.head.version.0, identity }).await.unwrap();
-    assert!(heads.refuses_reads(), "the head was written");
-    assert!(x.seats.observe(db).await.is_err(), "a second read fails");
-    assert_eq!(landed, SealOutcome::Sealed {
-        version: before.head.version.0 + 1, lsn: before.head.value.recorded().0, writer_epoch: before.writer_epoch.0,
-    });
-}
-
-/// The seal that a suspension kept is an object that the head only names. Its Resume answers with it, so a seal that is gone or
-/// has other bytes refuses the Resume before the head changes, and a cut without a seal is never what the caller reads.
-#[tokio::test]
-async fn a_missing_or_altered_seal_object_refuses_the_resume() {
-    use rtdb_cell_registers::standing::{ResumeOrder, ResumeTarget, SuspensionId, SuspensionParty};
+async fn a_missing_or_replaced_receipt_refuses_the_resume() {
+    use rtdb_cell_registers::{records::ParkedSeal, standing::{KeptSeal, ResumeOrder, ResumeTarget, SuspensionId, SuspensionParty}};
     use rtdb_storage_encoding::coord::TerminalCut;
 
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let logs = ScopedLogs::new();
-    let kept = logs.faulty_evidence();
-    let x = logs.node_with_registers(&registers, &storage, vec![pool("p")], "x", key(1), kept.clone());
+    let storage = Arc::new(FakeStorage::new(&registers));
+    let x = SharedLogs::default().node(&registers, &storage, &[pool("p")], "x", 1);
     let db = created(&registers, &x, "n").await;
-    let before = x.seats.observe(db).await.unwrap().unwrap();
     let identity = SuspensionId {
-        database_id: db.0, writer_epoch: before.writer_epoch.0, retry_key: vec![7; 16], began_by: SuspensionParty::caller("owner"),
+        database_id: db.0, writer_epoch: x.observed(&registers, db).await.writer_epoch(), retry_key: vec![7; 16],
+        began_by: SuspensionParty::caller("owner"),
     };
     let suspended = x.acts.suspend(db, identity.clone()).await.unwrap();
     assert!(matches!(&suspended, LifecycleOutcome::Suspended { sealed: Some(_), .. }), "{suspended:?}");
@@ -657,24 +514,26 @@ async fn a_missing_or_altered_seal_object_refuses_the_resume() {
     let order = ResumeOrder {
         key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [1; 32], retry_key: vec![1; 16],
     };
-    let parked = head(&x.log, db).await;
+    let parked = state_of(&x.observed(&registers, db).await);
+    let (records, cell) = (registers.control_records(), x.acts.cell());
+    let kept = records.parked_seal(cell, db).await.unwrap().expect("the park kept its receipt");
 
-    for (fault, code) in [
-        (EvidenceFault::Missing, rtdb_log::errors::EVIDENCE_MISSING), (EvidenceFault::Altered, rtdb_log::errors::REFUSED_FAULT),
-    ] {
-        kept.set(fault);
+    let another = ParkedSeal { writer_epoch: kept.writer_epoch + 1, sealed: KeptSeal::decode(&[0, 0, 0, 0, 0, 0, 0, 7, 1]).unwrap() };
+    for replaced_by in [Some(&another), None] {
+        records.forget_parked_seal(cell, db).await.unwrap();
+        if let Some(another) = replaced_by { records.keep_parked_seal(cell, db, another).await.unwrap().applied().unwrap(); }
         let refused = x.acts.resume(db, &target, cut, order.clone()).await.unwrap_err();
-        assert_eq!(refused.code, code);
+        assert_eq!(refused.code, rtdb_log::errors::EVIDENCE_MISSING);
         let unread = x.acts.read(LifecycleRead::Suspension { db }).await.unwrap_err();
-        assert_eq!(unread.code, code, "the status of the suspension does not hide the damage");
-        assert_eq!(head(&x.log, db).await, parked, "no Resume was selected");
+        assert_eq!(unread.code, rtdb_log::errors::EVIDENCE_MISSING, "the status of the suspension does not hide the damage");
+        assert_eq!(state_of(&x.observed(&registers, db).await), parked, "no Resume was selected");
     }
-    kept.set(EvidenceFault::None);
+    records.keep_parked_seal(cell, db, &kept).await.unwrap().applied().unwrap();
     assert_eq!(x.acts.suspend(db, identity).await.unwrap(), suspended);
 }
 
 /// The erase ledger loses an entry after a Resume was selected and before its writer is seated. No node opens a writer then.
-/// A Suspend gives the suspension back at the epoch that stood, and a Drop ends the database, before or after that Suspend.
+/// A Suspend under another key takes the suspension over, and a Drop ends the database, before or after that Suspend.
 #[tokio::test]
 async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
     use rtdb_cell::lifecycle::acts::WakeBasis;
@@ -683,16 +542,15 @@ async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
 
     for suspends_first in [false, true] {
         let registers = registers();
-        let storage = Arc::new(FakeStorage::default());
+        let storage = Arc::new(FakeStorage::new(&registers));
         let p = pool("p");
-        let logs = ScopedLogs::new();
-        let heads = logs.refusing_heads();
-        let x = logs.node_with_registers(&registers, &storage, vec![p.clone()], "x", key(1), heads.clone());
-        let y = logs.node(&registers, &storage, vec![p.clone()], "y", key(2));
+        let logs = SharedLogs::default();
+        let (x, rival) = logs.raced_node(&registers, &storage, &p, "x", 1);
+        let y = logs.node(&registers, &storage, &[p.clone()], "y", 2);
         let db = created(&registers, &x, "n").await;
-        let before = x.seats.observe(db).await.unwrap().unwrap();
         let identity = SuspensionId {
-            database_id: db.0, writer_epoch: before.writer_epoch.0, retry_key: vec![7; 16], began_by: SuspensionParty::caller("owner"),
+            database_id: db.0, writer_epoch: x.observed(&registers, db).await.writer_epoch(), retry_key: vec![7; 16],
+            began_by: SuspensionParty::caller("owner"),
         };
         x.acts.suspend(db, identity.clone()).await.unwrap();
         let suspended = x.acts.heads().head_view(db).await.unwrap().unwrap();
@@ -702,9 +560,11 @@ async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
             key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [1; 32], retry_key: vec![1; 16],
         };
 
-        heads.refuse_reads_after_next_write();
+        // The log answers nobody from the moment at which the Resume opens it, which is after its selection.
+        let down = logs.clone();
+        rival.comes_first(async move { down.set_heads_down(true) });
         x.acts.resume(db, &target, cut, order.clone()).await.unwrap_err();
-        assert!(heads.refuses_reads(), "the selection is written");
+        logs.set_heads_down(false);
         let selected = y.acts.heads().head_view(db).await.unwrap().unwrap();
         assert!(selected.standing.is_resuming());
         storage.lose_erase_entry(db, 5).await;
@@ -715,11 +575,12 @@ async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
         assert_eq!(y.acts.heads().head_view(db).await.unwrap().unwrap(), selected, "neither withdraws the Resume nor seats a writer");
 
         if suspends_first {
-            y.acts.suspend(db, identity.clone()).await.expect("the suspension stands again");
+            let later = SuspensionId { writer_epoch: selected.writer_epoch, retry_key: vec![8; 16], ..identity.clone() };
+            y.acts.suspend(db, later.clone()).await.expect("the later order takes the suspension over");
             let held = y.acts.heads().head_view(db).await.unwrap().unwrap();
             assert!(matches!(&held.standing, Standing::Live {
                 service: Service::Suspended { identity: stands, .. }, quarantine: None, ..
-            } if *stands == identity));
+            } if *stands == later));
             assert_eq!((held.position, held.writer_epoch), (suspended.position, suspended.writer_epoch), "nobody wrote under the Resume");
             y.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err();
         }
@@ -729,26 +590,27 @@ async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
         let outcome = y.acts.drop_database(db, &name, record, DropScope::Ordinary).await.expect("a Drop ends it");
         let LifecycleOutcome::Dropped { database, record, .. } = outcome else { panic!("dropped: {outcome:?}") };
         assert_eq!((database, record.counters.lost), (db, None), "nobody could count what it owed");
-        assert!(matches!(head(&y.log, db).await.value, Head::Ended { .. }));
+        assert!(y.observed(&registers, db).await.standing.is_ended());
         assert!(y.seats.held(db).is_none(), "no writer opened on the way");
     }
 }
 
-/// A fenced writer is taken down for a fresh one, which the lost entry of an erase ledger refuses. Nobody asks for the
-/// database after that.
+/// Another process took the log from a writer. The node lets that writer go, and the lost entry of an erase ledger refuses the
+/// next one. Nobody asks for the database after that.
 #[tokio::test]
-async fn a_roll_that_loses_its_writer_is_told_and_tried_again_though_nobody_asks() {
-    use rtdb_cell::lifecycle::seats::{Rolled, no_reopening, refused_open::OPEN_REFUSED_TOTAL};
+async fn a_lost_writer_whose_successor_is_refused_is_told_and_tried_again_though_nobody_asks() {
+    use rtdb_cell::lifecycle::seats::refused_open::OPEN_REFUSED_TOTAL;
     use rtdb_cell::maintenance::due_queue::DueKind;
 
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
+    let storage = Arc::new(FakeStorage::new(&registers));
     let p = pool("p");
-    let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
+    let logs = SharedLogs::default();
+    let x = logs.node(&registers, &storage, &[p.clone()], "x", 1);
     let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
-    let segment = head(&x.log, db).await.value.segment().expect("a Hot head names a segment").clone();
-    x.log.database(db.0).fence(&segment).await.expect("a fence of the writer's segment");
+    let lost = x.seats.held(db).expect("the wake seated a writer");
+    logs.log(9, &p).log.open_writer(DatabaseId::from(db.0)).await.expect("another process takes the log");
     storage.lose_erase_entry(db, 5).await;
     let awake = async || {
         let armed = registers.timers().markers_of(&p, &db.to_string()).await.unwrap();
@@ -757,16 +619,9 @@ async fn a_roll_that_loses_its_writer_is_told_and_tried_again_though_nobody_asks
     assert!(!awake().await);
     storage.incidents();
 
-    let refused = tokio::time::timeout(Duration::from_secs(30), async {
-        loop {
-            match x.acts.roll(db, no_reopening()).await {
-                Err(refused) => return refused,
-                Ok(Rolled::Kept) => tokio::time::sleep(Duration::from_millis(50)).await,
-                Ok(_) => panic!("no writer opens over the lost entry"),
-            }
-        }
-    }).await.expect("the writer sees the fence");
-    assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
+    let budget = rtdb_cell_membership::dispatch::DispatchBudget::standard(&rtdb_effects::system::monotonic());
+    assert!(x.acts.release_seat(db, &lost, &budget).await.unwrap());
+    assert_eq!(x.wake(db).await.unwrap_err().code, rtdb_erase_ledger::errors::ERASE_LEDGER);
     assert!(x.seats.held(db).is_none());
     assert!(storage.incidents().iter().any(|told| told.kind == OPEN_REFUSED_TOTAL && told.database == Some(db.0.to_string())));
     assert!(awake().await, "the pool tries again by itself");
@@ -780,42 +635,14 @@ async fn the_due_of_a_lost_writer_keeps_one_that_opened_meanwhile() {
     use rtdb_cell::lifecycle::acts::WakeBasis;
 
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let x = ScopedLogs::new().node(&registers, &storage, vec![pool("p")], "x", key(1));
+    let storage = Arc::new(FakeStorage::new(&registers));
+    let x = SharedLogs::default().node(&registers, &storage, &[pool("p")], "x", 1);
     let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
-    let (seat, before) = (x.seats.held(db).unwrap(), head(&x.log, db).await.version);
+    let (seat, before) = (x.seats.held(db).unwrap(), x.observed(&registers, db).await.version());
     assert_eq!(x.acts.wake(db, WakeBasis::Reevaluate, SeatKind::Serving).await.unwrap(), Outcome::Writing { db });
     assert!(Arc::ptr_eq(&seat, &x.seats.held(db).unwrap()));
-    assert_eq!(head(&x.log, db).await.version, before, "no second open");
-}
-
-/// The keepers stop hearing an idle writer long before its node is gone. At the last versions a drop on another node leaves
-/// that writer its park, and the same drop on its own node ends with the parked root.
-#[tokio::test]
-async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let logs = ScopedLogs::new();
-    let x = logs.node(&registers, &storage, vec![p.clone()], "x", key(1));
-    let y = logs.node(&registers, &storage, vec![p.clone()], "y", key(2));
-    advertise(&registers, &p, &log_member(key(1)), key(1)).await;
-    let db = created(&registers, &x, "n").await;
-    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
-    x.seats.append_history_window(db, Duration::from_secs(60 * 60)).await.unwrap();
-    logs.advance_head(&x.log.database(db.0).db.clone(), HeadVersion(u64::MAX - 2)).await;
-
-    let name = DatabaseName::parse("n").unwrap();
-    let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
-    let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.unwrap_err();
-    assert_eq!(routed.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
-    assert_eq!(head(&x.log, db).await.version, HeadVersion(u64::MAX - 2));
-
-    x.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect("the writer's node parks, then ends");
-    let ended = head(&x.log, db).await;
-    assert_eq!(ended.version, HeadVersion(u64::MAX));
-    assert!(matches!(&ended.value, Head::Ended { cut, .. } if cut.opaque_root_digest != NO_ROOT));
+    assert_eq!(x.observed(&registers, db).await.version(), before, "no second open");
 }
 
 /// §2.10-H.19 U7 (HC7): an End is refused, retryable `hold-draining`, while the family slot holds an instance its database
@@ -827,9 +654,9 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
 
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
+    let storage = Arc::new(FakeStorage::new(&registers));
     let p = pool("p");
-    let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
+    let x = SharedLogs::default().node(&registers, &storage, &[p.clone()], "x", 1);
     let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
     let store = storage.unit_store();
@@ -859,8 +686,8 @@ async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_re
     use std::collections::{BTreeMap, BTreeSet};
 
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let x = ScopedLogs::new().node(&registers, &storage, vec![pool("p")], "x", key(1));
+    let storage = Arc::new(FakeStorage::new(&registers));
+    let x = SharedLogs::default().node(&registers, &storage, &[pool("p")], "x", 1);
     let (db, other) = (created(&registers, &x, "n").await, created(&registers, &x, "m").await);
     let read = async |db| match x.acts.read(LifecycleRead::LostErases { db }).await.unwrap() {
         LifecycleReadAnswer::LostErases(lost) => lost,
@@ -889,7 +716,7 @@ async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_re
     assert_eq!(read(other).await, LostErases::default(), "no record flags the other database");
 }
 
-/// The due of an erase by unit fires `NodePoolDueWork::destroy_frames`. It asks to come back while the member's open segment,
+/// The due of an erase by unit fires `NodePoolDueWork::destroy_frames`. It asks to come back while the member's log,
 /// a root from before the erase or a key lease can still show the unit, and it is done exactly when the erase records that
 /// the frames and the images are gone. It wakes nothing.
 #[tokio::test]
@@ -901,12 +728,11 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     use rtdb_submit::submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term};
 
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let shared = SharedLog::default();
+    let storage = Arc::new(FakeStorage::new(&registers));
+    let shared = SharedLogs::default();
     // The node times its writes by the host's clock.
     let mut now = wall_millis() * 1_000;
-    shared.set_time(now);
-    let x = node(&registers, &storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
+    let x = shared.node(&registers, &storage, &[pool("p")], "x", 1);
     let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
 
@@ -944,8 +770,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     submit(2, vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/private".to_vec()].into() })]).await;
     seat.maintenance().retained_root(None).await.expect("a root that reflects the erase");
 
-    let erasure = storage.erasure();
-    let log = x.log.database(db.0);
+    let erasure = storage.erasure(&x.log);
     let outcomes = Collector::over(&erasure, x.log.log.clone()).run_erasures(db.0).await.unwrap();
     let (position, _) = outcomes.into_iter().next().expect("the erase has a ledger entry");
     let due = DuePurpose::AfterErase(AfterErase::destroy_frames(db.0, position, db.0, rtdb_value::timestamp::Timestamp(now)));
@@ -958,7 +783,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
         assert_eq!(outcome == FireOutcome::Done, gone == (true, true), "the due says what the erase records: {gone:?}");
         gone
     };
-    assert_eq!(fire().await, (false, false), "the open segment and the older root still hold the unit");
+    assert_eq!(fire().await, (false, false), "the log and the older root still hold the unit");
 
     drop(seat);
     x.acts.park(db).await.expect("park");
@@ -967,28 +792,26 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
         // Past the collection grace and every key lease, and far before the deadline of the erase.
         now += 40_000_000_000;
         shared.set_time(now);
-        Reclamation::over(&erasure, x.log.log.clone()).collect_db(&log).await.unwrap();
+        Reclamation::over(&erasure, x.log.log.clone()).collect_db(db.0).await.unwrap();
         gone = fire().await;
         if gone == (true, true) { break; }
     }
-    assert_eq!(gone, (true, true), "the segment is dropped and the older root is collected");
+    assert_eq!(gone, (true, true), "the log is trimmed and the older root is collected");
     assert_eq!(fire().await, (true, true), "a repeated fire finds the record");
-    assert!(matches!(head(&x.log, db).await.value, Head::Sealed { .. }), "no fire woke the member");
+    assert!(x.observed(&registers, db).await.is_parked(), "no fire woke the member");
 }
 
 /// A quarantined database has no writer that could drain its instance, so its Drop does not wait for it. The instance
 /// still stands after the End: only the disposal removes it, once the masking mark is closed.
 #[tokio::test]
 async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_disposal() {
-    use rtdb_cell::lifecycle::acts::SealOp;
-    use rtdb_cell_registers::{records::QuarantineEvidenceRecord, standing::Quarantine};
     use rtdb_format_keys::log_record::scope::FreezeAttempt;
     use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
 
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
+    let storage = Arc::new(FakeStorage::new(&registers));
     let p = pool("p");
-    let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
+    let x = SharedLogs::default().node(&registers, &storage, &[p.clone()], "x", 1);
     let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
     let store = storage.unit_store();
@@ -996,18 +819,11 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
     let hold = ForkFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
     let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the instance opens") };
 
-    let Head::Open { genesis, .. } = head(&x.log, db).await.value else { panic!("a writing database is hot") };
-    let incident = QuarantineEvidenceRecord { database: db, genesis: genesis.bytes(), held: None, sent: vec![3] };
-    let evidence_digest = incident.digest();
-    let records = x.acts.records();
-    let at = records.quarantine_evidence_key(x.acts.cell(), db, &evidence_digest).unwrap();
-    records.quarantine_evidence().create(&at, &incident).await.unwrap();
-    let mark = Quarantine { evidence_digest, verified_through: None };
-    x.acts.heads().apply_seal(db, SealOp::RecordQuarantine { mark }).await.expect("quarantine");
-    let quarantined = head(&x.log, db).await;
+    let evidence_digest = fault(&registers, &x, db).await.digest();
+    let version = x.observed(&registers, db).await.version();
 
     let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
-    let scope = DropScope::Quarantined { version: quarantined.version.0, evidence_digest };
+    let scope = DropScope::Quarantined { version, evidence_digest };
     let outcome = x.acts.drop_database(db, &DatabaseName::parse("n").unwrap(), record, scope).await.expect("no writer can drain it");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
     assert!(ForkFence::stands(&store, db.0, db.0).await.unwrap(), "the End alone does not release the held units");
@@ -1016,25 +832,15 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
 /// The parent's history is in dispute, so no fork copies it, whatever cut the fork asks for.
 #[tokio::test]
 async fn a_quarantined_parent_is_not_forked() {
-    use rtdb_cell::lifecycle::acts::SealOp;
-    use rtdb_cell_registers::{records::QuarantineEvidenceRecord, standing::Quarantine};
-
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
+    let storage = Arc::new(FakeStorage::new(&registers));
     let p = pool("p");
-    let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
+    let x = SharedLogs::default().node(&registers, &storage, &[p.clone()], "x", 1);
     let parent = created(&registers, &x, "n").await;
     assert_eq!(x.wake(parent).await.expect("wake"), Outcome::Writing { db: parent });
 
-    let Head::Open { genesis, .. } = head(&x.log, parent).await.value else { panic!("a writing database is hot") };
-    let incident = QuarantineEvidenceRecord { database: parent, genesis: genesis.bytes(), held: None, sent: vec![3] };
-    let evidence_digest = incident.digest();
-    let records = x.acts.records();
-    let at = records.quarantine_evidence_key(x.acts.cell(), parent, &evidence_digest).unwrap();
-    records.quarantine_evidence().create(&at, &incident).await.unwrap();
-    x.acts.heads().apply_seal(parent, SealOp::RecordQuarantine { mark: Quarantine { evidence_digest, verified_through: None } })
-        .await.expect("quarantine");
-    let quarantined = head(&x.log, parent).await;
+    fault(&registers, &x, parent).await;
+    let quarantined = state_of(&x.observed(&registers, parent).await);
 
     let child = Db(uuid::Uuid::from_u128(77));
     for cut in [0, 1] {
@@ -1042,13 +848,14 @@ async fn a_quarantined_parent_is_not_forked() {
             .await.unwrap_err();
         assert_eq!(refused.code, rtdb_writer::errors::WRITER_QUARANTINED);
     }
-    assert!(x.log.database(child.0).head().await.is_err(), "no child was born");
+    let records = registers.control_records();
+    assert!(records.read_standing(x.acts.cell(), child).await.unwrap().is_none(), "no child was born");
     assert!(records.name(&p, "copy").await.unwrap().is_none());
-    assert_eq!(head(&x.log, parent).await, quarantined);
+    assert_eq!(state_of(&x.observed(&registers, parent).await), quarantined);
 }
 
 // -------------------------------------------------------------------------------------------------
-// Gate 5: a stale ring redirects to the writer
+// Gate 4: a stale ring redirects to the writer
 
 #[tokio::test]
 async fn another_pool_cannot_replace_an_unfinished_lifecycle_route() {
@@ -1065,11 +872,11 @@ async fn another_pool_cannot_replace_an_unfinished_lifecycle_route() {
 #[tokio::test]
 async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
+    let storage = Arc::new(FakeStorage::new(&registers));
     let p = pool("p");
-    let shared = SharedLog::default();
-    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
-    let y = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(2)))], "y", key(2));
+    let shared = SharedLogs::default();
+    let x = shared.node(&registers, &storage, &[p.clone()], "x", 1);
+    let y = shared.node(&registers, &storage, &[p.clone()], "y", 2);
     advertise(&registers, &p, "x", key(1)).await;
     let db = created(&registers, &x, "n").await;
     let wall = rtdb_effects::system::wall();
@@ -1081,7 +888,7 @@ async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     let resolved = edge.resolve("n").await.expect("resolve");
     assert_eq!(resolved.candidates.iter().map(|candidate| candidate.key.node.as_str()).collect::<Vec<_>>(), vec!["x"]);
 
-    parked_checkpoint(&x, db).await;
+    x.parked(&registers, db).await;
     advertise(&registers, &p, "y", key(2)).await;
     assert_eq!(y.wake(db).await.expect("y wakes"), Outcome::Writing { db });
     let answer = x.wake(db).await.expect("x answers");
@@ -1093,24 +900,4 @@ async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     assert_eq!(writer.node().as_str(), "y");
     assert_eq!(writer.addr(), "y:7000");
     assert_eq!(edge.ring(&p, db)[0].key.node.as_str(), "x");
-}
-
-// -------------------------------------------------------------------------------------------------
-
-#[tokio::test]
-async fn before_seal_hook_runs_once_per_seal() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let hooked = SharedLog::default().as_writer(key(1));
-    let x = node(&registers, &storage, vec![(p, hooked.clone())], "x", key(1));
-    let db = created(&registers, &x, "n").await;
-    parked_checkpoint(&x, db).await;
-    let observed = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&observed);
-    hooked.before_seal(move || Box::pin(async move {
-        flag.store(true, Ordering::SeqCst);
-    }));
-    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
-    assert!(observed.load(Ordering::SeqCst));
 }

@@ -432,9 +432,8 @@ It keeps a covered root at or beyond every cut covered before: `RootRegister::ke
 A takeover carries every sealed entry itself and every logged one through its replay, and a park's seal ends at or past every applied record, so neither meets the refusal while the log keeps what it acknowledged.
 A refused takeover fails to open and withdraws its writer. Only disposal removes a register.
 A park and a restore register their root after their seal, so each first asks `CollectionRecords::admit_park` and carries the `ParkAdmission` it returns to `park_checkpoint`.
-A park asks before it fences its segment: a refusal leaves the head Hot, the log in place and the writer admitting again.
-A restore asks before it drops the parked segment or takes its claim: a refusal leaves the parked head and its segment as they were.
-A resumed restore asks again before it commits its record, and a refusal there gives the claim back.
+A park asks before it parks the log: a refusal leaves the log open and the writer admitting again.
+The writer of a restore parks in the same way after it committed, so the same question stands before that park.
 The admission names the writer epoch that asked, and a park compares it before its seal, so the next writer of the database cannot use it.
 It is one read of the register, so it can go stale when a writer of a later epoch covers a later cut.
 `RootRegister::edited` decides again on the register it changes and then refuses the edit.

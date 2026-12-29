@@ -30,9 +30,10 @@ struct FeedState {
 }
 
 /// A time that every clock within its bounds has passed when a sweep of head reads starts now. What such a clock saw
-/// acknowledged by then, the sweep reads.
-fn sweep_start(watch: &PoolWatch, verifier: &PoolFeedVerifier) -> i64 {
-    pool_feed_step::sweep_cut(watch.wall.now().as_micros(), verifier.clock_spread_us())
+/// acknowledged by then, the sweep reads. `None` where the keepers give no time: the sweep still reads, and claims nothing.
+async fn sweep_start(watch: &PoolWatch) -> Option<i64> {
+    let at = watch.time.time_window().await.ok()?.lower();
+    Some(pool_feed_step::sweep_cut(at.bound_us(), at.skew_us()))
 }
 
 impl PoolWatch {
@@ -50,11 +51,6 @@ impl PoolWatch {
                 .pool_feed(&self.pool)
                 .ok_or(Reason::Unavailable(Empty {}))?,
         );
-        let verifier = node
-            .access
-            .feed_verifier(&self.pool).await
-            .map_err(|error| refusal(&error))?
-            .ok_or(Reason::Unavailable(Empty {}))?;
         let initial_position = match request_position(node.access.cell(), &selection.feed)? {
             Some(position) => position.clone(),
             // The first page may be split. Its first part then carries this sample: an empty position would make a
@@ -71,12 +67,11 @@ impl PoolWatch {
         let cancel_on_drop = cancellation.clone().drop_guard();
 
         let mut sweeps = HeadSweeps::new();
-        if pool_feed_step::empty_sweep(cursors.len()) {
+        if pool_feed_step::empty_sweep(cursors.len()) && let Some(at) = sweep_start(self).await {
             // Nothing is followed yet, so there is no head to read.
-            sweeps.begin(sweep_start(self, &verifier), 0, 0);
+            sweeps.begin(at, 0, 0);
             sweeps.finish();
         }
-        let verifier = Arc::new(verifier);
         let capability = Arc::new(capability);
         let state = Arc::new(tokio::sync::Mutex::new(FeedState {
             cursors,
@@ -91,8 +86,7 @@ impl PoolWatch {
         rtdb_effects::task::spawn(async move {
             let heads = HeadSweep {
                 node: Arc::clone(&node), principal: Arc::clone(&principal), capability: Arc::clone(&capability),
-                verifier: Arc::clone(&verifier), ranges: ranges.clone(), target_ranges: target_ranges.clone(),
-                intervals: intervals_wire.clone(), pool: pool.clone(), memory: Arc::clone(&memory),
+                ranges: ranges.clone(), target_ranges: target_ranges.clone(), intervals: intervals_wire.clone(), pool: pool.clone(), memory: Arc::clone(&memory),
                 state: Arc::clone(&state), tx: tx.clone(), by_id,
             };
             let run = subscription
@@ -105,7 +99,6 @@ impl PoolWatch {
                     let pool = pool.clone();
                     let tx = tx.clone();
                     let memory = Arc::clone(&memory);
-                    let verifier = Arc::clone(&verifier);
                     let capability = Arc::clone(&capability);
                     let state = Arc::clone(&state);
                     async move {
@@ -125,16 +118,12 @@ impl PoolWatch {
                         };
                         let mut changes = PageChanges::default();
                         let reader = FeedReader {
-                            node: &node, principal: &principal, capability: &capability, verifier: &verifier, ranges: &ranges,
+                            node: &node, principal: &principal, capability: &capability, ranges: &ranges,
                         };
                         for change in &feed_page.changes {
                             loop {
                                 match watch.apply_told(&reader, change, cursors, &mut changes).await {
                                     Ok(Applied::Consumed) => break,
-                                    Ok(Applied::AwaitingPredecessor) => {
-                                        let _ = tx.send(Err(incomplete())).await;
-                                        return false;
-                                    }
                                     Ok(Applied::PageFull) => {
                                         // The rest of this feed page is undelivered: send what fits at the
                                         // position the page was read from, never past the rest, and go on.
@@ -224,7 +213,6 @@ struct HeadSweep {
     node: Arc<NodeHeads>,
     principal: Arc<Principal>,
     capability: Arc<DatabaseSession>,
-    verifier: Arc<PoolFeedVerifier>,
     ranges: Vec<FeedInterval>,
     target_ranges: Vec<KeyRange>,
     intervals: Vec<proto::FeedKeyInterval>,
@@ -413,12 +401,13 @@ impl HeadSweep {
     /// Starts a sweep over the followed databases that can still advance. They and the pages that named them are taken
     /// together, so a claim never speaks for a database that the sweep did not read.
     async fn begin(&self, watch: &PoolWatch) -> Round {
+        let start = sweep_start(watch).await;
         let mut state = self.state.lock().await;
         let followed: BTreeSet<_> = state.cursors.values()
             .filter_map(followed_database)
             .collect();
         let pages = state.pages;
-        state.sweeps.begin(sweep_start(watch, &self.verifier), pages, followed.len());
+        if let Some(at) = start { state.sweeps.begin(at, pages, followed.len()); }
         let unheld = self.by_id.iter().copied()
             .filter(|database| !state.cursors.contains_key(database.as_bytes().as_slice())).collect();
         let unproved = followed.iter().copied()
@@ -461,7 +450,7 @@ impl HeadSweep {
         };
         let read = HeadRead {
             reader: FeedReader {
-                node: &self.node, principal: &self.principal, capability: &self.capability, verifier: &self.verifier,
+                node: &self.node, principal: &self.principal, capability: &self.capability,
                 ranges: &self.ranges,
             },
             database, from: 0, by_id,
@@ -487,10 +476,11 @@ impl HeadSweep {
 
 fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
     let fault = match end {
-        FeedEnd::NotInScope | FeedEnd::StorageDenied { .. } => FeedFault::NotInScope,
+        FeedEnd::NotInScope => FeedFault::NotInScope,
         FeedEnd::MalformedRequest => FeedFault::Malformed,
         FeedEnd::Unavailable { .. } => FeedFault::Keeper,
         FeedEnd::Corrupted => FeedFault::Corrupted,
+        FeedEnd::Refused(refused) => return Some(super::refused_feed(refused)),
         FeedEnd::Unread(error) => return Some(refusal(&error)),
         FeedEnd::Cancelled => return None,
     };
@@ -503,7 +493,7 @@ fn keeper_outages_and_damage_are_distinct_from_cancellation() {
     assert_eq!(feed_end_refusal(FeedEnd::Cancelled), None);
     assert_eq!(feed_end_refusal(FeedEnd::Unavailable { position: None }), Some(Reason::Unavailable(Empty {})));
     assert_eq!(feed_end_refusal(FeedEnd::Corrupted), Some(Reason::IncompleteHistory(Empty {})));
-    let unread = rtdb_log::log_error(rtdb_log::physical::Cause::Corrupted);
+    let unread = StorageRefusal::IntegrityFault.anomaly();
     assert_eq!(feed_end_refusal(FeedEnd::Unread(unread.clone())), Some(refusal(&unread)));
 }
 

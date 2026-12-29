@@ -8,9 +8,8 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use futures::{StreamExt, stream};
 use bijection_effects::WallTime;
-use rtdb_log::physical::Cause;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, Reason, refusal::GoneCause};
-use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence, status::RefusalVerbExt as _};
+use crate::protocol::{Outcome as Reply, Verb, gone, status::RefusalVerbExt as _};
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
 use rtdb_auth::{AccessTarget, Principal, Right, PolicyLookup};
 use rtdb_cell::head_access::{AdmittedDatabase, Binding, DatabaseOpener, HeadAccess, SealedChangesReader, Served};
@@ -36,7 +35,7 @@ use route_step::{
     opened_scope_audience_salt_present, renewed_wall_micros,
     served_outcome_kind, subscribe_feed_gate, trust_root_lookup_admitted,
 };
-use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, configured_birth, names, pool_told}, proof_bytes};
+use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, configured_birth, names, pool_told}};
 
 mod pool_envelope;
 mod pool_watch;
@@ -506,17 +505,11 @@ impl BoundHeads {
         self.directory_release(database.uuid(), &scope.pool).await
     }
 
-    /// Whether the region of the cell still answers, asked after the scope was read. Its caller renews on the answer its own
-    /// permission to send rows that it already holds, which no read of the database would stop.
-    pub(crate) async fn confirm_region(&self, scope: &proto::ServingScope) -> Reply<()> {
-        self.heads.access.confirm_region(&scope.pool).await.map_err(|error| refusal(&error))
-    }
-
     /// The scope, the recorded lineage policy and the signed birth that binds it and the audience's digest.
     /// A birth signing another lineage policy or audience than the record refuses, and one not yet published is absent.
     pub(crate) async fn opened_scope(&self, database: DatabaseId) -> Reply<OpenedScope> {
         let (admitted, scope) = self.admitted_scope(database).await?;
-        let (binding, birth) = self.heads.access.signed_binding(&scope.pool, admitted).await.map_err(|error| refusal(&error))?;
+        let (binding, birth) = self.heads.access.signed_binding(&scope.pool, admitted, self.heads.seal_history.get()).await.map_err(|error| refusal(&error))?;
         let birth = birth.as_ref().map(crate::protocol::seal_evidence::birth_evidence).transpose().map_err(|error| refusal(&error))?;
         let audience_salt = opened_scope_audience_salt_present(birth.is_some(), binding.birth.audience_seed.is_some())
             .then(|| binding.birth.audience_seed.map(|seed| Bytes::copy_from_slice(&seed.salt().bytes())))

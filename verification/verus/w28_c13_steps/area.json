@@ -23,8 +23,6 @@
     "proof::ring_step::owe": "rust/crates/pool-feed/src/ring_step.rs",
     "proof::ring_step::takes": "rust/crates/pool-feed/src/ring_step.rs",
     "proof::ring_step::taken": "rust/crates/pool-feed/src/ring_step.rs",
-    "proof::page_step::gives_seals": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::window_below": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::pause_factor": "rust/crates/pool-feed/src/page_step.rs",
     "proof::unnamed_label_step::ends_unnamed_labels": "rust/crates/tx/src/transact/unnamed_label_step.rs",
     "proof::unnamed_label_step::is_unknown": "rust/crates/tx/src/transact/unnamed_label_step.rs",
@@ -43,7 +41,6 @@
     "proof::laws::only_a_declaration_is_unknown_without_a_history": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::replacement_ignores_the_order_of_legs": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::a_stated_cache_size_is_kept": "verification/verus/w28_c13_steps/laws.rs",
-    "proof::page_step::hot_point": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::request_size": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::admit_commits": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::charge_commits": "rust/crates/pool-feed/src/page_step.rs",
@@ -152,40 +149,6 @@
         {
           "file": "rust/crates/pool-feed/src/ring_step.rs",
           "function": "taken",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c13_page_gives_seals": {
-      "defect": "Drops a page of one seal and takes an empty one.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "    seals > 0\n",
-          "replace": "    seals != 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "function": "gives_seals",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c13_page_window_below": {
-      "defect": "Reads the start of the last window again.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "    from - 1\n",
-          "replace": "    from\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "function": "window_below",
           "category": "postcondition not satisfied"
         }
       ]
@@ -390,23 +353,6 @@
         {
           "file": "rust/crates/frame-evidence/src/audit/placed.rs",
           "function": "contains_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "accept_hot_point_past_cut": {
-      "defect": "Accepts a point beyond the requested cut on the same chain.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }",
-          "replace": "if last < through { Some(false) } else if same_chain { Some(true) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "function": "hot_point",
           "category": "postcondition not satisfied"
         }
       ]

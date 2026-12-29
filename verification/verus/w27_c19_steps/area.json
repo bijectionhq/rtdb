@@ -17,9 +17,6 @@
   ],
   "required_functions": {
     "proof::cursor_step::body_complete": "rust/crates/pool-feed/src/cursor_step.rs",
-    "proof::cursor_step::seal_bound": "rust/crates/pool-feed/src/cursor_step.rs",
-    "proof::cursor_step::covers_bound": "rust/crates/pool-feed/src/cursor_step.rs",
-    "proof::cursor_step::recorded_seal": "rust/crates/pool-feed/src/cursor_step.rs",
     "proof::family_step::is_key": "rust/crates/columnar/src/hash/family_step.rs",
     "proof::family_step::is_value": "rust/crates/columnar/src/hash/family_step.rs",
     "proof::family_step::entry_slot": "rust/crates/columnar/src/hash/family_step.rs",
@@ -59,8 +56,6 @@
     "proof::interval_step::negated": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
     "proof::interval_step::all_digits": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
     "proof::interval_step::fraction_fits": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
-    "proof::laws::the_seal_bound_is_covered_by_both_positions": "verification/verus/w27_c19_steps/laws.rs",
-    "proof::laws::the_local_ledger_uses_the_same_minimum_as_a_seal": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::admitting_the_same_cut_twice_changes_nothing": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::either_answer_consumes_one_turn": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::a_failure_rejects_even_a_complete_prefix": "verification/verus/w27_c19_steps/laws.rs",
@@ -80,57 +75,6 @@
         {
           "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "function": "body_complete",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c19_cursor_seal_bound": {
-      "defect": "Requires the greater of the committed and sealed positions.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "find": "    if commit < last { commit } else { last }\n",
-          "replace": "    if commit < last { last } else { commit }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "function": "seal_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c19_cursor_covers_bound": {
-      "defect": "Rejects the exact watermark.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "find": "    match floor { Some(low) => recorded >= low, None => true }\n",
-          "replace": "    match floor { Some(low) => recorded > low, None => true }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "function": "covers_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c19_cursor_recorded_seal": {
-      "defect": "Treats an absent head as recording the seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "find": "    match recorded { None => false, Some(at) => at >= last }\n",
-          "replace": "    match recorded { None => true, Some(at) => at >= last }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "function": "recorded_seal",
           "category": "postcondition not satisfied"
         }
       ]

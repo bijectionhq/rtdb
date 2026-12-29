@@ -1,5 +1,5 @@
 {
-  "summary": "Commit proofs, move admission and parallel decision waves.",
+  "summary": "Commit proofs and parallel decision waves.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/seats/movement.rs",
     "rust/crates/frame-evidence/src/commit.rs",
@@ -21,15 +21,12 @@
     "proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::writer_refusal": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-    "proof::movement_w29_step::moves_between": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
-    "proof::movement_w29_step::tenure_stands": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
     "proof::decisions_w29_step::wave_room": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
     "proof::decisions_w29_step::wave_takes": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
     "proof::decisions_w29_step::wave_repays": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
     "proof::decisions_w29_step::ticket_lapsed": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
     "proof::laws::both_paths_share_one_limit": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::votes_over_the_limit_prove_nothing": "verification/verus/w29_c11_steps/laws.rs",
-    "proof::laws::a_move_needs_two_pools_and_a_segment": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::a_wave_never_overfills_the_pipeline": "verification/verus/w29_c11_steps/laws.rs",
     "proof::commit_proof_step::proof_kind": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::packet_parts": "rust/crates/frame-evidence/src/commit_proof_step.rs",
@@ -202,40 +199,6 @@
         {
           "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "function": "writer_refusal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c11_moves_between": {
-      "defect": "Moves a database into the pool that it is in.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
-          "find": "pub(super) fn moves_between(same_database: bool, same_pool: bool) -> bool {\n    same_database && !same_pool\n}\n",
-          "replace": "pub(super) fn moves_between(same_database: bool, same_pool: bool) -> bool {\n    same_database\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
-          "function": "moves_between",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c11_tenure_stands": {
-      "defect": "Fences a writer whose tenure the head no longer names.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
-          "find": "pub(super) fn tenure_stands(same_epoch: bool, authorized: Option<bool>, named: bool) -> bool {\n    match authorized {\n        Some(held) => same_epoch && held && named,\n        None => false,\n    }\n}\n",
-          "replace": "pub(super) fn tenure_stands(same_epoch: bool, authorized: Option<bool>, named: bool) -> bool {\n    match authorized {\n        Some(held) => same_epoch && held,\n        None => false,\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
-          "function": "tenure_stands",
           "category": "postcondition not satisfied"
         }
       ]

@@ -20,11 +20,12 @@ proof fn the_valid_window_does_not_depend_on_system_time(a: i64, b: i64, lower: 
 {
 }
 
-proof fn either_kind_of_birth_can_publish(keep: bool)
+proof fn either_kind_of_birth_can_publish()
     ensures
-        phase_step::after(Phase::Vacant, transition_step::birth(keep)) == Some(Phase::BirthReserved),
+        phase_step::after(Phase::Vacant, Act::Claim) == Some(Phase::Routed),
+        phase_step::after(Phase::Vacant, Act::ReserveBirth) == Some(Phase::BirthReserved),
         phase_step::after(Phase::BirthReserved, Act::PublishBirth) == Some(Phase::Routed),
-        phase_step::enters(transition_step::birth(keep)) == !keep,
+        phase_step::enters(Act::Claim) && phase_step::enters(Act::ReserveBirth) && !phase_step::enters(Act::PublishBirth),
 {
 }
 

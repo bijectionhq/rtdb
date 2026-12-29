@@ -30,8 +30,6 @@
     "proof::subscription_step::head_answer": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::repeated_refusal": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::log_start": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
-    "proof::subscription_step::own_commit": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
-    "proof::subscription_step::seal_shows": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::scope_moved": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::oversized_item": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::retained_charge": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
@@ -339,40 +337,6 @@
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
           "function": "log_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c09_subscription_step_own_commit": {
-      "defect": "Hides the commit of a line without a sealed batch.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
-          "find": "    if line || sealed { committed }",
-          "replace": "    if line && sealed { committed }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
-          "function": "own_commit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c09_subscription_step_seal_shows": {
-      "defect": "Shows a seal that does not hold the position.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
-          "find": "    holds && commit >= at\n}",
-          "replace": "    commit >= at\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
-          "function": "seal_shows",
           "category": "postcondition not satisfied"
         }
       ]

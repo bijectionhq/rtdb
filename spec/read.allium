@@ -2193,8 +2193,10 @@ entity FollowedRead {
     -- A projected statement checks its requested cut against the scope's visible history at each new capture.
     -- A followed replica retries cut selection when its applied head progresses.
     -- The follower folds the same head a writer does, visibility history included, so it serves every database.
-    -- A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on
-    -- a parked database, it ends, and the next read follows the database afresh from its current head.
+    -- A replica follows the log of its database across rolls and takeovers, and goes on under each later writer.
+    -- It ends once the log says that nobody writes it: the database is parked, closed, declared lost or not in this pool.
+    -- One failed read of the log ends nothing, but after 10 minutes without a read of its end the replica answers no more.
+    -- The next read then follows the database afresh from its current head.
     -- Every position a replica shows was first kept as a served claim (`rtdb_database::replica::publication`, Lean `RTDB.Read.ReplicaPublication`, Link and Verus area `replica_publication`).
     -- A position whose claim is refused is folded and not shown, and the turn that ends the replica shows no position beyond the kept claim.
     -- A read names the least cut it must see: the cut it asked for, the writer's certificate, or the head a round of the log answered after the read was admitted. The replica answers from its shown head at or above that cut while its claim stands, and refuses otherwise (`rtdb_database::replica::answer`).
@@ -2617,6 +2619,7 @@ invariant ReplacedRegionAnswersNoRead {
     -- A healthy region that cannot reach the witness stops too. The rule prefers no answer to a row that the replacement erased.
     -- It covers every answer that can hold a row, at the admission of the read and at the release of the answer. A reply without a row, such as a route or a position, is not refused.
     -- A check of the region returns a RegionServed, which only the contracted admit_region makes. Every value that an erase can reach, and every custody of one, takes it by value, so an answer path without the check does not compile.
+    -- The writer handle calls it over what the write fence of the cell says. A follower holds no fence, so its reads are not covered.
     -- Lean: RTDB.Read.ReturnedRegion. Rust: domain region_answer.rs, cell lifecycle/region_recovery/enrollment.rs, WriterHandle::read_masks.
     for answer in ReadAnswers where answer.may_hold_a_row:
         answer.cell.region_recovery = none or answer.released_at < answer.cell.last_seen_serving_began + observation_life
@@ -2844,8 +2847,9 @@ entity ReadWithVersions {
 -- The opening's witnessed_lo_micros is at least the lower end of that same round, so a caller learns a time that has passed from an idle database too.
 -- `Database::witnessed_time` of both clients is this bound, and it is an error where there is neither a round nor a folded floor.
 -- This upper bound on the opening start is independent of the folded floor and is never reusable for a later opening.
--- RTDB checks X-7 fleet bounds internally before delivering a cut-bearing read.
--- A malformed observation or missing capability-route bounds refuse delivery, including on sealed reads.
+-- RTDB checks no clock bound of the keepers before it delivers a read, sealed or not.
+-- A head opening whose keeper round fails is served without the upper bound.
+-- A routed answer without exactly one well-formed relay witness is refused.
 -- Only a head opening may carry a witnessed lower bound and an optional upper bound for causal ordering.
 -- A stateless analytical reader (`StatelessAnalyticalReader`) opens any retained cut directly from shared sealed storage (`UnitStore` + `rtdb-read-tiers`) under a dedicated analytical memory budget and isolated `BufferPool` cache budget, never contending with or evicting an OLTP writer's RAM budget.
 -- On a `StatelessAnalytical` node with no pre-attached writer catalog, `StatelessAnalyticalPort` authorizes pool databases on demand and opens each read as a `CutView` through `CutViews` and `Node::admit_analytical_statement`, re-verifying birth identity and caller access on every delivered batch.

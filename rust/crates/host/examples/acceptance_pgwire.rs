@@ -40,21 +40,7 @@ async fn serve() {
     } else {
         std::fs::write(ready, port.to_string()).expect("write fixture readiness");
     }
-    let shutdown = tokio::signal::ctrl_c();
-    tokio::pin!(shutdown);
-    let mut ticks = tokio::time::interval(std::time::Duration::from_millis(100));
-    let wall = rtdb_effects::system::wall().now().as_micros();
-    let start = tokio::time::Instant::now();
-    loop {
-        tokio::select! {
-            biased;
-            result = &mut shutdown => {
-                result.expect("wait for fixture shutdown");
-                break;
-            }
-            _ = ticks.tick() => running.advance_keeper_clock(wall + i64::try_from(start.elapsed().as_micros()).unwrap()),
-        }
-    }
+    tokio::signal::ctrl_c().await.expect("wait for fixture shutdown");
     running.stop().await;
 }
 

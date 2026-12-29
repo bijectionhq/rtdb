@@ -30,7 +30,7 @@ impl HostHandle {
     /// A pending seal supplies no evidence of absence.
     pub async fn simulated_frame(
         &self, attachment: &Attachment, position: u64,
-    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+    ) -> Result<Option<rtdb_log::CommittedPacket>> {
         let result = self.simulated_seats(attachment)?.simulated_frame(attachment.serving_scope(), position).await?;
         self.simulated_seats(attachment)?;
         Ok(result)
@@ -80,7 +80,7 @@ impl HostHandle {
     /// Return the sender inputs and exact writer replies in submission order.
     pub async fn simulated_instants(
         &self, db: &Attachment, id: &[u8],
-    ) -> Result<[(rtdb_submit::submit::Submit, rtdb_tx_contract::receipt::Receipt, rtdb_log::sealed_frame::SealedFrame); 2]> {
+    ) -> Result<[(rtdb_submit::submit::Submit, rtdb_tx_contract::receipt::Receipt, rtdb_log::CommittedPacket); 2]> {
         let result = self.simulated_seats(db)?.simulated_instants(db.serving_scope(), id).await?;
         self.simulated_seats(db)?;
         Ok(result)

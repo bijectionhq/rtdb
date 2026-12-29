@@ -12,9 +12,10 @@ use std::{
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
 use rtdb_cell::seat::Seat;
 use rtdb_database::{
-    attached::{AttachmentGeneration, LocalAttachment, LocalCatalog},
+    attached::{LocalAttachment, LocalCatalog},
     serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
 };
+use rtdb_history::attachment::placement::AttachmentGeneration;
 use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
 use rtdb_read::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
 use rtdb_submit::submit::{Mutation, PutRow, Submit, Term};
@@ -27,7 +28,7 @@ use tower::Service;
 use uuid::Uuid;
 
 use super::*;
-use crate::cell::test_support::hosted_cell::HostedCell;
+use rtdb_cell::test_support::hosted_cell::HostedCell;
 
 const HOME: &[u8] = b"home";
 const AWAY: &[u8] = b"away";

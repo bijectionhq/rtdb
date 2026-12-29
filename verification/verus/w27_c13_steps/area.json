@@ -1,9 +1,8 @@
 {
-  "summary": "Native change charges, pool refusal redaction, fresh probe reuse, evaluator stack budgets, page key framing and node metric bounds.",
+  "summary": "Native change charges, pool refusal redaction, evaluator stack budgets, page key framing and node metric bounds.",
   "caller_sources": [
     "rust/crates/changes/src/changes/page.rs",
     "rust/crates/domain/src/pool/need.rs",
-    "rust/crates/cell/src/fresh.rs",
     "rust/crates/eval/src/lib.rs",
     "rust/crates/keys/src/keyrings/page.rs",
     "rust/crates/session/src/node_runtime/metrics.rs"
@@ -32,14 +31,6 @@
     "proof::pool_need_step::public_status": "rust/crates/domain/src/pool/need/pool_need_step.rs",
     "proof::pool_need_step::redact": "rust/crates/domain/src/pool/need/pool_need_step.rs",
     "proof::pool_need_step::redacted": "rust/crates/domain/src/pool/need/pool_need_step.rs",
-    "proof::fresh_step::initial_capacity": "rust/crates/cell/src/fresh_step.rs",
-    "proof::fresh_step::vacant": "rust/crates/cell/src/fresh_step.rs",
-    "proof::fresh_step::expired": "rust/crates/cell/src/fresh_step.rs",
-    "proof::fresh_step::live": "rust/crates/cell/src/fresh_step.rs",
-    "proof::fresh_step::upgraded": "rust/crates/cell/src/fresh_step.rs",
-    "proof::fresh_step::lookup": "rust/crates/cell/src/fresh_step.rs",
-    "proof::fresh_step::reuse": "rust/crates/cell/src/fresh_step.rs",
-    "proof::fresh_step::retained": "rust/crates/cell/src/fresh_step.rs",
     "proof::walk_step::bound_row": "rust/crates/eval/src/walk_step.rs",
     "proof::walk_step::kibibytes": "rust/crates/eval/src/walk_step.rs",
     "proof::walk_step::mebibytes": "rust/crates/eval/src/walk_step.rs",
@@ -68,8 +59,6 @@
     "proof::laws::no_payload_leaves_the_image_charge": "verification/verus/w27_c13_steps/laws.rs",
     "proof::laws::repeated_redaction_is_stable": "verification/verus/w27_c13_steps/laws.rs",
     "proof::laws::decoded_needs_lose_only_the_database": "verification/verus/w27_c13_steps/laws.rs",
-    "proof::laws::a_present_slot_reuses_exactly_the_upgrade": "verification/verus/w27_c13_steps/laws.rs",
-    "proof::laws::neither_miss_shares_a_round": "verification/verus/w27_c13_steps/laws.rs",
     "proof::laws::the_segment_covers_eight_red_zones": "verification/verus/w27_c13_steps/laws.rs",
     "proof::laws::coordinates_recover_both_numbers": "verification/verus/w27_c13_steps/laws.rs",
     "proof::laws::a_funded_snapshot_has_room_for_its_row_count": "verification/verus/w27_c13_steps/laws.rs",
@@ -344,142 +333,6 @@
         {
           "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "function": "redacted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c13_cell_initial_capacity": {
-      "defect": "Allocates space before any database has a reader.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "find": "fn initial_capacity() -> usize {\n    0\n",
-          "replace": "fn initial_capacity() -> usize {\n    1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "function": "initial_capacity",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c13_cell_vacant": {
-      "defect": "Reports an absent key as a dead reference.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "find": "    Slot::Vacant\n",
-          "replace": "    Slot::Expired\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "function": "vacant",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c13_cell_expired": {
-      "defect": "Loses the distinction between an expired reference and a miss.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "find": "    Slot::Expired\n",
-          "replace": "    Slot::Vacant\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "function": "expired",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c13_cell_live": {
-      "defect": "Discards a probe with a live owner.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "find": "    Slot::Live(probe)\n",
-          "replace": "    Slot::Expired\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "function": "live",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c13_cell_upgraded": {
-      "defect": "Mistakes an unsuccessful upgrade for a missing slot.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "find": "    match upgrade {\n        Some(probe) => live(probe),\n        None => expired(),\n    }\n",
-          "replace": "    match upgrade {\n        Some(probe) => live(probe),\n        None => vacant(),\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "function": "upgraded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c13_cell_lookup": {
-      "defect": "Treats an unseen database as already probed.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "find": "    match entry {\n        Some(upgrade) => upgraded(upgrade),\n        None => vacant(),\n    }\n",
-          "replace": "    match entry {\n        Some(upgrade) => upgraded(upgrade),\n        None => expired(),\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "function": "lookup",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c13_cell_reuse": {
-      "defect": "Starts a new round even on a live hit.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "find": "    match slot {\n        Slot::Vacant | Slot::Expired => None,\n        Slot::Live(probe) => Some(probe),\n    }\n",
-          "replace": "    None\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "function": "reuse",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c13_cell_retained": {
-      "defect": "Keeps dead weak references during the sweep.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "find": "    match slot {\n        Slot::Live(_) => true,\n        Slot::Vacant | Slot::Expired => false,\n    }\n",
-          "replace": "    match slot {\n        Slot::Live(_) | Slot::Expired => true,\n        Slot::Vacant => false,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fresh_step.rs",
-          "function": "retained",
           "category": "postcondition not satisfied"
         }
       ]

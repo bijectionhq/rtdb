@@ -1,17 +1,18 @@
 //! Who keeps the served claims of a process that writes nothing (residual R-04a of premise X-4, premise X-23).
 //!
 //! A read follower and an analytical reader serve positions of unended tails and may write no log, so they ask a node of
-//! their pool to keep each claim in its own served log ([`rtdb_log::served`]). The request is authenticated by the
-//! reader's own certificate. The node decides from its registers and the head it reads itself
-//! ([`rtdb_log::PoolLog::keep_for_reader`]).
+//! their pool to keep each claim in its own served log ([`rtdb_served::claims`]). The request is authenticated by the
+//! reader's own certificate. The node confirms the position in the log itself
+//! ([`rtdb_served::served::Revocations::serve_position`]).
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use {futures::future::BoxFuture, logkeeper_contract::{Lsn, SegmentId}};
+use futures::future::BoxFuture;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{Membership, PoolView, WriterPeer}};
 use rtdb_cell_registers::records::ControlRecords;
-use rtdb_log::served::PoolClaims;
+use rtdb_served::claims::{PoolClaims, SERVED_CLAIM_LEASE};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -24,12 +25,12 @@ mod served_claims_step;
 use served_claims_step::{Fault, Heard, Reply, Wait, wait_seconds};
 
 /// How long one node may take to answer before the reader asks the next: every candidate is asked well within a claim's
-/// lease ([`rtdb_log::served::SERVED_CLAIM_LEASE`]).
+/// lease ([`SERVED_CLAIM_LEASE`]).
 const KEEP_WITHIN: Duration = Duration::from_secs(wait_seconds(Wait::Keep));
 /// How long a starting reader waits for a node of its pool to open its served log.
 const OPEN_WITHIN: Duration = Duration::from_secs(wait_seconds(Wait::Open));
 const OPEN_RETRY: Duration = Duration::from_secs(wait_seconds(Wait::Retry));
-const _: () = assert!(served_claims_step::fits_lease(CANDIDATES, rtdb_log::served::SERVED_CLAIM_LEASE.as_secs()));
+const _: () = assert!(served_claims_step::fits_lease(CANDIDATES, SERVED_CLAIM_LEASE.as_secs()));
 
 /// Passive Object: the reader's end. It asks the pool's nodes in the order the database ranks them, so one node keeps a
 /// database's claims while the membership stands.
@@ -122,10 +123,10 @@ fn reply_of(answer: Result<Answer>) -> Reply<Anomaly> {
 }
 
 impl PoolClaims for ServedByPool {
-    fn keep(&self, db: uuid::Uuid, segment: SegmentId, position: Lsn) -> BoxFuture<'_, Result<()>> {
+    fn keep(&self, db: DatabaseId, position: Lsn) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
-            let db = Db(db);
-            let request = Request::KeepServedClaim { db, segment: uuid::Uuid::from_u128(segment.0), position: position.0 };
+            let db = Db(db.uuid());
+            let request = Request::KeepServedClaim { db, position: position.0 };
             self.ask(&db.to_string(), &request).await
         })
     }

@@ -1,4 +1,4 @@
-//! Move settlement, control selection and exact successor evidence.
+//! Where the log of a moving database stands, and what each pool does about it.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -6,141 +6,74 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub enum Settlement {
-    Landed,
-    Moved,
-    Reprepare,
-    Resend,
-    Stale,
-    Superseded,
-}
+use super::leave_run::Place;
 
-pub enum Review {
-    Control,
-    Another,
-    Unclear,
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-pub open spec fn review(read: Settlement) -> Review {
-    match read {
-        Settlement::Landed => Review::Control,
-        Settlement::Moved | Settlement::Reprepare => Review::Another,
-        Settlement::Resend | Settlement::Stale | Settlement::Superseded => Review::Unclear,
+/// Where the pool of a database that leaves finds it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ended <==> ended,
+    out is Elsewhere <==> !ended && left,
+    out is Parked <==> !ended && !left && parked,
+))]
+pub(super) fn found_at(ended: bool, left: bool, parked: bool) -> Place {
+    if ended {
+        Place::Ended
+    } else if left {
+        Place::Elsewhere
+    } else if parked {
+        Place::Parked
+    } else {
+        Place::Hot
     }
 }
 
-pub open spec fn selected_by(digest: Option<bool>) -> bool {
-    digest == Some(true)
+/// Where the destination of a move finds the log.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum LogAt {
+    /// The destination does not own it yet.
+    Source,
+    /// An earlier attempt took it over and did not park it again.
+    Taken,
+    Parked { through: u64 },
+    Over,
 }
 
-pub open spec fn following(cut: u64) -> Option<u64> {
-    if cut == u64::MAX { None } else { Some((cut + 1) as u64) }
+/// What the destination does next.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Take {
+    Adopt,
+    Reopen,
+    Stands,
+    Refuse,
 }
 
-pub open spec fn exact(next: Option<u64>, observed: u64) -> bool {
-    next == Some(observed)
-}
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.0 == version, out.1 == recorded, out.2 == epoch,
+/// A move takes the log over as it was parked at `through`, and in no other state.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Stands <==> (at matches LogAt::Parked { through: found } && found == through),
+    out is Adopt <==> at is Source,
+    out is Reopen <==> at is Taken,
 ))]
-pub(crate) fn sealed_cut(version: u64, recorded: u64, epoch: u64) -> (u64, u64, u64) {
-    (version, recorded, epoch)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == review(read),
-))]
-pub(crate) fn settlement(read: Settlement) -> Review {
-    match read {
-        Settlement::Landed => Review::Control,
-        Settlement::Moved | Settlement::Reprepare => Review::Another,
-        Settlement::Resend | Settlement::Stale | Settlement::Superseded => Review::Unclear,
+pub(super) fn take(at: LogAt, through: u64) -> Take {
+    match at {
+        LogAt::Source => Take::Adopt,
+        LogAt::Taken => Take::Reopen,
+        LogAt::Parked { through: found } if found == through => Take::Stands,
+        LogAt::Parked { .. } | LogAt::Over => Take::Refuse,
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match opened { Some((control, true)) => Some(control), _ => None },
-))]
-pub(crate) fn candidate<T>(opened: Option<(T, bool)>) -> Option<T> {
-    match opened {
-        Some((control, true)) => Some(control),
-        Some((_, false)) | None => None,
-    }
-}
+/// Whether the log that the destination took goes on at the end that the move recorded, under a root there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (tip == through && root == through)))]
+pub(super) fn is_as_parked(tip: u64, root: u64, through: u64) -> bool { tip == through && root == through }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if same { Some(control) } else { None },
-))]
-pub(crate) fn matching_control<T>(control: T, same: bool) -> Option<T> {
-    if same { Some(control) } else { None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (forall|j: int| 0 <= j < 32 ==> #[trigger] left@[j] == right@[j]),
-))]
-pub(crate) fn same_digest(left: &[u8; 32], right: &[u8; 32]) -> bool {
-    let mut i = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            i <= 32,
-            forall|j: int| 0 <= j < i ==> #[trigger] left@[j] == right@[j],
-        decreases 32 - i,
-    ))]
-    while i < 32 {
-        if left[i] != right[i] {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(left@[i as int] != right@[i as int]); }
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == selected_by(digest),
-))]
-pub(crate) fn selected(digest: Option<bool>) -> bool {
-    match digest { Some(equal) => equal, None => false }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == following(cut),
-))]
-pub(crate) fn successor(cut: u64) -> Option<u64> {
-    if cut == u64::MAX { None } else { Some(cut + 1) }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == exact(next, observed),
-))]
-pub(crate) fn exact_version(next: Option<u64>, observed: u64) -> bool {
-    match next { Some(version) => version == observed, None => false }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (selected_by(digest), exact(following(cut), observed)),
-))]
-pub(crate) fn seal_evidence(cut: u64, observed: u64, digest: Option<bool>) -> (bool, bool) {
-    (selected(digest), exact_version(successor(cut), observed))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match open { Some(roots) => Ok(roots), None => Err(()) },
-))]
-pub(crate) fn deadline_roots<T>(open: Option<T>) -> Result<T, ()> {
-    match open { Some(roots) => Ok(roots), None => Err(()) }
-}
-
-/// A failed observation proves nothing. An empty slot or a different move proves release.
+/// A failed observation proves nothing. An empty slot or a different move proves that the move is over.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (selected == Some(None) || selected == Some(Some(false))),
 ))]
-pub(crate) fn move_gone(selected: Option<Option<bool>>) -> bool {
+pub(super) fn move_gone(selected: Option<Option<bool>>) -> bool {
     match selected {
         Some(None) | Some(Some(false)) => true,
         None | Some(Some(true)) => false,

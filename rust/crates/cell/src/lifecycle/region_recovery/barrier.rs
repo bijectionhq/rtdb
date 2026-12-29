@@ -1,21 +1,20 @@
 //! The source Cell's production [`BarrierReservation`]: the recovery witness's only `reserve_barrier` caller.
 //!
 //! The census includes every routed live database with a birth record, including the Cell catalog root.
-//! Open databases enter at their durable committed cut. Sealed databases enter with the certified image selected by their
-//! exact parked checkpoint. A database whose cut cannot be read enters by name alone, and keeps the certified cut it had: a born
-//! database with no route has no writer authority, and a head or a parked image can fail to answer. A birth record without a
-//! database, whose head slot is proved empty, stays out.
+//! A database with a writer enters at its durable committed cut. A parked one enters with the certified image of the exact root
+//! that its log is parked on. A database whose cut cannot be read enters by name alone, and keeps the certified cut it had: a
+//! born database with no route has no writer authority, and a log or a parked image can fail to answer. A birth record without a
+//! database, of which the Cell has no standing, stays out.
 
 use rtdb_domain::time::TimeOracle;
 use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use {logkeeper_contract::CheckpointEvidence, logkeeper_proto::{Head, Cause}};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellRecoveryView, DatabaseCut};
 use rtdb_dr_recovery::family_head::recovery::{witness::{ParkBinding, RecoveryWitness}};
-use rtdb_log::{database_scope::DatabaseLog, scoped_head::HeadObservation};
+use rtdb_log::StorageRefusal;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
@@ -23,8 +22,8 @@ use super::{
     pass_step::{Held, Park, park_first, park_refreshed},
     shipping::{BarrierReservation, ImageHolders},
 };
-use rtdb_cell_registers::pool_logs::PoolLogs;
-use crate::{databases::WriterDatabases, lifecycle::desk::GenesisDatabase};
+use rtdb_cell_registers::pool_logs::{PoolLogs, ScopedLog};
+use crate::{databases::WriterDatabases, observed::{LogPlace, Observed}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod barrier_step;
@@ -58,20 +57,20 @@ impl CellDatabaseLogs {
         Self { cell, records, pools }
     }
 
-    /// The log of `db` in its routed pool; `None` when no route names it.
-    pub async fn routed(&self, db: Db) -> Result<Option<DatabaseLog>> {
-        Ok(self.routed_pool(db).await?.map(|(_, log)| log))
-    }
-
-    pub(crate) async fn routed_pool(&self, db: Db) -> Result<Option<(Pool, DatabaseLog)>> {
+    /// The pool that the route of `db` names, with its log; `None` when no route names it.
+    pub(crate) async fn routed_pool(&self, db: Db) -> Result<Option<(Pool, ScopedLog)>> {
         let Some(route) = self.records.read_route(&self.cell, db).await? else { return Ok(None) };
         let pool = route.value.pool;
-        let log = self.in_pool(&pool, db).await?;
+        let log = self.pools.of(&pool).await?;
         Ok(Some((pool, log)))
     }
 
-    async fn in_pool(&self, pool: &Pool, db: Db) -> Result<DatabaseLog> {
-        Ok(self.pools.of(pool).await?.database(db.0))
+    /// `db` as its routed pool has it; `None` when no route names it.
+    async fn observed(&self, db: Db) -> Result<Option<(ScopedLog, Observed)>> {
+        let Some((_, log)) = self.routed_pool(db).await? else { return Ok(None) };
+        let observed = Observed::read(&self.records, &self.cell, &log, db).await?
+            .ok_or_else(|| StorageRefusal::NotFound.anomaly())?;
+        Ok(Some((log, observed)))
     }
 }
 
@@ -138,19 +137,18 @@ impl WitnessBarriers {
 
     /// `None` for a database that ended, and for a birth record that has none behind it.
     async fn placed(&self, db: Db) -> Result<Option<Placed>> {
-        let Some(log) = self.logs.routed(db).await? else {
-            if self.unborn(db).await? { return Ok(None); }
+        let Some((log, observed)) = self.logs.observed(db).await? else {
+            if !self.stands(db).await? { return Ok(None); }
             return Err(uncertifiable(db, Uncertifiable::Unrouted));
         };
-        let head = observe(&log).await?;
-        match &head.head.value {
-            Head::Ended { .. } => Ok(None),
-            Head::Sealed { .. } => {
-                let cut = self.certified_park(db, &log, head).await?;
+        if observed.standing.is_ended() { return Ok(None); }
+        match &observed.log {
+            LogPlace::Parked { .. } => {
+                let cut = self.certified_park(db, &log, &observed).await?;
                 Ok(Some(Placed { at: BarrierDatabase::from(&cut), parked: Some(cut) }))
             }
-            Head::Open { .. } => {
-                let cut = super::exporter(self.databases.opener()).committed_cut(log, head.into_head()).await?;
+            LogPlace::Writing(_) => {
+                let cut = super::exporter(self.databases.opener()).committed_cut(log.log.as_ref(), db.0).await?;
                 let at = BarrierDatabase {
                     database: db.0,
                     writer_epoch: NonZeroU64::new(cut.writer_epoch.0)
@@ -160,39 +158,23 @@ impl WitnessBarriers {
                 };
                 Ok(Some(Placed { at, parked: None }))
             }
+            LogPlace::Over { .. } | LogPlace::Returning | LogPlace::Absent => Err(uncertifiable(db, Uncertifiable::Closed)),
         }
     }
 
+    /// Whether `db`, which has a birth record, is a database that has not ended. Its standing alone decides that. A writer has
+    /// its seat there before it acknowledges anything, and nothing deletes it. So without one and without a route, no birth is
+    /// complete under the id by this read. One that completes later is as new to this pass as a record that follows the listing.
     async fn stands(&self, db: Db) -> Result<bool> {
-        let Some(log) = self.logs.routed(db).await? else {
-            return Ok(barrier_step::still_stands(false, self.unborn(db).await?));
-        };
-        Ok(barrier_step::still_stands(matches!(observe(&log).await?.head.value, Head::Ended { .. }), false))
+        Ok(match self.records.read_standing(&self.cell, db).await? {
+            Some(record) => barrier_step::still_stands(record.value.standing()?.is_ended(), false),
+            None => barrier_step::still_stands(false, self.records.read_route(&self.cell, db).await?.is_none()),
+        })
     }
 
-    /// Whether the birth record of `db`, which no route names, has no database behind it. The head slot in the pool of the birth
-    /// is create-only, so an empty or a fenced one proves that nothing was born under the id by this read. A birth that
-    /// follows it is as new to this pass as a record that follows the listing. A pool that no record names proves nothing.
-    async fn unborn(&self, db: Db) -> Result<bool> {
-        let Some(birth) = self.records.named(&self.cell, db).await?.map(|record| record.value) else { return Ok(false) };
-        let pool = match birth.provisioned.as_ref().map(|reserved| &reserved.pool) {
-            Some(pool) => Some(pool.clone()),
-            None => GenesisDatabase::awaited_in(&self.records, &self.cell, db, &birth).await?,
-        };
-        let Some(pool) = pool else { return Ok(false) };
-        match self.logs.in_pool(&pool, db).await?.observe_head().await {
-            Ok(_) => Ok(false),
-            Err(Cause::NotFound) => Ok(true),
-            Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(true),
-            Err(error) => Err(rtdb_log::log_error(error)),
-        }
-    }
-
-    async fn certified_park(
-        &self, db: Db, log: &DatabaseLog, head: HeadObservation,
-    ) -> Result<DatabaseCut> {
+    async fn certified_park(&self, db: Db, log: &ScopedLog, observed: &Observed) -> Result<DatabaseCut> {
         let view = self.witness.view(self.cell.as_str(), &[db.0]).await?;
-        let held = self.reusable_park(db, &head, &view).await?;
+        let held = self.reusable_park(observed, &view).await?;
         let serves = match &held {
             Some(cut) => Held::Serves { due: rotation_due(cut, &view) || self.uncovering_erase_ended(db, cut).await? },
             None => Held::Nothing,
@@ -200,7 +182,7 @@ impl WitnessBarriers {
         if let (Park::Keep, Some(cut)) = (park_first(serves), held) {
             return Ok(cut);
         }
-        let refresh = self.holders.refresh_park(db, head.head.version.0).await;
+        let refresh = self.holders.refresh_park(db, observed.version()).await;
         if let Some(cut) = self.refreshed_park(db, log).await? {
             if let Err(error) = &refresh {
                 tracing::warn!(
@@ -216,15 +198,16 @@ impl WitnessBarriers {
 
     /// The certified image of a parked database after its refresh.
     /// The reply can be lost after parking, or a candidate can decline before seating. Only the
-    /// Sealed head that is actually present may still contribute an eligible certificate.
-    async fn refreshed_park(&self, db: Db, log: &DatabaseLog) -> Result<Option<DatabaseCut>> {
-        let Some(log_after) = self.logs.routed(db).await? else { return Err(uncertifiable(db, Uncertifiable::Unrouted)) };
-        if log_after.db != log.db {
+    /// parked root that is actually present may still contribute an eligible certificate.
+    async fn refreshed_park(&self, db: Db, log: &ScopedLog) -> Result<Option<DatabaseCut>> {
+        let Some((log_after, observed)) = self.logs.observed(db).await? else {
+            return Err(uncertifiable(db, Uncertifiable::Unrouted));
+        };
+        if log_after.scope.db(db.0) != log.scope.db(db.0) {
             return Err(uncertifiable(db, Uncertifiable::Parked));
         }
-        let head = observe(&log_after).await?;
         let view = self.witness.view(self.cell.as_str(), &[db.0]).await?;
-        let held = self.reusable_park(db, &head, &view).await?;
+        let held = self.reusable_park(&observed, &view).await?;
         let serves = if held.is_some() { Held::Serves { due: false } } else { Held::Nothing };
         Ok(match park_refreshed(serves) {
             Park::Keep => held,
@@ -241,33 +224,24 @@ impl WitnessBarriers {
         }
     }
 
-    /// The certified image of this exact parked checkpoint, while its bucket lives, its family head stands and no floor passed it.
-    async fn reusable_park(
-        &self, db: Db, head: &HeadObservation, view: &CellRecoveryView,
-    ) -> Result<Option<DatabaseCut>> {
-        let Some(park) = park_binding(db, head) else { return Ok(None) };
+    /// The certified image of this exact parked root, while its bucket lives, its family head stands and no floor passed it.
+    async fn reusable_park(&self, observed: &Observed, view: &CellRecoveryView) -> Result<Option<DatabaseCut>> {
+        if observed.standing.is_ended() { return Ok(None); }
+        let Some(park) = park_binding(observed) else { return Ok(None) };
         let Some(cut) = self.witness.parked_cut(self.cell.as_str(), &park).await? else { return Ok(None) };
-        let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&head.head).map_err(rtdb_log::log_error)?;
-        Ok((barrier_step::reaches_floor(cut.covered_version, floor.position) && reusable(&cut, view)).then_some(cut))
+        let floor = observed.record.value.retained().floor.position;
+        Ok((barrier_step::reaches_floor(cut.covered_version, floor) && reusable(&cut, view)).then_some(cut))
     }
 }
 
-async fn observe(log: &DatabaseLog) -> Result<HeadObservation> {
-    let head = log.observe_head().await.map_err(rtdb_log::log_error)?;
-    rtdb_log::checked_head(log, &head.head.value)?;
-    Ok(head)
-}
-
-fn park_binding(db: Db, head: &HeadObservation) -> Option<ParkBinding> {
-    let Head::Sealed { .. } = &head.head.value else { return None };
-    let checkpoint = head.head.value.checkpoint()?;
-    let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return None };
-    Some(ParkBinding {
-        database: db.0,
-        segment: genesis.id().0,
-        root: checkpoint.opaque_root_digest,
-        through: checkpoint.through.0,
-    })
+/// The root that the log of the database is parked on; `None` where it is not parked.
+fn park_binding(observed: &Observed) -> Option<ParkBinding> {
+    match &observed.log {
+        LogPlace::Parked { through, digest } => {
+            Some(ParkBinding { database: observed.db.0, root: *digest, through: through.0 })
+        }
+        LogPlace::Writing(_) | LogPlace::Over { .. } | LogPlace::Returning | LogPlace::Absent => None,
+    }
 }
 
 /// Whether the bucket of `cut` lives and no floor passed it, which an import checks too.
@@ -336,15 +310,18 @@ impl BarrierReservation for WitnessBarriers {
 enum Uncertifiable {
     /// No route names it, so no log or holder of it can be read.
     Unrouted,
-    /// The latest Sealed head has no eligible park publication.
+    /// The root that its log is parked on has no eligible park publication.
     Parked,
+    /// Its routed pool has no log of it that takes a record, although its standing says that it lives.
+    Closed,
 }
 
 /// The manifest names the database as one that this pass did not certify.
 fn uncertifiable(db: Db, why: Uncertifiable) -> Anomaly {
     let reason = match why {
         Uncertifiable::Unrouted => "has a birth record but no route",
-        Uncertifiable::Parked => "has no current certificate for its parked checkpoint",
+        Uncertifiable::Parked => "has no current certificate for its parked root",
+        Uncertifiable::Closed => "lives, but its log is over or in another pool",
     };
     Anomaly::from_code(
         public::UNCERTIFIED_COVERAGE.code(),
@@ -361,9 +338,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_unrouted_or_parked_database_is_refused_by_name() {
+    fn a_database_that_cannot_be_certified_is_refused_by_name() {
         let db = Db(uuid::Uuid::from_u128(0xc01d));
-        for why in [Uncertifiable::Unrouted, Uncertifiable::Parked] {
+        for why in [Uncertifiable::Unrouted, Uncertifiable::Parked, Uncertifiable::Closed] {
             let refused = uncertifiable(db, why);
             assert!(refused.has_detail(public::UNCERTIFIED_COVERAGE));
             assert!(refused.to_string().contains(&db.0.to_string()), "the refusal names the database");

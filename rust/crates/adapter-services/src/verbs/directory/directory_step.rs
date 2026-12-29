@@ -176,30 +176,21 @@ pub(super) fn restore_told(marker: u64, marker_time: Option<i64>, cap: u64, cap_
     marker != 0 && one_time
 }
 
-/// Only a positive position can have a frame digest.
+/// A head names a revision of its standing, and a standing starts at revision 1. The writer epoch counts apart, and it is 0
+/// until the database has its first writer, so no epoch is refused here.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (0 < epoch && epoch <= version && (digest is Some ==> digest->0 == 32 && at > 0)),
+    ensures out <==> version > 0,
 ))]
-pub(super) fn head_numbers_stand(epoch: u64, version: u64, at: u64, digest: Option<usize>) -> bool {
-    let whole = match digest {
-        Some(bytes) => bytes == 32 && at != 0,
-        None => true,
-    };
-    epoch != 0 && epoch <= version && whole
+pub(super) fn head_numbers_stand(version: u64) -> bool {
+    version != 0
 }
 
+/// A parked head stands at the end of its log and names the root that it goes on from by a digest of `root` bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!sealed && predecessor == at && same_database),
+    ensures out <==> (root == 32 && through == at),
 ))]
-pub(super) fn awake_fits(sealed: bool, predecessor: u64, at: u64, same_database: bool) -> bool {
-    !sealed && predecessor == at && same_database
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (chain == 32 && through == at),
-))]
-pub(super) fn parked_fits(chain: usize, through: u64, at: u64) -> bool {
-    chain == 32 && through == at
+pub(super) fn parked_fits(root: usize, through: u64, at: u64) -> bool {
+    root == 32 && through == at
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -215,24 +206,20 @@ pub(super) fn refusal_fits(version: u64, stated: &[bool], told: bool) -> bool {
 pub(super) enum FloorOrigin {
     /// Neither an Exact frame nor absent evidence makes a birth claim.
     Independent,
-    /// Length of the segment id and whether it names the genesis of this birth.
-    Genesis(usize, bool),
+    /// The database began empty.
+    Genesis,
     /// Whether the verified fork proof describes this birth.
     Fork(bool),
 }
 
+/// A database that began empty was born under no later epoch than the one of its last writer. The epoch 0 of a database that
+/// never had a writer has no birth that a writer signed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (epoch <= version && match origin {
-        FloorOrigin::Independent => true,
-        FloorOrigin::Genesis(bytes, same) => bytes == 0 || same,
-        FloorOrigin::Fork(_) => false,
-    }),
+    ensures out <==> (born <= epoch && !(origin is Fork)),
 ))]
-pub(super) fn created_fits(epoch: u64, version: u64, origin: FloorOrigin) -> bool {
-    if epoch > version { return false; }
+pub(super) fn created_fits(born: u64, epoch: u64, origin: FloorOrigin) -> bool {
     match origin {
-        FloorOrigin::Independent => true,
-        FloorOrigin::Genesis(bytes, same) => same || bytes == 0,
+        FloorOrigin::Independent | FloorOrigin::Genesis => born <= epoch,
         FloorOrigin::Fork(_) => false,
     }
 }
@@ -243,30 +230,17 @@ pub(super) fn created_fits(epoch: u64, version: u64, origin: FloorOrigin) -> boo
 pub(super) fn forked_fits(origin: FloorOrigin) -> bool {
     match origin {
         FloorOrigin::Independent => true,
-        FloorOrigin::Genesis(_, _) => false,
+        FloorOrigin::Genesis => false,
         FloorOrigin::Fork(same) => same,
     }
 }
 
-/// Only an Exact seal can anchor the frame of a nonzero floor.
+/// A head answers at the end of its log, so no evidence that it shows lies past it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> (exact && position is Some && position->0 > 0),
-        out is Some ==> out == position,
+    ensures out <==> position <= at,
 ))]
-pub(super) fn exact_start(position: Option<u64>, exact: bool) -> Option<u64> {
-    match position {
-        Some(start) if exact && start != 0 => Some(start),
-        _ => None,
-    }
-}
-
-/// Only the log the head opened may justify a restore marker or an Exact frame beyond its cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (position > at ==> same_segment),
-))]
-pub(super) fn opening_reaches(position: u64, at: u64, same_segment: bool) -> bool {
-    position <= at || same_segment
+pub(super) fn opening_reaches(position: u64, at: u64) -> bool {
+    position <= at
 }
 
 /// The claimed restore and the opening must describe the same operation in the same cell.
@@ -275,30 +249,6 @@ pub(super) fn opening_reaches(position: u64, at: u64, same_segment: bool) -> boo
 ))]
 pub(super) fn restore_matches(marker: u64, sealed_marker: u64, cap: u64, sealed_cap: u64, same_time: bool, same_cell: bool) -> bool {
     same_cell && marker == sealed_marker && cap == sealed_cap && same_time
-}
-
-/// A head without a log may omit both the segment id and its chain only at zero.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> ((id == 16 && matches_chain) || (id == 0 && chain == 0 && !awake && at == 0)),
-))]
-pub(super) fn segment_named(id: usize, chain: usize, matches_chain: bool, awake: bool, at: u64) -> bool {
-    if id == 16 { matches_chain } else { id == 0 && chain == 0 && !awake && at == 0 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (start == 0 && position == 0 && !timed && !framed && named),
-))]
-pub(super) fn genesis_fits(start: u64, position: u64, timed: bool, framed: bool, named: bool) -> bool {
-    named && !timed && !framed && start == 0 && position == 0
-}
-
-/// A fork with an imported root uses the physical predecessor, not the inherited logical cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (proved && (imported ==> predecessor <= at) && (!imported ==> start <= at)),
-))]
-pub(super) fn fork_floor_fits(imported: bool, predecessor: u64, start: u64, at: u64, proved: bool) -> bool {
-    let boundary = if imported { predecessor } else { start };
-    proved && boundary <= at
 }
 
 /// A frontier or requested end may stay at the cursor but cannot stop inside a skipped prefix.
@@ -360,46 +310,29 @@ mod tests {
     #[test]
     fn a_birth_claim_identifies_the_origin_and_belongs_to_the_head() {
         use super::{FloorOrigin::*, created_fits, forked_fits};
-        assert!(created_fits(3, 3, Independent));
-        assert!(!created_fits(4, 3, Independent));
-        assert!(created_fits(3, 3, Genesis(0, false)));
-        assert!(created_fits(3, 3, Genesis(16, true)));
-        assert!(!created_fits(3, 3, Genesis(16, false)));
+        for origin in [Independent, Genesis] {
+            assert!(created_fits(3, 3, origin) && created_fits(3, 9, origin));
+            assert!(!created_fits(4, 3, origin));
+        }
+        for origin in [Independent, Genesis] {
+            assert!(created_fits(0, 0, origin));
+            assert!(!created_fits(1, 0, origin));
+        }
         assert!(!created_fits(3, 3, Fork(true)));
-        assert!(!forked_fits(Genesis(0, false)));
+        assert!(!forked_fits(Genesis));
         assert!(forked_fits(Independent));
         assert!(forked_fits(Fork(true)));
         assert!(!forked_fits(Fork(false)));
     }
 
     #[test]
-    fn only_the_open_log_can_justify_evidence_above_the_head() {
-        use super::{exact_start, opening_reaches, restore_matches};
-        assert_eq!(exact_start(Some(1), true), Some(1));
-        assert_eq!(exact_start(Some(0), true), None);
-        assert_eq!(exact_start(Some(1), false), None);
-        assert_eq!(exact_start(None, true), None);
-        assert!(opening_reaches(8, 8, false));
-        assert!(opening_reaches(9, 8, true));
-        assert!(!opening_reaches(9, 8, false));
+    fn a_restore_is_the_one_that_its_frame_seals_and_lies_in_the_log() {
+        use super::{opening_reaches, restore_matches};
+        assert!(opening_reaches(8, 8));
+        assert!(!opening_reaches(9, 8));
         assert!(restore_matches(9, 9, 3, 3, true, true));
         assert!(!restore_matches(9, 9, 3, 4, true, true));
         assert!(!restore_matches(9, 9, 3, 3, true, false));
-    }
-
-    #[test]
-    fn an_imported_root_separates_the_physical_and_logical_floor() {
-        use super::{fork_floor_fits, genesis_fits, segment_named};
-        assert!(fork_floor_fits(true, 0, 100, 1, true));
-        assert!(!fork_floor_fits(false, 0, 100, 1, true));
-        assert!(!fork_floor_fits(true, 2, 0, 1, true));
-        assert!(!fork_floor_fits(true, 0, 100, 1, false));
-        assert!(segment_named(0, 0, false, false, 0));
-        assert!(!segment_named(0, 0, false, true, 0));
-        assert!(!segment_named(1, 0, false, false, 0));
-        assert!(!segment_named(16, 32, false, false, 0));
-        assert!(genesis_fits(0, 0, false, false, true));
-        assert!(!genesis_fits(0, 0, false, true, true));
     }
 
     #[test]
@@ -418,17 +351,12 @@ mod tests {
     }
 
     #[test]
-    fn head_evidence_belongs_to_its_version_and_database() {
-        use super::{awake_fits, head_numbers_stand, parked_fits, refusal_fits};
-        assert!(head_numbers_stand(1, 1, 0, None));
-        assert!(!head_numbers_stand(1, 1, 0, Some(32)));
-        assert!(!head_numbers_stand(2, 1, 1, Some(32)));
-        assert!(head_numbers_stand(1, 1, 1, Some(32)));
-        assert!(awake_fits(false, 1, 1, true));
-        assert!(!awake_fits(false, 1, 1, false));
-        assert!(!awake_fits(true, 1, 1, true));
+    fn a_served_head_names_its_revision_and_stands_at_the_end_of_its_log() {
+        use super::{head_numbers_stand, parked_fits, refusal_fits};
+        assert!(head_numbers_stand(1) && head_numbers_stand(2));
+        assert!(!head_numbers_stand(0));
         assert!(parked_fits(32, 1, 1));
-        assert!(!parked_fits(32, 1, 2));
+        assert!(!parked_fits(32, 1, 2) && !parked_fits(0, 1, 1));
         assert!(refusal_fits(0, &[false, false], true));
         assert!(!refusal_fits(0, &[false, true], true));
     }

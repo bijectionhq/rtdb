@@ -15,8 +15,6 @@ mod unbound_run;
 
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs"]
 mod terminal_w50_step;
-#[path = "../../../rust/crates/cell/src/disposal/disposal_w50_step.rs"]
-mod disposal_w50_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/desk/admission/admission_w50_step.rs"]
 mod admission_w50_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/desk/operations/operations_w50_step.rs"]

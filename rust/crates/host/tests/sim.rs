@@ -40,7 +40,6 @@ use rtdb_host::{
     providers::Providers,
     spec::{ControlSections, FollowerSections, NodeSections, ProcessSpec, Role, WorkerSections},
 };
-use rtdb_log::memory::{KeeperMedia, SimDiskFaults};
 use rtdb_session::{
     session::{AccessSettings, ReadWriteSettings, TransactionSettings},
     txn::ClientKey,
@@ -51,7 +50,9 @@ use {rtdb_value::{
     error::{Anomaly, Code, Kind, OutcomeEffect, UnavailableKind},
     timestamp::Timestamp,
 }, rtdb_storage_encoding::value::Value};
-use rtdb_host::simulation::{CellMedia, backoff, history_law};
+use rtdb_keys::names::KeyName;
+use rtdb_storage_encoding::coord::SpaceId;
+use rtdb_host::simulation::{CellMedia, backoff, history_law, log_chaos::{LogChaos, LogFault}};
 
 /// Parse the engine defaults once. An explicit nodeId keeps the initializer off the
 /// thread entropy stream. Each process still draws exactly one UUID, even on a hit.
@@ -267,26 +268,18 @@ fn register_put_lose_ack_commits_storage_and_records_trace_outcome() {
 }
 
 #[test]
-fn keeper_restart_retained_with_skew_and_node_kill_preserve_assembled_cell_lifecycle() {
+fn keeper_restart_with_skew_and_node_kill_preserve_assembled_cell_lifecycle() {
     let cell = CellMedia::with_epoch(Seed(101), rtdb_effects::deterministic::DEFAULT_EPOCH, FaultPlan::empty()).unwrap();
     let cache = tempfile::tempdir().unwrap();
     let cache_path = cache.path().to_owned();
     cell.block_on(async {
-        let members = cell.keepers().members();
-        assert_eq!(members.len(), 6);
-        // Stop and restart one keeper over Retained media with a constant Skew (within tolerance).
-        let target = members[0].keeper;
-        assert!(cell.keepers().stop(target));
-        cell.keepers()
-            .start(
-                target,
-                KeeperMedia::Retained,
-                Skew {
-                    offset_micros: 500,
-                    rate_ppm: NonZeroU32::new(1_000_000).unwrap(),
-                },
-            )
-            .unwrap();
+        let logs = cell.logs();
+        let keepers = logs.keepers();
+        assert_eq!(keepers.len(), 6);
+        // One keeper restarts from its disk with a wall clock that is off within the tolerance.
+        logs.stop(keepers[0]);
+        logs.skew(keepers[0], 500);
+        logs.restart(keepers[0]);
 
         let mut control_spec = sim_control_spec(101);
         if let Role::Control(ref mut sections) = control_spec.role {
@@ -339,21 +332,19 @@ fn identical_seed_and_fault_plan_reproduce_identical_decision_traces() {
 }
 
 #[test]
-fn cell_media_decorates_follower_ingress_and_segment_key_ports() {
-    use {logkeeper_contract::{ClusterId, GroupId, HeadVersion, LogId, LogRef, OwnerGroup, ScopeId, SegmentId}, bijection_effects::Key32};
-
+fn cell_media_decorates_follower_and_ingress_ports() {
     let refused_code = Code::new(
-        "rtdb.test/seg-key-refused",
+        "rtdb.test/key-refused",
         Kind::Unavailable(UnavailableKind::Unavailable),
     );
     let plan = FaultPlan::empty()
         .with_call_rule(CallRule {
             process: Some(ProcessIdentity::new("follower-1")),
-            domain: "segment-keys".into(),
+            domain: "blob".into(),
             operation: Some("create".into()),
             detail: None,
             occurrence: Occurrence::At(0),
-            fault: CallFault::Refuse(Anomaly::from_code(refused_code.clone(), "injected segment-key fault")),
+            fault: CallFault::Refuse(Anomaly::from_code(refused_code.clone(), "injected follower fault")),
         })
         .with_call_rule(CallRule {
             process: Some(ProcessIdentity::new("ingress-1")),
@@ -373,13 +364,9 @@ fn cell_media_decorates_follower_ingress_and_segment_key_ports() {
         else {
             panic!("expected follower providers");
         };
-        let log = LogRef {
-            cluster: ClusterId::new(MEMORY_CELL).unwrap(),
-            owner: GroupId::new(ScopeId::new("memory").unwrap(), OwnerGroup::new("pool-a").unwrap()),
-            log: LogId(7),
-        };
-        let key = Key32::new([0xAB; 32]);
-        assert!(follower.segment_keys.create(&log, SegmentId(1), HeadVersion(1), &key).await.is_err());
+        let registers = RegisterStore::new(follower.registers.clone());
+        let refused = registers.create("sim/follower-probe", Bytes::from_static(b"no")).await.unwrap_err();
+        assert!(refused.to_string().contains("injected follower fault"), "{refused}");
 
         let cell_name = rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
         let trust = rtdb_identity::ingress::ClientPoolTrust::new(
@@ -405,7 +392,7 @@ fn cell_media_decorates_follower_ingress_and_segment_key_ports() {
     let trace = cell.trace();
     assert!(trace.iter().any(|entry| {
         entry.process.as_str() == "follower-1"
-            && entry.domain == "segment-keys"
+            && entry.domain == "blob"
             && entry.operation == "create"
             && entry.outcome == TraceOutcome::Refuse(refused_code.name.to_owned())
     }));
@@ -615,14 +602,6 @@ fn sim_worker_spec(zone: &str) -> ProcessSpec {
     }
 }
 
-fn sim_clock_bounds() -> rtdb_domain::lapse::ClockBounds {
-    // Simulated keepers advance strictly on the deterministic virtual monotonic and wall clocks
-    // (`SimKeeperStore` passes `clock = None`), so production `ClockBounds::DEFAULT` (500ms behind,
-    // 1.5s ahead, 500 ppm) enforces the real X-7 envelope without inflating `Witnessed` intervals
-    // and `Seat::settle_live` undecided deadlines to hundreds of virtual seconds.
-    rtdb_domain::lapse::ClockBounds::DEFAULT
-}
-
 fn sim_control_spec(seed: u64) -> ProcessSpec {
     use rtdb_cell::lifecycle::desk::{GenesisCreator, GenesisDatabase};
     const BASE: u128 = 0x51A0_0000_0000;
@@ -645,7 +624,7 @@ fn sim_control_spec(seed: u64) -> ProcessSpec {
             home_account: None,
             assignment_root: None,
             genesis_databases: vec![database],
-            clock_bounds: sim_clock_bounds(),
+            clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
             modules: Vec::new(), configured_access: sim_auth(),
         }),
@@ -1013,30 +992,7 @@ struct ChaosRunOutcome {
     trace: Vec<TraceEntry>,
     sometimes_hits: BTreeSet<String>,
     buggify: BuggifyReport,
-    disk_stats: rtdb_log::memory::SimDiskStats,
-}
-
-/// Derives a per-seed harsh `SimDiskFaults` profile exercising real keeper disk `EIO`/`ENOSPC`,
-/// partial writes, sync `EIO`, buffered + 4 KiB multi-sector WAL tears, and crash-time write
-/// reordering inside Logkeeper's production `SimKeeperStore`.
-fn harsh_sim_disk_faults(rng: &mut SimRng) -> SimDiskFaults {
-    SimDiskFaults {
-        enabled: true,
-        fail_before_write_ppm: rng.range_u64(1, 3) as u32,
-        fail_partial_write_ppm: rng.range_u64(1, 2) as u32,
-        fail_before_sync_ppm: rng.range_u64(1, 3) as u32,
-        power_loss_ppm: 0,
-        fail_on_read_ppm: rng.range_u64(1, 2) as u32,
-        // Pinned SimDisk::chance_ppm draws below 1,000, so 5 means 5,000 parts per million.
-        misdirected_io_ppm: 5,
-        crash_tear_tail_ppm: rng.range_u64(500, 800) as u32,
-        crash_reorder_ppm: rng.range_u64(400, 700) as u32,
-        read_max_delay_us: 400,
-        write_max_delay_us: 900,
-        sync_max_delay_us: 2_000,
-        gray_slow_ppm: rng.range_u64(15, 35) as u32,
-        slow_delay_us: 15_000,
-    }
+    log_faults: BTreeMap<LogFault, u64>,
 }
 
 fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
@@ -1047,47 +1003,20 @@ fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
         ),
         "seeded chaos refusal",
     );
-    let target_keeper = format!("keeper/{}", rng.range_u64(1, 6));
     // Five fault profiles rotate by seed (with per-seed swarm jitter) to stress every decorated boundary:
-    // 0: balanced full-stack, 1: storage+registers+keys storm, 2: keeper+network+segment-keys storm,
-    // 3: skew+failover+gray-latency, 4: boundary-cut + storage/register/key storm + stream fragmentation.
-    let (keeper_scale, blob_scale, reg_scale, key_scale, net_sever_ppm, gray_scale, frag_ppm) = match seed % 5 {
-        0 => (1u32, 1u32, 1u32, 1u32, 8_000u32, 1u32, 15_000u32),
-        1 => (1, 2, 2, 2, 5_000, 2, 10_000),
-        2 => (2, 1, 1, 2, 15_000, 1, 30_000),
-        3 => (2, 2, 1, 1, 10_000, 3, 20_000),
-        _ => (1, 2, 2, 2, 12_000, 2, 25_000),
+    // 0: balanced full-stack, 1: storage+keys storm, 2: network+keys storm, 3: storage+gray-latency,
+    // 4: boundary-cut + storage/key storm + stream fragmentation. The faults of the log are `LogChaos`'s.
+    let (blob_scale, key_scale, net_sever_ppm, gray_scale, frag_ppm) = match seed % 5 {
+        0 => (1u32, 1u32, 8_000u32, 1u32, 15_000u32),
+        1 => (2, 2, 5_000, 2, 10_000),
+        2 => (1, 2, 15_000, 1, 30_000),
+        3 => (2, 1, 10_000, 3, 20_000),
+        _ => (2, 2, 12_000, 2, 25_000),
     };
-    let keeper_delay_ppm = rng.range_u64(35_000, 100_000) as u32;
-    let keeper_lose_ack_ppm = (rng.range_u64(12_000, 35_000) as u32).saturating_mul(keeper_scale);
-    let keeper_refuse_ppm = (rng.range_u64(12_000, 35_000) as u32).saturating_mul(keeper_scale);
     let net_delay_ppm = rng.range_u64(25_000, 75_000) as u32;
     let gray_ppm = (rng.range_u64(4_000, 12_000) as u32).saturating_mul(gray_scale);
 
     FaultPlan::empty()
-        .with_call_policy(
-            CallPolicy::new(SiteFilter::for_domain("keeper").with_detail(target_keeper))
-                .with_refuse(keeper_refuse_ppm, injected_err.clone())
-                .with_lose_ack(keeper_lose_ack_ppm)
-                .with_delay(
-                    keeper_delay_ppm,
-                    Duration::from_millis(2),
-                    Duration::from_millis(12),
-                )
-                .with_gray_delay(gray_ppm, Duration::from_millis(45), Duration::from_millis(180)),
-        )
-        .with_call_policy(
-            CallPolicy::new(SiteFilter::for_domain("registers").with_operation("put"))
-                .with_refuse((rng.range_u64(4_000, 15_000) as u32).saturating_mul(reg_scale), injected_err.clone())
-                .with_lose_ack((rng.range_u64(4_000, 15_000) as u32).saturating_mul(reg_scale))
-                .with_delay(rng.range_u64(15_000, 45_000) as u32, Duration::from_millis(1), Duration::from_millis(8))
-                .with_gray_delay(gray_ppm, Duration::from_millis(45), Duration::from_millis(150)),
-        )
-        .with_call_policy(
-            CallPolicy::new(SiteFilter::for_domain("registers").with_operation("get"))
-                .with_refuse((rng.range_u64(3_000, 12_000) as u32).saturating_mul(reg_scale), injected_err.clone())
-                .with_delay(rng.range_u64(15_000, 40_000) as u32, Duration::from_millis(1), Duration::from_millis(6)),
-        )
         .with_call_policy(
             CallPolicy::new(SiteFilter::for_domain("blob").with_operation("read"))
                 .with_delay(
@@ -1113,11 +1042,6 @@ fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
             CallPolicy::new(SiteFilter::for_domain("blob").with_operation("get_tagged"))
                 .with_refuse((rng.range_u64(2_000, 10_000) as u32).saturating_mul(blob_scale), injected_err.clone())
                 .with_delay(rng.range_u64(15_000, 50_000) as u32, Duration::from_millis(1), Duration::from_millis(8)),
-        )
-        .with_call_policy(
-            CallPolicy::new(SiteFilter::for_domain("segment-keys").with_operation("get"))
-                .with_refuse((rng.range_u64(1_500, 4_500) as u32).saturating_mul(key_scale), injected_err.clone())
-                .with_delay(rng.range_u64(10_000, 35_000) as u32, Duration::from_millis(1), Duration::from_millis(6)),
         )
         .with_call_policy(
             CallPolicy::new(SiteFilter::for_domain("key-service").with_operation("unwrap"))
@@ -1200,7 +1124,7 @@ async fn exercise_local_cache_faults(node: &HostHandle, seed: u64) {
 }
 
 fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
-    run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_DISK").is_none(), shrink::Mask::All)
+    run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_MEDIA").is_none(), shrink::Mask::All)
 }
 
 // Keep bootstrap, takeover, settlement and the final oracles fixed.
@@ -1218,12 +1142,12 @@ fn phase3_ops(mask: &shrink::Mask, client: usize) -> [bool; 4] {
     mask.steps(PHASE3 + client as u64 * 4)
 }
 
-fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink::Mask) -> ChaosRunOutcome {
-    let [dynamic, disk, buggify, cache, controls, wall_ahead, minor_skew, partition, crash] = mask.steps::<9>(0);
+fn run_masked_cluster(seed: u64, epoch: WallTime, harsh: bool, mask: shrink::Mask) -> ChaosRunOutcome {
+    let [dynamic, log_faults, buggify, cache, controls, wall_ahead, minor_skew, partition, crash] = mask.steps::<9>(0);
     let mut rng = SimRng::new(Seed(seed));
     let plan = build_chaos_plan(seed, &mut rng);
     let plan = if dynamic { plan } else { FaultPlan::empty() };
-    let cell = CellMedia::with_epoch_and_clock_bounds(Seed(seed), epoch, sim_clock_bounds(), plan).unwrap();
+    let cell = CellMedia::with_epoch(Seed(seed), epoch, plan).unwrap();
     let effects = cell.effects();
     let consultation = cell.consultation();
 
@@ -1235,12 +1159,13 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
     let cache_f1 = tempfile::tempdir().unwrap();
 
     let buggify_cfg = BuggifyConfig::swarm_for_seed(seed);
-    let (writes, reads, final_rows, mut sometimes_hits, buggify) = cell.block_on(async {
+    let (writes, reads, final_rows, mut sometimes_hits, buggify, log_faults) = cell.block_on(async {
         let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
         rtdb_buggify::set_enabled(false);
         let mut sometimes_hits = BTreeSet::new();
-        let members = cell.keepers().members();
-        assert_eq!(members.len(), 6, "expected 6-keeper 3-zone cluster");
+        let logs = cell.logs();
+        let keepers = logs.keepers();
+        assert_eq!(keepers.len(), 6, "expected 6-keeper 3-zone cluster");
 
         let (control, control_driver) = assemble(
             sim_control_spec(seed),
@@ -1346,119 +1271,44 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             system_time: t0,
         });
 
-        // Draw the same profile when shrinking away disk faults so subsequent skew draws stay aligned.
-        let faults = harsh_sim_disk_faults(&mut rng);
-        let inject_disk = harsh_disk && disk;
-        if harsh_disk && cache {
+        if harsh && cache {
             exercise_local_cache_faults(if seed % 2 == 0 { &node1 } else { &node2 }, seed).await;
             sometimes_hits.insert("local_cache_io_faults_recovered".to_owned());
         }
-        if harsh_disk && controls {
-            // Use known-good boot images before any live disk can suffer a misdirected write.
-            for member in &members {
-                let report = cell.keepers().verify_corrupt_controls(member.keeper).unwrap_or_else(|err| {
-                    panic!("seed {seed}: keeper {:?} negative controls: {err:?}", member.keeper)
-                });
-                if report.closed_wal > 0 && report.slot_total() > 0 {
-                    sometimes_hits.insert("simdisk_bitflip_rejected".to_owned());
-                    break;
-                }
-            }
+
+        // One zone alone loses data (`f = 1`). It holds the keeper whose clock runs ahead or whose log is damaged, and the
+        // keeper under `LogChaos`.
+        let faulted_zone = (rng.next_u64() % 3) as usize;
+        let wall_ahead_keeper = keepers[faulted_zone];
+        let same_zone_keeper = keepers[faulted_zone + 3];
+        if harsh && controls {
+            // `damage` asserts that the store refuses to open the log, so the keeper comes back on another disk.
+            logs.damage(wall_ahead_keeper);
+            logs.replace_disk(wall_ahead_keeper);
+            sometimes_hits.insert("simdisk_bitflip_rejected".to_owned());
         }
-        if inject_disk {
-            // X-10 (`f = 1`): healthy zones still experience realistic latency jitter and gray
-            // slow I/O, while destructive disk EIO, partial writes, sync failures, read EIO, and
-            // misdirected I/O stay scoped to the single faulted zone (`wall_ahead_keeper` +
-            // `same_zone_keeper`) so 2-of-3 quorum durability (including durable time reservations)
-            // cannot lose two zones simultaneously.
-            cell.keepers().set_disk_faults(SimDiskFaults {
-                enabled: true,
-                fail_before_write_ppm: 0,
-                fail_partial_write_ppm: 0,
-                fail_before_sync_ppm: 0,
-                power_loss_ppm: 0,
-                fail_on_read_ppm: 0,
-                misdirected_io_ppm: 0,
-                crash_tear_tail_ppm: 0,
-                crash_reorder_ppm: 0,
-                ..faults
-            });
+        let ahead_micros = rng.range_i64(250_000_000, 300_000_000);
+        if wall_ahead {
+            // An empty disk has no time reservation that the jump could contradict, so the quorum has to exclude this outlier.
+            logs.skew(wall_ahead_keeper, ahead_micros);
+            logs.replace_disk(wall_ahead_keeper);
+            sometimes_hits.insert("wall_ahead_keeper_excluded".to_owned());
+        }
+        let minor_micros = rng.range_i64(-350, 350);
+        if minor_skew {
+            let keeper = keepers[(faulted_zone + 1) % keepers.len()];
+            logs.stop(keeper);
+            logs.skew(keeper, minor_micros);
+            logs.restart(keeper);
         }
         consultation.set_dynamic_enabled(true);
         rtdb_buggify::set_enabled(buggify);
-
-        let wall_ahead_zone_idx = (rng.next_u64() % 3) as usize;
-        let wall_ahead_keeper = members[wall_ahead_zone_idx].keeper;
-        // Reserve 25% of seeds (`seed % 4 == 0`) with `wall_ahead_keeper` on its original
-        // `StoreIncarnation` so `same_zone_keeper` can take permanent `misdirected_io_ppm` on live
-        // segments without losing both Zone `Z0` keepers for `Placement::Static` 3-zone `genesis`.
-        let apply_wall_ahead = wall_ahead && (!inject_disk || seed % 4 != 0);
-        let ahead = Skew {
-            offset_micros: rng.range_i64(250_000_000, 300_000_000),
-            rate_ppm: NonZeroU32::new(rng.range_u64(1_000_000, 1_000_400) as u32).unwrap(),
-        };
-        if apply_wall_ahead {
-            // Fresh media avoids a local JumpAhead refusal before the quorum can exclude this outlier.
-            assert!(cell.keepers().stop(wall_ahead_keeper));
-            cell.keepers().start(wall_ahead_keeper, KeeperMedia::Fresh, ahead).unwrap();
-            sometimes_hits.insert("wall_ahead_keeper_excluded".to_owned());
-        }
-
-        let minor_skew_keeper = members[(wall_ahead_zone_idx + 1) % members.len()].keeper;
-        let minor = Skew {
-            offset_micros: rng.range_i64(-350, 350),
-            rate_ppm: NonZeroU32::new(rng.range_u64(999_500, 1_000_500) as u32).unwrap(),
-        };
-        if minor_skew {
-            assert!(cell.keepers().stop(minor_skew_keeper));
-            cell.keepers().start(minor_skew_keeper, KeeperMedia::Retained, minor).unwrap();
-        }
-
-        let same_zone_keeper = members[(wall_ahead_zone_idx + 3) % members.len()].keeper;
-        if inject_disk {
-            // X-10 (`f = 1` per zone): `wall_ahead_keeper` and `same_zone_keeper` share Zone `Z0`.
-            // When `apply_wall_ahead` wipes `wall_ahead_keeper` onto `Fresh` media (rotating its
-            // `StoreIncarnation` away from boot's `Placement::Static`), `same_zone_keeper` is the
-            // sole Zone `Z0` keeper usable for 3-zone `genesis`: give it all recoverable disk
-            // faults (write/partial-write/sync/read EIO + crash tears/reordering) while keeping
-            // permanent `misdirected_io_ppm` on `wall_ahead_keeper` only so Zone `Z0` never loses
-            // both keepers simultaneously. When `!apply_wall_ahead`, `same_zone_keeper` takes full
-            // `faults` while `wall_ahead_keeper` keeps `misdirected_io_ppm = 0`.
-            assert!(cell.keepers().set_replica_disk_faults(
-                wall_ahead_keeper,
-                if apply_wall_ahead {
-                    faults
-                } else {
-                    SimDiskFaults { misdirected_io_ppm: 0, ..faults }
-                },
-            ));
-            assert!(cell.keepers().set_replica_disk_faults(
-                same_zone_keeper,
-                if apply_wall_ahead {
-                    SimDiskFaults { misdirected_io_ppm: 0, ..faults }
-                } else {
-                    faults
-                },
-            ));
-        }
+        let chaos = (harsh && log_faults).then(|| LogChaos::start(logs, same_zone_keeper, Seed(seed)));
 
         // Phase 1: Concurrent multi-client writes & linearizable reads on node-1 under dynamic faults + runtime partition.
-        let part_keeper_id = members[(wall_ahead_zone_idx + 2) % members.len()].keeper.0;
-        let part_filter = SiteFilter::for_domain("keeper")
-            .with_process(ProcessIdentity::new("node-1"))
-            .with_detail(format!("keeper/{part_keeper_id}"));
-        if partition {
-            consultation.partition_call(
-                part_filter.clone(),
-                CallFault::Refuse(Anomaly::from_code(
-                    Code::new(
-                        "rtdb.sim/runtime-partition",
-                        Kind::Unavailable(UnavailableKind::Unavailable),
-                    ),
-                    "transient keeper partition",
-                )),
-            );
-        }
+        let part_keeper = keepers[(faulted_zone + 2) % keepers.len()];
+        let partitioned = ProcessIdentity::new("node-1");
+        if partition { cell.cut_keeper(&partitioned, part_keeper, true); }
 
         let mut phase1_tasks = tokio::task::JoinSet::new();
         for client_id in 0..CLIENTS {
@@ -1534,7 +1384,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         if partition {
             // Heal the transient single-keeper partition mid-phase so clients experience both partition and recovery.
             effects.monotonic().sleep(Duration::from_millis(80)).await;
-            consultation.heal_call(&part_filter);
+            cell.cut_keeper(&partitioned, part_keeper, false);
             sometimes_hits.insert("runtime_partition_healed".to_owned());
         }
 
@@ -1563,26 +1413,11 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         node1_task.await.unwrap().unwrap();
         log_phase("node1 killed");
 
-        if apply_wall_ahead {
-            // Wipe and restart the WallAhead keeper over Fresh media at Skew::NONE to exercise LK-4
-            // silent empty restart + quorum repair while returning it cleanly to nominal clock tolerance.
-            log_phase("stopping wall_ahead_keeper");
-            assert!(cell.keepers().stop(wall_ahead_keeper));
-            log_phase("starting wall_ahead_keeper (Fresh)");
-            cell.keepers()
-                .start(wall_ahead_keeper, KeeperMedia::Fresh, Skew::NONE)
-                .unwrap();
-            if inject_disk {
-                // Fresh media inherits only the cluster's transient faults; keep
-                // `misdirected_io_ppm = 0` on `same_zone_keeper` until Phase 2 takeover completes
-                // so `node-2` always has a live Zone `Z0` keeper matching boot's `Placement::Static`
-                // for 3-zone `genesis` (`wall_ahead_keeper`'s `Fresh` wipe rotated its incarnation).
-                assert!(cell.keepers().set_replica_disk_faults(wall_ahead_keeper, faults));
-                assert!(cell.keepers().set_replica_disk_faults(
-                    same_zone_keeper,
-                    SimDiskFaults { misdirected_io_ppm: 0, ..faults },
-                ));
-            }
+        if wall_ahead {
+            // The keeper returns on an empty disk with a true clock, and the quorum repairs it.
+            log_phase("replacing wall_ahead_keeper");
+            logs.skew(wall_ahead_keeper, 0);
+            logs.replace_disk(wall_ahead_keeper);
         }
 
         // Advance virtual time past member_ttl (6s) + 2q (2s) + keeper silence guard (`quiet_ms = 1000ms`),
@@ -1615,32 +1450,10 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         // un-fsynced `SealNoted` tail events while preserving fsynced WAL prefix) + concurrent inserts & updates on node-2.
         sometimes_hits.insert("failover_completed".to_owned());
         if crash {
-            let second_restart_keeper = same_zone_keeper;
-            shrink::observe_bytes("crash", 0, &second_restart_keeper.0.to_le_bytes());
-            let crash_skew = Skew {
-                offset_micros: rng.range_i64(-250, 250),
-                rate_ppm: NonZeroU32::new(1_000_000).unwrap(),
-            };
-            let dropped_unfsynced = match cell.keepers().crash_unfsynced(second_restart_keeper, crash_skew) {
-                Ok(dropped) => dropped,
-                Err(err)
-                    if err.code == rtdb_log::errors::KEEPER_OPEN
-                        && cell.keepers().has_injected_disk_faults(second_restart_keeper) =>
-                {
-                    // X-10: a misdirected write corrupted this single-zone replica; replace it fresh.
-                    cell.keepers().stop(second_restart_keeper);
-                    cell.keepers()
-                        .start(second_restart_keeper, KeeperMedia::Fresh, crash_skew)
-                        .unwrap();
-                    0
-                }
-                Err(err) => panic!("seed {seed}: crash_unfsynced({second_restart_keeper:?}) failed: {err:?}"),
-            };
-            shrink::observe_bytes("reopened", dropped_unfsynced as u64, &second_restart_keeper.0.to_le_bytes());
+            shrink::observe_bytes("crash", 0, &same_zone_keeper.0.to_le_bytes());
+            logs.skew(same_zone_keeper, rng.range_i64(-250, 250));
+            logs.crash(same_zone_keeper);
             sometimes_hits.insert("unfsynced_keeper_crash_recovered".to_owned());
-            if dropped_unfsynced > 0 {
-                sometimes_hits.insert("unfsynced_wal_tail_dropped".to_owned());
-            }
         }
 
         let mut phase3_tasks = tokio::task::JoinSet::new();
@@ -1774,9 +1587,9 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         // Phase 4: Quiesce all faults, settle any in-doubt client keys idempotently, and run strict oracle check.
         consultation.heal_all();
         consultation.set_dynamic_enabled(false);
-        cell.keepers().set_disk_faults_enabled(false);
+        let log_faults = chaos.map(LogChaos::finish).unwrap_or_default();
         rtdb_buggify::set_enabled(false);
-        // Let any keeper that crashed on a Phase-3 SimDisk fault finish its quiet_ms (1s) silence
+        // Let any keeper that lost power in Phase 3 finish its silence (1s)
         // window and re-establish quorum before quiescent Phase-4 settlement.
         effects.monotonic().sleep(Duration::from_secs(2)).await;
 
@@ -1930,7 +1743,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         if buggify.total_fires() > 0 {
             sometimes_hits.insert("buggify_fired".to_owned());
         }
-        (oracle.writes, oracle.reads, final_rows, sometimes_hits, buggify)
+        (oracle.writes, oracle.reads, final_rows, sometimes_hits, buggify, log_faults)
     });
 
     let trace = cell.trace();
@@ -1951,32 +1764,19 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             TraceOutcome::Refuse(_) if entry.domain == "blob" => {
                 sometimes_hits.insert("blob_refusal_injected".to_owned());
             }
-            TraceOutcome::Refuse(_) if entry.domain == "registers" => {
-                sometimes_hits.insert("register_refusal_injected".to_owned());
-            }
-            TraceOutcome::Refuse(_) if entry.domain == "keeper" => {
-                sometimes_hits.insert("keeper_refusal_injected".to_owned());
-            }
             _ => {}
         }
     }
 
-    let disk_stats = cell.keepers().disk_stats();
-    if disk_stats.misdirected_reads + disk_stats.misdirected_writes > 0 {
-        sometimes_hits.insert("simdisk_misdirected_io_injected".to_owned());
-    }
-    if disk_stats.write_faults + disk_stats.partial_write_faults + disk_stats.sync_faults > 0 {
-        sometimes_hits.insert("simdisk_disk_fault_injected".to_owned());
-    }
-    if disk_stats.torn_writes_on_crash > 0
-        || disk_stats.unsynced_writes_dropped > 0
-        || disk_stats.reordered_writes_on_crash > 0
-        || disk_stats.pending_dir_ops_dropped > 0
-    {
-        sometimes_hits.insert("simdisk_torn_tail_recovered".to_owned());
-    }
-    if disk_stats.unsynced_writes_dropped > 0 || disk_stats.torn_wal_submissions > 0 {
-        sometimes_hits.insert("unfsynced_wal_tail_dropped".to_owned());
+    for (fault, gate) in [
+        (LogFault::LostReply, "keeper_reply_lost"),
+        (LogFault::Stopped, "keeper_stopped"),
+        (LogFault::PowerLoss, "keeper_power_lost"),
+        (LogFault::LostHeadReply, "head_reply_lost"),
+        (LogFault::HeadsDown, "heads_unreachable"),
+        (LogFault::KeysDown, "segment_keys_unreachable"),
+    ] {
+        if log_faults.contains_key(&fault) { sometimes_hits.insert(gate.to_owned()); }
     }
 
     ChaosRunOutcome {
@@ -1986,7 +1786,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         trace,
         sometimes_hits,
         buggify,
-        disk_stats,
+        log_faults,
     }
 }
 
@@ -2062,8 +1862,6 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failed = std::sync::atomic::AtomicBool::new(false);
     let sometimes_counts: std::sync::Mutex<BTreeMap<String, usize>> = std::sync::Mutex::new(BTreeMap::new());
-    let disk_totals: std::sync::Mutex<rtdb_log::memory::SimDiskStats> =
-        std::sync::Mutex::new(rtdb_log::memory::SimDiskStats::default());
     let buggify_sweep = BuggifySweepStats::new();
     let wall_start = std::time::Instant::now();
     std::thread::scope(|scope| {
@@ -2073,7 +1871,6 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
             let next_ref = &next;
             let failed_ref = &failed;
             let sometimes_ref = &sometimes_counts;
-            let disk_ref = &disk_totals;
             let buggify_ref = &buggify_sweep;
             handles.push(scope.spawn(move || {
                 loop {
@@ -2089,7 +1886,7 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                             first || second || phase3_ops(&mask, id)[0]
                         });
                         let outcome = seed::sweep(seed, pinned, false, || {
-                            run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_DISK").is_none(), mask)
+                            run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_MEDIA").is_none(), mask)
                         });
                         assert!(
                             !expect_insert || outcome.writes.len() >= 2,
@@ -2115,7 +1912,6 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                         outcome
                     });
                     buggify_ref.merge(&outcome.buggify);
-                    disk_ref.lock().unwrap().add(&outcome.disk_stats);
                     let mut guard = sometimes_ref.lock().unwrap();
                     for gate in outcome.sometimes_hits {
                         *guard.entry(gate).or_insert(0) += 1;
@@ -2140,11 +1936,10 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
     let elapsed_secs = wall_start.elapsed().as_secs_f64();
     let seeds_per_sec = seeds.len() as f64 / elapsed_secs.max(1e-6);
     let sometimes_map = sometimes_counts.into_inner().unwrap();
-    let disk_stats = disk_totals.into_inner().unwrap();
     let buggify_snap = buggify_sweep.stats().sites;
     let buggify_total_fires = buggify_sweep.stats().total_fires();
     eprintln!(
-        "sim: swept {} seeds across {workers} workers in {elapsed_secs:.2}s ({seeds_per_sec:.2} seeds/s), buggify_compiled={} fires={buggify_total_fires}, simdisk={disk_stats:?}, sometimes={sometimes_map:?}",
+        "sim: swept {} seeds across {workers} workers in {elapsed_secs:.2}s ({seeds_per_sec:.2} seeds/s), buggify_compiled={} fires={buggify_total_fires}, sometimes={sometimes_map:?}",
         seeds.len(),
         rtdb_buggify::is_compiled(),
     );
@@ -2156,7 +1951,6 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
         "failover_completed",
         "wall_ahead_keeper_excluded",
         "unfsynced_keeper_crash_recovered",
-        "unfsynced_wal_tail_dropped",
         "in_doubt_write_settled",
         "runtime_partition_healed",
         "lose_ack_injected",
@@ -2164,13 +1958,14 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
         "network_stream_severed",
         "network_stream_fragmented",
         "blob_refusal_injected",
-        "register_refusal_injected",
-        "keeper_refusal_injected",
-        "simdisk_disk_fault_injected",
-        "simdisk_misdirected_io_injected",
+        "keeper_reply_lost",
+        "keeper_stopped",
+        "keeper_power_lost",
+        "head_reply_lost",
+        "heads_unreachable",
+        "segment_keys_unreachable",
         "simdisk_bitflip_rejected",
         "local_cache_io_faults_recovered",
-        "simdisk_torn_tail_recovered",
         "ordered_index_agreed",
         "bitemporal_history_tiled",
         "transfer_conserved",
@@ -2199,24 +1994,6 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
             "sometimes_hits": sometimes_map,
             "coverage_min_seeds": 8,
             "required_gates": REQUIRED,
-            "simdisk_stats": {
-                "writes": disk_stats.writes,
-                "syncs": disk_stats.syncs,
-                "crashes": disk_stats.crashes,
-                "read_faults": disk_stats.read_faults,
-                "misdirected_reads": disk_stats.misdirected_reads,
-                "misdirected_writes": disk_stats.misdirected_writes,
-                "write_faults": disk_stats.write_faults,
-                "partial_write_faults": disk_stats.partial_write_faults,
-                "sync_faults": disk_stats.sync_faults,
-                "unsynced_writes_dropped": disk_stats.unsynced_writes_dropped,
-                "torn_writes_on_crash": disk_stats.torn_writes_on_crash,
-                "torn_wal_submissions": disk_stats.torn_wal_submissions,
-                "sector_tears_on_crash": disk_stats.sector_tears_on_crash,
-                "reordered_writes_on_crash": disk_stats.reordered_writes_on_crash,
-                "pending_dir_ops_dropped": disk_stats.pending_dir_ops_dropped,
-                "gray_slow_ios": disk_stats.gray_slow_ios,
-            },
             "buggify_compiled": rtdb_buggify::is_compiled(),
             "buggify_fires": buggify_total_fires,
             "buggify_sites": buggify_sites,
@@ -2256,13 +2033,7 @@ fn sim_storage_corrupt_object_bytes_fail_closed() {
     // the storage corruption restores clean reads.
     let seed = 901u64;
     let epoch = rtdb_effects::deterministic::DEFAULT_EPOCH;
-    let cell = CellMedia::with_epoch_and_clock_bounds(
-        Seed(seed),
-        epoch,
-        sim_clock_bounds(),
-        FaultPlan::empty(),
-    )
-    .unwrap();
+    let cell = CellMedia::with_epoch(Seed(seed), epoch, FaultPlan::empty()).unwrap();
     let effects = cell.effects();
     let consultation = cell.consultation();
     let cache_n1 = tempfile::tempdir().unwrap();
@@ -2419,8 +2190,6 @@ fn sim_storage_corrupt_object_bytes_fail_closed() {
 
 #[test]
 fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
-    use {logkeeper_contract::{ClusterId, GroupId, HeadVersion, LogId, LogRef, OwnerGroup, ScopeId, SegmentId}, bijection_effects::Key32};
-
     let refused = Anomaly::from_code(
         Code::new(
             "rtdb.sim/replay-refused",
@@ -2437,7 +2206,7 @@ fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
                     .with_delay(200_000, Duration::from_millis(1), Duration::from_millis(5)),
             )
             .with_call_policy(
-                CallPolicy::new(SiteFilter::for_domain("segment-keys"))
+                CallPolicy::new(SiteFilter::for_domain("key-service"))
                     .with_refuse(300_000, refused.clone())
                     .with_lose_ack(200_000),
             )
@@ -2462,15 +2231,10 @@ fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
                 panic!("expected follower providers");
             };
             let registers = RegisterStore::new(node.registers.clone());
-            let log = LogRef {
-                cluster: ClusterId::new(MEMORY_CELL).unwrap(),
-                owner: GroupId::new(ScopeId::new("memory").unwrap(), OwnerGroup::new("pool-a").unwrap()),
-                log: LogId(11),
-            };
-            let key = Key32::new([0x33; 32]);
+            let keys = follower.storage.keys.service();
 
             let mut saw_blob_err = false;
-            let mut saw_seg_err = false;
+            let mut saw_key_err = false;
             for i in 0..12u64 {
                 if runtime_partition && i == 4 {
                     consultation.partition_call(
@@ -2488,16 +2252,11 @@ fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
                 {
                     saw_blob_err = true;
                 }
-                if follower
-                    .segment_keys
-                    .create(&log, SegmentId(u128::from(i + 1)), HeadVersion(1), &key)
-                    .await
-                    .is_err()
-                {
-                    saw_seg_err = true;
+                if keys.create(KeyName::token(SpaceId([3; 32]), i + 1)).await.is_err() {
+                    saw_key_err = true;
                 }
             }
-            (saw_blob_err && saw_seg_err).then_some("dual-port-fault")
+            (saw_blob_err && saw_key_err).then_some("dual-port-fault")
         });
         (cell.trace(), failure)
     };
@@ -2523,7 +2282,7 @@ fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
     .unwrap();
     assert_eq!(reduced.len(), 2, "expected minimal 2-fault reproducer, got {reduced:#?}");
     assert!(reduced.iter().any(|e| e.domain == "blob"));
-    assert!(reduced.iter().any(|e| e.domain == "segment-keys"));
+    assert!(reduced.iter().any(|e| e.domain == "key-service"));
 }
 
 #[test]
@@ -2601,7 +2360,7 @@ fn full_cluster_chaos_seed_replays_bit_for_bit_identically() {
         first.sometimes_hits, second.sometimes_hits,
         "Sometimes coverage hits diverged across repeated runs of seed 7"
     );
-    assert_eq!(first.disk_stats, second.disk_stats, "SimDisk stats diverged across repeated runs of seed 7");
+    assert_eq!(first.log_faults, second.log_faults, "faults of the log diverged across repeated runs of seed 7");
 }
 
 #[test]
@@ -2610,7 +2369,7 @@ fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
     for seed in [41u64, 42u64] {
         let mut rng = SimRng::new(Seed(seed));
         let plan = build_chaos_plan(seed, &mut rng);
-        let cell = CellMedia::with_epoch_and_clock_bounds(Seed(seed), epoch, sim_clock_bounds(), plan).unwrap();
+        let cell = CellMedia::with_epoch(Seed(seed), epoch, plan).unwrap();
         let effects = cell.effects();
         let consultation = cell.consultation();
         consultation.set_dynamic_enabled(false);
@@ -2691,6 +2450,8 @@ fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
             node1_task.await.unwrap().unwrap();
 
             consultation.set_dynamic_enabled(true);
+            let logs = cell.logs();
+            let chaos = LogChaos::start(logs, logs.keepers()[(seed % 6) as usize], Seed(seed));
             let blob_fault = SiteFilter::for_domain("blob")
                 .with_process(ProcessIdentity::new("node-2"))
                 .with_operation("put");
@@ -2744,6 +2505,7 @@ fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
 
             // Bring up standby node-3 cleanly before killing node-2 so Failover 1 deterministically lands on node-2
             // (under node-2's injected blob faults) and Failover 2 deterministically lands on node-3.
+            chaos.finish();
             consultation.heal_all();
             consultation.set_dynamic_enabled(false);
             let (node3, node3_driver) = assemble_with_retry(

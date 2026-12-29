@@ -102,19 +102,13 @@ struct World {
 
 impl World {
     async fn start(difference: Difference, varied: bool) -> Self {
-        Self::start_in_cell(difference, varied, std::convert::identity).await
-    }
-
-    async fn start_in_cell(
-        difference: Difference, varied: bool, configure_cell: fn(fixtures::hosted_cell::HostedCell) -> fixtures::hosted_cell::HostedCell,
-    ) -> Self {
         let mut auth = auth_config();
         if difference == Difference::OtherAccount && !varied {
             let AuthConfig::UserList { users, grants, .. } = &mut auth else { unreachable!() };
             assert!(users.remove(TENANT_B).is_some());
             assert!(grants.remove(TENANT_B).is_some());
         }
-        let running = Running::start_with_grpc_in_cell(
+        let running = Running::start_with_grpc(
             None,
             Default::default(),
             Default::default(),
@@ -125,7 +119,6 @@ impl World {
                 ..Default::default()
             },
             &[],
-            configure_cell,
         )
         .await;
         let auth = Authenticator::open(auth, running.node.memory().clone(), running.node.monotonic(), None)
@@ -331,23 +324,19 @@ impl World {
         use rtdb_adapter_services::cell::heads::route::NodeHeads;
         use rtdb_adapter_services::verbs;
         use rtdb_cell::head_access::HeadAccess;
-        use rtdb_cell::maintenance::due_store::DueStore;
         use rtdb_store::register::{Cell, Db, Pool};
         use rtdb_value::timestamp::Timestamp;
 
         let database = Db(self.running.uuid(MAIN));
         let seat = self.running.seat(MAIN);
         let at = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
-        let parked = seat.maintenance().park_cold().await.unwrap();
-        assert!(matches!(parked.value, logkeeper_proto::Head::Sealed { .. }));
         self.running.detach(MAIN).await;
         let cell = &self.running.cell;
-        cell.logs().set_time(500_000_000);
+        cell.take_over_and_park(database.0, 3).await;
         let logs = Arc::new(CellLogs(cell.logs().clone()));
-        let registers = DueStore::in_memory();
+        let registers = cell.registers().clone();
         register_database(&registers, MAIN, database).await;
-        seal_with_hold(&logs, &registers, MAIN, database, Db(uuid::Uuid::from_u128(123)), None,
-            Some(Timestamp(1_000_000_000))).await;
+        seal_with_hold(cell, database, Db(uuid::Uuid::from_u128(123)), None, Some(Timestamp(36_000_000_000))).await;
         let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")),
             &rtdb_frame_evidence::frame_facts::AlignedFacts, rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
         sealed_changes_reader: Some(crate::fixtures::sealed::sealed_changes_reader(cell)), ..Default::default()

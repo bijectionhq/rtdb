@@ -10,10 +10,10 @@ fn restore_coordinates(
     source: u64, lsn: u64, signed: (u64, u64, Option<i64>), restored: (u64, u64, Option<i64>),
     surviving: (u64, Option<i64>), marker: (Option<u64>, Option<i64>),
 ) {
-    let batch = receipt_step::marker_batch(source, lsn, lsn, source, lsn, 32, true, true);
+    let follows = receipt_step::marker_follows(source, lsn, 32, true, true);
     let versions = receipt_step::marker_versions(signed, restored, surviving, marker);
-    assert(batch ==> source < lsn);
-    assert(batch && versions && lsn != signed.1 ==> marker.0 != Some(lsn) && restored.1 != lsn);
+    assert(follows ==> source < lsn);
+    assert(follows && versions && lsn != signed.1 ==> marker.0 != Some(lsn) && restored.1 != lsn);
     assert(versions ==> surviving.1 == marker.1 && surviving.1 == restored.2);
 }
 

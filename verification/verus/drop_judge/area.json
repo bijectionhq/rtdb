@@ -1,5 +1,5 @@
 {
-  "summary": "When a Drop may end a head that no writer can park. An erase ledger that only fails now is no reason, unless the owner's statement gives up what a writer could still tell. Over a head that nobody can suspend, a scoped order is void as soon as that epoch may have committed. A restore that somebody may still finish keeps its database. The record of an End over the last segment is read only with the order for the very incident that it carries.",
+  "summary": "When a Drop may end a head that no writer can park. An erase ledger that only fails now is no reason, unless the owner's statement gives up what a writer could still tell. Over a head that nobody can suspend, a scoped order is void as soon as that epoch may have committed.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/pool_heads.rs"
   ],
@@ -12,13 +12,9 @@
     "proof::drop_judge_step::takes_no_suspension": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::drop_epoch_for": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::may_precede_commits": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-    "proof::drop_judge_step::under_restore": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-    "proof::drop_judge_step::fits_incident": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::laws::an_outage_ends_nothing": "verification/verus/drop_judge/laws.rs",
     "proof::laws::an_order_without_a_freeze_misses_no_commit": "verification/verus/drop_judge/laws.rs",
-    "proof::laws::a_suspension_is_named_where_one_stands": "verification/verus/drop_judge/laws.rs",
-    "proof::laws::a_restore_that_can_be_finished_keeps_its_database": "verification/verus/drop_judge/laws.rs",
-    "proof::laws::another_incident_is_refused": "verification/verus/drop_judge/laws.rs"
+    "proof::laws::a_suspension_is_named_where_one_stands": "verification/verus/drop_judge/laws.rs"
   },
   "controls": {
     "drop_refusal_ignores_suspension": {
@@ -77,8 +73,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "find": "Some(Unparkable::LostEntry | Unparkable::UnreadEntry) => !suspended,",
-          "replace": "Some(Unparkable::LostEntry | Unparkable::UnreadEntry) => true,"
+          "find": "    quarantined || (unparkable.is_some() && !suspended)\n",
+          "replace": "    quarantined || unparkable.is_some()\n"
         }
       ],
       "expect": [
@@ -89,87 +85,19 @@
         }
       ]
     },
-    "an_earlier_segment_is_forgotten": {
-      "defect": "The epoch committed in a segment before this one, and the order that may precede those commits passes.",
+    "a_commit_after_the_opening_is_passed_over": {
+      "defect": "The writer of the epoch wrote after it opened, and an order that may precede those commits passes.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "find": "scoped && !suspended && (tail || rolled)\n}",
-          "replace": "scoped && !suspended && tail\n}"
+          "find": "&& !suspended && opened_at < tip\n}",
+          "replace": "&& !suspended && opened_at > tip\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
           "function": "may_precede_commits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_unread_receipt_ends_the_database": {
-      "defect": "A receipt that is only not read now ends the database under its restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "find": "if gives_up { UnderRestore::UnreadReceipt } else { UnderRestore::AskReceipt }",
-          "replace": "UnderRestore::UnreadReceipt"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "function": "under_restore",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "damage_needs_no_statement": {
-      "defect": "A failed try to finish a restore ends the database, and nobody gave up what is lost.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "find": "            } else if gives_up {\n                UnderRestore::DamagedBase\n            } else {\n                UnderRestore::AskOwner\n            }",
-          "replace": "            } else {\n                UnderRestore::DamagedBase\n            }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "function": "under_restore",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_quarantine_ends_without_its_incident": {
-      "defect": "An End over a quarantined head is read although its record carries no incident.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "find": "(Ordered::Quarantine { .. }, Incident::None) => false,",
-          "replace": "(Ordered::Quarantine { .. }, Incident::None) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "function": "fits_incident",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_incident_of_another_database_fits": {
-      "defect": "The record of an End carries the incident of another database.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "find": "(Ordered::ByNobody, Incident::Kept { of_this, .. }) => of_this,",
-          "replace": "(Ordered::ByNobody, Incident::Kept { .. }) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "function": "fits_incident",
           "category": "postcondition not satisfied"
         }
       ]

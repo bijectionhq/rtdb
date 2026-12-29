@@ -161,7 +161,7 @@ mod tests {
     async fn standings() -> CellStandings {
         let records = Registers::in_memory().control_records();
         let cell = Cell::new("one");
-        records.create_standing(&cell, Db(ID), None, &Standing::default()).await.unwrap();
+        records.create_standing(&cell, Db(ID), &Standing::default()).await.unwrap();
         CellStandings::new(cell, records)
     }
 

@@ -18,7 +18,7 @@ fn quarantine(action: movement_step::Quarantine) -> Anomaly {
 
 impl LifecycleActs {
     /// Parks the source at a complete checkpoint before the destination pulls its head. A restore that another caller left
-    /// pending is ended first: only the pool that parked the database can end it.
+    /// unfinished is ended first: only the pool that parked the database can end it.
     pub async fn move_out(&self, db: Db, to_pool: Pool, authority: &MoveAuthority) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
@@ -45,26 +45,37 @@ impl LifecycleActs {
             &self.records, &self.cell, db, source, destination, authority, MovePhase::Adopt,
         );
         guard.check().await?;
-        let (expected_version, version) = movement_step::adoption_versions(source_version)
-            .ok_or_else(|| rtdb_log::log_error(logkeeper_proto::Cause::Corrupted))?;
-        let after = self.heads.derive(db, Disposition::Parked).await?;
-        // No cover: the route still names the source, so a report before the seal would arm in its queue. The selected move
-        // in the head stands for the dues until the adoption armed them here.
-        let plan = SealPlan::unbracketed(
-            SealOp::Adopt { expected_version, from_pool: from_pool.clone(), authority: authority.clone() },
-            after,
-            version,
-        );
-        let records = movement_step::name_record(name, from_pool).map(|(name, from)| PostSealRecord::Name(NameWrite::Adopt {
+        let records = movement_step::name_record(name, from_pool.clone()).map(|(name, from)| PostSealRecord::Name(NameWrite::Adopt {
             name: name.clone(), db, from, authority: authority.clone(),
         }))
             .into_iter().collect();
-        let position = match self.execute_seal_plan(db, plan, records).await? {
-            SealOutcome::Sealed { lsn, .. } => Some(lsn),
-            SealOutcome::Equivocated(_) => None,
-        };
+        let op = SealOp::Adopt { expected_version: source_version, from_pool, authority: authority.clone() };
+        let position = self.seal_adoption(db, op, records).await?;
         let end_position = movement_step::adoption_result(position).map_err(quarantine)?;
         Ok(LifecycleOutcome::Moved { database: db, to_pool: self.pool.clone(), end_position })
+    }
+
+    /// Carries out the adoption `op`, and then reports what the database owes in this pool. This pool reads the log only once it
+    /// has it, so the dues are derived after the seal. No cover comes before it: the route still names the source, and the move on
+    /// record stands for the dues until they are armed here.
+    async fn seal_adoption(&self, db: Db, op: SealOp, records: Vec<PostSealRecord>) -> Result<Option<u64>> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        let effects = op.effects();
+        let (version, lsn, writer_epoch) = match self.heads.apply_seal(db, op).await? {
+            SealOutcome::Sealed { version, lsn, writer_epoch } => (version, lsn, writer_epoch),
+            SealOutcome::Equivocated(incident) => {
+                self.record_incident(&tenancy, &incident).await?;
+                return Ok(None);
+            }
+        };
+        // The seal was sent. No failure from here on may tell the caller that its order did nothing.
+        let finished: AfterApply<()> = async {
+            let owed = self.heads.derive(db, Disposition::Parked).await?;
+            self.finish_seal(db, ReportPosition::sealed(writer_epoch, version, Lsn(lsn)), effects, records, &owed).await
+        }.await;
+        finished?;
+        Ok(Some(lsn))
     }
 
     /// Refuses an admitted move for good, or fails while the move can still be made or was made. The desk releases the route

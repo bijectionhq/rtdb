@@ -1,16 +1,9 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{bucket_ledger_step, column_type::{EndWidth, KeyWidth}, column_type_step, ended_step::{self, EndFacts}, reads_step::{self, Trace}};
+use crate::{bucket_ledger_step, column_type::{EndWidth, KeyWidth}, column_type_step, ended_step::{self, EndFacts}};
 use vstd::prelude::*;
 
 verus! {
-
-/// The register is read only after both of the places that a disposal clears.
-proof fn the_register_is_read_last(last: Option<Trace>)
-    ensures reads_step::traces_read(last) <= reads_step::traces_read(Some(Trace::Register)),
-        reads_step::traces_read(last) == reads_step::traces_read(Some(Trace::Register)) ==> last == Some(Trace::Register),
-{
-}
 
 /// The record that a disposal writes of an end agrees with every later look at the same head.
 proof fn a_record_agrees_with_its_own_head(facts: EndFacts)

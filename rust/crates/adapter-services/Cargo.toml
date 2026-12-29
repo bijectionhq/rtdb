@@ -111,10 +111,8 @@ uuid.workspace = true
 parking_lot.workspace = true
 rtdb-typed-plan.workspace = true
 rtdb-cell-membership = { workspace = true, features = ["network"] }
-bijection-object-store.workspace = true
 rtdb-writer-index.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-head-look.workspace = true
 rtdb-read-token.workspace = true
 rtdb-auth = { workspace = true, features = ["test-support"] }
 rcgen = "=0.14.10"
@@ -125,11 +123,8 @@ rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
-rtdb-erase-ledger.workspace = true
-rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-lineage.workspace = true
-rtdb-maintenance.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }

@@ -6,8 +6,8 @@
 //! that none acknowledges under one. It is no proof that nothing more becomes durable: a process that paused between its check
 //! and its send can still make a record durable, which it never acknowledges.
 //!
-//! A build is excluded from a log only once the floor passed its generation *and* the segment that it wrote was fenced by the
-//! seal of an admitted successor. The floor alone permits no deletion, no format cutover and no answer that there is no
+//! A build is excluded from a log only once the floor passed its generation *and* its writer was fenced by the open of
+//! an admitted successor. The floor alone permits no deletion, no format cutover and no answer that there is no
 //! further write. Nothing here takes it for one.
 
 #[path = "store_admission_step.rs"]

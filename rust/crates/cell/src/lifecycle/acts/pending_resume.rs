@@ -1,7 +1,6 @@
-//! What is left to do of a Resume that the head has recorded, and what a Suspend that withdraws it leaves.
+//! What a Suspend that withdraws a pending Resume leaves.
 //!
-//! A Resume writes the head three times: it selects, seats and completes, at three versions in a row. Whoever finds a
-//! selected one goes on from the head that stands, so a lost reply or a caller that left ends in the same successor.
+//! A pending Resume has no seated writer, because the write that seats one completes the Resume. So nobody has served under it.
 //! `verification/verus/pending_resume` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -9,35 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Left {
-    /// The selection stands over the parked head, and no successor is seated.
-    Seat,
-    /// The selected successor is seated.
-    Complete,
-    /// The head is neither. Nothing is written over it.
-    Unsettled,
-}
-
-/// The next write of a Resume that selected `successor_epoch` in the head of version `selected_at`. The head stands at
-/// `version` with the writer epoch `writer_epoch`, and `hot` says that a writer is seated there.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Seat <==> version == selected_at,
-    out is Complete <==> version != selected_at && version == successor_epoch && writer_epoch == successor_epoch && hot,
-))]
-pub(super) fn left(selected_at: u64, successor_epoch: u64, version: u64, writer_epoch: u64, hot: bool) -> Left {
-    if version == selected_at {
-        Left::Seat
-    } else if version == successor_epoch && writer_epoch == successor_epoch && hot {
-        Left::Complete
-    } else {
-        Left::Unsettled
-    }
-}
-
-/// What an order that ends a pending Resume leaves in its place. Nobody has read or written at the selected epoch.
+/// What an order that ends a pending Resume leaves in its place. Nobody has read or written under it.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -50,8 +21,8 @@ pub(super) enum Withdrawal {
     TakenOver,
 }
 
-/// What a Suspend that names `epoch` does to a pending Resume of a suspension that names `held_epoch`, over a head of the
-/// writer epoch `head_epoch`. `same_key`: both name the same retry key. `repeats`: it is the very order that began the
+/// What a Suspend that names `epoch` does to a pending Resume of a suspension that names `held_epoch`, over a standing whose
+/// last writer has the epoch `head_epoch`. `same_key`: both name the same retry key. `repeats`: it is the very order that began the
 /// suspension. `rebuild`: Control orders it for a fence rebuild, whose key is the same each time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is TakenOver <==> !repeats && held_epoch <= epoch && epoch <= head_epoch && !(epoch == held_epoch && same_key),

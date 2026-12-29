@@ -53,10 +53,7 @@ impl Seats {
     /// What this pool's records say about the request.
     async fn asker(&self, from: &Pool, asked: &AskedDues) -> Result<Asker> {
         if asked_dues_step::relative(asked.asker.0.as_u128(), asked.database.0.as_u128()) {
-            let held = match self.observe(asked.asker).await? {
-                Some(observed) => crate::head_evidence::holder(&observed.head)?.as_str() == from.as_str(),
-                None => false,
-            };
+            let held = self.holds(from, asked.asker).await?;
             let family = match asked_dues_step::family_check(held) {
                 asked_dues_step::FamilyCheck::Reject => false,
                 asked_dues_step::FamilyCheck::Inspect => self.relative_family(asked).await?,
@@ -70,6 +67,17 @@ impl Seats {
         Ok(Asker::Itself { departed, ended })
     }
 
+    /// Whether the records name `pool` as the one that has `db`. An ended database may have left no name of its pool, and then no
+    /// record contradicts the asker. Its family is judged in any case.
+    async fn holds(&self, pool: &Pool, db: Db) -> Result<bool> {
+        let Some(record) = self.records.read_standing(&self.cell, db).await? else { return Ok(false) };
+        let named = match record.value.home() {
+            Some(home) => Some(home.clone()),
+            None => self.records.read_route(&self.cell, db).await?.map(|route| route.value.pool),
+        };
+        Ok(named.map_or(record.value.standing()?.is_ended(), |named| named == *pool))
+    }
+
     async fn relative_family(&self, asked: &AskedDues) -> Result<bool> {
         let kinship = if self.disposed(asked.database).await? {
             asked_dues_step::Kinship::Disposed
@@ -80,8 +88,9 @@ impl Seats {
     }
 
     async fn ended_here(&self, database: Db) -> Result<bool> {
-        let Some(observed) = self.observe(database).await? else { return Ok(false) };
-        Ok(asked_dues_step::local_end(self.log(database).holds_pool(&observed.head), matches!(observed.head.value, Head::Ended { .. })))
+        let Some(record) = self.records.read_standing(&self.cell, database).await? else { return Ok(false) };
+        let here = record.value.home().is_none_or(|home| *home == self.pool);
+        Ok(asked_dues_step::local_end(here, record.value.standing()?.is_ended()))
     }
 
     /// Whether the disposal of `database`, which ended here, took its birth record, the last one. Nothing of it is owed then.
@@ -111,7 +120,7 @@ impl Seats {
         Ok(if self.has_birth(member).await? {
             asked_dues_step::Review::Family(self.same_family(member, issuer).await?)
         } else {
-            asked_dues_step::Review::WithoutBirth(self.observe(member).await?.map(|observed| matches!(observed.head.value, Head::Ended { .. })))
+            asked_dues_step::Review::WithoutBirth(self.observe(member).await?.map(|observed| observed.standing.is_ended()))
         })
     }
 

@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the cuts, turns and pages of an observation, and for the unsigned births that an order discards.",
+  "summary": "Pure decisions for the cuts, turns and pages of an observation.",
   "caller_sources": [
     "rust/crates/history/src/replication/observation.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs"
@@ -26,7 +26,6 @@
     "proof::observation_step::is_next_turn": "rust/crates/history/src/replication/observation/observation_step.rs",
     "proof::observation_step::reaches": "rust/crates/history/src/replication/observation/observation_step.rs",
     "proof::observation_step::is_retained": "rust/crates/history/src/replication/observation/observation_step.rs",
-    "proof::fork_w34_step::ended_over_image": "rust/crates/cell/src/lifecycle/seats/fork/fork_w34_step.rs",
     "proof::laws::charges_add_up": "verification/verus/w34_c03_steps/laws.rs",
     "proof::laws::a_whole_place_asks_for_each_named_row": "verification/verus/w34_c03_steps/laws.rs",
     "proof::laws::a_turn_continues_its_predecessor": "verification/verus/w34_c03_steps/laws.rs",
@@ -34,8 +33,7 @@
     "proof::laws::following_is_transitive": "verification/verus/w34_c03_steps/laws.rs",
     "proof::laws::the_head_reaches_itself": "verification/verus/w34_c03_steps/laws.rs",
     "proof::laws::a_suggested_target_can_be_resumed": "verification/verus/w34_c03_steps/laws.rs",
-    "proof::laws::a_collected_predecessor_is_not_retained": "verification/verus/w34_c03_steps/laws.rs",
-    "proof::laws::a_told_time_hides_the_recorded_one": "verification/verus/w34_c03_steps/laws.rs"
+    "proof::laws::a_collected_predecessor_is_not_retained": "verification/verus/w34_c03_steps/laws.rs"
   },
   "controls": {
     "w34_c03_observation_left": {
@@ -272,23 +270,6 @@
         {
           "file": "rust/crates/history/src/replication/observation/observation_step.rs",
           "function": "is_retained",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c03_fork_ended_over_image": {
-      "defect": "Takes an end over another root for the birth image.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w34_step.rs",
-          "find": "        Some(same) => at_image && same,\n",
-          "replace": "        Some(_) => at_image,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w34_step.rs",
-          "function": "ended_over_image",
           "category": "postcondition not satisfied"
         }
       ]

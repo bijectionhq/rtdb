@@ -31,16 +31,14 @@ impl LossDeclaration {
             h.update(loss_step::frame_length(bytes.len()).to_be_bytes());
             h.update(bytes);
         }
-        let Self { name, evidence: LossEvidence { keepers, replaced, terminated, statement, confirmed } } = self;
-        let mut h = Sha256::new_with_prefix(b"rtdb/declare-loss/v4\0");
+        let Self { name, evidence: LossEvidence { keepers, terminated, statement, confirmed } } = self;
+        let mut h = Sha256::new_with_prefix(b"rtdb/declare-loss/v5\0");
         framed(&mut h, name.as_str().as_bytes());
-        for named in [keepers, replaced] {
-            h.update(loss_step::frame_length(named.len()).to_be_bytes());
-            for keeper in named {
-                let (high, low) = loss_step::keeper_words(*keeper);
-                h.update(high.to_be_bytes());
-                h.update(low.to_be_bytes());
-            }
+        h.update(loss_step::frame_length(keepers.len()).to_be_bytes());
+        for keeper in keepers {
+            let (high, low) = loss_step::keeper_words(*keeper);
+            h.update(high.to_be_bytes());
+            h.update(low.to_be_bytes());
         }
         h.update(loss_step::frame_length(terminated.len()).to_be_bytes());
         for instance in terminated {
@@ -136,8 +134,7 @@ impl LifecycleDesk {
         }).await.map(Some).map_err(Anomaly::from)
     }
 
-    /// Plans the loss of `database` over the head that stands now, to a successor with a fresh id. A pending restore hides
-    /// that head, and the act ends the restore before it judges the loss.
+    /// Plans the loss of `database` over the head that stands now, to a successor with a fresh id.
     ///
     /// A name that still leads to a database whose loss is sealed means that a call stopped between the seal and its
     /// records. This plan names the sealed successor and version, so the act finishes that loss. It answers it to a
@@ -146,7 +143,7 @@ impl LifecycleDesk {
         &self, caller: &CallerScope, pool: Pool, database: Db, now_millis: i64, budget: &DispatchBudget,
     ) -> Result<LossPlan> {
         // An immutable lineage is never re-created from an earlier cut: refused before any record or act.
-        let LifecycleReadAnswer::Head(head) = self.dispatcher.read(&pool, LifecycleRead::Basis { db: database }, budget).await? else {
+        let LifecycleReadAnswer::Head(head) = self.dispatcher.read(&pool, LifecycleRead::Head { db: database }, budget).await? else {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "The pool did not answer the head of the lost database"));
         };
         let ended = || Anomaly::from_code(rtdb_cell_registers::errors::LOSS_NOT_HOT, format!(

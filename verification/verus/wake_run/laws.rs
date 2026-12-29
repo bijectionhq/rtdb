@@ -7,8 +7,8 @@ use vstd::prelude::*;
 
 verus! {
 
-pub type Request = Act<(), (), (), (), ()>;
-pub type Answer = Told<(), (), (), (), (), (), ()>;
+pub type Request = Act<(), (), (), ()>;
+pub type Answer = Told<(), (), (), (), (), ()>;
 pub type Run = WakeRun<(), ()>;
 
 /// What a wake has heard.
@@ -34,7 +34,7 @@ pub open spec fn hears(heard: Heard, told: Answer) -> Heard {
         Told::Released => Heard { unreported: false, here: false, ..heard },
         Told::Kept { .. } => Heard { here: true, ..heard },
         // Another seal moved the head, or can have.
-        Told::Moved(_) | Told::Again | Told::Waited => Heard { open: false, admitted: false, ..heard },
+        Told::Moved(_) | Told::Again => Heard { open: false, admitted: false, ..heard },
         _ => heard,
     }
 }
@@ -55,7 +55,7 @@ pub open spec fn sound(run: Run, act: Request, heard: Heard) -> bool {
         (Stage::Tidying, Act::Tidy) | (Stage::Finishing, Act::Resume) => heard.here && !heard.unreported,
         (Stage::Keeping, Act::Keep) | (Stage::Restoring, Act::Restore) | (Stage::Looking, Act::Look) => !heard.unreported,
         (Stage::Resuming, Act::Resume) | (Stage::Seating, Act::Seat { .. }) => !heard.unreported,
-        (Stage::Waiting, Act::Wait(_)) | (Stage::Quarantining, Act::Quarantine(_)) => !heard.unreported,
+        (Stage::Quarantining, Act::Quarantine(_)) => !heard.unreported,
         _ => false,
     }
 }
@@ -63,14 +63,14 @@ pub open spec fn sound(run: Run, act: Request, heard: Heard) -> bool {
 /// The seats that a wake asked for, with those that it still can.
 pub open spec fn seats_fit(run: Run, act: Request, seats: nat, most: nat) -> bool {
     match act {
-        Act::Seat { .. } => run.left > 0 && seats + run.left + run.waits <= most + 1,
+        Act::Seat { .. } => run.left > 0 && seats + run.left <= most + 1,
         Act::Quarantine(_) | Act::Report(_) | Act::Release | Act::Tidy => seats <= most,
-        Act::Look | Act::Admit => run.left > 0 && seats + run.left + run.waits <= most,
-        _ => seats + run.left + run.waits <= most,
+        Act::Look | Act::Admit => run.left > 0 && seats + run.left <= most,
+        _ => seats + run.left <= most,
     }
 }
 
-pub open spec fn asks_seat(turn: Turn<(), (), (), (), (), (), ()>) -> nat {
+pub open spec fn asks_seat(turn: Turn<(), (), (), (), (), ()>) -> nat {
     match turn { Next::Ask(Act::Seat { .. }, _) => 1, _ => 0 }
 }
 
@@ -83,26 +83,26 @@ pub open spec fn may_end(end: Result<End<()>, Unfinished<()>>, heard: Heard, res
 
 /// **A wake seats only over a head that it has just read, and it ends.** Whatever it hears and in whatever order, it asks for a
 /// seat only over a head that allowed one, whose standing it read after it, and where no Resume was pending. A head that moved
-/// is read again first. It asks for at most as many seats as it may read the head and wait together. It says that this node
-/// writes only over a writer whose seat is reported, or whose Resume is complete.
+/// is read again first. It asks for at most as many seats as it may read the head. It says that this node writes only over a
+/// writer whose seat is reported, or whose Resume is complete.
 pub fn a_wake_seats_only_over_the_head_that_it_read(
-    answers: Vec<Answer>, handed: bool, left: usize, waits: usize,
+    answers: Vec<Answer>, handed: bool, left: usize,
 ) -> (out: (Option<Request>, Ghost<Heard>, Ghost<nat>))
     ensures
         out.0 matches Some(act) ==> may_ask(act, out.1@),
-        out.2@ <= left + waits,
+        out.2@ <= left,
 {
     let mut answers = answers;
     let ghost mut heard = nothing();
     let ghost mut resumed = false;
     let ghost mut seats: nat = 0;
-    let mut turn: Turn<(), (), (), (), (), (), ()> = begin(handed, left, waits);
+    let mut turn: Turn<(), (), (), (), (), ()> = begin(handed, left);
     loop
         invariant
-            seats <= left + waits,
+            seats <= left,
             match turn {
                 Next::Ask(act, run) =>
-                    sound(run, act, heard) && may_ask(act, heard) && seats_fit(run, act, seats, (left + waits) as nat),
+                    sound(run, act, heard) && may_ask(act, heard) && seats_fit(run, act, seats, left as nat),
                 Next::Done(end) => may_end(end, heard, resumed),
             },
         decreases answers@.len(),
@@ -125,11 +125,11 @@ pub fn a_wake_seats_only_over_the_head_that_it_read(
 }
 
 /// **No writer serves before its report.** The writer whose report failed is released, and the caller hears why it failed.
-fn an_unreported_writer_is_released<H, S, T, R, W, O, F>(run: WakeRun<H, F>, why: F) -> (out: Turn<H, S, T, R, W, O, F>)
+fn an_unreported_writer_is_released<H, S, T, R, O, F>(run: WakeRun<H, F>, why: F) -> (out: Turn<H, S, T, R, O, F>)
     requires run.stage is Reporting,
-    ensures out == ends::<H, S, T, R, W, O, F>(Err(Unfinished::Unreported(why))),
+    ensures out == ends::<H, S, T, R, O, F>(Err(Unfinished::Unreported(why))),
 {
-    let asked: Turn<H, S, T, R, W, O, F> = run.on(Told::Failed(why));
+    let asked: Turn<H, S, T, R, O, F> = run.on(Told::Failed(why));
     match asked {
         Next::Ask(_, run) => run.on(Told::Released),
         other => other,
@@ -137,38 +137,37 @@ fn an_unreported_writer_is_released<H, S, T, R, W, O, F>(run: WakeRun<H, F>, why
 }
 
 /// **A wake ends a pending restore before it reads the head.** A handoff pins a Hot head, which carries none.
-fn a_restore_ends_before_the_head_is_read<H, S, T, R, W, O, F>(run: WakeRun<H, F>) -> (out: Turn<H, S, T, R, W, O, F>)
+fn a_restore_ends_before_the_head_is_read<H, S, T, R, O, F>(run: WakeRun<H, F>) -> (out: Turn<H, S, T, R, O, F>)
     requires run.stage is Keeping, !run.handed,
-    ensures out matches Next::Ask(act, _) && act == Act::<H, S, T, R, W>::Restore,
+    ensures out matches Next::Ask(act, _) && act == Act::<H, S, T, R>::Restore,
 {
     run.on(Told::Vacant)
 }
 
 /// **A handoff goes over its one predecessor.** Where that head moved, nothing more is written.
-fn a_handoff_is_tried_once<H, S, T, R, W, O, F>(left: usize, waits: usize, why: F) -> (out: Turn<H, S, T, R, W, O, F>)
-    ensures out == ends::<H, S, T, R, W, O, F>(Err(Unfinished::Failed(why))),
+fn a_handoff_is_tried_once<H, S, T, R, O, F>(left: usize, why: F) -> (out: Turn<H, S, T, R, O, F>)
+    ensures out == ends::<H, S, T, R, O, F>(Err(Unfinished::Failed(why))),
 {
-    let run: WakeRun<H, F> = WakeRun { handed: true, left, waits, head: None, stage: Stage::Seating };
+    let run: WakeRun<H, F> = WakeRun { handed: true, left, head: None, stage: Stage::Seating };
     run.on(Told::Moved(why))
 }
 
-/// **A wait is no attempt, and the waits end.** The last refusal of the keepers is told as it came.
-fn the_waits_end<H, S, T, R, W, O, F>(left: usize, waits: usize, wait: W, why: F) -> (out: Turn<H, S, T, R, W, O, F>)
+/// **Each head that moved is an attempt, and the attempts end.** The last one that moved is told as contended.
+fn the_attempts_end<H, S, T, R, O, F>(left: usize, why: F) -> (out: Turn<H, S, T, R, O, F>)
     ensures
-        waits == 0 ==> out == ends::<H, S, T, R, W, O, F>(Err(Unfinished::Failed(why))),
-        waits > 0 ==> (out matches Next::Ask(act, run) && act == Act::<H, S, T, R, W>::Wait(wait)
-            && run.left == left && run.waits == waits - 1),
+        left <= 1 ==> out == ends::<H, S, T, R, O, F>(Err(Unfinished::Contended)),
+        left > 1 ==> (out matches Next::Ask(act, run) && act == Act::<H, S, T, R>::Look && run.left == left - 1),
 {
-    let run: WakeRun<H, F> = WakeRun { handed: false, left, waits, head: None, stage: Stage::Seating };
-    run.on(Told::Wait(wait, why))
+    let run: WakeRun<H, F> = WakeRun { handed: false, left, head: None, stage: Stage::Seating };
+    run.on(Told::Moved(why))
 }
 
 /// **A writer that equivocated never serves.** The wake ends once the incident is on record.
-fn an_equivocation_ends_the_wake<H, S, T, R, W, O, F>(left: usize, waits: usize, report: R) -> (out: Turn<H, S, T, R, W, O, F>)
-    ensures out == ends::<H, S, T, R, W, O, F>(Err(Unfinished::Quarantined)),
+fn an_equivocation_ends_the_wake<H, S, T, R, O, F>(left: usize, report: R) -> (out: Turn<H, S, T, R, O, F>)
+    ensures out == ends::<H, S, T, R, O, F>(Err(Unfinished::Quarantined)),
 {
-    let run: WakeRun<H, F> = WakeRun { handed: false, left, waits, head: None, stage: Stage::Seating };
-    let asked: Turn<H, S, T, R, W, O, F> = run.on(Told::Equivocated(report));
+    let run: WakeRun<H, F> = WakeRun { handed: false, left, head: None, stage: Stage::Seating };
+    let asked: Turn<H, S, T, R, O, F> = run.on(Told::Equivocated(report));
     match asked {
         Next::Ask(_, run) => run.on(Told::Quarantined),
         other => other,

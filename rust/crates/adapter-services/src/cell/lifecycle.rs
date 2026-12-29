@@ -82,10 +82,6 @@ impl BoundLifecycle {
         self.api.frame_facts
     }
 
-    pub fn replication(&self) -> rtdb_log::physical::Replication {
-        self.api.replication
-    }
-
     fn admit(&self, verb: Verb) -> Reply<()> { admit(verb, self.capability.as_ref(), self.wall.as_ref()) }
 
     async fn run(&self, request: Request) -> Ordered<Done> {
@@ -478,11 +474,4 @@ pub(super) fn placed_ref(scope: Option<&proto::ServingScope>) -> Option<&proto::
         .filter(|scope| !scope.pool.is_empty() && !scope.cell.is_empty())
         .and_then(|scope| scope.r#ref.as_ref())
         .filter(|reference| reference.database_id.len() == 16)
-}
-
-pub fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
-    let Some(sealed) = sealed else { return Ok(None) };
-    let seal = rtdb_log::writer_seal::WriterSeal::decode(sealed)
-        .ok_or_else(|| Anomaly::from_code(crate::protocol::errors::CUSTODY_SEAL, "A node's exact seal does not decode"))?;
-    crate::protocol::seal_evidence::exact_evidence(&seal).map(Some)
 }

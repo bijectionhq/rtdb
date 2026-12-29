@@ -543,7 +543,8 @@ A message without one of these fields is refused now, and nothing is applied. A 
 
 `ReadIndexReply` names its database and its position itself (fields 6 and 7), and its `cut` is gone.
 `Dropped.unreadable_by_micros` and `ForksPage.withheld` have presence. RTDB always sends them, and a caller that finds one missing must not read it as zero.
-`ParkedHead` and `PoolWatchEnded` have no `root`, `basis` or `last_masking` any more, and their numbers are reserved. Read `opaque_root_digest` (8 and 12) and `proof` (9 and 13) instead. `PoolWatchEnded.Split.last_segment` (2) is new.
+`ParkedHead` and `PoolWatchEnded` have no `root`, `basis` or `last_masking` any more, and their numbers are reserved. `ParkedHead` has no `proof` any more either (9 and 10 are reserved): read `opaque_root_digest` (8).
+`PoolWatchEnded` has fields for `chain` (1), `opaque_root_digest` (12) and `proof` (13), which the server leaves empty, so read only its cause. `PoolWatchEnded.Split.last_segment` (2) is new.
 
 === A watch ends when the account behind it is withdrawn
 

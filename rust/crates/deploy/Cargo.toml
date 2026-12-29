@@ -39,6 +39,7 @@ verus = [
     "rtdb-net/verus",
     "rtdb-outbound/verus",
     "rtdb-pool-feed/verus",
+    "rtdb-reclaim-ledger/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-s3/verus",
     "rtdb-storage-encoding/verus",
@@ -86,8 +87,10 @@ rtdb-identity-aws.workspace = true
 rtdb-keys = { workspace = true, features = ["aws"] }
 rtdb-keys-fs.workspace = true
 logkeeper = { workspace = true, features = ["stream"] }
+logkeeper-net.workspace = true
 rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-net = { workspace = true, features = ["tls"] }
+rtdb-reclaim-ledger.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-s3 = { workspace = true, features = ["provider"] }
 bijection-outbound.workspace = true

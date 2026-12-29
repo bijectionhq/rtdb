@@ -21,15 +21,6 @@ impl Fields {
         summary.max = summary.max.max(value);
     }
 
-    pub(super) fn wal(&mut self, totals: rtdb_log::memory::WalSyncTotals) {
-        self.add("wal_syncs", totals.syncs as f64);
-        self.add("wal_sync_us", totals.elapsed_ns as f64 / 1000.0);
-        self.add("wal_append_syncs", totals.append_syncs as f64);
-        self.add("wal_groups", totals.groups as f64);
-        self.add("wal_records", totals.records as f64);
-        self.add("wal_failures", totals.failures as f64);
-    }
-
     pub(super) fn merge(&mut self, case: &Self) {
         for (&name, sample) in &case.0 {
             let total = self.0.entry(name).or_default();
@@ -69,14 +60,6 @@ impl Fields {
                 "refresh_waits": self.0.get("refresh_block_us").map_or(0, |s| s.count),
                 "longest_refresh_wait_us": self.0.get("refresh_block_us").map(|s| s.max),
                 "longest_stage_us": self.0.get("blocked_us").map(|s| s.max),
-            },
-            "keeper": {
-                "physical_syncs": self.0.get("wal_syncs").map(|s| s.sum),
-                "append_syncs": self.0.get("wal_append_syncs").map(|s| s.sum),
-                "sync_us": self.ratio("wal_sync_us", "wal_syncs"),
-                "groups_per_sync": self.ratio("wal_groups", "wal_append_syncs"),
-                "records_per_sync": self.ratio("wal_records", "wal_append_syncs"),
-                "failures": self.0.get("wal_failures").map(|s| s.sum),
             },
         })
     }

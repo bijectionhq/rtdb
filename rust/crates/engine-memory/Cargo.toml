@@ -5,20 +5,20 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "One SQL database in the memory of its process, over in-process keepers, with its writer and its erasure and due work"
+description = "One SQL database in the memory of its process, over a log whose keeper runs in it, with its writer and its erasure and due work"
 
 [features]
-# `open_simulated`: keepers on virtual time. No production build enables it.
-sim = ["rtdb-engine/sim", ]
+# `open_simulated`: a log on virtual time. No production build enables it.
+sim = ["rtdb-engine/sim", "logkeeper-local/sim"]
 
 [dependencies]
 rtdb-submit.workspace = true
-bijection-object-store.workspace = true
-rtdb-served.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-store.workspace = true
 async-trait.workspace = true
 futures.workspace = true
+logkeeper.workspace = true
+logkeeper-local.workspace = true
 bijection-effects.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
@@ -32,7 +32,6 @@ rtdb-erasure.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true
-rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
 rtdb-keys = { workspace = true, features = ["key-home"] }
@@ -45,6 +44,7 @@ rtdb-unit-store = { workspace = true, features = ["key-home"] }
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 rtdb-writer.workspace = true
+rtdb-writer-retention.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 tokio-util.workspace = true
 tracing.workspace = true

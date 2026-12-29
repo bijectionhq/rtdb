@@ -35,9 +35,10 @@ cloudwatch = ["rtdb-telemetry/cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
 # With `sim` it also adds the interruptions of a seated writer (`handle::physical`).
 test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:chrono", "dep:rcgen", "dep:rtdb-submit", "dep:tempfile"]
-# Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. Only tests enable it.
-memory = []
-# `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
+# Memory media (`memory::MemoryMedia`): one ephemeral in-process cell over the keepers of the Logkeeper testkit. Only tests
+# enable it.
+memory = ["dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-testkit", "dep:rtdb-pool-feed"]
+# `MemoryMedia::simulated`: a cell of a deterministic simulation. No production build enables it.
 sim = ["memory", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-read-tiers/sim"]
 # The host and cluster simulations share the same fault decorators and history oracle.
 test-fixtures = [
@@ -84,10 +85,12 @@ verus = [
     "rtdb-net/verus",
     "rtdb-observe/verus",
     "rtdb-outbound/verus",
+    "rtdb-pool-feed?/verus",
     "rtdb-read-tiers/verus",
     "rtdb-reclaim-ledger/verus",
     "rtdb-reclaim/verus",
     "rtdb-recovery-proof/verus",
+    "rtdb-served/verus",
     "rtdb-session/verus",
     "rtdb-sql/verus",
     "rtdb-storage-encoding/verus",
@@ -136,6 +139,10 @@ rtdb-sql.workspace = true
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-unit-store = { workspace = true, features = ["key-home"] }
 parking_lot.workspace = true
+logkeeper = { workspace = true, optional = true }
+logkeeper-contract = { workspace = true, optional = true }
+logkeeper-testkit = { workspace = true, optional = true }
+rtdb-pool-feed = { workspace = true, optional = true }
 rtdb-cell.workspace = true
 rtdb-cell-membership = { workspace = true, features = ["network"] }
 rtdb-cell-registers = { workspace = true, features = ["founder"] }
@@ -164,6 +171,7 @@ rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-submit = { workspace = true, optional = true }
 rtdb-auth = { workspace = true, features = ["oidc"] }
+rtdb-served.workspace = true
 rtdb-session.workspace = true
 rtdb-grpc = { workspace = true, optional = true }
 rtdb-pgwire = { workspace = true, optional = true }

@@ -58,15 +58,10 @@
     "proof::seats_step::standing_floor_epoch": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::cut_time_version_nonzero": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::derive_disposition_action": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-    "proof::seats_step::seat_refusal_class": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::serves_admitted": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-    "proof::seats_step::quarantined_hot_head": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::hygiene_releases_seat": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-    "proof::seats_step::sealed_at_park_admitted": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-    "proof::seats_step::keep_parked_fence_applicable": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::erase_only_grant_has_scope": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::writer_wrote_nothing_status": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-    "proof::seats_step::locate_head_in_pool": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::config_step::positive_i64": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::default_compaction_threads_for": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::analytical_endpoint_text_valid": "rust/crates/host/src/config/config_step.rs",
@@ -106,14 +101,10 @@
     "proof::terminal_step::import_unborn_retired": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::loss_failure_is_unsealed": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::drop_finished_is_unbound_drop": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-    "proof::terminal_step::quarantine_evidence_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::end_unbound_held_by_import": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::fork_step::cleanup_deadline_ms": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
     "proof::fork_step::fork_edge_expires_at": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
     "proof::fork_step::non_negative_wall_ms": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::move_fence_cut_frontier": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::move_fence_cut_admitted": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::fork_parent_uses_fixed_head": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
     "proof::fork_step::fork_reader_mode": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
     "proof::laws::memory_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs",
     "proof::laws::residency_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs",
@@ -583,13 +574,13 @@
         }
       ]
     },
-    "w11_res_victim_allows_reseal": {
-      "defect": "Allows a seat needing reseal as an idle eviction victim.",
+    "w11_res_victim_allows_handed_off": {
+      "defect": "Evicts a seat that was handed off.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/residency/residency_step.rs",
-          "find": "    is_held && has_attachment && is_serving_zero && !needs_reseal && !handed_off\n}",
-          "replace": "    is_held && has_attachment && is_serving_zero && !handed_off\n}"
+          "find": "    is_held && has_attachment && is_serving_zero && !handed_off\n",
+          "replace": "    is_held && has_attachment && is_serving_zero\n"
         }
       ],
       "expect": [
@@ -787,23 +778,6 @@
         }
       ]
     },
-    "w11_seats_refusal_hides_not_silent": {
-      "defect": "Maps NotSilent to LogError instead of NotSilent.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "find": "        LogRefusalTag::NotSilent => SeatRefusalClass::NotSilent,",
-          "replace": "        LogRefusalTag::NotSilent => SeatRefusalClass::LogError,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "function": "seat_refusal_class",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_seats_serves_allows_quarantined": {
       "defect": "Admits serving even when quarantined.",
       "mutate": [
@@ -821,23 +795,6 @@
         }
       ]
     },
-    "w11_seats_hot_quarantine_ignores_hot": {
-      "defect": "Marks non-Hot quarantined head as quarantined_hot.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "find": "    is_hot && is_quarantined\n}",
-          "replace": "    is_quarantined\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "function": "quarantined_hot_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_seats_hygiene_keeps_quarantined": {
       "defect": "Keeps seat held when quarantined.",
       "mutate": [
@@ -851,40 +808,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
           "function": "hygiene_releases_seat",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_seats_sealed_park_allows_empty": {
-      "defect": "Admits parked seal with prev_last == last.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "find": "    is_committed && same_segment && prev_last < last\n}",
-          "replace": "    is_committed && same_segment && prev_last <= last\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "function": "sealed_at_park_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_seats_keep_fence_allows_zero_lsn": {
-      "defect": "Keeps fence-backed checkpoint even at Lsn(0).",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "find": "    is_cold && has_checkpoint && through > 0 && is_sealed_evidence && through < genesis_base\n}",
-          "replace": "    is_cold && has_checkpoint && is_sealed_evidence && through < genesis_base\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "function": "keep_parked_fence_applicable",
           "category": "postcondition not satisfied"
         }
       ]
@@ -919,23 +842,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
           "function": "writer_wrote_nothing_status",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_seats_locate_always_local": {
-      "defect": "Treats foreign-pool heads as local.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "find": "pub fn locate_head_in_pool(head_pool_eq: bool) -> bool {\n    head_pool_eq\n}",
-          "replace": "pub fn locate_head_in_pool(head_pool_eq: bool) -> bool {\n    let _ = head_pool_eq;\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "function": "locate_head_in_pool",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1620,23 +1526,6 @@
         }
       ]
     },
-    "w11_term_qevidence_ignores_seal": {
-      "defect": "Admits quarantine clearance with wrong batch seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "find": "    has_held && seal_eq\n}",
-          "replace": "    has_held\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "function": "quarantine_evidence_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_term_unbound_held_ignores_settled": {
       "defect": "Reports Held even when end_unbound did not settle.",
       "mutate": [
@@ -1701,57 +1590,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
           "function": "non_negative_wall_ms",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_frontier_ignores_inherited": {
-      "defect": "Ignores inherited_version even when larger than applied_version.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "            if applied_version >= inh {\n                applied_version\n            } else {\n                inh\n            }",
-          "replace": "            if applied_version >= inh {\n                applied_version\n            } else {\n                applied_version\n            }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "move_fence_cut_frontier",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_frontier_strict_lt": {
-      "defect": "Rejects cut at exact frontier (version == frontier).",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "    version <= frontier\n}",
-          "replace": "    version < frontier\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "move_fence_cut_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_fixed_head_ignores_ended": {
-      "defect": "Fails to use fixed head for ended parent.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "    moving || is_ended\n}",
-          "replace": "    moving\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "fork_parent_uses_fixed_head",
           "category": "postcondition not satisfied"
         }
       ]

@@ -33,17 +33,12 @@ fn a_floor_holds_every_earlier_collection(before: u64, later: u64, floor: u64)
     assert(recent ==> earlier);
 }
 
-fn a_proof_stays_in_view(position: u64, at: u64, later: u64, same_segment: bool)
+fn a_proof_stays_in_view(position: u64, at: u64, later: u64)
     requires at <= later,
 {
-    let now = directory_step::opening_reaches(position, at, same_segment);
-    let next = directory_step::opening_reaches(position, later, same_segment);
+    let now = directory_step::opening_reaches(position, at);
+    let next = directory_step::opening_reaches(position, later);
     assert(now ==> next);
-}
-
-fn another_log_shows_only_what_reaches_its_cut(position: u64, at: u64) {
-    let visible = directory_step::opening_reaches(position, at, false);
-    assert(visible == (position <= at));
 }
 
 fn a_retired_collection_is_bounded_by_both_cuts(live: u64, cap: u64, floor: u64, before: u64, version: u64) {

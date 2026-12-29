@@ -27,16 +27,13 @@ def clean(**extra):
          "rtdb-ffi": ([dep("rtdb-embedded")], {}),
          "rtdb-ffi-sql": ([dep("rtdb-embedded")], {}),
          "rtdb-ffi-ephemeral": ([dep("rtdb-engine-memory")], {}),
-         "rtdb-engine-memory": ([dep("rtdb-log", ["memory"])], {"sim": ["rtdb-log/sim"]}),
+         "rtdb-engine-memory": ([dep("rtdb-log"), dep("logkeeper"), dep("logkeeper-local")], {"sim": ["logkeeper-local/sim"]}),
          "rtdb-embedded": ([dep("rtdb-local-log"), dep("logkeeper-local")],
                            {"sim": ["logkeeper-local/sim"], "test-support": []}),
          "rtdb-identity-issuer": ([dep("rtdb-identity")], {}),
-         "rtdb-host": ([dep("rtdb-log"), dep("rtdb-log", ["test-fixtures", "sim"], kind="dev"),
-                        dep("logkeeper-testkit", kind="dev")],
-                       {"cloudwatch": [], "memory": ["rtdb-log/memory"], "sim": ["memory", "rtdb-log/sim"]}),
-         "rtdb-log": ([dep("logkeeper-keeper"), dep("tempfile", optional=True)],
-                      {"memory": ["dep:tempfile"], "sim": ["memory", "logkeeper-keeper/sim"],
-                       "test-fixtures": ["memory"]})},
+         "rtdb-host": ([dep("rtdb-log"), dep("logkeeper", optional=True), dep("logkeeper-testkit", optional=True)],
+                       {"cloudwatch": [], "memory": ["dep:logkeeper", "dep:logkeeper-testkit"], "sim": ["memory"]}),
+         "rtdb-log": ([dep("logkeeper")], {})},
         **extra)
 
 
@@ -169,16 +166,16 @@ class ProductionFeatures(unittest.TestCase):
 
     def test_the_binary_enabling_memory_media_is_refused(self):
         packages = clean()
-        packages["rtdb-host"][0][0] = dep("rtdb-log", ["memory"])
+        packages["rtdb-cli"][0][0] = dep("rtdb-host", ["memory"])
         self.assertEqual(production_features.problems(meta(**packages)), [
-            "rtdb-cli reaches memory media feature rtdb-log/memory",
+            "rtdb-cli reaches memory media feature rtdb-host/memory",
+            "rtdb-cli links test package logkeeper-testkit",
         ])
 
     def test_the_binary_enabling_the_database_in_memory_is_refused(self):
         packages = clean()
         packages["rtdb-host"][0].append(dep("rtdb-engine-memory"))
         self.assertEqual(production_features.problems(meta(**packages)), [
-            "rtdb-cli reaches memory media feature rtdb-log/memory",
             "rtdb-cli links the embedded engine package rtdb-engine-memory",
         ])
 
@@ -186,8 +183,8 @@ class ProductionFeatures(unittest.TestCase):
         packages = clean()
         packages["rtdb-engine-memory"][1]["default"] = ["sim"]
         found = production_features.problems(meta(**packages))
-        self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature logkeeper-keeper/sim", found)
-        self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature rtdb-log/sim", found)
+        self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature rtdb-engine-memory/sim", found)
+        self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature logkeeper-local/sim", found)
         self.assertFalse(any(problem.startswith("rtdb-cli") for problem in found))
 
     def test_fast_crypto_is_a_simulation_feature(self):

@@ -79,10 +79,10 @@ pub(super) async fn send(client: &mut OperatorClient<Channel>, request: Request)
         }),
         Request::Move { name, to_pool } =>
             move_pool(p::MovePoolRequest { name, to_pool: to_pool.0 }),
-        Request::DeclareLoss { name, keepers, replaced, terminated, statement, confirmed, retry_key } =>
+        Request::DeclareLoss { name, keepers, terminated, statement, confirmed, retry_key } =>
             declare_loss(p::DeclareLossRequest {
                 name, loss: Some(p::LostKeepers { keepers, terminated, statement, confirmed }),
-                replaced, retry_key: retry_key.to_vec(),
+                retry_key: retry_key.to_vec(),
             }),
         Request::Route { name, pool } =>
             route(p::RouteRequest { name, pool: pool.0 }),
@@ -285,6 +285,8 @@ impl Answer for p::StoreAdmission {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_cell::admin::QuarantineIncident;
+
     use super::{Answer, Db, Reply, Uuid, p};
 
     #[test]
@@ -322,6 +324,17 @@ mod tests {
         assert_eq!(super::optional(Some(vec![1; 15]), super::db), None);
         let id = Uuid::from_u128(17);
         assert_eq!(super::optional(Some(id.as_bytes().to_vec()), super::db), Some(Some(Db(id))));
+    }
+
+    #[test]
+    fn operator_quarantine_tells_the_writer_that_met_the_fault() {
+        let incident = QuarantineIncident { writer_epoch: 6, fault: "rtdb/log-regressed".into(), verified_through: Some(12) };
+        let reply = || Reply::Quarantine {
+            db: Db(Uuid::from_u128(17)), head_version: 41, writer_epoch: 7, digest: Some([9; 32]), incident: Some(incident.clone()),
+        };
+        let answer = p::QuarantineResult::encode_reply(reply()).unwrap();
+        let Some(Reply::Quarantine { incident: Some(read), .. }) = answer.decode_reply() else { panic!("missing incident") };
+        assert_eq!(read, incident);
     }
 
     #[test]

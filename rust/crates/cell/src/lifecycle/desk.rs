@@ -23,6 +23,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_identity_records::issuer_records::accounts::AccountRecords;
+use rtdb_log::CommittedPacket;
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccountPage, CellAccountState};
 use rtdb_store::register::CasOutcome;
 use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version};
@@ -101,8 +102,8 @@ pub enum PoolRetirement {
     BeginDrain,
 }
 
-/// Whether a drop may end a quarantined database: an ordinary drop is refused while the writer's
-/// equivocation stands unresolved, and only an operator's explicit drop of the quarantined database ends it.
+/// Whether a drop may end a quarantined database: an ordinary drop is refused while the
+/// incident stands unresolved, and only an operator's explicit drop of the quarantined database ends it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum DropScope {
@@ -211,13 +212,13 @@ pub enum LifecycleRequest {
         db: Db,
         window: Duration,
     },
-    /// Accepts the bounded history of a quarantined database: `seal` is the held batch's seal the
-    /// quarantine evidence records, which the operator names to accept.
+    /// Accepts the history of a quarantined database as its log reads now. `quarantine_digest` names the incident that the
+    /// operator looked into, so that a later one is never accepted with it.
     ClearQuarantine {
         name: DatabaseName,
         pool: Pool,
         db: Db,
-        seal: Vec<u8>,
+        quarantine_digest: [u8; 32],
     },
     SealTerminal {
         pool: Pool,
@@ -390,11 +391,10 @@ impl LifecycleRequest {
                 json(h, &record.counters.abandoned)?;
                 json(h, scope)?;
             }
-            Self::ClearQuarantine { db, seal, .. } => {
+            Self::ClearQuarantine { db, quarantine_digest, .. } => {
                 self.fingerprint_header(h, Tag::ClearQuarantine);
                 h.update(db.0.as_bytes());
-                h.update((seal.len() as u64).to_be_bytes());
-                h.update(seal);
+                h.update(quarantine_digest);
             }
             Self::Restore { db, target, statement, .. } => {
                 self.fingerprint_header(h, Tag::Restore);
@@ -547,8 +547,8 @@ pub enum LifecycleAct {
     /// Refuses an admitted move at its source, so that no desk can make it any more.
     RefuseMove { db: Db, to_pool: Pool, authority: MoveAuthority },
     EditHistoryWindow { name: DatabaseName, db: Db, window: Duration },
-    /// Accepts the history bounded by the held batch's `seal` and clears the quarantine.
-    ClearQuarantine { name: DatabaseName, db: Db, seal: Vec<u8> },
+    /// Reads the log back and ends the quarantine over the incident `quarantine_digest`.
+    ClearQuarantine { name: DatabaseName, db: Db, quarantine_digest: [u8; 32] },
     SealTerminal { db: Db, evidence: TerminalSealEvidenceRecord },
     DeclareLost {
         name: DatabaseName, db: Db, successor: (DatabaseName, Db),
@@ -611,18 +611,11 @@ pub enum LifecycleRead {
     /// The committed head's version, position and writer epoch, and the `Standing` it carries: a
     /// suspension's state, and the scope a client serves under.
     Head { db: Db },
-    /// The same for the head that an act on the database starts from, answered as a [`LifecycleReadAnswer::Head`]. A
-    /// pending restore hides the head, and this answers the parked head under it. The act ends that restore.
-    Basis { db: Db },
     /// The readable floor and restorable range.
     RestorePoints { db: Db },
     /// The signed birth a fork child's head carries, once it has one, or how the child ended.
-    ForkBirth {
-        child: Db,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        log_cut: Option<(Db, TerminalCut, Vec<u8>)>,
-    },
-    /// The keepers' witnessed time, which a fork's evidence expires by.
+    ForkBirth { child: Db },
+    /// The store's witnessed time, which a fork's evidence expires by.
     ForkTime { minimum: rtdb_cell_registers::timing::ValidatedClockBounds },
     /// The exact cut `db` restores to as of `as_of_micros`, and the writer epoch of the head it read.
     RestoreTime { db: Db, as_of_micros: i64 },
@@ -631,10 +624,10 @@ pub enum LifecycleRead {
     ForkPoint { db: Db },
     /// Replays whatever terminal decision stands for `db` without mutating state or writing a receipt.
     ReplayTerminal { db: Db },
-    /// What became of the restore order `retry_digest`. A restore whose record is committed is finished first. This starts
+    /// What became of the restore order `retry_digest`. A restore whose frame is in the log is finished first. This starts
     /// none.
     ReplayRestore { db: Db, retry_digest: [u8; 32] },
-    /// The committed head of `db` with the seal of its suspension fence, once a restore that hides it is settled.
+    /// The committed head of `db` with the seal of its suspension fence.
     Suspension { db: Db },
     /// The erases of dropped relatives that `db` never got.
     LostErases { db: Db },
@@ -665,7 +658,7 @@ impl LifecycleRead {
             Self::Head { db } | Self::Basis { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. } | Self::ForkPoint { db }
             | Self::ReplayTerminal { db } | Self::ReplayRestore { db, .. } | Self::Suspension { db } | Self::LostErases { db }
                 => Some(db),
-            Self::ForkBirth { child, .. } => Some(child),
+            Self::ForkBirth { child } => Some(child),
             Self::ForkTime { .. } => None,
         }
     }
@@ -685,43 +678,48 @@ pub struct LostErases {
 #[serde(deny_unknown_fields)]
 pub struct HeadView {
     pub version: u64,
-    /// Where the register stands in the log. Of a database that is awake this is the end before its current segment, and never the
-    /// version of its last commit.
+    /// The last position of the log, and never the version of the last commit.
     pub position: Lsn,
     pub time_micros: Option<i64>,
     pub writer_epoch: u64,
     pub standing: rtdb_cell_registers::standing::Standing,
 }
 
-/// A committed head with the seal of the suspension fence that its standing names. The node that answers a client holds no log
-/// of the pool, so the seal travels in the answer of the pool's node.
+/// The receipt of `packet`, which a standing names by its digest.
+pub(crate) fn receipt_of(packet: &CommittedPacket) -> Result<KeptSeal> {
+    KeptSeal::decode(&[&packet.first().0.to_be_bytes()[..], &packet.proof().bytes].concat())
+}
+
+/// A committed head with the packet that ends at the suspension fence, whose receipt its standing names. The node that answers
+/// a client holds no log of the pool, so the packet travels in the answer of the pool's node.
 ///
 /// `fence_seal` is `None` only where the standing names none. One that crosses a wire is checked again where it arrives.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "SealedParts", into = "SealedParts")]
 pub struct SealedView {
     view: HeadView,
-    fence_seal: Option<KeptSeal>,
+    fence_seal: Option<CommittedPacket>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SealedParts {
     view: HeadView,
-    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
-    fence_seal: Option<KeptSeal>,
+    #[serde(with = "rtdb_cell_registers::byte_text")]
+    fence_seal: Option<CommittedPacket>,
 }
 
 impl SealedView {
-    /// Refuses a seal that is not exactly the one that the standing in `view` names, and a named one that is not given.
-    pub fn of(view: HeadView, fence_seal: Option<KeptSeal>) -> Result<Self> {
+    /// Refuses a packet whose receipt is not the one that the standing in `view` names, and a named one that is not given. Only
+    /// [`CommittedPacket::verify`] proves its frames.
+    pub fn of(view: HeadView, fence_seal: Option<CommittedPacket>) -> Result<Self> {
         let refused = |detail: &str| Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, detail.to_owned());
         match (view.standing.fence_sealed(), &fence_seal) {
             (None, None) => {}
             (Some(_), None) => return Err(refused("The standing names the seal of its suspension fence, and none was given")),
             (None, Some(_)) => return Err(refused("A seal of a suspension fence was given, and the standing names none")),
-            (Some(named), Some(seal)) => {
-                if seal.digest()? != named {
+            (Some(named), Some(packet)) => {
+                if receipt_of(packet)?.digest() != named {
                     return Err(refused("The seal is not the one that the standing names for its suspension fence"));
                 }
             }
@@ -731,7 +729,7 @@ impl SealedView {
 
     pub fn view(&self) -> &HeadView { &self.view }
 
-    pub fn fence_seal(&self) -> Option<&KeptSeal> { self.fence_seal.as_ref() }
+    pub fn fence_seal(&self) -> Option<&CommittedPacket> { self.fence_seal.as_ref() }
 }
 
 impl TryFrom<SealedParts> for SealedView {
@@ -756,8 +754,6 @@ pub enum LifecycleReadAnswer {
     /// The signed birth of the child. For a read that names the parent, `None` says that nothing tells of such a fork. For
     /// any other it says only that no head of this pool carries the birth.
     ForkBirth(Option<Vec<u8>>),
-    /// Something tells of the fork, and this pool has no signed birth of it: it is under way, or another pool holds it.
-    ForkUnsettled,
     /// The child was born and ended. `birth` is its signed birth while that can still be read, and `unread` says that the
     /// attempt to read it failed, so its absence proves nothing.
     ForkEnded { end: rtdb_cell_registers::records::DatabaseEnd, birth: Option<Vec<u8>>, unread: bool },
@@ -833,10 +829,10 @@ pub struct LifecycleDesk {
 }
 
 impl LifecycleDesk {
-    /// A pending restore does not keep a database from its move, which ends the restore first.
+    /// An unfinished restore does not keep a database from its move, which ends the restore first.
     pub(crate) async fn may_balance(&self, pool: &Pool, db: Db) -> Result<bool> {
         let budget = &DispatchBudget::standard(&self.monotonic);
-        match self.dispatcher.read(pool, LifecycleRead::Basis { db }, budget).await? {
+        match self.dispatcher.read(pool, LifecycleRead::Head { db }, budget).await? {
             LifecycleReadAnswer::Head(head) => Ok(step::may_move(head.map(|head| (head.standing.is_ended(), head.standing.is_quarantined())))),
             _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
         }

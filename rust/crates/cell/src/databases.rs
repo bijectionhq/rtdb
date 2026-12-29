@@ -1,8 +1,8 @@
 //! Where a node's databases come from: the storage domain of its pool (SPEC
 //! §2 P2, P5). Everything here is glue from the control plane's ports to the
 //! domain's opener (`rtdb_writer::DatabaseOpener`) and collection ([`DomainCollection`]), which the process
-//! assembles with `rtdb_host::process::node_domain`. A writer's seat comes from its own CAS on the head register
-//! (`SeatLifecycle::open_writer(Won)`), never from a keeper grant.
+//! assembles with `rtdb_host::process::node_domain`. A writer's seat comes from its own exchange on the standing
+//! of the database, never from a keeper grant.
 
 #[path = "databases_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -13,9 +13,11 @@ use std::sync::Arc;
 use rtdb_cell_bridge::writer_ports::WriterPorts;
 use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, Renewals, request_job};
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
-use rtdb_store::register::Cell;
-use {rtdb_domain::storage_domain::StorageDomain, rtdb_keys::keyrings::KeyLeaseTime};
+use rtdb_cell_registers::{records::EndingOrder, standing::Standing};
+use rtdb_store::register::{Cell, Db};
+use {rtdb_domain::{storage_domain::StorageDomain, write_fence::CellWriteFence}, rtdb_keys::keyrings::KeyLeaseTime};
 use rtdb_erasure::DomainCollection;
+use crate::observed::end_position;
 use rtdb_cell_registers::registers::Registers;
 use rtdb_fold_persisted::obligations::DueReporter;
 use rtdb_cell_membership::membership::{Membership, WorkerPeer};
@@ -38,8 +40,6 @@ pub fn catalog_name(db_id: DatabaseId) -> String {
 /// What the node needs from storage to build and dispose of databases.
 #[async_trait::async_trait]
 pub trait WriterDatabases: Send + Sync {
-    /// A database over `db_id`'s storage, not yet seated: `WriterHandle::open_writer` seats it on a head this node won.
-    async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle>;
     /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
     async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle>;
     /// The domain's opener, through which the node opens readers at a head.
@@ -65,21 +65,20 @@ pub fn writer_databases(
 /// - they advance each database's masking mark in `registers` before acknowledging an erase or revocation, which every
 ///   database of a descendant reads in place of listing the ledgers, held for `lease`'s key lease;
 /// - they honour the restore time fence the control records serve;
-/// - they drop a segment that every keeper lost once the operator recorded the destroyed stores.
+/// - they ask `write_fence` before each send and before each acknowledgement, and every reader asks it before it answers.
 pub fn pool_ports(
     registers: &Registers, due_reporter: Arc<dyn DueReporter>, domain: &StorageDomain, lease: Arc<dyn KeyLeaseTime>,
+    write_fence: Option<Arc<dyn CellWriteFence>>,
 ) -> PoolPorts {
     PoolPorts {
         due_reporter: Some(due_reporter),
+        write_fence,
         masking_marks: Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             registers.shared().clone(), domain.as_str().to_owned(), lease,
         )),
         restore_time_fence_reader: Some(restore_time_fence_reader(registers.control_records())),
         reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(WriterPorts::new(registers.control_records()))),
         principal_revocations: Some(Arc::new(WriterPorts::new(registers.control_records()))),
-        // The serving host injects the cell's grant-root observation (`rtdb_host::process::node_domain`).
-        // The serving host injects the pool's recorder, which needs the pool's logs.
-        equivocations: None,
     }
 }
 
@@ -96,9 +95,10 @@ struct CellTerminalRetentionReader {
 #[async_trait::async_trait]
 impl rtdb_erasure::TerminalRetentionReader for CellTerminalRetentionReader {
     async fn retains_terminal_root(&self, database: uuid::Uuid, through: u64) -> Result<bool> {
-        Ok(rtdb_log::terminal_register::TerminalRegisters::new(self.registers.shared()).terminal(&self.cell, rtdb_store::register::Db(database)).await?
-            .is_some_and(|kept| kept.value.retain_until.is_some()
-                && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
+        let Some(record) = self.registers.control_records().read_standing(&self.cell, Db(database)).await? else { return Ok(false) };
+        let Standing::Ended(decision) = record.value.standing()? else { return Ok(false) };
+        let retained = matches!(record.value.end_order(), Some(EndingOrder::Successor(evidence)) if evidence.retain_until_micros.is_some());
+        Ok(retained && end_position(&decision) == through)
     }
 }
 
@@ -111,10 +111,6 @@ struct DomainDatabases {
 
 #[async_trait::async_trait]
 impl WriterDatabases for DomainDatabases {
-    async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle> {
-        self.opener.writer_database(db_id.uuid()).await
-    }
-
     async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle> {
         self.opener.reader_database(db_id.uuid()).await
     }

@@ -211,10 +211,9 @@ impl FloorsSealer {
 pub(crate) fn restorable_floors(database_id: &Bytes, read: &IncarnationFloors) -> proto::RestorableFloors {
     use proto::incarnation::Opened;
     let cut = |position, time_micros| Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros });
-    let floor = |floor: rtdb_log::restorable_floor::RestorableFloor| cut(floor.position, floor.time_micros);
     proto::RestorableFloors {
         head_version: read.head_version,
-        database_floor: floor(read.database),
+        database_floor: cut(read.database.position, read.database.time_micros),
         incarnations: read.incarnations.iter().map(|entry| proto::IncarnationFloor {
             incarnation: Some(proto::Incarnation {
                 opened: Some(match entry.incarnation {
@@ -227,7 +226,7 @@ pub(crate) fn restorable_floors(database_id: &Bytes, read: &IncarnationFloors) -
                 marker_version: step::marker_version(retired.marker.0, retired.marker_version.0),
                 cap: cut(retired.cap.0, retired.cap_time_micros),
             }),
-            floor: floor(entry.floor),
+            floor: cut(entry.floor.position, entry.floor.time_micros),
         }).collect(),
         targets: read.targets.iter().map(|target| Bytes::copy_from_slice(target.as_bytes())).collect(),
         seal: Bytes::new(),

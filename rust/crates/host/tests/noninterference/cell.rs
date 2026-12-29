@@ -10,7 +10,6 @@ use rtdb_adapter_services::verbs;
 use rtdb_cell_registers::pool_logs::PoolLogs;
 use rtdb_cell::head_access::HeadAccess;
 use rtdb_cell_registers::records::{NameRecord, NamedRecord};
-use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_crypto::{ConnectionProof, signed::Signed};
 use bijection_effects::{WallClock, WallTime};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -42,7 +41,7 @@ impl CountedPoolLogs {
 
 #[async_trait::async_trait]
 impl PoolLogs for CountedPoolLogs {
-    async fn of(&self, pool: &Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+    async fn of(&self, pool: &Pool) -> rtdb_value::error::Result<rtdb_cell_registers::pool_logs::ScopedLog> {
         self.opens.fetch_add(1, Ordering::Relaxed);
         self.logs.of(pool).await
     }
@@ -50,9 +49,8 @@ impl PoolLogs for CountedPoolLogs {
 
 #[tokio::test]
 async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
-    let scoped_heads = fixtures::hosted_cell::HostedCell::with_scoped_heads;
-    let before = World::start_in_cell(Difference::TenantExists, false, scoped_heads).await;
-    let after = World::start_in_cell(Difference::TenantExists, true, scoped_heads).await;
+    let before = World::start(Difference::TenantExists, false).await;
+    let after = World::start(Difference::TenantExists, true).await;
     let db = Db(uuid::Uuid::from_bytes(database_id(TENANT)));
     let cell = Cell::new("cell");
     let pool = Pool::new("pool");
@@ -70,7 +68,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         PoolPolicy::new(realm.clone(), PoolName::try_from("pool".to_owned()).unwrap(), roots, None).in_stream(rtdb_trust::policy::PolicyStream::new([9; 32], [9; 16]).unwrap()),
         rtdb_effects::HeldSince::now(&monotonic),
     );
-    let wall: Arc<dyn WallClock> = Arc::new(flight_support::ManualClock(500_000_000.into()));
+    let wall: Arc<dyn WallClock> = Arc::new(flight_support::ManualClock(3_600_000_000.into()));
     let now = wall.now();
     let auth = Authenticator::open(
         AuthConfig::Disabled,
@@ -104,8 +102,8 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let visitor = principal(visitor_key);
     let owner = principal(owner_key);
 
-    let absent_records = DueStore::in_memory();
-    let private_records = DueStore::in_memory();
+    let absent_records = before.running.cell.registers().clone();
+    let private_records = after.running.cell.registers().clone();
     let allowed = DatabaseAudience::provision(
         PrincipalIdentity::CapabilityKey {
             cell: realm,
@@ -138,22 +136,22 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let before_logs = Arc::new(CellLogs(before.running.cell.logs().clone()));
     let after_logs = Arc::new(CellLogs(after.running.cell.logs().clone()));
     let before_access = CountedPoolLogs::new(before_logs);
-    let after_access = CountedPoolLogs::new(Arc::clone(&after_logs));
-    let heads = |registers, logs: Arc<CountedPoolLogs>, sealed_changes_reader| {
+    let after_access = CountedPoolLogs::new(after_logs);
+    let heads = |registers, logs: Arc<CountedPoolLogs>, time: Arc<dyn rtdb_log::RtdbLog>, sealed_changes_reader| {
         NodeHeads::new(
             HeadAccess::new(registers, logs, None, cell.clone()),
             &rtdb_frame_evidence::frame_facts::AlignedFacts,
             CellHeadsCollaborators {
                 pool_watch: Some(PoolWatch::new(
-                    pool.to_string(), Arc::clone(&monotonic), Arc::clone(&wall), Arc::clone(&current),
+                    pool.to_string(), Arc::clone(&monotonic), Arc::clone(&wall), time, Arc::clone(&current),
                 )),
                 sealed_changes_reader,
                 ..Default::default()
             },
         )
     };
-    let absent = heads(absent_records, Arc::clone(&before_access), None);
-    let private = heads(private_records.clone(), Arc::clone(&after_access), Some(crate::fixtures::sealed::sealed_changes_reader(&after.running.cell)));
+    let absent = heads(absent_records, Arc::clone(&before_access), before.running.cell.observer_log(), None);
+    let private = heads(private_records, Arc::clone(&after_access), after.running.cell.observer_log(), Some(crate::fixtures::sealed::sealed_changes_reader(&after.running.cell)));
     let request = rtdb_adapter_api::peer::directory::v1::RouteRequest {
         database_id: db.0.as_bytes().to_vec().into(),
     };
@@ -200,19 +198,9 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     }).await;
     let row_cut = tenant.handle().applied_head().await.unwrap().cut().basis.position();
     assert!(row_cut > retained_after);
-    tenant.maintenance().park_cold().await.unwrap();
-    after.running.cell.logs().set_time(500_000_000);
-    let terminal = seal_with_hold(
-        &after_logs,
-        &private_records,
-        TENANT,
-        db,
-        Db(uuid::Uuid::from_u128(123)),
-        None,
-        Some(Timestamp(1_000_000_000)),
-    )
-    .await;
-    assert!(terminal > row_cut, "parking orders later log records beyond the row cut");
+    after.running.cell.take_over_and_park(db.0, 3).await;
+    let terminal = seal_with_hold(&after.running.cell, db, Db(uuid::Uuid::from_u128(123)), None, Some(Timestamp(36_000_000_000))).await;
+    assert!(terminal >= row_cut);
     let open = data::ChangesOpen { database_id: db.0.as_bytes().to_vec().into(), after: retained_after, ..Default::default() };
     let range = data::SealedRange {
         until: Some(data::sealed_range::Until::of(Some(row_cut))),

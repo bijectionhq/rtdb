@@ -42,10 +42,6 @@ pub struct Running {
 }
 
 impl Running {
-    pub fn wal_sample(&self) -> rtdb_log::memory::WalSample {
-        self.cell.logs().wal_sample()
-    }
-
     pub async fn start(config: ServerConfig, password: Option<&str>) -> Self {
         let authentication = match password {
             Some(password) => AuthConfig::SingleRootUser { password: Secret::new(password) },
@@ -291,8 +287,10 @@ pub fn rows(frames: &[(u8, Vec<u8>)]) -> Vec<Vec<Option<Vec<u8>>>> {
 }
 
 impl Running {
-    pub fn advance_keeper_clock(&self, micros: i64) {
-        self.cell.set_keeper_interval(micros, micros + 1);
+    /// Moves the keepers' time to where every read from before the last commit, an erase, has to end.
+    pub async fn run_last_erase_out(&self) {
+        let erased = self.seat.maintenance().applied_head().await.unwrap().cut().system_time;
+        self.cell.witness_reaches(crate::fixtures::lineage::erase_serve_cutoff(erased)).await;
     }
 
     pub async fn compact_once(&self) {

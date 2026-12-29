@@ -2,7 +2,6 @@
 
 pub mod authz;
 pub mod cell;
-pub mod cell_logs;
 pub mod fold;
 pub mod jobs;
 pub mod lineage;

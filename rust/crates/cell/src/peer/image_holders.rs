@@ -1,5 +1,5 @@
 //! The designated recovery node's [`ImageHolders`]: it finds the node holding each barrier database's writer seat from
-//! the database's route and checked head, and asks that node over the authenticated in-Cell peer
+//! the database's route and the seat that its standing names, and asks that node over the authenticated in-Cell peer
 //! channel, to ship the database (`peer::Request::ShipRecoveryImage`, which a node admits only from the designated
 //! pool). The holder captures, seals and publishes under its own writer tenure; this node only coordinates.
 
@@ -7,7 +7,6 @@ use rtdb_value::error::public;
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use logkeeper_proto::Head;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{HomeWriter, Membership, WriterPeer}};
 use rtdb_cell_registers::{records::ControlRecords, timing::wall_millis};
 use bijection_effects::WallClock;
@@ -16,6 +15,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 use super::{Answer, Dialer, Request};
+use crate::observed::Observed;
 use crate::lifecycle::region_recovery::{
     barrier::CellDatabaseLogs,
     shipping::{HeldShipment, ImageHolders},
@@ -49,11 +49,10 @@ impl PeerImageHolders {
     async fn holder(&self, db: Db, budget: &DispatchBudget) -> Result<HomeWriter> {
         let read = async {
             let Some((pool, log)) = self.logs.routed_pool(db).await? else { return Ok(HomeWriter::Unknown) };
-            let head = log.head().await.map_err(rtdb_log::log_error)?;
-            rtdb_log::checked_head(&log, &head.value)?;
-            let Head::Open { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
+            let observed = Observed::read(&self.records, &self.cell, &log, db).await?;
+            let Some(writer) = observed.as_ref().and_then(Observed::writer) else { return Ok(HomeWriter::Unknown) };
             Membership::resolve_home_writer(
-                &self.records, &self.cell, &self.pool, &pool, writer, self.wall.as_ref(), budget,
+                &self.records, &self.cell, &self.pool, &pool, writer.key, self.wall.as_ref(), budget,
             ).await
         };
         image_holders_step::holder_or_unknown(budget.run(read).await, HomeWriter::Unknown)

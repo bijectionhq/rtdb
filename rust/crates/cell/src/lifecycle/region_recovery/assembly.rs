@@ -14,7 +14,7 @@ use rtdb_domain::time::TimeOracle;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_cell_registers::records::ControlRecords;
-use rtdb_domain::names::CellName;
+use rtdb_domain::{names::CellName, write_fence::CellWriteFence};
 use rtdb_unit_store::birth_records::StorageKeys;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_domain::storage_domain::StorageDomain;
@@ -67,10 +67,11 @@ pub struct PartnerOpeningPorts {
 
 impl PartnerOpeningPorts {
     /// Assemble over the node's own Cell, unit store, fork families' key home and replacement storage plane, with the
-    /// node's own pool log as the keepers' clock every reader admission is judged on ([`TimeOracle`]).
+    /// node's own pool log as the keepers' clock every reader admission is judged on ([`TimeOracle`]). `fence` is the one that
+    /// the writers of the node ask.
     pub fn assemble(
         self, cell: CellName, units: Arc<UnitStore>, families: StorageKeys, root: Arc<dyn ReplacementRoot>,
-        logs: ScopedLog,
+        logs: ScopedLog, fence: Arc<dyn CellWriteFence>,
     ) -> PartnerRecovery {
         let Self { active, region, view, source } = self;
         let clock: Arc<dyn TimeOracle> = logs.log;
@@ -82,6 +83,7 @@ impl PartnerOpeningPorts {
             view,
             source,
             plane: ReplacementPlane::new(cell, units, families, root, clock),
+            fence,
         })
     }
 }
@@ -114,8 +116,8 @@ impl SourceRecoveryPorts {
         residency: Arc<Residency>, signer: Arc<dyn HeldPoolSigner>, cell: Cell, logs: ScopedLog, databases: Arc<dyn WriterDatabases>,
         records: ControlRecords,
     ) -> Result<HeldImages> {
-        let stated = Arc::new(StatedTenures::new(self.tenures.clone(), signer));
-        let resident = Arc::new(ResidentTenures::new(stated.clone(), logs.clone(), residency));
+        let stated = Arc::new(StatedTenures::new(self.tenures.clone(), signer, logs.clone()));
+        let resident = Arc::new(ResidentTenures::new(stated.clone(), residency));
         let binding = WitnessCaptureBinding::new(
             self.witness.clone(), self.heads.clone(), resident, databases.clone(), self.domain.clone(), self.class.clone(),
             logs.log.clone(),
@@ -157,7 +159,7 @@ impl SourceRecovery {
         let clock: Arc<dyn TimeOracle> = own.log;
         let ((lifecycle, coverage), shipping) = assembly_step::source_periods(shipper_period, bucket_period);
         let buckets = RecoveryBuckets::new(
-            witness.clone(), cell.clone(), schedule, generations, lifecycle, coverage, logs.clone(),
+            witness.clone(), cell.clone(), schedule, generations, lifecycle, coverage,
             databases.clone(), records.clone(), clock.clone(), Arc::clone(&monotonic),
         )?;
         let barriers = WitnessBarriers::new(

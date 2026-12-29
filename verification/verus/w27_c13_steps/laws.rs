@@ -1,6 +1,6 @@
-//! Composition across accounting, disclosure, lookup, stack growth and key framing.
+//! Composition across accounting, disclosure, stack growth and key framing.
 
-use crate::{change_page_step, fresh_step, metrics_step, page_key_step, pool_need_step, walk_step};
+use crate::{change_page_step, metrics_step, page_key_step, pool_need_step, walk_step};
 use vstd::prelude::*;
 
 verus! {
@@ -25,17 +25,6 @@ proof fn repeated_redaction_is_stable<W>(need: Option<pool_need_step::Fields<W>>
 proof fn decoded_needs_lose_only_the_database<W, E>(fields: pool_need_step::Fields<W>)
     ensures pool_need_step::visible(pool_need_step::accepted::<pool_need_step::Fields<W>, E>(Ok(fields)))
         == Some((fields.0, None, fields.2, fields.3)),
-{
-}
-
-proof fn a_present_slot_reuses_exactly_the_upgrade<T>(upgrade: Option<T>)
-    ensures fresh_step::shared(fresh_step::found(Some(upgrade))) == upgrade,
-{
-}
-
-proof fn neither_miss_shares_a_round<T>()
-    ensures fresh_step::shared(fresh_step::found::<T>(None))
-        == fresh_step::shared(fresh_step::observed::<T>(None)),
 {
 }
 

@@ -18,7 +18,7 @@ use rtdb_store::register::{Db, Pool};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{LifecycleActs, SealOutcome, WriterSeat};
+use super::{LifecycleActs, SealOutcome, WriterSeat, verbs::quarantined_during};
 use rtdb_cell_records::outcome::Outcome;
 use rtdb_cell_records::restore_points::RestorePoints;
 use crate::seat::SeatKind;
@@ -51,13 +51,11 @@ fn not_writing_here(db: Db, refusal: Refusal<Pool>) -> Anomaly {
     Anomaly::from_code(code, message)
 }
 
-fn after_act(db: Db, failure: Failure<Anomaly>) -> Anomaly {
+fn after_act(failure: Failure<Anomaly>) -> Anomaly {
     match failure {
         Failure::Act(error) => error,
         Failure::Park(error) => error.with_prior_use_unknown(),
-        Failure::Quarantined => Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED,
-            format!("{db}'s writer equivocated while parking after an act on it; database quarantined"))
-            .with_prior_use_unknown(),
+        Failure::Quarantined => quarantined_during("the park after an act").with_prior_use_unknown(),
     }
 }
 
@@ -120,7 +118,7 @@ impl LifecycleActs {
             SealOutcome::Sealed { .. } => true,
             SealOutcome::Equivocated(_) => false,
         }));
-        step::finish(acted, result).map_err(|failure| after_act(db, failure))
+        step::finish(acted, result).map_err(after_act)
     }
 
     /// Releases `db` under the database's turn only if its writer is still held without a serving attachment.

@@ -8,7 +8,7 @@ use rtdb_erasure::{
     ArchiveVisit, Collector, Drive, FramesHeld, HistoryWriter, ImagesHeld, Standing, progress::{EraseProgress, EraseProgressRecords},
 };
 use rtdb_recovery_proof::replaced::ReplacedRegion;
-use rtdb_log::{DatabaseLog, log_error};
+use rtdb_log::RtdbLog;
 use rtdb_maintenance::jobs::{PlanningTurns, ReceiptWork};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_domain::typed_tables::IndexActivation;
@@ -92,7 +92,7 @@ impl DutyRunner {
 
     fn database(&self) -> Uuid { self.storage.database }
 
-    fn log(&self) -> DatabaseLog { self.storage.pool.database(self.database()) }
+    fn log(&self) -> &Arc<dyn RtdbLog> { &self.storage.log }
 
     fn soon(&self) -> Left { Left::At(self.dues.after(SOON)) }
 
@@ -134,15 +134,14 @@ impl DutyRunner {
     }
 
     async fn erase(&self) -> Result<Left> {
-        let time = Arc::clone(&self.storage.pool.log);
-        let collector = self.storage.collection.erase_collector(&self.storage.opener.domain_floor(), &time);
+        let collector = self.storage.collection.erase_collector(&self.storage.opener.domain_floor(), self.log());
         let erased = collector.run_erasures(self.database()).await.map(|outcomes| outcomes.values().all(|outcome| !outcome.unsearched));
         Ok(if self.arming_damaged(erased).await? { Left::Nothing } else { self.later() })
     }
 
     async fn collect(&self) -> Result<Left> {
-        let Storage { pool, opener, collection, .. } = self.storage.as_ref();
-        let collected = collection.collect_parked(&opener.domain_floor(), pool, self.database()).await;
+        let Storage { log, opener, collection, .. } = self.storage.as_ref();
+        let collected = collection.collect_parked(&opener.domain_floor(), log, self.database()).await;
         let collected = self.arming_damaged(collected).await?;
         if collected.pending > 0 {
             self.follow_collection().await?;
@@ -158,11 +157,9 @@ impl DutyRunner {
     /// Has the writer do what the collection waits for.
     async fn follow_collection(&self) -> Result<()> {
         let Storage { opener, collection, dispatcher, .. } = self.storage.as_ref();
-        let log = self.log();
-        let head = log.head().await.map_err(log_error)?;
         // The log of a running writer is that writer's to give up.
         if CollectionRecords::new(opener.store().as_ref()).log_retirement(self.database()).await?.is_owed() { self.dues.arm(Duty::Pass, NOW); }
-        let needed = collection.history_writer_needed(&opener.domain_floor(), &log, &head).await?;
+        let needed = collection.history_writer_needed(&opener.domain_floor(), self.log(), self.database()).await?;
         if matches!(needed, HistoryWriter::NotNeeded) { return Ok(()); }
         let seated = self.held.seated()?;
         seated.writer.flush().await?;
@@ -225,7 +222,7 @@ impl DutyRunner {
 
     async fn review_archive(&self, position: u64, turn: u64) -> Result<Left> {
         let Storage { opener, collection, .. } = self.storage.as_ref();
-        let collector = collection.erase_collector(&opener.domain_floor(), &self.storage.pool.log);
+        let collector = collection.erase_collector(&opener.domain_floor(), self.log());
         match collector.resume_archive(self.database(), position, turn).await? {
             ArchiveVisit::Done => Ok(Left::Nothing),
             ArchiveVisit::Pending => {
@@ -255,7 +252,7 @@ impl DutyRunner {
         let retired = seated.writer.retire_erased_routers(Version(position), models).await?;
         if !retired.is_empty() {
             // Read after the commit, so that the retirement is dated no earlier than it happened.
-            let at_micros = self.storage.pool.log.time_window().await?.upper().0;
+            let at_micros = self.log().time_window().await?.upper().0;
             for retirement in retired {
                 progress.write(self.database(), position, &EraseProgress::RouterRetired { retirement, at_micros }).await?;
             }
@@ -292,16 +289,15 @@ impl DutyRunner {
         if member != self.database() {
             return Err(Anomaly::from_code(rtdb_fold_persisted::obligations::errors::DUE_EXECUTOR, format!("{member} is no database of this process")));
         }
-        let log = self.log();
         let storage = self.storage.collection.erasure_for(&self.storage.opener.domain_floor());
-        let collector = Collector::over(&storage, Arc::clone(&self.storage.pool.log));
-        let reviewed = self.review_surfaces(&collector, &log, position).await;
+        let collector = Collector::over(&storage, Arc::clone(self.log()));
+        let reviewed = self.review_surfaces(&collector, position).await;
         let (frames, images, regions) = self.arming_damaged(reviewed).await?;
         let reviews = [review_of(&frames), review_of(&images), review_of(&regions)];
         let Some((review, late)) = reviews.into_iter().flatten().reduce(|left, right| (left.0.min(right.0), left.1 || right.1)) else {
             return Ok(Left::Nothing);
         };
-        if late { return self.destroy_late(&collector, &log, position, &frames, &images).await; }
+        if late { return self.destroy_late(&collector, position, &frames, &images).await; }
         // A quiet writer publishes past a lapsed turn only when it is asked, and its root names the keys of the turn until then.
         let lapsed = matches!(images, Standing::Owed { held: ImagesHeld::Turns { current: true }, .. });
         let drive = drive_of(&frames).max(drive_of(&images));
@@ -316,12 +312,12 @@ impl DutyRunner {
 
     /// The bound is near: everything is tried, and what still holds the erase is raised.
     async fn destroy_late(
-        &self, collector: &Collector, log: &DatabaseLog, position: u64, frames: &Standing<FramesHeld>, images: &Standing<ImagesHeld>,
+        &self, collector: &Collector, position: u64, frames: &Standing<FramesHeld>, images: &Standing<ImagesHeld>,
     ) -> Result<Left> {
         let settled = matches!((frames, images), (Standing::Settled, Standing::Settled));
         let driven = if settled { Ok(()) } else { self.drive_frames(collector, None).await };
         let code = driven.err().map(|error| error.code.name.to_owned());
-        let (frames, images, regions) = self.review_surfaces(collector, log, position).await?;
+        let (frames, images, regions) = self.review_surfaces(collector, position).await?;
         let database = self.database();
         let mut held_late = None;
         if let Standing::Owed { held, erase_by, .. } = frames {
@@ -337,16 +333,16 @@ impl DutyRunner {
         };
         match held_late {
             Some(error) => Err(error),
-            None if lost => Ok(Left::At(self.storage.pool.log.trusted_time().await?.bound_us().saturating_add(REMINDER))),
+            None if lost => Ok(Left::At(self.log().trusted_time().await?.bound_us().saturating_add(REMINDER))),
             None => Ok(Left::Nothing),
         }
     }
 
-    async fn review_surfaces(&self, collector: &Collector, log: &DatabaseLog, position: u64) -> Result<Surfaces> {
+    async fn review_surfaces(&self, collector: &Collector, position: u64) -> Result<Surfaces> {
         let database = self.database();
         let (frames, images, regions) = futures::join!(
-            collector.review_frames(log, database, position),
-            collector.review_images(log, database, position),
+            collector.review_frames(self.log().as_ref(), database, database, position),
+            collector.review_images(database, database, position),
             collector.review_lost_regions(database, position),
         );
         collector.paging(database, position, frames.and_then(|frames| Ok((frames, images?, regions?)))).await

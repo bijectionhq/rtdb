@@ -7,7 +7,7 @@ use futures::TryStreamExt;
 use parking_lot::Mutex;
 use rtdb_domain::names::CellName;
 use rtdb_log::{AppendBatch, AppendOutcome, Frame, MutationError, RtdbLog, State, StorageRefusal, VerifiedAppend, Writer, root_digest};
-use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -20,6 +20,7 @@ mod served_step;
 
 use ledger::{ServedLedger, ServedRecord, TailEnd};
 pub use ledger::{RevocationIncident, ServedClaim};
+use served_step::{History, Needs};
 
 pub type Break = breaks::Break<&'static str>;
 const BIRTH: &[u8] = b"rtdb/served/v3";
@@ -159,19 +160,42 @@ impl Revocations {
         Ok(())
     }
 
+    /// Records a claim on the end of `packet`, which this process appended.
     pub async fn serve(&self, packet: &AppendBatch, receipt: &VerifiedAppend) -> Result<()> {
         let db = packet.database();
         let cursor = self.log.verify_payloads(packet, receipt.proof()).map_err(StorageRefusal::anomaly)?;
         if db == self.database || cursor != *receipt.cursor() { return Err(StorageRefusal::Invalid.anomaly()); }
+        self.keep(db, packet.epoch(), packet.at(), cursor.through()).await
+    }
+
+    /// Records a claim on `position` of `db`, which a reader read from the log and has no receipt for. The log itself confirms
+    /// here that it committed the position. What no loss can take back any more needs no claim.
+    pub async fn serve_position(&self, db: DatabaseId, position: Lsn) -> Result<()> {
+        if db == self.database { return Err(StorageRefusal::Invalid.anomaly()); }
+        let history = match self.tail_end(db).await? {
+            TailEnd::Through { end } => History::SafeThrough(end.0),
+            TailEnd::Lost { frontier } => History::LostAbove(frontier.0),
+            TailEnd::Unrelated => History::SafeThrough(0),
+        };
+        match served_step::needs(position.0, history) {
+            Needs::Nothing => return Ok(()),
+            Needs::Revoked => return Err(revoked()),
+            Needs::Claim => {}
+        }
+        let end = self.log.tip(db).await.map_err(StorageRefusal::anomaly)?;
+        if position > end { return Err(StorageRefusal::PastEnd { end }.anomaly()); }
+        let mut records = self.log.read(db, position, position).map_err(StorageRefusal::anomaly)?;
+        let (_, record) = records.try_next().await.map_err(StorageRefusal::anomaly)?.ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())?;
+        self.keep(db, record.epoch, position, position).await
+    }
+
+    /// Returns once the journal holds a claim on `position` of `db`, which lies in a run that began at `base` in `epoch`.
+    async fn keep(&self, db: DatabaseId, epoch: WriterEpoch, base: Lsn, position: Lsn) -> Result<()> {
         let mut turn = self.turn.lock().await;
         if turn.is_none() { return Err(StorageRefusal::Transient.anomaly()); }
-        let position = cursor.through();
-        let epoch = packet.epoch();
-        let record = self.ledger.lock().claim(db, epoch, packet.at(), position);
+        let record = self.ledger.lock().claim(db, epoch, base, position);
         if let Some(record) = record { self.persist(&mut turn, record).await?; }
-        if self.ledger.lock().above_loss(db, epoch, position).is_some() {
-            return Err(Anomaly::from_code(rtdb_log::errors::HISTORY_LOST, "A declared loss revoked this position"));
-        }
+        if self.ledger.lock().above_loss(db, epoch, position).is_some() { return Err(revoked()); }
         Ok(())
     }
 
@@ -200,6 +224,10 @@ impl Revocations {
         }
         Ok(())
     }
+}
+
+fn revoked() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::HISTORY_LOST, "A declared loss revoked this position")
 }
 
 /// The position that a row took, `at` where the log committed it there.

@@ -51,7 +51,8 @@ fn standing_bound_tag(standing: Option<&Standing>) -> (birth_step::StandingBound
     match standing {
         None => (birth_step::StandingBoundTag::Absent, None),
         Some(Standing::Live { .. }) => (birth_step::StandingBoundTag::Live, None),
-        Some(Standing::Ended(TerminalDecision::Dropped { .. })) => (birth_step::StandingBoundTag::Dropped, None),
+        // Both ended with nothing that carries the data on.
+        Some(Standing::Ended(TerminalDecision::Unborn | TerminalDecision::Dropped { .. })) => (birth_step::StandingBoundTag::Dropped, None),
         Some(Standing::Ended(TerminalDecision::Sealed { .. })) => (birth_step::StandingBoundTag::Sealed, None),
         Some(Standing::Ended(TerminalDecision::Lost { successor, .. })) => (birth_step::StandingBoundTag::Lost, Some(Db(*successor))),
     }
@@ -202,7 +203,7 @@ impl LifecycleActs {
             }
         }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
-        self.due_reporter.report(db.0, rtdb_history::attachment::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
+        self.due_reporter.report(db.0, self.report_position(&self.residency.tenancy(db), born.writer_epoch, born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(born)
     }
@@ -348,7 +349,7 @@ impl LifecycleActs {
             Err(error) => return Err(error),
         }
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        self.due_reporter.report(db.0, rtdb_history::attachment::due::ReportPosition::sealed(view.version, view.position), &exact).await?;
+        self.due_reporter.report(db.0, self.report_position(&self.residency.tenancy(db), view.writer_epoch, view.version, view.position), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(true)
     }
@@ -408,7 +409,7 @@ impl LifecycleActs {
     }
 
     /// Fork: births `child` `Sealed{ForkRoot}` from `parent` at `cut_position`, filtered to admitted
-    /// key ranges, and binds `name` with the fork source. A restore that another caller left pending on `parent` is ended
+    /// key ranges, and binds `name` with the fork source.
     pub async fn fork(
         &self,
         parent: Db,
@@ -417,11 +418,7 @@ impl LifecycleActs {
         cut_position: u64,
         window: Option<Duration>,
     ) -> Result<LifecycleOutcome> {
-        let forked = async {
-            self.settle_hidden_restore(parent).await?;
-            self.fork_under_turn(parent, child, name, cut_position, window).await
-        }.await;
-        match forked {
+        match self.fork_under_turn(parent, child, name, cut_position, window).await {
             Err(refused) => {
                 let origin = ForkSource { parent, cut: rtdb_storage_encoding::coord::TerminalCut { position: cut_position, time_micros: None } };
                 Err(self.refused_fork(child, origin, refused).await)

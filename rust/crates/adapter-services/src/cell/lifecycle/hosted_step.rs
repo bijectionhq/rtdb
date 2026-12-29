@@ -219,16 +219,15 @@ fn an_unproven_parent_cannot_learn_of_loss_or_spend_an_unread_id() {
 /// Whether an imported declared-loss birth belongs to the current restore receipt.
 #[cfg_attr(verus_keep_ghost, verus_spec(valid =>
     ensures
-        valid == (same_child && same_cell && cap_matches && predecessor_empty && import_open),
+        valid == (same_child && same_cell && cap_matches && import_open),
 ))]
 pub fn restore_import_valid(
     same_child: bool,
     same_cell: bool,
     cap_matches: bool,
-    predecessor_empty: bool,
     import_open: bool,
 ) -> bool {
-    same_child && same_cell && cap_matches && predecessor_empty && import_open
+    same_child && same_cell && cap_matches && import_open
 }
 
 /// Whether a suspension receipt cut anchor is `Genesis` (head position 0) rather than a `Record`.

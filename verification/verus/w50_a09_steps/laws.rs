@@ -1,33 +1,39 @@
-//! Successor authority, suspension visibility, pool handoff and retired image boundaries.
+//! Successor authority, seat release, pool handoff and retired image boundaries.
 
 use crate::acts_w50_step::{Seal, releases};
-use crate::handoff_w50_step::advances;
-use crate::reads_w50_step::settles;
+use crate::seats_step::standing_floor_epoch;
 use crate::sources_step::interval_end;
-use crate::suspension_w50_step::retirement;
+use crate::suspension_w50_step::{retire_through, retirement};
+use crate::tenure::SealedTenure;
 use crate::verbs_w50_step::{PoolOrder, permitted};
 use vstd::prelude::*;
 
 verus! {
 
-proof fn successor_clears_all_retired_epochs(
-    won: u64, version: u64, prior: u64, suspension: u64, observed: u64,
-)
-    requires advances(won, version, retirement(prior, suspension, observed)),
-    ensures won > version, won > prior, won > suspension, won > observed,
+/// A writer that takes the seat after a Resume opened above every epoch that the Resume retired. A Resume refuses the last epoch
+/// there is, so the premise holds of each that landed.
+fn successor_clears_all_retired_epochs(won: u64, prior: u64, suspension: u64, observed: u64)
+    requires retirement(prior, suspension, observed) < u64::MAX,
 {
+    let retired = retire_through(prior, suspension, observed);
+    let tenure = SealedTenure::select(won, standing_floor_epoch(false, retired));
+    if tenure.is_some() {
+        assert(won > prior && won > suspension && won > observed);
+    }
 }
 
-proof fn a_retired_epoch_cannot_reopen(
-    won: u64, version: u64, prior: u64, suspension: u64, observed: u64,
-)
-    requires won <= prior || won <= suspension || won <= observed,
-    ensures !advances(won, version, retirement(prior, suspension, observed)),
+fn a_retired_epoch_cannot_reopen(won: u64, prior: u64, suspension: u64, observed: u64)
+    requires
+        retirement(prior, suspension, observed) < u64::MAX,
+        won <= prior || won <= suspension || won <= observed,
 {
+    let retired = retire_through(prior, suspension, observed);
+    let tenure = SealedTenure::select(won, standing_floor_epoch(false, retired));
+    assert(tenure is None);
 }
 
-proof fn suspension_releases_and_is_read_after_settlement()
-    ensures releases(Seal::Release), settles(true, false), !settles(false, true),
+proof fn a_suspension_releases_its_seat()
+    ensures releases(Seal::Release),
 {
 }
 

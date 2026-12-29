@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 
-use super::tenure::{Tenure, TenureAct, TenureNews, TenureSource};
+use crate::tenure::{Tenure, TenureAct, TenureNews, TenureSource};
 use super::*;
 use crate::maintenance::due_queue::{DueRegisters, DueRepairCursor, StrayKey};
 

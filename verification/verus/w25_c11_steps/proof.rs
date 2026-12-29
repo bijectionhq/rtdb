@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/telemetry/src/metric_export/otlp/publication_step.rs"]
 mod publication_step;
-#[path = "../../../rust/crates/cell/src/lifecycle/seats/quarantine_step.rs"]
-mod quarantine_step;
 #[path = "../../../rust/crates/host/src/local_listener_step.rs"]
 mod local_listener_step;
 #[path = "../../../rust/crates/query/src/index_source/range_scan_step.rs"]

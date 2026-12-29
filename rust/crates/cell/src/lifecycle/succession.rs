@@ -65,9 +65,9 @@ pub fn stand(in_pool: bool, stage: Stage, mine: bool) -> Stand {
 pub enum EndRoute {
     /// Over the parked root.
     Parked,
-    /// Over the fenced segment of a quarantined `Open` head.
+    /// Over the fenced log of a quarantined `Open` head.
     Disputed,
-    /// Over the fenced segment of a `Open` head that no writer can park.
+    /// Over the fenced log of an `Open` head that no writer can park.
     LastHot,
     /// Not from this head: it already ended, or its writer must park first.
     Refused,
@@ -227,51 +227,8 @@ pub fn loss_call(record: LossRecord, head: LostHead) -> LossCall {
     }
 }
 
-/// What a declared loss does with a head.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-// lean-link: seat_ownership
-pub enum LossRoute {
-    /// The evidence covers the hot segment.
-    Declare,
-    /// It covers only the segment before it, which a quorum sealed.
-    SealedOnward,
-    Unproven,
-    /// The head already ended lost to the same successor.
-    Declared,
-    NotLost,
-    NotHot,
-}
-
-/// `covered` and `onward` say that the evidence names a lost quorum of the hot segment and of the one before it, and
-/// `declared` that an `End` is the loss to this declaration's own successor.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match stage {
-        Stage::Hot => if covered { LossRoute::Declare } else if onward { LossRoute::SealedOnward } else { LossRoute::Unproven },
-        Stage::Cold => LossRoute::NotLost,
-        Stage::End => if declared { LossRoute::Declared } else { LossRoute::NotHot },
-    },
-))]
-// lean-link: seat_ownership = RTDB.System.Multi.Succession.lossRoute
-pub fn loss_route(stage: Stage, covered: bool, onward: bool, declared: bool) -> LossRoute {
-    match stage {
-        Stage::Hot => {
-            if covered {
-                LossRoute::Declare
-            } else if onward {
-                LossRoute::SealedOnward
-            } else {
-                LossRoute::Unproven
-            }
-        }
-        Stage::Cold => LossRoute::NotLost,
-        Stage::End => if declared { LossRoute::Declared } else { LossRoute::NotHot },
-    }
-}
-
 /// Whether a declared loss can answer the call of `call_us` that asked for it. The call holds one wait of at most
-/// `wait_us`: Logkeeper's, for the head lease of a writer it cannot reach. It lives in memory, so every call waits it in full.
+/// `wait_us`, until a writer that nobody can reach acknowledges nothing more. It lives in memory, so every call waits it in full.
 /// It may take half of the call, and the fences, the birth and the head write have the rest (Lean
 /// `Succession.the_loss_wait_leaves_the_call_room`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -294,7 +251,7 @@ pub(crate) const fn loss_budget_fits(wait_us: u128, call_us: u128) -> bool {
     loss_wait_fits(wait_us as u64, budget)
 }
 
-/// How far the question to the ranked successor has come, for a writer whose node cannot use its segment keys.
+/// How far the question to the ranked successor has come, for a writer whose node cannot use its log keys.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -303,7 +260,7 @@ pub enum KeyQuestion {
     /// No question is open. The last one began `since_us` ago, or there was none.
     Idle { since_us: Option<u64> },
     /// The question that began `age_us` ago is over. `proved` says that the successor used its keys for exactly this
-    /// database, head version and segment, and answered this question.
+    /// database and head version, and answered this question.
     Answered { proved: bool, age_us: u64 },
 }
 
@@ -322,7 +279,7 @@ pub enum KeyAct {
     Alarm,
 }
 
-/// What a node does with a writer whose own tests of its segment keys have failed for `unread_us`, or `None` where the
+/// What a node does with a writer whose own tests of its log keys have failed for `unread_us`, or `None` where the
 /// last one worked. Between an answer and this call the node tests its own keys once more. It waits `wait_us` before it
 /// asks and between two questions, and an answer is good for `good_us` from the start of its question
 /// (Lean `Succession.keyAct`).
@@ -368,24 +325,6 @@ pub enum MoveStep {
     Adopted,
 }
 
-/// The step of a move whose cut is the head version `cut`, or `None` for a head no step of it leaves. `source` and
-/// `destination` say which of its two pools holds the head at `version`, last sealed at `last_seal`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if source && version == cut { Some(MoveStep::Fenced) }
-        else if destination && last_seal == cut + 1 { Some(MoveStep::Adopted) }
-        else { None },
-))]
-// lean-link: seat_ownership = RTDB.System.Multi.Succession.moveStep
-pub fn move_step(source: bool, destination: bool, version: u64, last_seal: u64, cut: u64) -> Option<MoveStep> {
-    if source && version == cut {
-        Some(MoveStep::Fenced)
-    } else if destination && cut < last_seal && last_seal - cut == 1 {
-        Some(MoveStep::Adopted)
-    } else {
-        None
-    }
-}
-
 /// What a desk may do with an admitted move whose source act failed.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -427,58 +366,6 @@ pub fn move_refusal(ended: bool, retired: bool, quarantined: bool, selected: Opt
     }
 }
 
-/// What the head read after a destination's seal says of the seal at the version right after the cut.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-// lean-link: seat_ownership
-pub enum Landing {
-    /// A seal into this pool stands there. `selected` says that the head still selects this move's control, and
-    /// `exact` that nothing was written over the head since that seal.
-    Seal { selected: bool, exact: bool },
-    /// Another seal stands there.
-    Another,
-    /// The read decides nothing.
-    Unclear,
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-// lean-link: seat_ownership
-pub enum Adoption {
-    Adopted,
-    /// This move did not land.
-    Lost,
-    Unsettled,
-}
-
-/// How a destination's seal settled. `committed` says that the keepers answered this node's own seal as applied.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match landing {
-        Landing::Seal { selected, exact } => if selected { Adoption::Adopted }
-            else if exact && !committed { Adoption::Lost } else { Adoption::Unsettled },
-        Landing::Another => if committed { Adoption::Unsettled } else { Adoption::Lost },
-        Landing::Unclear => Adoption::Unsettled,
-    },
-))]
-// lean-link: seat_ownership = RTDB.System.Multi.Succession.adoption
-pub fn adoption(landing: Landing, committed: bool) -> Adoption {
-    match landing {
-        Landing::Seal { selected, exact } => {
-            if selected {
-                Adoption::Adopted
-            } else if exact && !committed {
-                Adoption::Lost
-            } else {
-                Adoption::Unsettled
-            }
-        }
-        Landing::Another => if committed { Adoption::Unsettled } else { Adoption::Lost },
-        Landing::Unclear => Adoption::Unsettled,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -501,16 +388,6 @@ mod tests {
         assert_eq!(end_route(Stage::Hot, true, true), EndRoute::Disputed);
         assert_eq!(end_route(Stage::Cold, true, false), EndRoute::Parked);
         assert_eq!(end_route(Stage::End, true, true), EndRoute::Refused);
-    }
-
-    #[test]
-    fn a_loss_is_declared_only_over_a_covered_hot_segment() {
-        assert_eq!(loss_route(Stage::Hot, true, true, false), LossRoute::Declare);
-        assert_eq!(loss_route(Stage::Hot, false, true, false), LossRoute::SealedOnward);
-        assert_eq!(loss_route(Stage::Hot, false, false, true), LossRoute::Unproven);
-        assert_eq!(loss_route(Stage::Cold, true, true, true), LossRoute::NotLost);
-        assert_eq!(loss_route(Stage::End, false, false, true), LossRoute::Declared);
-        assert_eq!(loss_route(Stage::End, true, true, false), LossRoute::NotHot);
     }
 
     #[test]
@@ -573,16 +450,6 @@ mod tests {
     }
 
     #[test]
-    fn a_move_is_adopted_only_by_the_seal_after_its_cut() {
-        assert_eq!(move_step(true, false, 7, 6, 7), Some(MoveStep::Fenced));
-        assert_eq!(move_step(true, false, 8, 8, 7), None);
-        assert_eq!(move_step(false, true, 9, 8, 7), Some(MoveStep::Adopted));
-        assert_eq!(move_step(false, true, 9, 9, 7), None);
-        assert_eq!(move_step(false, true, 7, 7, 7), None);
-        assert_eq!(move_step(false, true, u64::MAX, 0, u64::MAX), None);
-    }
-
-    #[test]
     fn a_quarantine_alone_never_refuses_a_move() {
         assert_eq!(move_refusal(false, false, true, None), MoveRefusal::Retire);
         assert_eq!(move_refusal(false, false, false, None), MoveRefusal::Stands);
@@ -593,16 +460,5 @@ mod tests {
         }
         assert_eq!(move_refusal(false, false, false, Some(MoveStep::Fenced)), MoveRefusal::Retire);
         assert_eq!(move_refusal(false, false, true, Some(MoveStep::Adopted)), MoveRefusal::Stands);
-    }
-
-    #[test]
-    fn a_committed_adoption_is_never_answered_as_lost() {
-        let other = Landing::Seal { selected: false, exact: true };
-        assert_eq!(adoption(other, false), Adoption::Lost);
-        assert_eq!(adoption(Landing::Another, false), Adoption::Lost);
-        for landing in [other, Landing::Another, Landing::Unclear, Landing::Seal { selected: false, exact: false }] {
-            assert_eq!(adoption(landing, true), Adoption::Unsettled);
-        }
-        assert_eq!(adoption(Landing::Seal { selected: true, exact: false }, false), Adoption::Adopted);
     }
 }

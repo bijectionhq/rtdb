@@ -49,7 +49,6 @@
     "proof::range_step::behind": "rust/crates/read/src/read/series/range/range_step.rs",
     "proof::range_step::asked": "rust/crates/read/src/read/series/range/range_step.rs",
     "proof::range_step::asks_units": "rust/crates/read/src/read/series/range/range_step.rs",
-    "proof::acts_step::settles_first": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
     "proof::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
     "proof::unconfirmed_holds_step::is_final": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
     "proof::unconfirmed_holds_step::waits": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
@@ -523,23 +522,6 @@
         {
           "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "asks_units",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c05_acts_settles_first": {
-      "defect": "A writer settles on records that its node cannot read.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
-          "find": "Fence::Unread => false,",
-          "replace": "Fence::Unread => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
-          "function": "settles_first",
           "category": "postcondition not satisfied"
         }
       ]

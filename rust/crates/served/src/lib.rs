@@ -3,4 +3,5 @@
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
+pub mod claims;
 pub mod served;

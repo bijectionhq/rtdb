@@ -1,6 +1,6 @@
 //! The acts of a Suspend, without their I/O.
 //!
-//! A database that no writer has opened yet is seated once, because its suspension keeps the seal of a batch and it has none.
+//! A database that no writer has opened yet is seated once, because its suspension keeps the seal of a frame and it has none.
 //! Then the head is parked under the suspension, and read again. Only that read says which fence stands, so only it lets the
 //! caller be told. A park that failed can still have landed: the caller hears the failure, and a repeat of its order finds
 //! the suspension. Nothing serves the writer that was seated for this act, so a run that fails gives it up first.

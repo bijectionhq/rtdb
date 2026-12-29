@@ -49,19 +49,6 @@ pub(crate) fn seat_head<H, E>(reply: Result<H, E>, no_writer: bool) -> SeatHead<
     }
 }
 
-/// The clock bounds of the followed replica come before those of this handle's own log.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        followed is Some ==> out == followed,
-        followed is None ==> out == own,
-))]
-pub(crate) fn governing<T>(followed: Option<T>, own: Option<T>) -> Option<T> {
-    match followed {
-        Some(bounds) => Some(bounds),
-        None => own,
-    }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> writes(epoch),
 ))]

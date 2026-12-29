@@ -242,7 +242,7 @@
     },
     "rust/crates/adapter-services/src/cell/heads/route.rs::pool_watch": {
       "model": "Following",
-      "test": "rust/crates/adapter-services/src/cell/heads/route/tests.rs::pool_watch_round_trips_a_terminal_head_with_its_segment_genesis"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/tests.rs::a_subscription_reports_a_commit_made_between_its_starting_cut_and_its_first_feed_read"
     },
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::poll": {
       "model": "Following",
@@ -250,7 +250,7 @@
     },
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::poll_interval": {
       "model": "Following",
-      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::keeper_scope_denials_use_the_existing_forbidden_refusal"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::a_keeper_refusal_is_told_by_what_it_says_of_the_request_and_the_log"
     },
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::claim": {
       "model": "Following",
@@ -278,7 +278,7 @@
     },
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::next": {
       "model": "Following",
-      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::a_subscription_allows_an_idle_database_to_park"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::a_subscription_reports_a_commit_by_its_version_and_none_before_the_first_record"
     },
     "rust/crates/adapter-services/src/data/adapter.rs::poll_changes": {
       "model": "AdapterServerConcurrency",
@@ -570,7 +570,7 @@
     },
     "rust/crates/cell/src/cut_views.rs::open_cut_view": {
       "model": "CellConcurrency",
-      "test": "rust/crates/cell/src/cut_views.rs::a_view_at_a_replaced_head_is_refused_and_the_latest_one_misses_no_commit"
+      "test": "rust/crates/cell/src/cut_views.rs::a_view_under_the_next_writer_misses_no_commit_of_the_last_one"
     },
     "rust/crates/cell/src/databases.rs::request": {
       "model": "CellConcurrency",
@@ -602,7 +602,7 @@
     },
     "rust/crates/cell/src/lifecycle/acts/birth.rs::birth_under_turn": {
       "model": "CellConcurrency",
-      "test": "rust/crates/cell/src/lifecycle/acts/tests.rs::resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion"
+      "test": "rust/crates/cell/src/lifecycle/acts/tests.rs::resume_keeps_its_order_across_a_seat_failure_and_a_lost_report"
     },
     "rust/crates/cell/src/lifecycle/desk/operations.rs::reserve_birth": {
       "model": "CellConcurrency",

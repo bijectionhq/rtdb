@@ -9,9 +9,6 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// A writer took up the database in an epoch, and the scope that serves it now is of that epoch or a later one.
-pub open spec fn reached(born: u64, serving: u64) -> bool { 0 < born <= serving }
-
 /// A receipt above version zero has a seal and the frame that it opens. No batch holds version zero, so it has neither.
 pub open spec fn proved(version: u64, sealed: bool, framed: bool) -> bool {
     if version == 0 { !sealed && !framed } else { sealed && framed }
@@ -20,19 +17,6 @@ pub open spec fn proved(version: u64, sealed: bool, framed: bool) -> bool {
 /// The cut has a position, and it is at or after the fence.
 pub open spec fn past(at: Option<u64>, fence: u64) -> bool { at matches Some(at) && fence <= at }
 
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> reached(born, serving)))]
-pub(super) fn epoch_serves(born: u64, serving: u64) -> bool {
-    born > 0 && born <= serving
-}
-
-/// Whether birth evidence is that of the database that the reply says was created.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> same_subject && reached(born, serving) && same_place,
-))]
-pub(super) fn names_birth(same_subject: bool, born: u64, serving: u64, same_place: bool) -> bool {
-    same_subject && epoch_serves(born, serving) && same_place
 }
 
 /// Whether two cuts tell the same time, or neither tells one.
@@ -59,12 +43,6 @@ pub(super) fn cut_matches(
     same_database && same_position && same_time(asked_time, told_time)
 }
 
-/// Whether birth evidence is that of the child that was attached. A child that branched from nothing is no fork.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_child && branched && same_cell))]
-pub(super) fn names_child(same_child: bool, branched: bool, same_cell: bool) -> bool {
-    same_child && branched && same_cell
-}
-
 /// Whether a receipt is under the retry key asked. `same` is none where no key was asked.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same != Some(false)))]
 pub(super) fn key_answers(same: Option<bool>) -> bool {
@@ -74,15 +52,10 @@ pub(super) fn key_answers(same: Option<bool>) -> bool {
     }
 }
 
-/// Whether the version of a fence's head can be one that the suspended epoch reached.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> head > 0 && (suspended matches Some(epoch) ==> epoch <= head),
-))]
-pub(super) fn fence_stands(head: u64, suspended: Option<u64>) -> bool {
-    head > 0 && match suspended {
-        Some(epoch) => epoch <= head,
-        None => true,
-    }
+/// Whether a fence names the revision of the standing that recorded it. The first revision is one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> head > 0))]
+pub(super) fn fence_stands(head: u64) -> bool {
+    head > 0
 }
 
 /// Whether the anchor of a cut is what its fence stands on: the frame that it opened, or the genesis where it opened none.
@@ -152,18 +125,13 @@ pub(super) fn loss_source(same_database: bool, same_cell: bool, covered: u64, ve
     same_database && same_cell && covered == version && covered != 0 && source != 0
 }
 
-/// Physical log positions. The first batch in the successor contains just the marker.
+/// Physical log positions. The marker lies above the root that the restore names. The writer that restores can put records of
+/// its own between them: the one that published that root, and an opening beacon.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> marker == source + 1 && base == marker && previous == source && last == marker
-        && root_bytes == 32 && same_place && same_frame,
+    out <==> source < marker && root_bytes == 32 && same_place && same_frame,
 ))]
-pub(super) fn marker_batch(
-    source: u64, marker: u64, base: u64, previous: u64, last: u64,
-    root_bytes: usize, same_place: bool, same_frame: bool,
-) -> bool {
-    let Some(next) = source.checked_add(1) else { return false; };
-    marker == next && base == marker && previous == source && last == marker
-        && root_bytes == 32 && same_place && same_frame
+pub(super) fn marker_follows(source: u64, marker: u64, root_bytes: usize, same_place: bool, same_frame: bool) -> bool {
+    source < marker && root_bytes == 32 && same_place && same_frame
 }
 
 /// Version coordinates. The marker and surviving cut both carry the signed cap time.
@@ -204,7 +172,7 @@ pub(super) fn restore_proof<M, C, E>(
     }
 }
 
-/// Both an exact opening and the preceding end of a fork must fit the retained source.
+/// Both an exact opening and the birth of a fork must fit the retained source.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> at <= through))]
 pub(super) fn source_covers(at: u64, through: u64) -> bool {
     at <= through
@@ -229,9 +197,11 @@ mod tests {
 
     #[test]
     fn rewind_separates_the_physical_successor_from_the_logical_marker() {
-        assert!(marker_batch(52, 53, 53, 52, 53, 32, true, true));
-        assert!(!marker_batch(u64::MAX, 0, 0, u64::MAX, 0, 32, true, true));
-        assert!(!marker_batch(52, 53, 53, 51, 53, 32, true, true));
+        assert!(marker_follows(52, 53, 32, true, true));
+        assert!(!marker_follows(u64::MAX, 0, 32, true, true));
+        assert!(marker_follows(51, 53, 32, true, true), "the record of the root can lie between them");
+        assert!(!marker_follows(53, 53, 32, true, true));
+        assert!(!marker_follows(52, 53, 32, false, true));
         let signed = (7, 11, Some(0));
         assert!(marker_versions(signed, signed, (7, Some(0)), (Some(11), Some(0))));
         assert!(!marker_versions(signed, signed, (7, Some(0)), (Some(53), Some(0))));

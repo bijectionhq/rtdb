@@ -20,9 +20,13 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_blob::{Dated, ObjectKey, Observed};
-use rtdb_domain::names::CellName;
+use futures::StreamExt as _;
+use rtdb_domain::{names::CellName, write_fence::{CellWriteFence, WriteRefusal}};
 use rtdb_history::attachment::tenant_access::TenantAccess;
-use rtdb_history::lineage::{BirthTerms, ForkPoint};
+use rtdb_frame_evidence::{frame_header::FrameHeader, stored_frame::StoredFrame};
+use rtdb_history::lineage::{Birth, BirthTerms, ForkPoint, ForkedBirth};
+use rtdb_log::{RtdbLog, StorageRefusal};
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_recovery_proof::{
     CertificateReadRefusal, cell::{CellRecoveryRead, DatabaseCut, ReaderGrant, WriterFence},
     verified::{VerifiedCellCut, verify_cell_cut, verify_fenced_database_cut},
@@ -224,6 +228,8 @@ pub struct PartnerRecoveryPorts {
     pub view: Arc<dyn CellRecoveryRead>,
     pub source: Arc<dyn RegionalSource>,
     pub plane: ReplacementPlane,
+    /// What every writer of this node asks before it acknowledges. An import opens no writer where no region is behind it.
+    pub fence: Arc<dyn CellWriteFence>,
 }
 
 /// Passive Object: the designated recovery node's end of [`PartnerNode`].
@@ -235,12 +241,13 @@ pub struct PartnerRecovery {
     view: Arc<dyn CellRecoveryRead>,
     source: Arc<dyn RegionalSource>,
     plane: ReplacementPlane,
+    fence: Arc<dyn CellWriteFence>,
 }
 
 impl PartnerRecovery {
     pub fn new(ports: PartnerRecoveryPorts) -> Self {
-        let PartnerRecoveryPorts { active, cell, region, clock, view, source, plane } = ports;
-        Self { active, cell, region, clock, view, source, plane }
+        let PartnerRecoveryPorts { active, cell, region, clock, view, source, plane, fence } = ports;
+        Self { active, cell, region, clock, view, source, plane, fence }
     }
 
     /// Answer one request from this Cell's Control.
@@ -262,7 +269,7 @@ impl PartnerRecovery {
                 self.plane.record_destroyed(database, statement, recorded_at).await.map(PartnerAnswer::Destroyed)
             }
             PartnerRequest::OpenWriter { replacement, source, root, terms } => {
-                Self::open_writer(node, replacement, source, root, terms).await
+                self.open_writer(node, replacement, source, root, terms).await
             }
         }
     }
@@ -285,34 +292,45 @@ impl PartnerRecovery {
         })
     }
 
+    /// Wakes the first writer of a replacement that this node bore, and answers its scope once its birth record is committed.
     async fn open_writer(
-        node: &crate::agent::residency::NodeServing, replacement: Uuid,
+        &self, node: &crate::agent::residency::NodeServing, replacement: Uuid,
         source: rtdb_storage_encoding::coord::TimedCut, root: [u8; 32], terms: BirthTerms,
     ) -> Result<PartnerAnswer> {
-        let expected = rtdb_history::lineage::ForkedBirth::imported(
-            replacement.into(), source.basis.database, ForkPoint { cut: source }, root, terms,
-        )?;
-        let log = node.seats().pool_log().database(replacement);
-        let generation = log.cell_write_fence().filter(|fence| fence.region().is_some())
-            .ok_or_else(|| recovery_unavailable("The recovery pool has no Cell writer enrollment"))?;
-        generation.check(&log.db.cell).await.map_err(rtdb_log::log_error)?;
-        let current = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if let Some(birth) = current.birth(&log.db).map_err(rtdb_log::log_error)? {
-            require_genesis(&birth, &log.db, expected)?;
-        } else {
-            require_initial(&current.head.value, &log.db, root)?;
+        let expected = ForkedBirth::imported(replacement.into(), source.basis.database, ForkPoint { cut: source }, root, terms)?;
+        let seats = node.seats();
+        let log = seats.pool_log();
+        self.require_enrolled().await?;
+        match first_record(log.log.as_ref(), replacement).await? {
+            Some(first) => require_birth(&first, expected)?,
+            None => require_initial(log.log.as_ref(), replacement, root).await?,
         }
         let (verdict, hold) = node.wake(replacement.into(), crate::agent::residency::WakeKind::Demand).await?;
         let (crate::peer::Verdict::Accept { scope }, Some(hold)) = (verdict, hold) else {
             return Err(recovery_unavailable("The replacement writer did not open"));
         };
-        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        let birth = observed.birth(&log.db).map_err(rtdb_log::log_error)?
-            .ok_or_else(|| recovery_unavailable("The replacement has no committed genesis"))?;
-        require_genesis(&birth, &log.db, expected)?;
-        generation.check(&log.db.cell).await.map_err(rtdb_log::log_error)?;
+        let observed = crate::observed::Observed::read(
+            &seats.registers().control_records(), seats.cell(), log, rtdb_store::register::Db(replacement),
+        ).await?.ok_or_else(|| recovery_unavailable("The replacement has no standing"))?;
+        let first = first_record(log.log.as_ref(), replacement).await?
+            .ok_or_else(|| recovery_unavailable("The replacement has no committed birth record"))?;
+        require_birth(&first, expected)?;
+        self.require_enrolled().await?;
         hold.require_active_writer(&scope, &observed).await?;
         Ok(PartnerAnswer::Opened(scope))
+    }
+
+    /// Refuses once the witness has given the writers of this Cell up, and where it doesn't watch them at all.
+    async fn require_enrolled(&self) -> Result<()> {
+        if self.fence.region().is_none() {
+            return Err(recovery_unavailable("The recovery pool has no Cell writer enrollment"));
+        }
+        self.fence.check(&self.cell).await.map_err(|refused| match refused {
+            WriteRefusal::Fenced => StorageRefusal::Fenced.anomaly(),
+            WriteRefusal::Unwitnessed => Anomaly::from_code(
+                rtdb_log::errors::REGION_UNWITNESSED, "The recovery witness did not confirm the writers of this Cell",
+            ),
+        })
     }
 
     fn destination(&self, fence: &WriterFence) -> Result<()> {
@@ -433,37 +451,36 @@ impl PartnerRecovery {
     }
 }
 
-// A wake may have installed the first segment before publishing its singleton.
-// It may finish that attempt, but cannot publish a route without the post-wake opening.
-fn require_initial(head: &logkeeper_proto::Head, db: &rtdb_domain::placement::DbRef, root: [u8; 32]) -> Result<()> {
-    let valid = match head {
-        logkeeper_proto::Head::Sealed { cut, proof } => partner_step::parked(
-            cut.opaque_root_digest == root, matches!(proof, logkeeper_proto::DurablePoint::Empty),
-        ),
-        logkeeper_proto::Head::Open { genesis, .. } => partner_step::initial_head(
-            genesis.log_ref == rtdb_log::log_address::log_ref(db), genesis.base.0,
-            matches!(genesis.predecessor, logkeeper_proto::Predecessor::Empty { opaque_root_digest } if opaque_root_digest == root),
-        ),
-        logkeeper_proto::Head::Ended { .. } => false,
-    };
-    if valid { return Ok(()); }
-    Err(fault("The replacement has no matching parked root or initial segment"))
+/// The opening of the first record of `database`; `None` while its log has no record.
+async fn first_record(log: &dyn RtdbLog, database: Uuid) -> Result<Option<FrameHeader>> {
+    const FIRST: Lsn = Lsn(1);
+    let database = database.into();
+    if log.tip(database).await.map_err(StorageRefusal::anomaly)? < FIRST { return Ok(None); }
+    let mut frames = log.read(database, FIRST, FIRST).map_err(StorageRefusal::anomaly)?;
+    match frames.next().await {
+        Some(Ok((FIRST, frame))) => Ok(Some(StoredFrame::decode(&frame.body)?.opening.header)),
+        Some(Err(StorageRefusal::Gone)) => {
+            Err(recovery_unavailable("The log no longer has the birth record of the replacement, so its birth can't be confirmed"))
+        }
+        Some(Err(refused)) => Err(refused.anomaly()),
+        Some(Ok(_)) | None => Err(recovery_unavailable("The log did not give the birth record of the replacement")),
+    }
 }
 
-fn require_genesis(
-    birth: &rtdb_log::sealed_frame::SealedBirth, db: &rtdb_domain::placement::DbRef, expected: rtdb_history::lineage::ForkedBirth,
-) -> Result<()> {
-    let genesis = &birth.witness.genesis;
-    let coordinates = birth.frame.opening.header.coordinates()?;
-    let fork = birth.forked(&rtdb_frame_evidence::frame_facts::AlignedFacts)?;
-    let matches = partner_step::genesis_matches(
-        genesis.log_ref == rtdb_log::log_address::log_ref(db),
-        matches!(genesis.predecessor, logkeeper_proto::Predecessor::Empty { .. }), fork == Some(expected),
-    );
-    if !partner_step::opens_import(matches, expected.open_import(genesis.base.0, coordinates.place()).is_some()) {
-        return Err(fault("The observed replacement genesis disagrees with the installed root"));
+/// An earlier wake may have opened the log and written nothing. The log keeps the root that it was born on until then.
+async fn require_initial(log: &dyn RtdbLog, database: Uuid, root: [u8; 32]) -> Result<()> {
+    let installed = log.durable_root(database.into()).await.map_err(StorageRefusal::anomaly)?;
+    if installed.is_some_and(|installed| partner_step::stands_on_birth_root(installed.digest() == root, installed.cursor().through().0)) {
+        return Ok(());
     }
-    Ok(())
+    Err(fault("The log of the replacement does not begin on the root of its birth"))
+}
+
+fn require_birth(first: &FrameHeader, expected: ForkedBirth) -> Result<()> {
+    let named = first.birth().and_then(Birth::forked) == Some(expected);
+    let opened = expected.open_import(1, first.coordinates()?.place()).is_some();
+    if partner_step::opens_import(named, opened) { return Ok(()); }
+    Err(fault("The birth record of the replacement disagrees with the installed root"))
 }
 
 fn fault(message: &'static str) -> Anomaly {

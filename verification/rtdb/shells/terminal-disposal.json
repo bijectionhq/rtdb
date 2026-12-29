@@ -136,14 +136,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/disposal.rs"
-      ],
-      "require": {
-        "proven database disposal clears unselected staging and retains the End's evidence": "(?s)fn\\s+selected_terminal\\(head:\\s+&Versioned<Head>\\)\\s+->\\s+Result<Option<u64>>\\s+\\{\\s+if matches!\\(feed_end\\(head\\)\\?, Some\\(HeadEnd::Decided\\(_\\)\\)\\) \\{\\s+Ok\\(Some\\(rtdb_cell_registers::records::terminal_predecessor\\(head\\.version\\.0\\)\\?\\)\\)\\s+\\} else \\{\\s+Ok\\(None\\)\\s+\\}\\s+\\}.*?async fn end_proven\\(.*?let selected_predecessor = selected_terminal\\(head\\)\\?;\\s*match LogEnded::read\\(self\\.0\\.directory\\(\\)\\.shared\\(\\), cell, db\\.0, head\\)\\.await \\{\\s*Ok\\(_\\) => \\{\\s*let end = [^;]*;\\s*Ok\\(\\(HeadProof::Ended \\{ told: end\\.is_some\\(\\) \\}, selected_predecessor, end\\)\\).*?async fn dispose_registers\\([^{]*\\{.*?self\\.dispose_bindings\\(cell, pool, db\\)\\.await\\?;\\s+self\\.record_disposed_end\\(cell, pool, db, &birth, end, admitted\\)\\.await\\?;\\s+self\\.forget_unselected_terminal_evidence\\(cell, db, selected_predecessor\\)\\.await\\?;.*?async fn dispose_bindings\\(.*?if disposal_step::keep_binding\\(same_pool, names_database\\) \\{\\s+named_elsewhere = Some\\(bound_pool\\);\\s+continue;\\s+\\}.*?if let Some\\(elsewhere\\) = named_elsewhere \\{\\s*return Err.*?async fn forget_unselected_terminal_evidence\\(.*?ControlFamily::TerminalSealEvidence\\.prefix\\(cell\\.as_str\\(\\), &\\[&db\\.to_string\\(\\)\\]\\)\\?.*?records\\.terminal_evidence_key\\(cell, db, version\\).*?if selected\\.as_ref\\(\\)\\.is_none_or\\(\\|selected\\| selected\\.as_str\\(\\) != key\\) \\{\\s*records\\.store\\(\\)\\.delete\\(&removable\\.removable_key\\(key\\)\\?\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {

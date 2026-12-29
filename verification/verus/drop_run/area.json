@@ -1,5 +1,5 @@
 {
-  "summary": "A Drop under the turn of its database. The End is sent only over a head that was read after everything that another caller left was finished, or over a head under a restore that nobody can finish. The order was made over the standing of that head, and the holds of the database were listed. A repeat is told the Drop that ended the database. A failure is told as it came.",
+  "summary": "A Drop under the turn of its database. The End is sent only over a head that was read after everything that another caller left was finished or withdrawn. The order was made over the standing of that head, and the holds of the database were listed. A repeat is told the Drop that ended the database. A failure is told as it came.",
   "flags": [
     "--cfg",
     "cell_model",
@@ -17,7 +17,7 @@
     "proof::drop_run::DropRun::on": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
     "proof::drop_run::DropRun::step": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
     "proof::laws::a_repeat_is_told_the_drop": "verification/verus/drop_run/laws.rs",
-    "proof::laws::a_restore_that_may_still_finish_stops_the_drop": "verification/verus/drop_run/laws.rs",
+    "proof::laws::a_doubt_about_what_was_left_stops_the_drop": "verification/verus/drop_run/laws.rs",
     "proof::laws::an_order_over_another_standing_ends_nothing": "verification/verus/drop_run/laws.rs",
     "proof::laws::a_seal_without_an_answer_is_told_as_such": "verification/verus/drop_run/laws.rs"
   },
@@ -61,25 +61,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
-          "find": "Next::Ask(Act::Prove { unfinished }, DropRun { stage: Stage::Proving }),",
-          "replace": "Next::Ask(Act::Read, DropRun { stage: Stage::Reading }),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
-          "function": "on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_restore_over_the_head_is_forgotten": {
-      "defect": "The head under a restore is ended as if nothing hid it, so its private segment is never given up.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
-          "find": "Act::Derive { under_restore: true, base }, DropRun { stage: Stage::Deriving { under_restore: true } },",
-          "replace": "Act::Derive { under_restore: false, base }, DropRun { stage: Stage::Deriving { under_restore: false } },"
+          "find": "            (_, Told::Failed(why)) => Next::Done(",
+          "replace": "            (Stage::Settling, Told::Failed(_)) => Next::Ask(Act::Read, DropRun { stage: Stage::Reading }),\n            (_, Told::Failed(why)) => Next::Done("
         }
       ],
       "expect": [
@@ -96,24 +79,7 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
           "find": "Found::Dropped => Next::Ask(Act::Finish(due), DropRun { stage: Stage::Finishing }),",
-          "replace": "Found::Dropped => Next::Ask(Act::Check { under_restore, due }, DropRun { stage: Stage::Checking }),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
-          "function": "on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_failed_seal_is_proved_away": {
-      "defect": "The End got no answer, and the run goes on to look for a restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
-          "find": "(Stage::Settling, Told::Failed(unfinished)) =>\n                Next::Ask(",
-          "replace": "(_, Told::Failed(unfinished)) =>\n                Next::Ask("
+          "replace": "Found::Dropped => Next::Ask(Act::Check(due), DropRun { stage: Stage::Checking }),"
         }
       ],
       "expect": [
@@ -147,12 +113,12 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
           "find": "Found::Dropped => next(Act::Finish(due), Stage::Finishing),",
-          "replace": "Found::Dropped => next(Act::Check { under_restore, due }, Stage::Checking),"
+          "replace": "Found::Dropped => next(Act::Check(due), Stage::Checking),"
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
           "find": "Found::Dropped => Next::Ask(Act::Finish(due), DropRun { stage: Stage::Finishing }),",
-          "replace": "Found::Dropped => Next::Ask(Act::Check { under_restore, due }, DropRun { stage: Stage::Checking }),"
+          "replace": "Found::Dropped => Next::Ask(Act::Check(due), DropRun { stage: Stage::Checking }),"
         }
       ],
       "expect": [
@@ -168,27 +134,21 @@
         }
       ]
     },
-    "a_doubt_about_the_restore_lets_the_drop_go_on": {
-      "defect": "The contract and the step read and end the head although a restore over it may still finish.",
+    "a_doubt_about_what_was_left_lets_the_drop_go_on": {
+      "defect": "The contract and the step read and end the head although what another caller left may still finish.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
           "find": "                (_, Told::Failed(why)) => out ==",
-          "replace": "                (Stage::Proving, Told::Failed(_)) => out == next::<B, D, C, O, F>(Act::Read, Stage::Reading),\n                (_, Told::Failed(why)) => out =="
+          "replace": "                (Stage::Settling, Told::Failed(_)) => out == next::<B, D, C, O, F>(Act::Read, Stage::Reading),\n                (_, Told::Failed(why)) => out =="
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
           "find": "            (_, Told::Failed(why)) => Next::Done(",
-          "replace": "            (Stage::Proving, Told::Failed(_)) => Next::Ask(Act::Read, DropRun { stage: Stage::Reading }),\n            (_, Told::Failed(why)) => Next::Done("
+          "replace": "            (Stage::Settling, Told::Failed(_)) => Next::Ask(Act::Read, DropRun { stage: Stage::Reading }),\n            (_, Told::Failed(why)) => Next::Done("
         }
       ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
-          "function": "on",
-          "category": "postcondition not satisfied"
-        }
-      ]
+      "expect": [{"file": "verification/verus/drop_run/laws.rs", "function": "a_doubt_about_what_was_left_stops_the_drop", "category": "postcondition not satisfied"}]
     },
     "an_order_for_any_standing_is_carried_out": {
       "defect": "The contract and the step end a database that was suspended or quarantined after its order was made.",
@@ -239,22 +199,6 @@
         }
       ]
     },
-    "the_law_forgets_the_restore_doubt": {
-      "defect": "The restore-doubt law returns the first failure instead of the doubt.",
-      "mutate": [
-        {
-          "file": "verification/verus/drop_run/laws.rs",
-          "find": "    match asked { Next::Ask(_, run) => run.on(Told::Failed(doubt)), other => other }\n}",
-          "replace": "    let _ = doubt;\n    asked\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/drop_run/laws.rs",
-          "function": "a_restore_that_may_still_finish_stops_the_drop",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    }
+    "the_law_forgets_the_doubt": {"defect": "The law goes on as if what another caller left were settled.", "mutate": [{"file": "verification/verus/drop_run/laws.rs", "find": "    match first { Next::Ask(_, run) => run.on(Told::Failed(doubt)), other => other }", "replace": "    match first { Next::Ask(_, run) => { let _ = doubt; run.on(Told::Settled) }, other => other }"}], "expect": [{"file": "verification/verus/drop_run/laws.rs", "function": "a_doubt_about_what_was_left_stops_the_drop", "category": "postcondition not satisfied"}]}
   }
 }

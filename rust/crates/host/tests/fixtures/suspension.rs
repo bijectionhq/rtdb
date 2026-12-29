@@ -17,10 +17,11 @@ pub async fn successor(cell: &HostedCell, database: Uuid, node: u8, retired_thro
     cell.writer_with_grant(database, node, SeatGrant::Serving { retired_through }).await
 }
 
-/// Node `node`'s writer of `database`, seated suspended at writer epoch 1 behind a fence at log position `fence`.
+/// Node `node`'s writer of `database`, seated suspended behind a fence at log position `fence`, which its last writer committed.
 pub async fn suspended(cell: &HostedCell, database: Uuid, node: u8, fence: u64) -> WriterHandle {
+    let writer_epoch = cell.logs().standing(database).await.unwrap().value.last_epoch();
     let admission = WriterAdmission::Suspended {
-        scope: rtdb_store::register::ScopeRef { database_id: Db(database), writer_epoch: 1 },
+        scope: rtdb_store::register::ScopeRef { database_id: Db(database), writer_epoch },
         fence: Some(SuspensionFence { at: Lsn(fence), version: Version(fence), time_micros: None }),
         retired_through: 0,
     };

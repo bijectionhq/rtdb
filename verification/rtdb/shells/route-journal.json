@@ -111,14 +111,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs"
-      ],
-      "require": {
-        "a recovery barrier passes over a birth record without a route only when its head slot holds no database": "if\\s*self\\.unborn\\(db\\)\\.await\\?\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*return\\s*Err\\(uncertifiable\\(db,\\s*Uncertifiable::Unrouted\\)\\);[\\s\\S]*?async\\s*fn\\s*unborn\\([\\s\\S]*?let\\s*Some\\(pool\\)\\s*=\\s*pool\\s*else\\s*\\{\\s*return\\s*Ok\\(false\\)\\s*\\};\\s*match\\s*self\\.logs\\.in_pool\\(&pool,\\s*db\\)\\.await\\?\\.observe_head\\(\\)\\.await\\s*\\{\\s*Ok\\(_\\)\\s*=>\\s*Ok\\(false\\),\\s*Err\\(Cause::NotFound\\)\\s*=\\s*>\\s*Ok\\(true\\),\\s*Err\\(refusal\\)\\s*if\\s*rtdb_log::refusal::is_retired_unborn\\(&refusal\\)\\s*=>\\s*Ok\\(true\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell-registers/src/records/names.rs"
       ],
       "require": {

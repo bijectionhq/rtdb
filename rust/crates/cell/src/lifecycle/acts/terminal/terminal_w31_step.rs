@@ -46,12 +46,6 @@ pub(super) fn drop_found(dropped: bool, ended: bool, observed: bool) -> DropFoun
     }
 }
 
-/// Whether the operator's evidence of lost keepers is itself refused, whatever hid the head.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> insufficient || refuted))]
-pub(super) fn refuses_evidence(insufficient: bool, refuted: bool) -> bool {
-    insufficient || refuted
-}
-
 /// Whether the head has to say what became of a terminal seal that failed. Any other error is the answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !gone && !moved && !unknown && !other_standing))]
 pub(super) fn asks_the_head(gone: bool, moved: bool, unknown: bool, other_standing: bool) -> bool {

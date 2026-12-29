@@ -356,14 +356,14 @@ fn corpus_score<const N: usize>(query: &str, body: &str, documents: u64, tokens:
 async fn sql_text_keeps_its_epoch_inside_the_drift_box_and_falls_back_at_a_valid_boundary() {
     let placed = placed(options(), services()).await;
     placed.clock.hold(true);
-    placed.cell.set_keeper_interval(999_999, 1_000_000);
+    placed.clock.set(placed.cell.keepers().now());
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let first = placed.transact("rtdb", vec![
         search_index("docs", "docs_body", &["body"], false),
         put("docs", (0..128).map(|id| doc(id, [("body", text("alpha"))])).collect(), None),
     ]).await;
     assert!(committed(&first));
-    let future = Timestamp(first.system_time.0 + 1_000_000);
+    let future = Timestamp(first.system_time.0 + 3_600_000_000);
     let second = placed.transact("rtdb", vec![
         put("docs", vec![doc(128, [("body", text("alpha"))])], None),
         put("docs", vec![doc(129, [("body", text("beta"))])], valid(future, None)),
@@ -382,7 +382,7 @@ async fn sql_text_keeps_its_epoch_inside_the_drift_box_and_falls_back_at_a_valid
     }));
     assert_eq!(rows(cursor).await, [vec![Value::F64(corpus_score("alpha", "alpha", 130, 130, [("alpha", 129)]))]]);
 
-    placed.cell.set_keeper_interval(future.0 - 1, future.0);
+    placed.cell.witness_past(future).await;
     let third = placed.put("rtdb", "docs", vec![doc(130, [("body", text("alpha"))])]).await;
     assert!(committed(&third));
     placed.clock.set(third.system_time.0);

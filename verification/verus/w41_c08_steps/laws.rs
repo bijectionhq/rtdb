@@ -1,7 +1,7 @@
-//! Composition laws for the decisions of re-armed items, embedded queries, exact pages, first changes and continued losses.
+//! Composition laws for the decisions of re-armed items, embedded queries, exact pages and first changes.
 
 use crate::{
-    due_queue_w41_step::{self, Slot}, embedded_w41_step, query_w41_step, rows_w41_step, seats_w41_step::{self, Birth},
+    due_queue_w41_step::{self, Slot}, embedded_w41_step, query_w41_step, rows_w41_step,
 };
 use vstd::prelude::*;
 
@@ -62,16 +62,6 @@ proof fn no_change_precedes_the_first(one: u64, other: Option<u64>)
         rows_w41_step::first(Some(one), other) is Some,
         rows_w41_step::first(Some(one), other)->Some_0 <= one,
         rows_w41_step::first(other, Some(one))->Some_0 <= one,
-{
-}
-
-/// A fork at a declared loss always continues the lost database. Another fork, and a database whose birth is over, continue none.
-proof fn only_a_loss_is_continued<T>(lost: T)
-    ensures
-        seats_w41_step::continued(Birth::LossFork(lost)) == Some(lost),
-        seats_w41_step::continued(Birth::Empty(Some(lost))) == seats_w41_step::continued(Birth::Imported(Some(lost))),
-        seats_w41_step::continued(Birth::<T>::Fork) is None,
-        seats_w41_step::continued(Birth::<T>::Grown) is None,
 {
 }
 

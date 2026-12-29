@@ -241,8 +241,6 @@ class ProtocolsShellTests(ShellCase):
             (project, "kind: wire.kind, bytes: &wire.bytes", "kind: wire.kind, bytes: &[]"),
             (project, "commit::verify_at(verifier, envelope(wire),", "commit::verify_at(verifier, None,"),
             (project, "Cut::new(database, version), header_digest", "Cut::new(database, 0), header_digest"),
-            ("The serving log admits valid bounds and requires them on capability routes",
-             "Some(bounds) if bounds.is_valid() =>", "Some(_) =>"),
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
@@ -912,15 +910,6 @@ class ProtocolsShellTests(ShellCase):
     def test_an_inline_custody_seal_must_verify_and_hold_the_cut(self):
         guard = ("let (writer, verified) = verified_exact_seal(sealed)?;\n"
                  "    if !verified.holds(Lsn(at)) {")
-        self.check_rejected_replacements(
-            "seal-evidence", "a custody seal when present is exact and holds the cut", guard,
-            (guard.replace("!verified.holds(Lsn(at))", "false"),),
-        )
-        self.check_rejected_replacements(
-            "seal-evidence", "the shared exact seal verifier authenticates an inline exact seal",
-            "let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;",
-            ("let verified = unverified_seal(seal);",),
-        )
 
     def test_cold_park_keeps_exact_evidence_before_fencing_and_refuses_a_moved_end(self):
         law = "parking keeps the exact fenced segment before exposing the park"
@@ -992,36 +981,6 @@ class ProtocolsShellTests(ShellCase):
              'outcome.get("TerminalSealed")', 'outcome.get("Dropped")'),
             ("seal-evidence", "the writer checks both inventories before activating lifecycle",
              "records.require_versioned_terminal_evidence(&cell).await?;", ""),
-            ("seal-evidence", "terminal standing reads evidence selected by the committed End head",
-             "evidence.database != db || !recorded.matches_head(head)", "false"),
-            ("seal-evidence", "terminal standing reads evidence selected by the committed End head",
-             "!follows(head.version.0, predecessor) { return Err(terminal_unsettled()); }",
-             "false { return Err(terminal_unsettled()); }"),
-            ("seal-evidence", "a damaged record of an End is told as damaged and any other failed read as unsettled",
-             "    }\n"
-             "    terminal_unsettled()\n"
-             "}", "    }\n"
-                                                     "    Anomaly::ended()\n"
-                                                     "}"),
-            ("terminal-disposal", "proven database disposal clears unselected staging and retains the End's evidence",
-             "self.dispose_bindings(cell, pool, db).await?;", ""),
-            ("terminal-disposal", "proven database disposal clears unselected staging and retains the End's evidence",
-             "rtdb_cell_registers::records::terminal_predecessor(head.version.0)?", "head.version.0"),
-            ("terminal-disposal", "proven database disposal clears unselected staging and retains the End's evidence",
-             "selected.as_ref().is_none_or(|selected| selected.as_str() != key)", "true"),
-            ("seal-evidence", "an unknown exact End only replays its own selected envelope",
-             "let same = *digest == EvidenceKind::Terminal.digest(envelope);", "let same = true;"),
-            ("seal-evidence", "an unknown exact End only replays its own selected envelope",
-             "SealSettlement::Stale => Settlement::Stale,", "SealSettlement::Stale => Settlement::Reprepare,"),
-            ("seal-evidence", "an unknown exact End only replays its own selected envelope",
-             "                && follows(observed.head.version.0, expected.0);", "                && true;"),
-            ("seal-evidence", "a held win opens the same incident and batch before returning",
-             "checked_head(log, &head.value)?;\n                require_held_selection(&log.db, &head, envelope, batch)?;",
-             "checked_head(log, &head.value)?;"),
-            ("seal-evidence", "an unknown exact End only replays its own selected envelope",
-             "if same && let Some(batch) = *held { require_held_selection(&log.db, &head, envelope, batch)?; }", ""),
-            ("seal-evidence", "a refused resend after an unknown End send is settled by the head",
-             "end_act(seal, act, &mut sends)", "end_act(seal, act, &mut SealSends::default())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -1042,10 +1001,6 @@ class ProtocolsShellTests(ShellCase):
 
     def test_fenced_receipts_bind_the_certified_cut_and_keep_batch_evidence_separate(self):
         for law, original, replacement in (
-            ("a parked fence check uses the observed scope cut chain and basis",
-             "scope.writer_epoch <= head.version", "true"),
-            ("a parked fence check uses the observed scope cut chain and basis",
-             'if !fence.binds_head(&parked.opaque_root_digest, point) {', "if false {"),
             ("parked batch coverage requires Exact evidence",
              "let Some(proto::parked_head::Evidence::Exact(exact)) = &parked.evidence",
              "let Some(proto::parked_head::Evidence::FenceBacked(exact)) = &parked.evidence"),
@@ -1138,10 +1093,6 @@ class ProtocolsShellTests(ShellCase):
              "port.answer(ask).await.unwrap_or_else(evidence_run::Told::Failed)", "port.answer(ask).await.unwrap_or(evidence_run::Told::Nothing)"),
             ("the archive's own reader of a frame searches as every other reader does, and asks the log first",
              "floor: 0, inherited: 0, seated: true, memory: false }", "floor: 0, inherited: 0, seated: false, memory: false }"),
-            ("a park keeps Exact or FenceBacked evidence before dropping the segment",
-             "self.keep_parked_exact(db, head.version.0, &exact).await?,", "(),"),
-            ("a park keeps Exact or FenceBacked evidence before dropping the segment",
-             "keep_parked_fence(&self.registers, &self.cell, &self.log(db), head, head.version.0).await?,", "(),"),
             ("a parked seal must match the committed checkpoint and hold the cut",
              "kept.opens_checkpoint(checkpoint, at)", "true"),
             ("a parked seal must match the committed checkpoint and hold the cut",
@@ -1357,6 +1308,14 @@ class ProtocolsShellTests(ShellCase):
             "VerifiedSeal::verify(&genesis, &seal).map_err(|_| incomplete())",
             ("Err(incomplete())",),
         )
+        for check, mutant in (
+            ("advance::classify(&held, &target)", "advance::classify(&target, &target)"),
+            ("VerifiedSeal::verify(genesis, candidate).is_ok()", "true"),
+            ("if end.last == seal.previous_last", "if end.last <= seal.previous_last"),
+        ):
+            self.check_rejected_replacements(
+                "seal-evidence", "the keeper path accepts only links and genuine reseals", check, (mutant,)
+            )
 
     def test_archive_ports_use_lsns_for_pack_ranges_and_paging(self):
         for law, original, mutant in (
@@ -1391,13 +1350,6 @@ class ProtocolsShellTests(ShellCase):
              "frames.witness().seal.map(|held| held.reseals(&seal))", "Some(true)"),
             ("a retained batch must carry the seal read for its exact opening",
              "LiveBatch::Broken => return Err(HistoryError::Discontinuous),", "LiveBatch::Broken => break,"),
-            ("kept evidence paging uses the observed physical end",
-             "archive.seals_after(at, through, count).await?",
-             "archive.seals_after(at, Lsn(history_version.0), count).await?"),
-            ("kept evidence paging uses the observed physical end",
-             "Self::page_seals(archive, log, at, through, count)", "Self::page_seals(archive, log, at, through, max)"),
-            ("kept evidence paging uses the observed physical end",
-             "match probe_page(source, seals)", "match probe_page(Source::Recheck, seals)"),
             ("an anchor rechecks the same signed end after a live miss",
              "archive.cut(at).await?.map(|cut| cut.witness)", "archive.cut(signed.previous_last).await?.map(|cut| cut.witness)"),
             ("an anchor rechecks the same signed end after a live miss",

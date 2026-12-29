@@ -38,6 +38,9 @@ pub mod backoff;
 
 pub const WRITER_RETRIES: u64 = 16;
 
+/// The node that parks a database whose seat closed. No attachment opens a writer on it.
+const PARKING_NODE: u8 = 245;
+
 pub fn transient_writer_error(error: &Anomaly) -> bool {
     matches!(error.kind, Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Route(_))
         || error.code == rtdb_writer::errors::ROOT_OVERTAKEN
@@ -161,13 +164,13 @@ impl Placed {
         placed
     }
 
-    /// Virtual-clock deterministic placed node backed by `KeeperCell::simulated`.
+    /// A placed node on the virtual time of `effects`, with `rtdb` attached. Its clock starts with that of the keepers.
     pub async fn start_simulated(
         local: NodeServices,
         effects: &rtdb_effects::Effects,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
-        let clock = TestClock::starting_at(1_000_000);
+        let clock = TestClock::starting_at(3_600_000_000);
         static OPTIONS: OnceLock<NodeOptions> = OnceLock::new();
         let placed = Self::open_with_merge(
             OPTIONS.get_or_init(Self::options),
@@ -234,7 +237,7 @@ impl Placed {
     /// Attaches an already-created database (e.g. a fork child) under `name`.
     pub async fn attach_existing(&self, name: &str, db_id: Uuid) -> Arc<Database> {
         let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
-        // Distinct node identities (1..=240, avoiding OBSERVER=0 and ENDING_NODE=250) keep simultaneous
+        // Distinct node identities (1..=240, below `PARKING_NODE` and the nodes that `CellLogs` keeps for itself) keep simultaneous
         // attachments' ServedLogs from fencing each other while giving every restart a fresh failover node.
         let writer_node = u8::try_from((epoch - 1).rem_euclid(240) + 1).unwrap();
         let seat = Arc::new(Seat::new(self.open_writer_with_retry(db_id, writer_node).await));
@@ -246,12 +249,14 @@ impl Placed {
         database
     }
 
-    /// Parks `name` to a cold head, detaches & shuts down the writer, then wakes it from cold storage.
+    /// Detaches `name` and shuts its writer down, parks the database on a cold root, and wakes it from there.
     pub async fn park_and_wake(&self, name: &str) -> Arc<Database> {
-        let parked = self.seat(name).maintenance().park_cold().await.unwrap();
-        assert!(matches!(parked.value, logkeeper_proto::Head::Sealed { .. }));
         self.node.detach_local(name.into()).await.unwrap();
         self.seat(name).shutdown().await.unwrap();
+        let id = self.database_id(name);
+        let writer = self.open_writer_with_retry(id, PARKING_NODE).await;
+        self.cell.park(id, &writer).await;
+        drop(writer);
         self.attach(name).await
     }
 

@@ -1,6 +1,6 @@
 //! What a database's stored due report does with an incoming one, by their positions alone.
 //!
-//! A position is the head version, then the stage: a cover, then a sealed report by its log position. A cover hedges a
+//! A position is the rank of the report ([`super::ReportPosition`]), then the stage: a cover, then a sealed report by its log position. A cover hedges a
 //! seal that may never land, so it joins the stored report and never replaces it.
 //!
 //! `verification/verus/due_report` mounts this file; the link area `due_report` proves `below` and `applied` equal to Lean
@@ -30,8 +30,8 @@ verus! {
 
 /// The first position is below the second. `sealed` is the log position of a sealed report, `None` for a cover.
 // lean-link: due_report
-pub open spec fn below(version: u64, sealed: Option<u64>, other_version: u64, other_sealed: Option<u64>) -> bool {
-    version < other_version || (version == other_version && match other_sealed {
+pub open spec fn below(rank: u128, sealed: Option<u64>, other_rank: u128, other_sealed: Option<u64>) -> bool {
+    rank < other_rank || (rank == other_rank && match other_sealed {
         Some(other) => match sealed {
             Some(lsn) => lsn < other,
             None => true,
@@ -40,16 +40,16 @@ pub open spec fn below(version: u64, sealed: Option<u64>, other_version: u64, ot
     })
 }
 
-/// The stored position is `held_version` with `held_sealed`.
+/// The stored position is `held_rank` with `held_sealed`.
 // lean-link: due_report = RTDB.Due.Report.step
 pub open spec fn applied(
-    held_version: u64, held_sealed: Option<u64>, version: u64, sealed: Option<u64>,
+    held_rank: u128, held_sealed: Option<u64>, rank: u128, sealed: Option<u64>,
 ) -> ReportStep {
-    if below(version, sealed, held_version, held_sealed) {
+    if below(rank, sealed, held_rank, held_sealed) {
         if held_sealed is None && sealed is Some { ReportStep::Join } else { ReportStep::Keep }
     } else if sealed is None {
         ReportStep::Join
-    } else if below(held_version, held_sealed, version, sealed) {
+    } else if below(held_rank, held_sealed, rank, sealed) {
         ReportStep::Replace
     } else {
         ReportStep::Keep
@@ -69,29 +69,29 @@ pub open spec fn loses_key(retained: bool) -> bool {
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == below(version, sealed, other_version, other_sealed),
+    ensures out == below(rank, sealed, other_rank, other_sealed),
 ))]
-fn is_below(version: u64, sealed: Option<u64>, other_version: u64, other_sealed: Option<u64>) -> bool {
-    version < other_version || (version == other_version && match (sealed, other_sealed) {
+fn is_below(rank: u128, sealed: Option<u64>, other_rank: u128, other_sealed: Option<u64>) -> bool {
+    rank < other_rank || (rank == other_rank && match (sealed, other_sealed) {
         (Some(lsn), Some(other)) => lsn < other,
         (None, Some(_)) => true,
         (_, None) => false,
     })
 }
 
-/// What a report stored at `held_version` and `held_sealed` does with one at `version` and `sealed`.
+/// What a report stored at `held_rank` and `held_sealed` does with one at `rank` and `sealed`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == applied(held_version, held_sealed, version, sealed),
+    ensures out == applied(held_rank, held_sealed, rank, sealed),
 ))]
 pub(super) fn report_step(
-    held_version: u64, held_sealed: Option<u64>, version: u64, sealed: Option<u64>,
+    held_rank: u128, held_sealed: Option<u64>, rank: u128, sealed: Option<u64>,
 ) -> ReportStep {
-    if is_below(version, sealed, held_version, held_sealed) {
+    if is_below(rank, sealed, held_rank, held_sealed) {
         // A cover stored first hedges a seal that may never land, so the tenure that survives still adds its duties.
         if held_sealed.is_none() && sealed.is_some() { ReportStep::Join } else { ReportStep::Keep }
     } else if sealed.is_none() {
         ReportStep::Join
-    } else if is_below(held_version, held_sealed, version, sealed) {
+    } else if is_below(held_rank, held_sealed, rank, sealed) {
         ReportStep::Replace
     } else {
         ReportStep::Keep

@@ -27,7 +27,6 @@
     "proof::movement_step::adoption_pools": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
     "proof::movement_step::marking_pools": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
     "proof::movement_step::successor": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
-    "proof::movement_step::adoption_versions": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
     "proof::movement_step::name_record": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
     "proof::movement_step::adoption_result": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
     "proof::movement_step::refusal_result": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
@@ -255,23 +254,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
           "function": "successor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c17_movement_adoption_versions": {
-      "defect": "Exchanges the expected and new versions.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
-          "find": "    if source == u64::MAX { None } else { Some((source, successor(source))) }\n",
-          "replace": "    if source == u64::MAX { None } else { Some((successor(source), source)) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
-          "function": "adoption_versions",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,4 +1,4 @@
-//! Whether a kept record tells the same end as the head, whom the end is told, and how often a head is looked for.
+//! Whether a kept record tells the same end as the standing, whom the end is told, and in how many pools the log is looked for.
 //!
 //! `verification/verus/w20_c01_steps` mounts this file.
 
@@ -8,7 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What both a head and a kept record tell of an end.
+/// What both a standing and a kept record tell of an end.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -21,17 +21,17 @@ pub(super) struct EndFacts {
     pub(super) ordered: Option<bool>,
 }
 
-/// What follows from one look for the head.
+/// What follows from one look for the log.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Look {
     /// The pool that was asked holds it.
     Settled,
-    /// Look in the pool that the head names, with so many looks left after that one.
+    /// Look in the next pool, with so many looks left after that one.
     Again(u32),
-    /// The database moved between the looks.
-    Moved,
+    /// No pool that the records name holds it.
+    Nowhere,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -66,7 +66,7 @@ fn order_agrees(kept: Option<bool>, read: Option<bool>) -> bool {
     }
 }
 
-/// Whether the record tells the end that was read of the head.
+/// Whether the record tells the end that was read of the standing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_end(kept, read)))]
 pub(super) fn end_agrees(kept: EndFacts, read: EndFacts) -> bool {
     kept.head_version == read.head_version && kept.position == read.position
@@ -87,7 +87,7 @@ pub(super) fn facts_agree(pool: Option<bool>, end: Option<bool>) -> bool {
     }
 }
 
-/// Whether the record of a loss is of the successor that the head names.
+/// Whether the record of a loss is of the successor that the standing names.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> named == Some(recorded)))]
 pub(super) fn names_heir(named: Option<u128>, recorded: u128) -> bool {
     match named {
@@ -96,24 +96,18 @@ pub(super) fn names_heir(named: Option<u128>, recorded: u128) -> bool {
     }
 }
 
-/// Whether the head shows an order exactly where the record of the drop has one. A head that shows another is damaged.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ordered == shown))]
-pub(super) fn order_stands(ordered: bool, shown: bool) -> bool {
-    if ordered { shown } else { !shown }
-}
-
-/// `holds` says that the head names the pool that was asked. `left` counts the further looks.
+/// `holds` says that the log of the pool that was asked has the database. `left` counts the further looks.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Settled <==> holds,
-        out is Moved <==> !holds && left == 0,
+        out is Nowhere <==> !holds && left == 0,
         out matches Look::Again(rest) ==> rest < left && rest + 1 == left,
 ))]
 pub(super) fn after_look(holds: bool, left: u32) -> Look {
     if holds {
         Look::Settled
     } else if left == 0 {
-        Look::Moved
+        Look::Nowhere
     } else {
         Look::Again(left - 1)
     }
@@ -125,13 +119,13 @@ pub(super) fn is_admitted(hidden: bool, admits: bool) -> bool {
     !hidden && admits
 }
 
-/// Whether the head is read for the caller. `unrouted`: its pool is known only after that read, so the grant is judged again.
+/// Whether the end is read for the caller. `unrouted`: its pool is known only after that read, so the grant is judged again.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !covered && !unrouted))]
 pub(super) fn may_look(covered: bool, unrouted: bool) -> bool {
     covered || unrouted
 }
 
-/// Whether the grant covers the pool that holds the head. `holder` is what it says of a pool that only the head named, and
+/// Whether the grant covers the pool that holds the database. `holder` is what it says of a pool that only a look at the logs found, and
 /// takes the place of the first answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

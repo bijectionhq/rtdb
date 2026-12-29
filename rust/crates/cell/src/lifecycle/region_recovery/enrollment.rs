@@ -7,8 +7,8 @@
 //!
 //! Only answers are refused. The passes that remove bytes take no answer and run on.
 //!
-//! In a cell that ships recovery images the node also observes the newest certified cut. The distance from it to a head is
-//! what a loss of the region costs ([`rtdb_log::uncovered`]).
+//! In a cell that ships recovery images the node also observes the newest certified cut. The distance from it to the end of a log is
+//! what a loss of the region costs ([`RegionCoverage`]).
 
 #[path = "enrollment_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

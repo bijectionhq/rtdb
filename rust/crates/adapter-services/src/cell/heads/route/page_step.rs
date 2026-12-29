@@ -115,25 +115,10 @@ pub(super) fn position_only(position: u64) -> (u64, Option<i64>) {
     (position, None)
 }
 
-/// Whether the seal that a caller presents opens the history of a database through `through`: it is of that database, and it
-/// lies within what the caller asks for. `seal` is the last position it covers.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (seal is Some && seal->0 <= through && same_database),
-))]
-pub(super) fn history_opens(seal: Option<u64>, through: u64, same_database: bool) -> bool {
-    match seal {
-        Some(last) => last <= through && same_database,
-        None => false,
-    }
-}
-
-/// Whether more seals follow the last one of a page. `seal` is the last position it covers.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (seal is Some && seal->0 < through)))]
-pub(super) fn history_goes_on(seal: Option<u64>, through: u64) -> bool {
-    match seal {
-        Some(last) => last < through,
-        None => false,
-    }
+/// Whether more batches follow the last one of a page, which ends at `last`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (last < through)))]
+pub(super) fn history_goes_on(last: u64, through: u64) -> bool {
+    last < through
 }
 
 /// Only a seal listing supplies a timestamp. A restore listing may start at an unnamed latest marker.

@@ -15,9 +15,10 @@ use rtdb_adapter_api::typed::{self as typed_wire, FootprintWitness, changes::{En
 use std::{collections::BTreeMap, sync::Arc};
 
 use {
-    rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, FeedDefinition, MissedRestores},
+    rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, CutCommit, FeedDefinition, MissedRestores},
 };
-use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_log::CommittedPacket;
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
 use rtdb_changes::changes::{
     ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, KeyedSelection, LeftOut, Replaced, RowChange,
     WriterChangeCursor, group_limit, owed, retain_latest_rows,
@@ -32,6 +33,7 @@ type SharedChange = InterestChange<Arc<Row>>;
 use crate::protocol::{
     Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, TableRead, Target}, proto::{self, Reason},
 };
+use crate::protocol::seal_evidence::{ExactFrame, birth_opening, committed_frame, exact_frame, fork_birth, frame_of_version, opening_at};
 use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refusal};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -579,24 +581,24 @@ pub fn cursor_expired(database_id: bytes::Bytes, end: FeedEnd, time: Option<rtdb
     Reason::CursorExpired(proto::refusal::CursorExpired { end: Some(end), restores })
 }
 
-/// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.
-pub fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
-    let unavailable = || Reason::SealUnavailable(proto::SealUnavailable { cut: Some(cut.clone()) });
-    let exact = exact.ok_or_else(unavailable)?;
-    crate::protocol::seal_evidence::exact_evidence(&exact).map_err(|_| unavailable())
+/// The frame of `exact` that made the version of `cut`, as a reply carries it: under the seal of its batch, genesis inlined so
+/// that it verifies with nothing else, and with what shows that the batch committed; or `SealUnavailable`.
+pub fn frame_sealed_exactly(exact: Option<&CommittedPacket>, cut: &proto::Cut) -> Outcome<ExactFrame> {
+    let shown = exact.zip(cut.told().ok()).and_then(|(packet, told)| {
+        let at = frame_of_version(packet, Version(told.position))?;
+        exact_frame(packet, at).ok()
+    });
+    shown.ok_or_else(|| seal_unavailable(cut))
 }
 
-/// An applied submit's Exact evidence as its reply carries it: the seal of the batch holding its frame, genesis
-/// inlined, the inclusion proof of the frame itself under that seal, and what shows the batch committed when the seal does
-/// not; or `SealUnavailable`.
-pub fn frame_sealed_exactly(
-    exact: Option<rtdb_log::sealed_frame::SealedFrame>, cut: &proto::Cut,
-) -> Outcome<(proto::SealEvidence, proto::FrameEvidence, Option<proto::CommitProof>)> {
-    let unavailable = || Reason::SealUnavailable(proto::SealUnavailable { cut: Some(cut.clone()) });
-    let exact = exact.ok_or_else(unavailable)?;
-    let frame = crate::protocol::seal_evidence::frame_evidence(&exact.frame).map_err(|_| unavailable())?;
-    let commit = rtdb_adapter_api::evidence::commit::to_wire(&exact.commit);
-    Ok((sealed_exactly(Some(exact.witness), cut)?, frame, commit))
+pub fn seal_unavailable(cut: &proto::Cut) -> Reason {
+    Reason::SealUnavailable(proto::SealUnavailable { cut: Some(cut.clone()) })
+}
+
+/// Whether the frame of `packet` that made the version of `cut` needs a certificate that this service does not write.
+pub fn requires_certificate(packet: &CommittedPacket, cut: &proto::Cut) -> Outcome<bool> {
+    let at = cut.told().ok().and_then(|told| frame_of_version(packet, Version(told.position))).ok_or_else(|| seal_unavailable(cut))?;
+    opening_at(packet, at).map(|opening| opening.header.requires_extension()).map_err(|_| seal_unavailable(cut))
 }
 
 /// What opens the end of a change page that asked for evidence: its own frame under the seal of its batch, or the birth
@@ -609,17 +611,17 @@ pub enum OpenedEnd {
 impl OpenedEnd {
     pub fn of(opening: Option<rtdb_database::serving::CutOpening>, through: &proto::Cut) -> Outcome<Self> {
         use rtdb_database::serving::CutOpening;
-        let exact = match opening {
+        let packet = match opening {
             Some(CutOpening::Birth(birth) | CutOpening::Inherited { birth, .. }) => {
                 return birth_cut_evidence(&birth).map(Self::Inherited).map_err(|error| crate::protocol::lifecycle::refusal(&error));
             }
-            Some(CutOpening::Frame(frame)) => Some(*frame),
-            None => None,
+            Some(CutOpening::Frame(packet)) => packet,
+            None => return Err(seal_unavailable(through)),
         };
-        if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.requires_extension()) {
+        if requires_certificate(&packet, through)? {
             return Err(Reason::CertificateRequired(proto::CertificateRequired { cut: Some(through.clone()) }));
         }
-        let (sealed, frame, _) = frame_sealed_exactly(exact, through)?;
+        let ExactFrame { sealed, frame, .. } = frame_sealed_exactly(Some(&packet), through)?;
         Ok(Self::Frame { sealed, frame })
     }
 
@@ -825,21 +827,26 @@ fn fallback_to_wire(fallback: Option<rtdb_read::read::ExactFallback>) -> proto::
     }
 }
 
-/// The frame identity of a cut: its frame's digest, or genesis at position zero, with the Exact seal of its batch.
-pub fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEvidence>) -> proto::ReadCutEvidence {
+/// The evidence of position zero, which no frame made.
+pub fn genesis_cut_evidence() -> proto::ReadCutEvidence {
+    proto::ReadCutEvidence { anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), ..Default::default() }
+}
+
+/// The identity of the frame at `at` of `packet`, with the frame under the Exact seal of its batch.
+pub fn frame_cut_evidence(packet: &CommittedPacket, at: Lsn) -> rtdb_value::error::Result<proto::ReadCutEvidence> {
     use proto::read_cut_evidence::{Anchor, Record};
-    let anchor = match frame_digest {
-        Some(digest) => Anchor::Record(Record { frame_digest: bytes::Bytes::copy_from_slice(&digest) }),
-        None => Anchor::Genesis(proto::Empty {}),
-    };
-    proto::ReadCutEvidence { anchor: Some(anchor), sealed, certificate: None, frame: None }
+    let ExactFrame { sealed, frame, .. } = exact_frame(packet, at)?;
+    let frame_digest = bytes::Bytes::copy_from_slice(&opening_at(packet, at)?.header.digest());
+    Ok(proto::ReadCutEvidence {
+        anchor: Some(Anchor::Record(Record { frame_digest })), sealed: Some(sealed), certificate: None, frame: Some(frame),
+    })
 }
 
 /// The signed birth record that opens the cut its database was born at.
-pub fn birth_cut_evidence(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::ReadCutEvidence> {
+pub fn birth_cut_evidence(birth: &CommittedPacket) -> rtdb_value::error::Result<proto::ReadCutEvidence> {
     use proto::read_cut_evidence::{Anchor, Birth};
-    let proto::ForkBirthEvidence { sealed, frame } = crate::protocol::seal_evidence::fork_birth(birth)?;
-    let frame_digest = bytes::Bytes::copy_from_slice(&birth.frame.opening.header.digest());
+    let proto::ForkBirthEvidence { sealed, frame } = fork_birth(birth)?;
+    let frame_digest = bytes::Bytes::copy_from_slice(&birth_opening(birth)?.header.digest());
     Ok(proto::ReadCutEvidence { anchor: Some(Anchor::Birth(Birth { frame_digest })), sealed, certificate: None, frame })
 }
 
@@ -848,14 +855,10 @@ pub fn strict_scan_evidence(
     read: &AdapterRows, scan: &rtdb_adapter_feeds::feeds::ScanPage,
 ) -> rtdb_value::error::Result<(proto::ReadCutEvidence, Option<rtdb_read::query::ScanCertificateOpening>)> {
     use rtdb_adapter_api::evidence::certificate;
-    use rtdb_frame_evidence::certificate::{Invalid, SealedFrame};
-    let position = read.cut.basis.position();
-    let frame = read.frame.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
-    let witness = read.exact_seal.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
-    let seal = witness.seal.clone().ok_or_else(|| Invalid::SingleLog.anomaly())?;
-    let mut certificate = certificate::encode_single_log(position, &SealedFrame {
-        genesis: witness.genesis.clone(), seal, opening: frame.opening.clone(), path: frame.path.clone(),
-    })?;
+    let Some(CutCommit::Frame { at, packet }) = &read.commit else {
+        return Err(rtdb_frame_evidence::certificate::Invalid::SingleLog.anomaly());
+    };
+    let mut certificate = certificate::encode_single_log(read.cut.basis.position(), &committed_frame(packet, *at)?)?;
     let opening = certificate::reduce_scan(&mut certificate, scan.window, scan.predecessor.as_ref());
     Ok((proto::ReadCutEvidence { certificate: Some(certificate), ..Default::default() }, opening))
 }

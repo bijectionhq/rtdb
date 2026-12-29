@@ -77,18 +77,4 @@ proof fn followed_reader_wins_even_with_an_installed_base<R>(reader: R, base: R,
 {
 }
 
-proof fn only_the_immediate_successor_is_exact(cut: u64, observed: u64)
-    ensures movement_step::exact(movement_step::following(cut), observed) <==> observed == cut + 1,
-{
-}
-
-proof fn a_later_annex_can_retain_selection_without_exactness(cut: u64, observed: u64)
-    requires observed > cut + 1,
-    ensures
-        movement_step::review(movement_step::Settlement::Landed) is Control,
-        movement_step::selected_by(Some(true)),
-        !movement_step::exact(movement_step::following(cut), observed),
-{
-}
-
 }

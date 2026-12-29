@@ -1,9 +1,8 @@
-//! Commit proofs, move admission and parallel decision waves.
+//! Commit proofs and parallel decision waves.
 
 use crate::commit_proof_step::{fits, left, packet};
 use crate::decisions_w29_step::{least, room, takes};
 use crate::field::{a_take_splits, be_number, taken};
-use crate::movement_w29_step::{joins, stands};
 use vstd::prelude::*;
 
 verus! {
@@ -37,12 +36,6 @@ proof fn a_packet_is_read_to_its_last_byte(bytes: Seq<u8>, width: int)
             }
         }
     }
-}
-
-/// No Move joins a pool to itself, and none fences a writer whose head names no segment.
-proof fn a_move_needs_two_pools_and_a_segment(same_database: bool, same_epoch: bool, named: bool)
-    ensures !joins(same_database, true), !stands(same_epoch, None, named),
-{
 }
 
 /// A wave that takes a member keeps the whole pipeline within its limit.

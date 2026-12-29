@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{catalog_step, frame_step, seating_step::{self, Link}, slots_step};
+use crate::{catalog_step, frame_step, slots_step};
 use vstd::prelude::*;
 
 verus! {
@@ -36,13 +36,6 @@ fn an_empty_application_needs_a_companion(
 {
     let empty = frame_step::is_effectless(writes, adds, erasures);
     !frame_step::needs_order(empty, manifest, metadata)
-}
-
-/// A segment goes on from one position only.
-proof fn a_segment_continues_one_end(link: Link, one: u64, other: u64)
-    requires seating_step::goes_on_from(link) == Some(one), seating_step::goes_on_from(link) == Some(other),
-    ensures one == other,
-{
 }
 
 /// A snapshot of no database still weighs its container.

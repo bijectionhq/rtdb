@@ -20,9 +20,6 @@ mod head_step;
 mod membership;
 #[path = "../../../rust/crates/unit-store/src/lineage/beside_loss.rs"]
 mod beside_loss;
-#[path = "../../../rust/crates/cell/src/lifecycle/seats/fork_admission.rs"]
-mod fork_admission;
-
 mod laws;
 
 fn main() {}

@@ -2,29 +2,29 @@
 
 use vstd::prelude::*;
 
-use crate::still_head::{Found, still_head};
+use crate::still_head::still_head;
 
 verus! {
 
-// LAW: the old prefix of a fenced segment is never told as the newest head. `prefix` is what the replica held, and
-// `acknowledged` a commit from before the read. The two premises are the log's: a segment that answers a round was not
-// fenced before it, and a prefix read from a segment that nobody fenced holds every commit acknowledged before the read.
-pub fn a_fenced_prefix_is_not_told_as_the_head(opened: u64, now: u64, answered: bool, fenced: Ghost<bool>, prefix: u64, acknowledged: u64)
+// LAW: a prefix that a later writer wrote past is never told as the newest head. `prefix` is what the replica held, and
+// `acknowledged` a commit from before the read. The two premises are the log's and the standing's: a replica that follows to
+// the tip holds every commit of the writers up to the seat it opened under, and a later writer takes a seat with another epoch
+// before it acknowledges anything.
+pub fn an_old_prefix_is_not_told_as_the_head(opened: u64, now: u64, later_wrote: Ghost<bool>, prefix: u64, acknowledged: u64)
     requires
-        answered ==> !fenced@,
-        !fenced@ ==> acknowledged <= prefix,
+        later_wrote@ ==> opened != now,
+        !later_wrote@ ==> acknowledged <= prefix,
 {
-    if still_head(opened, now, Found::Awake { answered }) {
-        assert(answered);
+    if still_head(opened, now) {
         assert(acknowledged <= prefix);
     }
 }
 
-// LAW: a database that woke, parked or moved after the replica opened is followed afresh.
-pub fn a_moved_head_is_followed_afresh(opened: u64, now: u64, found: Found)
+// LAW: a database that another writer took after the replica opened is followed afresh.
+pub fn a_moved_head_is_followed_afresh(opened: u64, now: u64)
     requires opened != now,
 {
-    let stands = still_head(opened, now, found);
+    let stands = still_head(opened, now);
     assert(!stands);
 }
 

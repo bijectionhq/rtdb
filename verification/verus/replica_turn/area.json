@@ -1,5 +1,5 @@
 {
-  "summary": "How a followed replica goes on after a turn: a notice of a committed batch is followed only if a quorum stands behind it, positions of two segments are never compared, a fence ends the replica and no other failure does, and the pause before the next look for a missing mask doubles up to its limit. A push only wakes the replica: what it applies comes from the log. What it shows is proved in `replica_publication`.",
+  "summary": "How a followed replica goes on after a turn: only a notice of its own database that lies above what it applied makes it read, a log that nobody writes ends the replica and no failed read does, and the pause before the next look for a missing mask doubles up to its limit. A push only wakes the replica: what it applies comes from the log. What it shows is proved in `replica_publication`.",
   "caller_sources": [
     "rust/crates/database/src/replica.rs",
     "rust/crates/database/src/replica/publication.rs"
@@ -13,18 +13,18 @@
     "proof::follow_step::notice": "rust/crates/database/src/replica/follow_step.rs",
     "proof::follow_step::turn_end": "rust/crates/database/src/replica/follow_step.rs",
     "proof::follow_step::next_pause": "rust/crates/database/src/replica/follow_step.rs",
-    "proof::laws::a_fenced_replica_claims_nothing_new": "verification/verus/replica_turn/laws.rs",
+    "proof::laws::a_replica_without_a_writer_claims_nothing_new": "verification/verus/replica_turn/laws.rs",
     "proof::laws::a_notice_of_a_missing_batch_is_followed": "verification/verus/replica_turn/laws.rs",
     "proof::laws::the_next_pause_is_no_shorter": "verification/verus/replica_turn/laws.rs"
   },
   "controls": {
-    "an_untrusted_notice_is_followed": {
-      "defect": "A notice that no quorum stands behind makes the replica read.",
+    "a_notice_of_another_database_is_followed": {
+      "defect": "A notice of another database makes the replica read.",
       "mutate": [
         {
           "file": "rust/crates/database/src/replica/follow_step.rs",
-          "find": "    if !trusted {\n        return Notice::Ignored;\n    }\n    match same_segment {",
-          "replace": "    if !trusted && lsn == 0 {\n        return Notice::Ignored;\n    }\n    match same_segment {"
+          "find": "    if !ours {\n        Notice::Ignored",
+          "replace": "    if !ours {\n        Notice::Fetch"
         }
       ],
       "expect": [
@@ -35,30 +35,13 @@
         }
       ]
     },
-    "a_position_of_another_segment_is_compared": {
-      "defect": "A notice of the successor's segment at a low position is taken for a batch that the replica applied, so the replica does not learn that it was fenced.",
+    "a_replica_without_a_writer_reads_on": {
+      "defect": "A replica of a log that nobody writes goes on reading it and never ends.",
       "mutate": [
         {
           "file": "rust/crates/database/src/replica/follow_step.rs",
-          "find": "        Some(false) => Notice::Moved,\n        Some(true) | None => if lsn <= applied { Notice::Applied } else { Notice::Fetch },",
-          "replace": "        _ if lsn <= applied => Notice::Applied,\n        Some(false) => Notice::Moved,\n        Some(true) | None => Notice::Fetch,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/replica/follow_step.rs",
-          "function": "notice",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_fenced_replica_reads_on": {
-      "defect": "A replica whose segment a successor fenced goes on reading the old segment and never ends.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/replica/follow_step.rs",
-          "find": "        Some(ReadFailure::Fenced) => TurnEnd::Ends,",
-          "replace": "        Some(ReadFailure::Fenced) => TurnEnd::ReadsAgain,"
+          "find": "    if !written {\n        TurnEnd::Ends",
+          "replace": "    if !written {\n        TurnEnd::ReadsAgain"
         }
       ],
       "expect": [
@@ -70,12 +53,12 @@
       ]
     },
     "a_lost_connection_ends_the_replica": {
-      "defect": "A replica that could not read its log once ends as if it had been fenced.",
+      "defect": "A replica that could not read its log once ends as if nobody wrote the log.",
       "mutate": [
         {
           "file": "rust/crates/database/src/replica/follow_step.rs",
-          "find": "if regressed { TurnEnd::Faulted } else { TurnEnd::ReadsAgain }",
-          "replace": "if regressed { TurnEnd::Faulted } else { TurnEnd::Ends }"
+          "find": "    } else {\n        TurnEnd::ReadsAgain\n    }",
+          "replace": "    } else {\n        TurnEnd::Ends\n    }"
         }
       ],
       "expect": [

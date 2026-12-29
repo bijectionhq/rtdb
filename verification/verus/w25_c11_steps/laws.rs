@@ -2,7 +2,7 @@
 
 use crate::{
     fixed::{ascii, digits}, local_listener_step as listener, publication_step as publication,
-    quarantine_step as quarantine, range_scan_step as scan, renewal_step as renewal,
+    range_scan_step as scan, renewal_step as renewal,
     shortest::{folded, read_either_case, size, text},
 };
 use vstd::prelude::*;
@@ -18,28 +18,6 @@ proof fn summary_ranks_increase_in_wire_order(first: usize, second: usize)
     requires first < second < 3,
     ensures publication::percentile(first) < publication::percentile(second),
 {
-}
-
-proof fn a_moved_head_cannot_install(observed: u64, expected: u64, ended: bool, on_segment: bool)
-    requires observed != expected,
-    ensures quarantine::installation_spec(observed, expected, ended, on_segment) is Moved,
-{
-}
-
-proof fn recovery_and_a_continuing_head_certify_the_same_bound(held: u64, recovered: u64)
-    requires held == recovered,
-    ensures
-        quarantine::accepted(held, true) == quarantine::accepted(recovered, held == recovered),
-        quarantine::accepted(held, true) == Some(held),
-{
-}
-
-proof fn the_recorded_bytes_determine_a_unique_seal(record: Seq<u8>, one: Seq<u8>, other: Seq<u8>)
-    requires quarantine::same_seal(record, one), quarantine::same_seal(record, other),
-    ensures one == other,
-{
-    assert(one =~= record);
-    assert(other =~= record);
 }
 
 proof fn either_grpc_topology_adds_one_loop(pgwire: bool, address: u64)

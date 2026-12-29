@@ -93,11 +93,6 @@ impl DueExecutor for MockExecutor {
         }
         Ok(self.outcome.lock().clone())
     }
-    async fn settle_restore(&self, db: Db, due_since: Millis) -> Result<FireOutcome> {
-        assert_eq!(due_since, 0, "a wait after a failure does not make the restore younger");
-        self.purposes.lock().push(db);
-        Ok(self.outcome.lock().clone())
-    }
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
         self.purposes.lock().push(db);
         self.fired.lock().push(purpose.clone());
@@ -477,31 +472,6 @@ async fn a_restores_row_expiry_wakes_its_database_no_earlier_than_the_expiry() {
     );
 }
 
-/// The due of a restore stands until the restore is settled, and one that finds nothing to settle is spent at once.
-#[tokio::test]
-async fn a_restores_due_stands_until_the_restore_is_settled() {
-    let exec = Arc::new(MockExecutor::default());
-    let (registers, runner) = runner(exec.clone());
-    let (pool, database) = (Pool::new("p"), Db(Uuid::from_u128(92)));
-    let timers = registers.timers();
-    let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "node");
-    reporter.arm_restore(database.0, 0).await.unwrap();
-    let armed = DueMarker::of_db(pool.clone(), 0, DueKind::Restore, database);
-    assert_eq!(DueMarker::parse(&armed.key()).unwrap(), armed);
-
-    let work = timers.due(&pool, &armed.prefix(), 0, 1).await.unwrap().pop().unwrap();
-    *exec.outcome.lock() = FireOutcome::Failed { error: "the keepers do not answer".into() };
-    runner.fire_work(&work, false).await.unwrap();
-    let waiting = timers.markers_of(&pool, &database.to_string()).await.unwrap();
-    assert!(matches!(waiting.as_slice(), [due] if due.kind == DueKind::Restore && due.at > 0), "{waiting:?}");
-
-    let work = timers.due(&pool, &waiting[0].prefix(), i64::MAX, 1).await.unwrap().pop().unwrap();
-    *exec.outcome.lock() = FireOutcome::Done;
-    runner.fire_work(&work, false).await.unwrap();
-    assert!(timers.markers_of(&pool, &database.to_string()).await.unwrap().is_empty());
-    assert_eq!(*exec.purposes.lock(), [database, database]);
-}
-
 #[tokio::test]
 async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_restart() {
     use rtdb_history::attachment::due::AfterErase;
@@ -652,7 +622,7 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(90));
     let collect = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
-    apply_report(&runner, db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(1, 1, Lsn(5)), collect.clone()).await.unwrap();
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
     let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
@@ -665,8 +635,8 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
         _ = &mut firing => panic!("the held fire finished early"),
         _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
     }
-    apply_report(&runner, db, ReportPosition::sealed(2, Lsn(6)), collect.clone()).await.unwrap();
-    apply_report(&runner, db, ReportPosition::sealed(3, Lsn(7)), collect).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(1, 2, Lsn(6)), collect.clone()).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(1, 3, Lsn(7)), collect).await.unwrap();
     assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().len(), 1, "one chain while the claim runs");
 
     drop(gate);
@@ -708,14 +678,14 @@ async fn a_failing_item_backs_off_as_one_chain_whatever_the_report_rate() {
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(91));
     let collect = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
-    apply_report(&runner, db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(1, 1, Lsn(5)), collect.clone()).await.unwrap();
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
     let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
     runner.fire_work(&work, false).await.unwrap();
     let backed_off = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
     for version in 2..10 {
-        apply_report(&runner, db, ReportPosition::sealed(version, Lsn(version + 4)), collect.clone()).await.unwrap();
+        apply_report(&runner, db, ReportPosition::sealed(1, version, Lsn(version + 4)), collect.clone()).await.unwrap();
     }
     assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap(), backed_off, "reports neither add a chain nor re-time the back-off");
     assert_eq!(*exec.purposes.lock(), vec![db]);
@@ -901,7 +871,7 @@ async fn a_due_that_fails_for_an_hour_without_a_success_counts_as_overdue() {
     let hour = FAILING_AFTER;
     let failed = || FireOutcome::Failed { error: "outage".into() };
     let start = 10 * hour;
-    for (kind, tells) in [(DueKind::Collect, true), (DueKind::Dispose, true), (DueKind::Erasure, false), (DueKind::Restore, false)] {
+    for (kind, tells) in [(DueKind::Collect, true), (DueKind::Dispose, true), (DueKind::Erasure, false)] {
         let exec = Arc::new(MockExecutor::default());
         let registers = DueStore::in_memory();
         let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(0)));
@@ -924,11 +894,9 @@ async fn a_due_that_fails_for_an_hour_without_a_success_counts_as_overdue() {
             (start + hour + 1, FireOutcome::NotYet, 1),
             (start + hour + 2, failed(), 2),
         ]);
-        if kind != DueKind::Restore {
-            steps.push((start + 2 * hour, FireOutcome::Later { at: start + 2 * hour }, 2));
-            steps.extend((0..6).map(|n| (start + 3 * hour + n, failed(), 2)));
-            steps.push((start + 4 * hour, failed(), 3));
-        }
+        steps.push((start + 2 * hour, FireOutcome::Later { at: start + 2 * hour }, 2));
+        steps.extend((0..6).map(|n| (start + 3 * hour + n, failed(), 2)));
+        steps.push((start + 4 * hour, failed(), 3));
         for (at, outcome, expected) in steps {
             wall.0.store(at, Ordering::SeqCst);
             *exec.outcome.lock() = outcome;
@@ -1914,16 +1882,12 @@ async fn a_due_whose_database_came_back_stays() {
 }
 
 #[test]
-fn the_head_decides_where_a_due_runs_and_the_route_must_follow_it() {
-    let (there, other) = (Pool::new("there"), Pool::new("other"));
-    assert_eq!(DuePlace::away(there.clone(), Some(&there)), DuePlace::Elsewhere(there.clone()));
-    assert_eq!(DuePlace::away(there.clone(), None), DuePlace::Elsewhere(there.clone()), "a database without a route is where its head is");
-    assert_eq!(DuePlace::away(there, Some(&other)), DuePlace::Held);
+fn a_due_of_a_database_that_left_waits_until_the_route_names_its_pool() {
+    let (here, there) = (Pool::new("here"), Pool::new("there"));
+    assert_eq!(DuePlace::left(&here, Some(there.clone())), DuePlace::Elsewhere(there));
+    assert_eq!(DuePlace::left(&here, Some(here.clone())), DuePlace::Held);
+    assert_eq!(DuePlace::left(&here, None), DuePlace::Held);
 }
-
-
-
-
 
 #[tokio::test]
 async fn saturation_and_permits_are_local_to_one_node() {

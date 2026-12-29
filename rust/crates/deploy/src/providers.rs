@@ -150,6 +150,7 @@ async fn node_providers(
         identity,
         certification,
         registers,
+        log_identities: logs.identities(&identity.scope())?,
         pool_keks: logs.pool_keks.clone(),
         logs,
         domain,
@@ -453,7 +454,7 @@ async fn domain_objects(bound: &Bound<'_>, root: &rtdb_blob::StorageRoot, with_r
     }
 }
 
-fn recovery_history(bound: &Bound<'_>, role: Role) -> Result<Option<rtdb_log::recovery_history::RecoveryHistory>> {
+fn recovery_history(bound: &Bound<'_>, role: Role) -> Result<Option<rtdb_reclaim_ledger::recovery::RecoveryHistory>> {
     let cloud = match bound.deployment() {
         Deployment::Cloud(cloud) => Some(cloud),
         Deployment::Local(_) => None,

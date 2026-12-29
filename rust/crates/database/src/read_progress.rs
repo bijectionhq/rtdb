@@ -1,13 +1,13 @@
 use rtdb_adapter_feeds::read_progress::read_progress_step;
 use std::{future::Future, sync::Arc, time::Duration};
 
-use rtdb_storage_encoding::coord::Lsn;
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use bijection_effects::{Monotonic, Tick};
 #[cfg(test)]
 use rtdb_fold_persisted::HeadState;
 use rtdb_fold_core::{erasure::LineageErasures};
 use rtdb_fold_core::erasure::{EraseBasis, require_within};
-use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
+use rtdb_log::{AppliedWatch, RtdbLog, StorageRefusal};
 use rtdb_value::error::{public, Anomaly, ConflictKind, Kind, NotFoundKind, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_query::sections::read::{PageLoss, PageTold, page_told};
@@ -144,17 +144,19 @@ impl ReadCutProgress {
     }
 }
 
-/// Evidence that an attached mirror still agrees with the live read quorum.
+/// The end of the log, read after a caller asked whether an attached mirror still agrees with it.
 #[derive(Clone, Copy)]
-pub(crate) struct MirrorEvidence(QuorumHead);
+pub(crate) struct MirrorEvidence(Lsn);
 
 impl MirrorEvidence {
-    pub(crate) async fn probe(source: &FreshProbe) -> Result<Self> {
-        source.quorum_head().await.map(Self)
+    pub(crate) async fn probe(log: &dyn RtdbLog, database: DatabaseId) -> Result<Self> {
+        log.tip(database).await.map(Self).map_err(StorageRefusal::anomaly)
     }
 
+    /// Whether the log ends at `position`, which the mirror applied. A log that ends below it moved backwards.
     pub(crate) fn agrees_through(self, position: Lsn) -> Result<bool> {
-        self.0.agrees_through(position)
+        if self.0 < position { return Err(rtdb_log::errors::tip_regressed(self.0, position)); }
+        Ok(self.0 == position)
     }
 }
 
@@ -285,8 +287,8 @@ pub(crate) async fn check_erased_since(
 
 #[cfg(test)]
 #[test]
-fn mirror_evidence_rejects_a_regressed_head_and_reports_records_above_the_mirror() {
-    let evidence = MirrorEvidence(QuorumHead { head: Lsn(12) });
+fn mirror_evidence_rejects_a_regressed_log_and_reports_records_above_the_mirror() {
+    let evidence = MirrorEvidence(Lsn(12));
     assert!(evidence.agrees_through(Lsn(12)).unwrap());
     assert!(!evidence.agrees_through(Lsn(10)).unwrap());
     assert_eq!(evidence.agrees_through(Lsn(13)).unwrap_err().code.name, "rtdb/log-regressed");

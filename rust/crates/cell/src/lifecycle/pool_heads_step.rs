@@ -1,5 +1,4 @@
-//! Pure terminal-standing, drop-envelope, loss-envelope, resume-predecessor, incident-quarantine,
-//! and unborn-retirement decisions for `cell/src/lifecycle/pool_heads.rs`.
+//! Pure terminal, Resume and incident decisions for `cell/src/lifecycle/pool_heads.rs`.
 //!
 //! `verification/verus/w8_acs_steps` mounts this file and `rust/crates/cell` verifies it in place.
 
@@ -8,14 +7,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// An empty name record supplies no key for retiring an abandoned birth.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if bytes@.len() == 0 { None } else { Some(bytes) },
-))]
-pub(super) fn named_retirement_key(bytes: Vec<u8>) -> Option<Vec<u8>> {
-    if bytes.is_empty() { None } else { Some(bytes) }
-}
-
 /// Whether a sealed terminal decision's `retain_for` duration agrees with `retain_until_micros` presence.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
@@ -23,74 +14,6 @@ pub(super) fn named_retirement_key(bytes: Vec<u8>) -> Option<Vec<u8>> {
 ))]
 pub fn terminal_retention_consistent(retain_for: u64, has_retain_until: bool) -> bool {
     (retain_for > 0) == has_retain_until
-}
-
-/// Whether a committed `End` head requires reading a create-only terminal seal evidence record.
-#[cfg_attr(verus_keep_ghost, verus_spec(needs =>
-    ensures
-        needs == (is_terminal_with_memo || is_split),
-))]
-pub fn sealed_terminal_needs_evidence(is_terminal_with_memo: bool, is_split: bool) -> bool {
-    is_terminal_with_memo || is_split
-}
-
-/// Whether a drop envelope's `End` head carries an empty memo and matches the target pool.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (memo_empty && pool_matches),
-))]
-pub fn drop_envelope_header_valid(memo_empty: bool, pool_matches: bool) -> bool {
-    memo_empty && pool_matches
-}
-
-/// Whether a parked `Drop` envelope matches the committed `End` head's database, version, cut, and quarantine scope.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (selected_none && db_matches && version_follows && cut_matches && quarantine_version_ok),
-))]
-pub fn parked_drop_envelope_valid(
-    selected_none: bool,
-    db_matches: bool,
-    version_follows: bool,
-    cut_matches: bool,
-    quarantine_version_ok: bool,
-) -> bool {
-    selected_none && db_matches && version_follows && cut_matches && quarantine_version_ok
-}
-
-/// Whether a `HotDrop` envelope with no held batch matches an empty fenced segment ending at `predecessor_end`.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (selected_none && db_matches && end_eq_predecessor),
-))]
-pub fn hot_drop_empty_tail_valid(
-    selected_none: bool,
-    db_matches: bool,
-    end_eq_predecessor: bool,
-) -> bool {
-    selected_none && db_matches && end_eq_predecessor
-}
-
-/// Whether a candidate batch seal from a quarantine incident is a valid distinct guess for the disputed segment.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (previous_lt_last && signed_for_segment && differs_from_latest),
-))]
-pub fn disputed_batch_candidate_valid(
-    previous_lt_last: bool,
-    signed_for_segment: bool,
-    differs_from_latest: bool,
-) -> bool {
-    previous_lt_last && signed_for_segment && differs_from_latest
-}
-
-/// Whether the pool and completeness checks of a declared-loss envelope pass.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (pool_matches && evidence_complete),
-))]
-pub fn loss_envelope_tail_valid(pool_matches: bool, evidence_complete: bool) -> bool {
-    pool_matches && evidence_complete
 }
 
 /// Whether re-reading the head after an unsettled annex CAS confirms that `next` landed after `expected_version`.
@@ -104,15 +27,6 @@ pub fn standing_reread_confirms_commit(
     expected_version: u64,
 ) -> bool {
     standing_matches && reread_version > expected_version
-}
-
-/// Whether completing a `Resume` sees the selected successor epoch seated on a `Open` head.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (epoch_matches && is_hot),
-))]
-pub fn resume_complete_predecessor_valid(epoch_matches: bool, is_hot: bool) -> bool {
-    epoch_matches && is_hot
 }
 
 /// Whether withdrawing a `Resume` sees a selected resume standing on a parked `Sealed` head.
@@ -153,32 +67,11 @@ pub(super) fn resume_open(open: bool, quarantined: bool) -> bool {
     open && !quarantined
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (last == end && same_chain),
+/// Whether a fault that the writer of `epoch` met says something of the log as it stands. `last` is the epoch of the last writer
+/// that had the seat. A later one read the log back before it took the seat.
+#[cfg_attr(verus_keep_ghost, verus_spec(stands =>
+    ensures stands <==> !ended && last <= epoch,
 ))]
-pub(super) fn fenced_batch(last: u64, end: u64, same_chain: bool) -> bool {
-    last == end && same_chain
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (database && follows && predecessor == cut && successor),
-))]
-pub(super) fn loss_header(database: bool, follows: bool, predecessor: u64, cut: u64, successor: bool) -> bool {
-    database && follows && predecessor == cut && successor
-}
-
-/// Only an absent or retired predecessor rules out its seal without reading a head.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (!missing && !retired),
-))]
-pub(super) fn predecessor_gone(missing: bool, retired: bool) -> bool {
-    missing || retired
-}
-
-#[cfg(all(test, not(verus_keep_ghost)))]
-#[test]
-fn retirement_distinguishes_an_omitted_key_from_a_zero_byte() {
-    assert_eq!(named_retirement_key(vec![]), None);
-    assert_eq!(named_retirement_key(vec![0]), Some(vec![0]));
-    assert_eq!(named_retirement_key(vec![7, 0, 3]), Some(vec![7, 0, 3]));
+pub(super) fn incident_stands(ended: bool, epoch: u64, last: u64) -> bool {
+    !ended && last <= epoch
 }

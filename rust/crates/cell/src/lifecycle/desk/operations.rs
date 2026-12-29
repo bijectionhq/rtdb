@@ -63,7 +63,7 @@ impl LifecycleDesk {
         if !operations_step::names_local_loss(scope.cell == self.cell, declared) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "Restore receipt does not name a local loss birth"));
         }
-        let read = LifecycleRead::ForkBirth { child: scope.r#ref.database_id, log_cut: None };
+        let read = LifecycleRead::ForkBirth { child: scope.r#ref.database_id };
         match self.dispatcher.read(&scope.pool, read, &DispatchBudget::standard(&self.monotonic)).await? {
             LifecycleReadAnswer::ForkBirth(Some(bytes)) | LifecycleReadAnswer::ForkEnded { birth: Some(bytes), .. } => Ok(bytes),
             _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "The local loss birth has no signed opening")),

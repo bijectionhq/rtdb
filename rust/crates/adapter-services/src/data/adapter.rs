@@ -6,7 +6,7 @@
 //! (feed holds, erase status) and its erasures.
 
 use rtdb_value::error::public;
-use rtdb_adapter_feeds::feeds::{AdapterReadEvidence, AdapterRows};
+use rtdb_adapter_feeds::feeds::{AdapterReadEvidence, AdapterRows, CutCommit};
 use rtdb_adapter_feeds::read_tokens::ReadTokens;
 use rtdb_database::serving::CommittedReadOutcome;
 use rtdb_domain::table_versions::{ObservedVersions, VersionExpectation};
@@ -31,9 +31,10 @@ use crate::protocol::lower_data_submit;
 use rtdb_adapter_api::v1::{QueryRequest, query_request};
 
 use crate::protocol::pages::{
-    TypedChangeSource, TypedChangesRead, frame_sealed_exactly, project_typed_changes, read_cut, sealed_exactly,
-    typed_read_page,
+    TypedChangeSource, TypedChangesRead, birth_cut_evidence, frame_cut_evidence, frame_sealed_exactly, genesis_cut_evidence,
+    project_typed_changes, read_cut, seal_unavailable, typed_read_page,
 };
+use crate::protocol::seal_evidence::ExactFrame;
 use super::adapter_step::{self, ReadCutRefusalKind};
 use super::writer_step::{Grant, WriterVerb, needs, verb_of};
 pub use super::writer_step::WriterPurpose;
@@ -49,6 +50,7 @@ use crate::protocol::{
 };
 use rtdb_database::MinCut;
 use rtdb_history::attachment::read_bound::ReplicaRead;
+use rtdb_log::{CommittedPacket, ProofKind};
 use rtdb_storage_encoding::coord::{DatabaseId, Version, WriterEpoch};
 use crate::protocol::principal::{submit_principal};
 use rtdb_auth::{Coverage, Principal, Right, RightSet};
@@ -390,18 +392,9 @@ impl<D: Serves> Call<D> {
     }
 
     pub(crate) async fn bound_scope_after_snapshot(&self, snapshot: bijection_effects::Tick) -> Outcome<()> {
-        // The scope check can use a segment head lease. Its linearization point follows the captured data.
+        // The scope check can use the lease of the writer. Its linearization point follows the captured data.
         assert!(snapshot <= self.monotonic.now(), "the data snapshot precedes the final scope check");
         self.bound_scope().await
-    }
-
-    /// Keep X-7 policy and observations local to the serving log.
-    fn validate_read_clock(&self) -> Outcome<()> {
-        match self.database.serving().fleet_clock_bounds() {
-            Some(bounds) if bounds.is_valid() => Ok(()),
-            None if self.principal.role_session().is_none() => Ok(()),
-            _ => Err(Reason::Unavailable(proto::Empty {})),
-        }
     }
 }
 
@@ -656,7 +649,6 @@ impl ReadCall {
     fn page_evidence(
         &self, request: &ReadSettings, read: &mut AdapterRows,
     ) -> Outcome<(proto::Cut, Option<proto::ReadCutEvidence>)> {
-        use adapter_step::CutProof;
         let database = self.database_id();
         let read_evidence = request.read_evidence;
         let cut = read_cut(database, read)?;
@@ -666,19 +658,13 @@ impl ReadCall {
                 .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
             (Some(evidence), opening)
         } else {
-            let evidence = match adapter_step::cut_proof(matches!(read_evidence, AdapterReadEvidence::Exact), read.birth.is_some(), answered) {
-                CutProof::Omit => None,
-                CutProof::Birth => {
-                    read.birth.as_deref().map(crate::protocol::pages::birth_cut_evidence).transpose()
-                        .map_err(|error| read_cut_refusal(database, Some(answered), &error))?
-                }
-                CutProof::Frame { seal } => {
-                    let exact = if seal { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) } else { None };
-                    let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
-                        .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
-                    Some(proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, exact) })
-                }
-            };
+            let evidence = match (read_evidence, &read.commit) {
+                (AdapterReadEvidence::None, _) => None,
+                (AdapterReadEvidence::Exact, Some(CutCommit::Birth(birth))) => Some(birth_cut_evidence(birth)),
+                (AdapterReadEvidence::Exact, Some(CutCommit::Frame { at, packet })) => Some(frame_cut_evidence(packet, *at)),
+                (AdapterReadEvidence::Exact, None) if answered == 0 => Some(Ok(genesis_cut_evidence())),
+                (AdapterReadEvidence::Exact, None) => return Err(seal_unavailable(&cut)),
+            }.transpose().map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
             (evidence, None)
         };
         self.bind_selection(request, read, &cut, &mut evidence, scan_opening)?;
@@ -881,7 +867,6 @@ impl ReadCall {
             work.served_by_replica = Some(matches!(&self.database, Reading::Replica { .. }));
         }
         if let Some(cut) = page.cut.as_ref() {
-            self.validate_read_clock()?;
             if request.signed_cut.is_some() {
                 let at = cut.told().map_err(|_| Reason::Internal(proto::Empty {}))?.position;
                 page.signed_cut = self.signed_cut(at).await;
@@ -1179,7 +1164,7 @@ impl WriteCall {
     async fn finish_submit(
         &self, writer: WriterBinding, principal: [u8; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement, expected_versions: Option<VersionExpectation>,
-        result: rtdb_value::error::Result<(rtdb_submit::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
+        result: rtdb_value::error::Result<(rtdb_submit::submit::AdapterReceipt, Option<CommittedPacket>)>,
     ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::indeterminate_submit;
         use authority_step::SubmitFailure;
@@ -1247,22 +1232,22 @@ impl WriteCall {
     /// refusal alike: a caller that cannot check a refusal could not tell a lost write from a refused one.
     async fn submit_receipt(
         &self, database: DatabaseId, receipt: &rtdb_submit::submit::AdapterReceipt,
-        exact: Option<rtdb_log::sealed_frame::SealedFrame>,
+        exact: Option<CommittedPacket>,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     ) -> Outcome<SubmitResult> {
         let result = receipt_submit(database, receipt)?;
         if !authority_step::receipt_disclosable(
             requirement == rtdb_frame_evidence::commit_proof::CommitRequirement::KeeperQuorum,
             matches!(result, SubmitResult::Applied(_) | SubmitResult::Refused { recorded_at: Some(_), .. }),
-            receipt.decision.is_some(), exact.as_ref().and_then(|frame| frame.commit.held.as_ref()).is_some(),
+            receipt.decision.is_some(), exact.as_ref().is_some_and(|packet| packet.proof().kind == ProofKind::Append),
         ) {
             return Err(Reason::Unavailable(proto::Empty {}));
         }
         match result {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
-                let (sealed, frame, commit) = frame_sealed_exactly(exact, &cut)?;
-                Ok(SubmitResult::Applied(proto::Applied { sealed: Some(sealed), frame: Some(frame), commit, ..applied }))
+                let ExactFrame { sealed, frame, commit } = frame_sealed_exactly(exact.as_ref(), &cut)?;
+                Ok(SubmitResult::Applied(proto::Applied { sealed: Some(sealed), frame: Some(frame), commit: Some(commit), ..applied }))
             }
             // The position is the answer. A frame that cannot be read or shown leaves it as RTDB's word and takes nothing back.
             SubmitResult::AnswerErased(answer) => Ok(Self::erased_receipt(database, answer, exact)),
@@ -1275,20 +1260,20 @@ impl WriteCall {
     }
 
     fn erased_receipt(
-        database: DatabaseId, answer: proto::AnswerErased, exact: Option<rtdb_log::sealed_frame::SealedFrame>,
+        database: DatabaseId, answer: proto::AnswerErased, exact: Option<CommittedPacket>,
     ) -> SubmitResult {
-        SubmitResult::AnswerErased(exact.and_then(|exact| erased_evidence(database, &answer, exact)).unwrap_or(answer))
+        SubmitResult::AnswerErased(exact.and_then(|exact| erased_evidence(database, &answer, &exact)).unwrap_or(answer))
     }
 
     fn recorded_evidence(
-        receipt: &rtdb_submit::submit::AdapterReceipt, cut: &proto::Cut, exact: Option<rtdb_log::sealed_frame::SealedFrame>,
+        receipt: &rtdb_submit::submit::AdapterReceipt, cut: &proto::Cut, exact: Option<CommittedPacket>,
     ) -> Outcome<Option<proto::RecordedRefusalEvidence>> {
         // A decision of an in-process caller signed no commitment, and its refusal stays unproved.
         let evidence = match receipt.decision {
             Some(binding) => {
-                let (sealed, frame, commit) = frame_sealed_exactly(exact, cut)?;
+                let ExactFrame { sealed, frame, commit } = frame_sealed_exactly(exact.as_ref(), cut)?;
                 Some(proto::RecordedRefusalEvidence {
-                    sealed: Some(sealed), frame: Some(frame), commit, replayed: receipt.replayed,
+                    sealed: Some(sealed), frame: Some(frame), commit: Some(commit), replayed: receipt.replayed,
                     decision: Some(proto::DecisionEvidence { salt: Bytes::copy_from_slice(&binding.salt) }),
                 })
             }
@@ -1314,7 +1299,7 @@ impl WriteCall {
                 issuer_database_id: issuer.map(to_wire),
             })),
         };
-        let issuer_lineage = births.iter().map(crate::protocol::pages::birth_cut_evidence).collect::<Result<Vec<_>, _>>()
+        let issuer_lineage = births.iter().map(birth_cut_evidence).collect::<Result<Vec<_>, _>>()
             .map_err(|error| refusal_of(&error))?;
         use proto::erasure_certificate::Status;
         let (erased, attested) = state.attestation();
@@ -1568,34 +1553,28 @@ fn unsealable_cut(cut: proto::Cut, inherited_through: Option<u64>) -> Reason {
     Reason::CutUnsealable(proto::CutUnsealable { cut: Some(cut), inherited_through })
 }
 
-fn erased_frame_time(
-    database: DatabaseId,
-    position: u64,
-    exact: &rtdb_log::sealed_frame::SealedFrame,
-) -> std::result::Result<Timestamp, ()> {
+/// The time that the header of the frame signs that made version `position` of `database`.
+fn erased_frame_time(database: DatabaseId, position: u64, exact: &CommittedPacket) -> Option<Timestamp> {
     use rtdb_frame_evidence::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
-    let exact_pos = exact.position().map_err(|_| ())?;
-    let opening = exact.require_home_cut(rtdb_storage_encoding::coord::Cut::new(database.0, position), exact_pos, &AlignedFacts).map_err(|_| ())?;
-    match AlignedFacts.clock(&opening).map_err(|_| ())? {
-        FrameClock::Batch(time) => Ok(time),
-        _ => Err(()),
+    let at = crate::protocol::seal_evidence::frame_of_version(exact, Version(position)).filter(|_| exact.database() == database)?;
+    let opening = crate::protocol::seal_evidence::committed_frame(exact, at).ok()?.verified_opening().ok()?;
+    match AlignedFacts.clock(&opening).ok()? {
+        FrameClock::Batch(time) => Some(time),
+        FrameClock::Untimed => None,
     }
+}
+
+/// `answer` with the frame at its position, whose header signs the cut's time.
+fn erased_evidence(database: DatabaseId, answer: &proto::AnswerErased, exact: &CommittedPacket) -> Option<proto::AnswerErased> {
+    let base_cut = answer.cut.as_ref()?;
+    let time = erased_frame_time(database, base_cut.told().ok()?.position, exact)?;
+    let cut = proto::Cut { time_micros: Some(time.0), ..base_cut.clone() };
+    let ExactFrame { sealed, frame, commit } = frame_sealed_exactly(Some(exact), &cut).ok()?;
+    Some(proto::AnswerErased { cut: Some(cut), sealed: Some(sealed), frame: Some(frame), commit: Some(commit) })
 }
 
 /// Why a write whose key may hold a decision got no answer. A retained receipt whose cut the history floor has passed
 /// names that cut, the one its decision committed at.
-/// `answer` with the frame at its position, whose header signs the cut's time.
-fn erased_evidence(
-    database: DatabaseId, answer: &proto::AnswerErased, exact: rtdb_log::sealed_frame::SealedFrame,
-) -> Option<proto::AnswerErased> {
-    let base_cut = answer.cut.as_ref()?;
-    let Ok(told) = base_cut.told() else { return None };
-    let Ok(time) = erased_frame_time(database, told.position, &exact) else { return None };
-    let cut = proto::Cut { time_micros: Some(time.0), ..base_cut.clone() };
-    let Ok((sealed, frame, commit)) = frame_sealed_exactly(Some(exact), &cut) else { return None };
-    Some(proto::AnswerErased { cut: Some(cut), sealed: Some(sealed), frame: Some(frame), commit })
-}
-
 fn unsettled_write_reason(database: DatabaseId, error: &Anomaly) -> Reason {
     if error.has_detail(public::CUT_RETIRED)
         && let Some(position) = error.context.get("position").and_then(|value| value.as_u64())
@@ -1672,14 +1651,10 @@ mod tests {
 
     #[test]
     fn a_placed_summary_needs_committed_evidence_and_ranked_valid_time_needs_an_instant() {
-        use adapter_step::{CutProof, cut_proof, missing_carrier, placed_summary, seal_selection};
+        use adapter_step::{missing_carrier, placed_summary, seal_selection};
         assert!(adapter_step::select_witness(true, false));
         assert!(!adapter_step::select_witness(true, true));
         assert!(!adapter_step::select_witness(false, false));
-        assert_eq!(cut_proof(true, false, 0), CutProof::Frame { seal: false });
-        assert_eq!(cut_proof(true, false, 1), CutProof::Frame { seal: true });
-        assert_eq!(cut_proof(true, true, 1), CutProof::Birth);
-        assert_eq!(cut_proof(false, true, 1), CutProof::Omit);
         let summary = placed_summary(false, false, true, false, true);
         assert!(summary);
         assert!(!placed_summary(false, true, true, false, true));
@@ -1830,7 +1805,8 @@ mod tests {
         use uuid::Uuid;
 
         use super::*;
-        use crate::cell::test_support::{hosted_cell::HostedCell, suspension};
+        use rtdb_cell::test_support::{claims, hosted_cell::HostedCell};
+        use crate::cell::test_support::suspension;
 
         const TENANT: DatabaseId = DatabaseId([17; 16]);
         const DATABASE: Uuid = Uuid::from_bytes(TENANT.0);
@@ -2638,14 +2614,12 @@ mod tests {
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
             let request = QueryRequest { report_work: true, ..typed_read() };
             let decoded = DecodedRead::try_from(&request).unwrap();
             let work = decoded.work.clone();
             let read = reading(&writer, epoch).await.checked_read(decoded).await.unwrap();
-            tokio::time::sleep(Duration::from_millis(log.limits.quiet_ms())).await;
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
-            let successor_epoch = log.head().await.unwrap().version.0;
+            let successor_epoch = cell.logs().standing(DATABASE).await.unwrap().value.last_epoch();
             let mut chunks = read.chunks;
             let delivered = chunks.next().await.expect("the captured page is answered");
             assert!(matches!(&delivered, Err(reason) if fenced_by(reason, successor_epoch)), "{:?}", delivered.err());
@@ -2660,14 +2634,12 @@ mod tests {
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
             let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap();
             let mut chunks = read.chunks;
             let page = chunks.next().await.expect("the captured page is answered").expect("its scope is current");
             assert_eq!(page.answers.len(), 1);
-            tokio::time::sleep(Duration::from_millis(log.limits.quiet_ms())).await;
             let successor = cell.writer(DATABASE, 2).await;
-            assert!(log.head().await.unwrap().version.0 > epoch);
+            assert!(cell.logs().standing(DATABASE).await.unwrap().value.last_epoch() > epoch);
             assert!(writer.handle().adapter_scope(epoch, None).await.is_err(), "the successor fenced the read's epoch");
             read.delivery.grant(&CancellationToken::new()).await.unwrap();
             drop(successor);
@@ -2680,7 +2652,7 @@ mod tests {
             let (writer, epoch, _seat) = writer(&cell, &registers).await;
             let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&read()).unwrap()).await.unwrap();
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
-            let successor_epoch = cell.logs().head(DATABASE).await.unwrap().version.0;
+            let successor_epoch = cell.logs().standing(DATABASE).await.unwrap().value.last_epoch();
             assert!(successor_epoch > epoch);
             let mut chunks = read.chunks;
             let refusal = chunks.next().await.expect("the captured page is answered").unwrap_err();
@@ -2914,12 +2886,10 @@ mod tests {
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
             let pause = Arc::new(Pause::default());
             let pending = paused_poll(&writer, epoch, &pause).await;
-            tokio::time::sleep(Duration::from_millis(log.limits.quiet_ms())).await;
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
-            let successor_epoch = log.head().await.unwrap().version.0;
+            let successor_epoch = cell.logs().standing(DATABASE).await.unwrap().value.last_epoch();
             pause.release.notify_one();
             let (id, reason) = lapsed(pending.await.unwrap());
             assert_eq!(id, 1);
@@ -2990,7 +2960,7 @@ mod tests {
                 ScopeFilter::Denied.for_decision(), &cancellation,
             ).await.err().expect("unreadable winner refuses the guard");
             assert!(matches!(refusal_of(&refused), Reason::ProtectedRowUnreadable(_)));
-            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
+            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await), claims::kept()).await.unwrap();
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let wire_table = proto::Table { schema: "app".into(), name: "tagged".into() };
             let place = bytes::Bytes::from_static(b"home");
@@ -3048,7 +3018,7 @@ mod tests {
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let defined = writer.handle().applied_head().await.unwrap().cut().basis.position();
-            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
+            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await), claims::kept()).await.unwrap();
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let read_on = |request: &QueryRequest| {
                 let reading = replica(Arc::clone(&follower), request);
@@ -3076,7 +3046,7 @@ mod tests {
             define(&writer).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             let defined = writer.handle().applied_head().await.unwrap().cut().basis.position();
-            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
+            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await), claims::kept()).await.unwrap();
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let read_on = |request: &QueryRequest| {
                 let reading = replica(Arc::clone(&follower), request);
@@ -3121,7 +3091,7 @@ mod tests {
             }, None, ScopeFilter::Database.for_decision(), &CancellationToken::new())
                 .await.unwrap();
             assert!(matches!(newer.adapter, Some(typed::Evidence::Applied { .. })));
-            let followed = rtdb_database::DatabaseHandle::follow(Arc::new(cell.reader(DATABASE).await)).await.unwrap();
+            let followed = rtdb_database::DatabaseHandle::follow(Arc::new(cell.reader(DATABASE).await), claims::kept()).await.unwrap();
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let applied = follower.handle().follower_head().unwrap().cut().basis;
             assert!(applied.position() >= newer.basis.position() && newer.basis.position() > basis.position());
@@ -3161,7 +3131,7 @@ mod tests {
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
-            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
+            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await), claims::kept()).await.unwrap();
             let follower = HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open);
             for evidence in [
                 rtdb_adapter_feeds::feeds::AdapterReadEvidence::None,
@@ -3192,31 +3162,6 @@ mod tests {
                 FeedPage::AuthorityLapsed(lapsed) => panic!("the interest authority lapsed: {lapsed:?}"),
                 _ => panic!("expected one typed change page"),
             }
-        }
-
-        #[tokio::test]
-        async fn ordinary_committed_read_checks_the_fleet_clock_internally() {
-            let registers = DueStore::in_memory();
-            let clock = Arc::new(std::sync::atomic::AtomicI64::new(10));
-            let now = Arc::clone(&clock);
-            let cell = HostedCell::new(Arc::new(move || Timestamp(now.load(std::sync::atomic::Ordering::Relaxed))));
-            let (writer, epoch, _seat) = writer(&cell, &registers).await;
-            define(&writer).await;
-
-            assert!(writer.fleet_clock_bounds().unwrap().is_valid());
-            let req = QueryRequest {
-                identity: Some(query_request::Identity::DatabaseId(to_wire(TENANT))),
-                queries: Vec::new(),
-                ..Default::default()
-            };
-            let mut chunks = reading(&writer, epoch)
-                .await
-                .checked_read(DecodedRead::try_from(&req).unwrap())
-                .await
-                .unwrap()
-                .chunks;
-            let page = chunks.next().await.unwrap().unwrap();
-            assert!(page.cut.unwrap().time_micros.is_some());
         }
     }
 }

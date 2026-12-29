@@ -6,7 +6,7 @@ use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};
 use crate::cell::heads::route::BoundHeads;
 use crate::protocol::{Verb, release::UnaryAnswer, status::RefusalVerbExt};
 
-use rtdb_storage_encoding::coord::Lsn;
+use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_frame_evidence::frame_facts::FrameFacts;
 use tonic::Status;
@@ -80,19 +80,6 @@ pub(super) async fn release_scope(
             }
         }
     }
-}
-
-/// [`release_scope`] for `ConfirmScopes`, which also refuses each scope of a cell that another region replaced or may have
-/// replaced.
-pub(super) async fn confirm_scope(
-    backend: &BoundHeads, reply: proto::ServingScopeReply,
-) -> Result<UnaryAnswer<proto::ServingScopeReply>, Status> {
-    if let Some(proto::serving_scope_reply::Outcome::Scope(scope)) = &reply.outcome
-        && let Err(reason) = backend.confirm_region(scope).await
-    {
-        return Ok(UnaryAnswer::refused(refused_scope(reply.database_id, Verb::ConfirmScopes, reason)));
-    }
-    release_scope(backend, reply, Verb::ConfirmScopes).await
 }
 
 fn anchor_of(evidence: &proto::ReadCutEvidence) -> Anchor {
@@ -276,7 +263,7 @@ fn invalid_head() -> Status { internal("invalid adapter head evidence") }
 /// A refused head states nothing else.
 fn refused_head(evidence: &proto::HeadEvidence, refused: &proto::Refusal) -> Result<(), Status> {
     let stated = [
-        evidence.scope.is_some(), evidence.cut.is_some(), evidence.frame_digest.is_some(), evidence.restorable_floor.is_some(),
+        evidence.scope.is_some(), evidence.cut.is_some(), evidence.restorable_floor.is_some(),
         evidence.birth.is_some(), evidence.last_restore.is_some(), evidence.incarnation_generation.is_some(),
         !evidence.regional_seal.is_empty(), evidence.challenge.is_some(), evidence.observed_at_micros.is_some(),
     ];
@@ -309,6 +296,7 @@ fn incarnation_stands(query: &proto::HeadQuery, evidence: &proto::HeadEvidence) 
 
 /// A head whose own fields agree, at the cut that it names.
 struct ConsistentHead<'a> {
+    database: DatabaseId,
     query: &'a proto::HeadQuery,
     evidence: &'a proto::HeadEvidence,
     placed: &'a proto::ServingScope,
@@ -317,37 +305,24 @@ struct ConsistentHead<'a> {
     at: u64,
 }
 
-/// The floor and the last restore of a head, where an awake one also shows the genesis of its log.
-fn head_restores(head: &ConsistentHead<'_>, awake: Option<&rtdb_log::physical::SegmentGenesis>, facts: &dyn FrameFacts) -> Result<(), Status> {
-    restorable_floor(head.cut, head.floor, awake, facts)?;
+fn head_restores(head: &ConsistentHead<'_>, facts: &dyn FrameFacts) -> Result<(), Status> {
+    restorable_floor(head.cut, head.floor, facts)?;
     match &head.evidence.last_restore {
-        Some(last_restore) => head_last_restore(&head.query.database_id, head.placed, head.cut, last_restore, awake, facts),
+        Some(last_restore) => head_last_restore(&head.query.database_id, head.placed, head.cut, last_restore, facts),
         None => Ok(()),
     }
 }
 
-fn awake_head(head: &ConsistentHead<'_>, awake: &proto::AwakeHead, facts: &dyn FrameFacts) -> Result<(), Status> {
-    let sealed = awake.sealed.as_ref().ok_or_else(invalid_head)?;
-    let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed).map_err(|_| invalid_head())?;
-    if !directory_step::awake_fits(
-        seal.is_some(), genesis.predecessor_end().0, head.at,
-        genesis.log_ref.log.0.to_be_bytes().as_slice() == head.query.database_id.as_ref(),
-    ) {
-        return Err(invalid_head());
-    }
-    head_restores(head, Some(&genesis), facts)
-}
-
-fn parked_head(head: &ConsistentHead<'_>, parked: &proto::ParkedHead, facts: &dyn FrameFacts) -> Result<(), Status> {
-    use crate::protocol::seal_evidence::{parked_fence, verify_parked_exact};
+/// The seal of a parked head ends its batch at the parked cut.
+fn parked_head(head: &ConsistentHead<'_>, parked: &proto::ParkedHead) -> Result<(), Status> {
     use proto::parked_head::Evidence;
-    let [chain, point] = crate::protocol::seal_evidence::parked_fields(parked).map_err(|_| invalid_head())?;
-    crate::protocol::seal_evidence::read_proof(point).ok_or_else(invalid_head)?;
-    if !directory_step::parked_fits(chain.len(), parked.through, head.at) { return Err(invalid_head()); }
-    head_restores(head, None, facts)?;
+    if !directory_step::parked_fits(parked.opaque_root_digest.len(), parked.through, head.at) { return Err(invalid_head()); }
     match &parked.evidence {
-        Some(Evidence::Exact(_)) => verify_parked_exact(head.evidence).map(drop).map_err(|_| invalid_head()),
-        Some(Evidence::FenceBacked(_)) => parked_fence(head.evidence).map(drop).map_err(|_| invalid_head()),
+        Some(Evidence::Exact(sealed)) => match seal_evidence::batch_end(&head.database, sealed) {
+            Ok(end) if end.0 == parked.through => Ok(()),
+            Ok(_) | Err(_) => Err(invalid_head()),
+        },
+        Some(Evidence::FenceBacked(_)) => Err(invalid_head()),
         None => Ok(()),
     }
 }
@@ -355,28 +330,29 @@ fn parked_head(head: &ConsistentHead<'_>, parked: &proto::ParkedHead, facts: &dy
 fn placed_head(head: &ConsistentHead<'_>, facts: &dyn FrameFacts) -> Result<(), Status> {
     use proto::head_evidence::Head;
     if let Some(birth) = &head.evidence.birth {
-        head_birth(&head.query.database_id, head.placed, head.evidence.version, head.floor, birth)?;
+        head_birth(&head.query.database_id, head.placed, head.floor, birth)?;
     }
     match &head.evidence.head {
-        Some(Head::Awake(awake)) => awake_head(head, awake, facts),
-        Some(Head::Parked(parked)) => parked_head(head, parked, facts),
-        _ => Err(invalid_head()),
+        Some(Head::Awake(_)) => {}
+        Some(Head::Parked(parked)) => parked_head(head, parked)?,
+        _ => return Err(invalid_head()),
     }
+    head_restores(head, facts)
 }
 
 fn observed_head(query: &proto::HeadQuery, evidence: &proto::HeadEvidence, facts: &dyn FrameFacts) -> Result<(), Status> {
     use rtdb_adapter_api::evidence::certificate::verify_head_observation;
     let invalid = invalid_head;
-    let database = query.database_id.as_ref().try_into().map_err(|_| invalid())?;
-    verify_head_observation(evidence, database).map_err(|_| invalid())?;
+    let database = DatabaseId::from_slice(&query.database_id).ok_or_else(invalid)?;
+    verify_head_observation(evidence, database.0).map_err(|_| invalid())?;
     let cut = evidence.cut.as_ref().filter(|cut| cut.database_id == query.database_id).ok_or_else(invalid)?;
     let at = cut.told().map_err(|_| invalid())?.position;
     let floor = evidence.restorable_floor.as_ref().ok_or_else(invalid)?;
-    let scope = serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;
+    serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;
     incarnation_stands(query, evidence)?;
     let placed = evidence.scope.as_ref().ok_or_else(invalid)?;
-    if !directory_step::head_numbers_stand(scope.writer_epoch, evidence.version, at, evidence.frame_digest.as_ref().map(|d| d.len())) { return Err(invalid()); }
-    placed_head(&ConsistentHead { query, evidence, placed, floor, cut, at }, facts)
+    if !directory_step::head_numbers_stand(evidence.version) { return Err(invalid()); }
+    placed_head(&ConsistentHead { database, query, evidence, placed, floor, cut, at }, facts)
 }
 
 fn head_answers(
@@ -399,10 +375,10 @@ pub(crate) fn head_evidence(
 fn invalid_birth() -> Status { internal("invalid adapter head birth evidence") }
 
 pub(crate) fn head_birth(
-    database_id: &[u8], scope: &proto::ServingScope, version: u64, floor: &proto::RestorableFloor, birth: &proto::BirthEvidence,
+    database_id: &[u8], scope: &proto::ServingScope, floor: &proto::RestorableFloor, birth: &proto::BirthEvidence,
 ) -> Result<(), Status> {
-    let (header, genesis) = seal_evidence::verify_birth(birth).map_err(|_| invalid_birth())?;
-    if !directory_step::birth_scope(header.database().0.as_slice() == database_id, genesis.log_ref.cluster.as_str() == scope.cell.as_str()) {
+    let (header, opened) = seal_evidence::verify_birth(birth).map_err(|_| invalid_birth())?;
+    if !directory_step::birth_scope(header.database().0.as_slice() == database_id, opened.cell() == scope.cell.as_str()) {
         return Err(invalid_birth());
     }
     use directory_step::FloorOrigin;
@@ -410,18 +386,16 @@ pub(crate) fn head_birth(
     use rtdb_history::lineage::Birth;
 
     let origin = match &floor.evidence {
-        Some(Evidence::Genesis(start)) => {
-            let [id, _] = start.opening().ok_or_else(invalid_birth)?;
-            FloorOrigin::Genesis(id.len(), id == genesis.id().0.to_be_bytes().as_slice())
-        },
+        Some(Evidence::Genesis(_)) => FloorOrigin::Genesis,
         Some(Evidence::ForkBirth(proof)) => FloorOrigin::Fork(match &header {
             Birth::Forked(fork) => seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| &birth == fork),
             Birth::Created { .. } => false,
         }),
         None | Some(Evidence::Exact(_)) => FloorOrigin::Independent,
     };
+    let epoch = scope.r#ref.as_ref().ok_or_else(invalid_birth)?.writer_epoch;
     require_birth(match header {
-        Birth::Created { writer_epoch, .. } => directory_step::created_fits(writer_epoch.0, version, origin),
+        Birth::Created { writer_epoch, .. } => directory_step::created_fits(writer_epoch.0, epoch, origin),
         Birth::Forked(_) => directory_step::forked_fits(origin),
     })
 }
@@ -439,8 +413,7 @@ fn restore_marks(database_id: &[u8], last_restore: &proto::LastRestoreEvidence) 
 
 pub(crate) fn head_last_restore(
     database_id: &[u8], scope: &proto::ServingScope, cut: &proto::Cut,
-    last_restore: &proto::LastRestoreEvidence, awake: Option<&rtdb_log::physical::SegmentGenesis>,
-    facts: &dyn FrameFacts,
+    last_restore: &proto::LastRestoreEvidence, facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter head last_restore evidence");
     let cut = cut.told().map_err(|_| invalid())?;
@@ -448,12 +421,12 @@ pub(crate) fn head_last_restore(
     let exact = last_restore.sealed.as_ref().ok_or_else(invalid)?;
     let frame = last_restore.frame.as_ref().ok_or_else(invalid)?;
     let opening = last_restore.opening.as_ref().ok_or_else(invalid)?;
-    let (fields, genesis) = seal_evidence::verify_restored_opening(database_id, exact, frame, opening, facts)
+    let (fields, opened) = seal_evidence::verify_restored_opening(database_id, exact, frame, opening, facts)
         .map_err(|_| invalid())?;
     if !directory_step::restore_matches(
         marker.position, fields.marker_position.0, cap.position, fields.cap_position.0,
-        fields.cap_time_micros == cap.time_micros, genesis.log_ref.cluster.as_str() == scope.cell.as_str(),
-    ) || !directory_step::opening_reaches(marker.position, cut.position, awake == Some(&genesis)) {
+        fields.cap_time_micros == cap.time_micros, opened.cell() == scope.cell.as_str(),
+    ) || !directory_step::opening_reaches(opened.at().0, cut.position) {
         return Err(invalid());
     }
     Ok(())
@@ -461,59 +434,12 @@ pub(crate) fn head_last_restore(
 
 fn invalid_floor() -> Status { internal("invalid adapter restorable floor") }
 
-/// An Exact floor holds the frame at its own version. One above the cut of the head is in the log that the head opened.
-fn exact_floor(
-    cut: &proto::Cut, floor: &proto::RestorableFloor, pair: (&proto::SealEvidence, &proto::FrameEvidence), at: u64,
-    awake: Option<&rtdb_log::physical::SegmentGenesis>, facts: &dyn FrameFacts,
-) -> Result<(), Status> {
-    let (exact, frame) = pair;
-    let start = directory_step::exact_start(
-        floor.cut.as_ref().and_then(|start| start.position), exact.kind == proto::SealKind::Exact as i32,
-    ).ok_or_else(invalid_floor)?;
-    let held = seal_evidence::exact_floor_frame(&cut.database_id, start, exact, frame, facts).map_err(|_| invalid_floor())?;
-    let (genesis, _) = seal_evidence::decode(exact).map_err(|_| invalid_floor())?;
-    if directory_step::opening_reaches(held.0, at, awake == Some(&genesis)) { Ok(()) } else { Err(invalid_floor()) }
-}
-
-fn genesis_floor(floor: &proto::RestorableFloor, start: &Named, genesis: &proto::GenesisStart, at: u64, awake: bool) -> Result<(), Status> {
-    let [id, chain] = genesis.opening().ok_or_else(invalid_floor)?;
-    let matches_chain = <[u8; 16]>::try_from(id).is_ok_and(|id| {
-        chain == rtdb_log::physical::chain_base(
-            rtdb_log::physical::SegmentId(u128::from_be_bytes(id))).as_slice()
-    });
-    let named = directory_step::segment_named(id.len(), chain.len(), matches_chain, awake, at);
-    if directory_step::genesis_fits(start.position, genesis.position, start.time_micros.is_some(), floor.exact_frame.is_some(), named) {
-        Ok(())
-    } else {
-        Err(invalid_floor())
+/// The record that made the floor lies in the log of the head.
+pub(crate) fn restorable_floor(cut: &proto::Cut, floor: &proto::RestorableFloor, facts: &dyn FrameFacts) -> Result<(), Status> {
+    let at = cut.told().map_err(|_| invalid_floor())?.position;
+    let verified = seal_evidence::verify_restorable_floor(&cut.database_id, floor, facts).map_err(|_| invalid_floor())?;
+    match verified.made_at {
+        Some(made_at) if !directory_step::opening_reaches(made_at.0, at) => Err(invalid_floor()),
+        Some(_) | None => Ok(()),
     }
-}
-
-/// The cut that a floor starts at, which is one of the restored database.
-fn floor_base<'a>(cut: &proto::Cut, floor: &'a proto::RestorableFloor) -> Result<&'a proto::Cut, Status> {
-    floor.cut.as_ref().filter(|start| start.database_id == cut.database_id).ok_or_else(invalid_floor)
-}
-
-pub(crate) fn restorable_floor(
-    cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&rtdb_log::physical::SegmentGenesis>,
-    facts: &dyn FrameFacts,
-) -> Result<(), Status> {
-    use seal_evidence::FloorProof;
-    let invalid = invalid_floor;
-    let base = floor_base(cut, floor)?;
-    let (start, at) = (base.told().map_err(|_| invalid())?, cut.told().map_err(|_| invalid())?.position);
-    match seal_evidence::floor_proof(floor).ok_or_else(invalid)? {
-        FloorProof::Exact(pair) => exact_floor(cut, floor, pair, at, awake, facts)?,
-        FloorProof::Genesis(genesis) => genesis_floor(floor, &start, genesis, at, awake.is_some())?,
-        FloorProof::Fork(proof) => {
-            let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(proof).map_err(|_| invalid())?;
-            // The inherited version is logical. An imported stream begins at physical zero.
-            if !directory_step::fork_floor_fits(
-                birth.imported_root().is_some(), genesis.predecessor_end().0, start.position, at, fork_birth_proves(base, proof),
-            ) {
-                return Err(invalid());
-            }
-        }
-    }
-    Ok(())
 }

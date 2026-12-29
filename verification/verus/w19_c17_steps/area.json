@@ -89,10 +89,6 @@
     "proof::laws::a_named_source_cannot_be_its_own_replacement": "verification/verus/w19_c17_steps/laws.rs",
     "proof::partner_step::lineage_matches": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "proof::partner_step::has_root": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-    "proof::partner_step::parked": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-    "proof::partner_step::first_segment": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-    "proof::partner_step::initial_head": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-    "proof::partner_step::genesis_matches": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "proof::partner_step::opens_import": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "proof::partner_step::image_access": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "proof::laws::widened_receipt_keeps_a_marker": "verification/verus/w19_c17_steps/laws.rs",
@@ -1109,74 +1105,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
           "function": "has_root",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c17_partner_parked": {
-      "defect": "Resumes from an occupied parked basis.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-          "find": "    root && empty\n}\n",
-          "replace": "    root\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-          "function": "parked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c17_partner_first_segment": {
-      "defect": "Starts at position zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-          "find": "    base == 1 && empty\n}\n",
-          "replace": "    base == 0 && empty\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-          "function": "first_segment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c17_partner_initial_head": {
-      "defect": "Resumes another database's segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-          "find": "    database && first_segment(base, empty)\n}\n",
-          "replace": "    first_segment(base, empty)\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-          "function": "initial_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c17_partner_genesis_matches": {
-      "defect": "Accepts the wrong fork.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-          "find": "    database && empty && fork\n}\n",
-          "replace": "    database && empty\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-          "function": "genesis_matches",
           "category": "postcondition not satisfied"
         }
       ]

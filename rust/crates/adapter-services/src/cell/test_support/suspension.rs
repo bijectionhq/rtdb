@@ -1,11 +1,9 @@
 //! Successor and suspension fixtures over a [`HostedCell`], so a race test fences or narrows a database's writer
 //! without naming the store's registers or the writer's seat grants.
 
-use rtdb_cell::seat::maintenance::DatabaseMaintenance;
+use rtdb_cell::{seat::maintenance::DatabaseMaintenance, test_support::hosted_cell::HostedCell};
 use rtdb_writer::{Narrowing, SeatGrant, WriterHandle};
 use uuid::Uuid;
-
-use super::hosted_cell::HostedCell;
 
 /// Node `node`'s writer of `database`, seated as the successor that retires every epoch through `retired_through`.
 pub async fn successor(cell: &HostedCell, database: Uuid, node: u8, retired_through: u64) -> WriterHandle {

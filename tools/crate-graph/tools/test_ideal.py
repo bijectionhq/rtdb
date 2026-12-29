@@ -756,9 +756,10 @@ class Architecture(unittest.TestCase):
                     packages = {src: dict(dependencies=[dict(name=dst, rename='renamed', kind=kind)])
                                 for src in ideal.MAP.keys() | {'rtdb-future'}}
                     permitted = {
-                        'logkeeper': {'rtdb-log', 'rtdb-local-log'},
-                        'logkeeper-local': {'rtdb-local-log'},
-                        'logkeeper-testkit': {'rtdb-testkit', 'rtdb-sim', 'rtdb-acceptance'},
+                        'logkeeper': {'rtdb-log', 'rtdb-local-log', 'rtdb-engine-memory', 'rtdb-cell', 'rtdb-host'},
+                        'logkeeper-local': {'rtdb-local-log', 'rtdb-engine-memory'},
+                        'logkeeper-contract': {'rtdb-cell', 'rtdb-host'},
+                        'logkeeper-testkit': {'rtdb-testkit', 'rtdb-sim', 'rtdb-acceptance', 'rtdb-cell', 'rtdb-host'},
                     }.get(dst, set()) if kind != 'build' else set()
                     if kind != 'build':
                         permitted |= {src for src in packages if (kind, src, dst) in declared

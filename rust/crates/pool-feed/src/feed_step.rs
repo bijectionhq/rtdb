@@ -1,5 +1,4 @@
-//! Pure decision and validation steps for pool-feed head classification, page delivery,
-//! verifier checks and time-window scanning.
+//! Pure decision steps for pool-feed head classification and page delivery.
 
 #![allow(unexpected_cfgs)]
 
@@ -114,68 +113,4 @@ pub(crate) fn page_disposition(
         tells: !changes_empty || stale,
         caught_up: changes_empty && caught_up_end,
     }
-}
-
-/// Whether an observed head belongs to the requested database and pool.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_db && same_pool)))]
-pub(crate) fn head_binding_matches(same_db: bool, same_pool: bool) -> bool {
-    same_db && same_pool
-}
-
-/// Whether a hot head's segment genesis matches its database, segment id and writer.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_db && same_segment && same_writer)))]
-pub(crate) fn hot_genesis_matches(same_db: bool, same_segment: bool, same_writer: bool) -> bool {
-    same_db && same_segment && same_writer
-}
-
-/// Whether a segment genesis is authenticated and lies within the verifier's cell and pool scope.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (authenticated && same_cell && same_pool)))]
-pub(crate) fn genesis_scope_valid(authenticated: bool, same_cell: bool, same_pool: bool) -> bool {
-    authenticated && same_cell && same_pool
-}
-
-/// Whether the end that a closing seal gave a sealed head keeps the cut and the proof of that head.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_cut && same_proof)))]
-pub(crate) fn sealed_end_matches(same_cut: bool, same_proof: bool) -> bool {
-    same_cut && same_proof
-}
-
-/// Whether the first segment of a log opens on the birth that the sealed head before it states.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (at_birth && same_digest)))]
-pub(crate) fn birth_predecessor_matches(at_birth: bool, same_digest: bool) -> bool {
-    at_birth && same_digest
-}
-
-/// Whether a seal notification for a non-matching segment is a duplicate rather than a future wait.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (is_lost_end || recorded_ge_seal)))]
-pub(crate) fn non_hot_seal_is_duplicate(is_lost_end: bool, recorded_ge_seal: bool) -> bool {
-    is_lost_end || recorded_ge_seal
-}
-
-/// Computes the next backward scan window `(from, count)` of at most 32 records in `(floor, through]`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some((from, count)) ==> (through > floor && floor < from && from <= through
-        && 1 <= count && count <= 32 && count as int == (through - from + 1) as int),
-    out is None <==> through <= floor,
-))]
-pub(crate) fn time_at_window(floor: u64, through: u64) -> Option<(u64, usize)> {
-    if through <= floor {
-        return None;
-    }
-    let low = if through > 31 { through - 31 } else { 0 };
-    let from = if floor + 1 > low { floor + 1 } else { low };
-    Some((from, (through - from + 1) as usize))
-}
-
-/// Whether a segment page returned the exact requested window.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (page_from == expected_from && records_len == expected_count),
-))]
-pub(crate) fn time_at_page_exact(
-    page_from: u64,
-    expected_from: u64,
-    records_len: usize,
-    expected_count: usize,
-) -> bool {
-    page_from == expected_from && records_len == expected_count
 }

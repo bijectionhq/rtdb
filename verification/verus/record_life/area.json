@@ -44,7 +44,6 @@
     "proof::database_standing_step::is_parked_at": "rust/crates/cell-registers/src/records/database_standing_step.rs",
     "proof::database_standing_step::may_seat": "rust/crates/cell-registers/src/records/database_standing_step.rs",
     "proof::database_standing_step::retention": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-    "proof::database_standing_step::finish": "rust/crates/cell-registers/src/records/database_standing_step.rs",
     "proof::database_standing_step::may_refuse_move": "rust/crates/cell-registers/src/records/database_standing_step.rs",
     "proof::pending_move_step::begin": "rust/crates/cell-registers/src/records/pending_move_step.rs",
     "proof::pending_move_step::takes_event": "rust/crates/cell-registers/src/records/pending_move_step.rs",
@@ -57,7 +56,8 @@
     "proof::retained_history_step::stamp": "rust/crates/cell-registers/src/records/retained_history_step.rs",
     "proof::database_standing_step::writer_birth": "rust/crates/cell-registers/src/records/database_standing_step.rs",
     "proof::database_standing_step::replace_live": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-    "proof::pending_move_step::writer_admission": "rust/crates/cell-registers/src/records/pending_move_step.rs"
+    "proof::pending_move_step::writer_admission": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+    "proof::laws::a_move_leads_to_another_pool": "verification/verus/record_life/laws.rs"
   },
   "controls": {
     "a_drop_names_no_writer": {
@@ -383,23 +383,6 @@
         }
       ]
     },
-    "adopt_without_move": {
-      "defect": "Bypasses ordinary seating when no move is recorded.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-          "find": "(None, Some(writer)) => Finish::Seat(writer)",
-          "replace": "(None, Some(writer)) => Finish::Adopt(writer)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-          "function": "finish",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "retire_foreign_move": {
       "defect": "Retires a different move from the recorded one.",
       "mutate": [
@@ -609,8 +592,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
-          "find": "if moving && !matches!(request, WriterRequest::FinishMove)",
-          "replace": "if moving && matches!(request, WriterRequest::FinishMove)"
+          "find": "    if moving { return Admission::Moving; }\n",
+          "replace": "    if moving && matches!(request, WriterRequest::CompleteResume) { return Admission::Moving; }\n"
         }
       ],
       "expect": [
@@ -651,6 +634,28 @@
         {
           "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
           "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_begins_within_one_pool": {
+      "defect": "The contract and the step begin a move whose destination is the pool that holds the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "    } else if ended || same_pool {\n",
+          "replace": "    } else if ended {\n"
+        },
+        {
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "    if ended || same_pool { Begin::Refused }",
+          "replace": "    if ended { Begin::Refused }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_life/laws.rs",
+          "function": "a_move_leads_to_another_pool",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,16 +1,16 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_erasure::settlement::{CommittedErase, ErasureRecords, KeptErase, RetiredErase};
-use rtdb_log::sealed_frame::SealedFrame;
+use rtdb_log::{CommittedPacket, RtdbLog};
 use {rtdb_storage_encoding::hash::Digest, rtdb_domain::scope::DecisionScope};
 use rtdb_tx_contract::adapter::AdapterSubmitOptions;
 use rtdb_tx_contract::receipt::Receipt;
+use rtdb_writer::adapter_submit::AdapterHandoff;
 
 use {
     rtdb_storage_encoding::coord::TimedCut as Cut,
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
-    rtdb_submit::submit::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit},
-    rtdb_log::writer_seal::WriterSeal,
+    rtdb_submit::submit::{AdapterReceipt, AdapterWriter, Submit},
 };
 
 use super::DatabaseHandle;
@@ -58,8 +58,8 @@ fn last_word(last: RetiredErase, ordinal: Option<u32>) -> Option<rtdb_erasure::p
 /// One erase of an ancestor, as this database can still tell of it.
 pub(crate) struct InheritedErase {
     pub(crate) state: rtdb_erasure::purge::ErasureState,
-    /// The signed births that lead from this database to the issuer, the nearest first.
-    pub(crate) births: Vec<rtdb_log::sealed_frame::SealedBirth>,
+    /// The packets that hold the births that lead from this database to the issuer, the nearest first.
+    pub(crate) births: Vec<CommittedPacket>,
 }
 
 impl DatabaseHandle {
@@ -130,7 +130,7 @@ impl DatabaseHandle {
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: Submit,
         grant: Option<rtdb_submit::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
-    ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(AdapterReceipt, Option<CommittedPacket>)> {
         self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, Default::default(), None, AdapterSubmitOptions::default(), Default::default()).await
     }
 
@@ -139,7 +139,7 @@ impl DatabaseHandle {
         grant: Option<rtdb_submit::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_tx_contract::reservation::Turn, work: Option<rtdb_query::submit::SubmitWork>, options: AdapterSubmitOptions,
         expected_incarnation: Option<rtdb_submit::submit::DatabaseIncarnation>,
-    ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(AdapterReceipt, Option<CommittedPacket>)> {
         let (receipt, seal) = self.writes.adapter_submit_with_premises(epoch, principal, submit, grant, visibility, turn, work, options, expected_incarnation).await?;
         Ok((adapter_answer(receipt), seal))
     }
@@ -148,29 +148,24 @@ impl DatabaseHandle {
         self.writes.adapter_handoff(from_epoch).await
     }
 
-    /// The recorded answer of the submit `principal` sent under `retry_key`, with its frame. It states what was decided and
+    /// The recorded answer of the submit `principal` sent under `retry_key`, with the packet that holds its frame. It states what was decided and
     /// not that an erase in it was acknowledged in time.
     pub async fn recorded_adapter_answer(
         &self, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
-    ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
+    ) -> Result<(AdapterReceipt, Option<CommittedPacket>)> {
         let receipt = self.writes.tx_status(&rtdb_submit::submit::receipt_key(principal, retry_key)).await?;
         let frame = self.writes.reopen_adapter_frame(receipt.clone(), requirement).await?;
         Ok((adapter_answer(receipt), frame))
     }
 
-    pub async fn adapter_tip_seal(&self) -> Result<Option<rtdb_log::sealed_frame::CommittedTip>> {
+    /// The newest packet that this database's writer was acknowledged. `None` where this node does not write the database.
+    pub async fn committed_tip(&self) -> Result<Option<CommittedPacket>> {
         self.writes.adapter_tip_seal().await
     }
 
-    pub async fn adapter_exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        if let Some(followed) = self.followed() {
-            return Ok(followed.replica.cut_evidence(position).await?.map(|frame| frame.witness));
-        }
-        self.writes.adapter_exact_seal(position).await
-    }
-
-    pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+    /// The packet that holds the frame of the cut at version `position`.
+    pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<CommittedPacket>> {
         if let Some(followed) = self.followed() {
             return followed.replica.cut_evidence(position).await;
         }
@@ -185,9 +180,9 @@ impl DatabaseHandle {
         self.writes.read_cut_opening(position).await
     }
 
-    /// [`Self::read_cut_opening`] on a view of a parked or ended database, whose last segments `log` can still hold.
+    /// [`Self::read_cut_opening`] on a view of a parked or ended database, whose last records `log` can still hold.
     pub async fn read_parked_cut_opening(
-        &self, position: u64, log: &rtdb_log::DatabaseLog,
+        &self, position: u64, log: &Arc<dyn RtdbLog>,
     ) -> Result<Option<rtdb_writer::cut_evidence::CutOpening>> {
         self.writes.read_parked_cut_opening(position, log).await
     }

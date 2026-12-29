@@ -16,8 +16,8 @@
   {
     "name": "below_the_floor",
     "file": "rust/crates/cell/src/tenure.rs",
-    "find": "    ensures out == (floor <= sealed && (!pinned || sealed == floor)),",
-    "replace": "    ensures out == (!pinned || sealed == floor),",
+    "find": "    ensures out == (floor <= opened),",
+    "replace": "    ensures out == (floor <= opened + 1),",
     "theorem": "link_admits"
   },
   {
@@ -28,24 +28,17 @@
     "theorem": "link_serves"
   },
   {
-    "name": "roll_changes_epoch",
-    "file": "rust/crates/cell/src/tenure.rs",
-    "find": "    ensures out == (!recorded || opened == held),",
-    "replace": "    ensures out == (!recorded || held <= opened),",
-    "theorem": "link_continues"
-  },
-  {
     "name": "later_tenure_parked",
     "file": "rust/crates/cell/src/tenure.rs",
-    "find": "    ensures out == (current.epoch == decided.epoch && match",
-    "replace": "    ensures out == (decided.epoch <= current.epoch && match",
+    "find": "    ensures out == (current.epoch == decided.epoch && current.standing@ == decided.standing@),",
+    "replace": "    ensures out == (decided.epoch <= current.epoch && current.standing@ == decided.standing@),",
     "theorem": "link_authorizes"
   },
   {
     "name": "same_epoch_activation",
     "file": "rust/crates/cell/src/tenure.rs",
-    "find": "    ensures out == match named { Some(current) => predecessor < current, None => false },",
-    "replace": "    ensures out == match named { Some(current) => predecessor <= current, None => false },",
+    "find": "    ensures out == match opened { Some(current) => predecessor < current, None => false },",
+    "replace": "    ensures out == match opened { Some(current) => predecessor <= current, None => false },",
     "theorem": "link_succeeds"
   },
   {
@@ -68,13 +61,6 @@
     "find": "        Stage::Hot => if quarantined { EndRoute::Disputed } else if last { EndRoute::LastHot } else { EndRoute::Refused },",
     "replace": "        Stage::Hot => if quarantined { EndRoute::Disputed } else { EndRoute::LastHot },",
     "theorem": "link_end_route"
-  },
-  {
-    "name": "onward_evidence_declares",
-    "file": "rust/crates/cell/src/lifecycle/succession.rs",
-    "find": "        Stage::Hot => if covered { LossRoute::Declare }",
-    "replace": "        Stage::Hot => if covered || onward { LossRoute::Declare }",
-    "theorem": "link_loss_route"
   },
   {
     "name": "superseded_loss_acts",
@@ -103,20 +89,6 @@
     "find": "    ensures out == (2 * wait_us <= call_us && 2 * wait_us <= u64::MAX),",
     "replace": "    ensures out == (2 * wait_us <= call_us && 2 * wait_us <= u128::MAX),",
     "theorem": "link_loss_budget_fits"
-  },
-  {
-    "name": "later_seal_adopts",
-    "file": "rust/crates/cell/src/lifecycle/succession.rs",
-    "find": "destination && last_seal == cut + 1 {",
-    "replace": "destination && last_seal > cut {",
-    "theorem": "link_move_step"
-  },
-  {
-    "name": "applied_adoption_lost",
-    "file": "rust/crates/cell/src/lifecycle/succession.rs",
-    "find": "        Landing::Another => if committed { Adoption::Unsettled } else { Adoption::Lost },\n        Landing::Unclear => Adoption::Unsettled,\n    },",
-    "replace": "        Landing::Another => Adoption::Lost,\n        Landing::Unclear => Adoption::Unsettled,\n    },",
-    "theorem": "link_adoption"
   },
   {
     "name": "quarantine_alone_refuses",

@@ -73,7 +73,6 @@
     "proof::gate_step::is_still_published": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
     "proof::gate_step::wakes_recovery": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
     "proof::gate_step::is_judged": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
-    "proof::restore_step::source": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::restore_step::is_still_parked": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::restore_step::keeps_fence": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::restore_step::lacks_seal": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
@@ -123,8 +122,7 @@
     "proof::page_policy::loads_routers": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::samples_text": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::wrong_posting": "rust/crates/query/src/sections/read/page_policy.rs",
-    "proof::page_policy::reads_group_carry": "rust/crates/query/src/sections/read/page_policy.rs",
-    "proof::restore_step::admits_restore": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs"
+    "proof::page_policy::reads_group_carry": "rust/crates/query/src/sections/read/page_policy.rs"
   },
   "controls": {
     "w16_c06_steps_scan_costs": {
@@ -1130,23 +1128,6 @@
         }
       ]
     },
-    "w16_c06_restore_source": {
-      "defect": "a parked head is read as an ended one",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
-          "find": "    } else if ended {",
-          "replace": "    } else if !ended {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
-          "function": "source",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w16_c06_restore_is_still_parked": {
       "defect": "a resume takes another parked head",
       "mutate": [
@@ -1755,23 +1736,6 @@
         {
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
           "function": "reads_group_carry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "restore_after_revision_change": {
-      "defect": "Ignores a change of revision since admission of the restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
-          "find": "revision == expected && !loss_reserved\n}",
-          "replace": "!loss_reserved\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
-          "function": "admits_restore",
           "category": "postcondition not satisfied"
         }
       ]

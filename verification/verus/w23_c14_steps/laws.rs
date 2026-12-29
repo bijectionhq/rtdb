@@ -11,12 +11,6 @@ proof fn comparable_inputs_agree_on_emptiness(schema: bool, left: usize, right: 
 {
 }
 
-proof fn a_roll_ends_the_failure(epoch: u64, segment: u128, next: u128)
-    requires segment != next,
-    ensures !key_watch_step::same_writer(epoch, segment, epoch, next),
-{
-}
-
 proof fn expired_activity_leaves_only_moves(moves: usize, age: u128, window: u128)
     requires age >= window,
     ensures key_watch_step::remembered(moves, key_watch_step::recent(Some(age), window))

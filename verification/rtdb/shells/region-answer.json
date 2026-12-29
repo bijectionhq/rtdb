@@ -66,22 +66,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/head_access.rs"
-      ],
-      "require": {
-        "a confirmation asks the fence of the pool that it confirms": "pub async fn confirm_region\\(&self, pool: &str\\) -> Result<\\(\\)> \\{\\s*self\\.logs\\.of\\(&Pool::new\\(pool\\)\\)\\.await\\?\\.require_region\\(\\)\\.map\\(drop\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/verbs/directory.rs"
-      ],
-      "require": {
-        "a scope is confirmed only from a cell whose region still answers": "pub\\(super\\) async fn confirm_scope\\([^{]*\\{\\s*if let Some\\(proto::serving_scope_reply::Outcome::Scope\\(scope\\)\\) = &reply\\.outcome\\s*&& let Err\\(reason\\) = backend\\.confirm_region\\(scope\\)\\.await\\s*\\{\\s*return Ok\\(UnaryAnswer::refused\\(refused_scope\\(reply\\.database_id, Verb::ConfirmScopes, reason\\)\\)\\);\\s*\\}\\s*release_scope\\(backend, reply, Verb::ConfirmScopes\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs"
       ],
       "require": {

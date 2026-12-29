@@ -1,8 +1,7 @@
-//! When an operator's word that a segment is lost is complete, and whose keepers it may name. Verus area `operator_evidence`.
+//! When an operator's word that a log is lost is complete. Verus area `operator_evidence`.
 //!
-//! The word gives up records that were acknowledged, and nothing takes it back. So it names each keeper once, it says how the
-//! end of their instances was established, and for the segment before the lost one it names only that segment's members.
-//! Whether the named keepers are a lost quorum is Logkeeper's to say.
+//! The word gives up records that were acknowledged, and nothing takes it back. So it names each keeper once, and it says how
+//! the end of their instances was established. Whether the log is lost without them is Logkeeper's to say.
 
 #![allow(unexpected_cfgs, clippy::len_zero)]
 
@@ -90,47 +89,10 @@ fn each_once(ids: &[u128]) -> bool {
     true
 }
 
-/// Whether the statement is complete. `keepers` are the lost ones, and `replaced` those of the segment before.
+/// Whether the statement is complete. `keepers` are the lost ones.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> stated.confirmed && stated.instances && stated.grounds && keepers@.len() > 0 && once(keepers@) && once(replaced@),
+    out <==> stated.confirmed && stated.instances && stated.grounds && keepers@.len() > 0 && once(keepers@),
 ))]
-pub(super) fn complete(stated: Stated, keepers: &[u128], replaced: &[u128]) -> bool {
-    stated.confirmed && stated.instances && stated.grounds && keepers.len() > 0 && each_once(keepers) && each_once(replaced)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> members@.contains(named)))]
-fn is_member(members: &[u128], named: u128) -> bool {
-    let mut at = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant at <= members.len(), forall|i: int| 0 <= i < at ==> #[trigger] members@[i] != named,
-        decreases members.len() - at,
-    ))]
-    while at < members.len() {
-        if members[at] == named {
-            return true;
-        }
-        at += 1;
-    }
-    false
-}
-
-/// Whether each keeper of `named` is one of `members`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> forall|i: int| 0 <= i < named@.len() ==> members@.contains(#[trigger] named@[i]),
-))]
-pub(super) fn names_only(named: &[u128], members: &[u128]) -> bool {
-    let mut at = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant at <= named.len(), forall|i: int| 0 <= i < at ==> members@.contains(#[trigger] named@[i]),
-        decreases named.len() - at,
-    ))]
-    while at < named.len() {
-        if !is_member(members, named[at]) {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(!members@.contains(named@[at as int])); }
-            return false;
-        }
-        at += 1;
-    }
-    true
+pub(super) fn complete(stated: Stated, keepers: &[u128]) -> bool {
+    stated.confirmed && stated.instances && stated.grounds && keepers.len() > 0 && each_once(keepers)
 }

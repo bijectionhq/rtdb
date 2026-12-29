@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for page evidence, pages of a sealed history, incident evidence, the read follower and the memory of a sort.",
+  "summary": "Pure decisions for page evidence, pages of a sealed history, the read follower and the memory of a sort.",
   "caller_sources": [
     "rust/crates/read/src/query/page_admission.rs",
     "rust/crates/adapter-services/src/cell/heads/route/seal_history.rs",
-    "rust/crates/cell/src/lifecycle/incident.rs",
     "rust/crates/host/src/follower.rs",
     "rust/crates/query/src/sort.rs"
   ],
@@ -30,16 +29,12 @@
     "proof::page_admission_step::page_fits": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::group_shape": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
     "proof::page_step::history_access": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-    "proof::page_step::history_opens": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::page_step::history_goes_on": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::page_step::position_only": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::page_step::restored_cuts": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::page_step::unsealable_anchor": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::laws::history_needs_the_watch_at_release": "verification/verus/w24_c07_steps/laws.rs",
     "proof::laws::only_the_undone_pair_inherits_cap_time": "verification/verus/w24_c07_steps/laws.rs",
-    "proof::incident_step::parks_segment": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
-    "proof::incident_step::recorded": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
-    "proof::incident_step::proves": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
     "proof::follower_step::member_serves": "rust/crates/host/src/follower/follower_step.rs",
     "proof::follower_step::told_cache": "rust/crates/host/src/follower/follower_step.rs",
     "proof::follower_step::view_bytes": "rust/crates/host/src/follower/follower_step.rs",
@@ -49,7 +44,6 @@
     "proof::laws::probes_add_up": "verification/verus/w24_c07_steps/laws.rs",
     "proof::laws::the_pairs_of_a_page_have_a_size": "verification/verus/w24_c07_steps/laws.rs",
     "proof::laws::a_workspace_covers_each_part": "verification/verus/w24_c07_steps/laws.rs",
-    "proof::laws::an_unreadable_seal_is_not_an_absent_one": "verification/verus/w24_c07_steps/laws.rs",
     "proof::laws::a_draining_follower_does_not_serve": "verification/verus/w24_c07_steps/laws.rs"
   },
   "controls": {
@@ -314,57 +308,6 @@
         {
           "file": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
           "function": "group_shape",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c07_incident_parks_segment": {
-      "defect": "Takes the checkpoint of another cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
-          "find": "    same_segment && same_database && through == cut && same_chain\n}",
-          "replace": "    same_segment && same_database && same_chain\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
-          "function": "parks_segment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c07_incident_recorded": {
-      "defect": "Takes a held seal that does not decode for one that is absent.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
-          "find": "        Some(read)\n    } else {\n        None\n",
-          "replace": "        Some(read)\n    } else {\n        Some(None)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
-          "function": "recorded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c07_incident_proves": {
-      "defect": "Takes a head that proves nothing to leave the dispute out.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
-          "function": "proves",
           "category": "postcondition not satisfied"
         }
       ]

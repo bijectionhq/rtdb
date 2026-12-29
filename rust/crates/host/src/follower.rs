@@ -166,7 +166,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),
     ), runtime.frame_facts(), CellHeadsCollaborators {
         pool_watch: Some(PoolWatch::new(
-            pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
+            pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), own_log.log.clone(), roots.freshness(),
         )),
         ..Default::default()
     });
@@ -198,7 +198,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         let parent_roots = crate::process::root_resolver(&lifecycle)?;
         let opener = follower_opener(
             &storage_configuration, storage, &memory, server.disk_cache(), &effects,
-            PoolSeat { registers: &registers, pool: &pool, node: &node, cell: cell.clone() },
+            PoolSeat { registers: &registers, pool: &pool, node: &node, cell: cell.clone(), log: &own_log, write_fence: None },
             parent_roots,
             crate::resources::reclaim_incidents(server.metric_registry())?,
             &runtime,
@@ -217,7 +217,8 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     ));
     // A follower's one cut-view opener, for its family member reads; its bound is the databases it may follow at once.
     let views = rtdb_cell::cut_views::CutViews::new(
-        pool.clone(), own_log, opener.clone(), Arc::clone(&opener.settings().memory),
+        pool.clone(), own_log, registers.control_records(), opener.clone(), rtdb_served::claims::ClaimKeeper::Pool(claims),
+        Arc::clone(&opener.settings().memory),
         follower_step::view_bytes(opener.settings().cache_bytes), max_followed,
     );
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {

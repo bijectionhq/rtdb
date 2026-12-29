@@ -26,6 +26,7 @@ mod floors_w41_step;
 
 use std::collections::BTreeSet;
 
+use rtdb_fold_persisted::durable_roots::{ColdRoot, StoredRoots};
 use rtdb_seal_history::ChainEnd;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_lineage::{Birth, Parent};
@@ -78,11 +79,12 @@ pub(crate) struct ChainRestore {
 }
 
 impl ChainRestore {
-    async fn of(entry: &rtdb_log::sealed_frame::SealedRestore, history: &StoredSealHistory, log: &DatabaseLog) -> std::result::Result<Self, HistoryError<RouteGeneration>> {
-        let previous_marker = match entry.previous_marker() {
+    async fn of(entry: &KeptRestore, history: &StoredSealHistory, read: &SealHistoryRead) -> std::result::Result<Self, HistoryError<RouteGeneration>> {
+        let fields = &entry.opening.fields;
+        let previous_marker = match fields.previous_marker {
             Some(version) => {
-                let previous = history.predecessor(log, version).await?.marker_position();
-                if !head_access_step::predecessor_descends(previous.0, entry.marker_position().0) {
+                let previous = read.predecessor(history, version).await?.marker_position();
+                if !head_access_step::predecessor_descends(previous.0, fields.marker_position.0) {
                     return Err(HistoryError::Discontinuous);
                 }
                 Some(previous)
@@ -91,10 +93,10 @@ impl ChainRestore {
         };
         Ok(Self {
             retirement: Retirement {
-                marker: entry.marker_position(),
-                marker_version: entry.marker_version(),
-                cap: entry.cap_position(),
-                cap_time_micros: entry.cap_time_micros(),
+                marker: fields.marker_position,
+                marker_version: fields.marker_version,
+                cap: fields.cap_position,
+                cap_time_micros: fields.cap_time_micros,
             },
             previous_marker,
         })
@@ -111,7 +113,7 @@ pub struct IncarnationFloor {
     pub floor: RestorableFloor,
 }
 
-/// The restorable floors of a database's writer incarnations, read in one head observation.
+/// The restorable floors of a database's writer incarnations, read at one revision of its standing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IncarnationFloors {
     pub head_version: u64,
@@ -153,37 +155,27 @@ impl IncarnationFloors {
     }
 }
 
-/// The database's own restorable floor: the head annex's, or for a fork that has not raised it, its birth cut. `roots` holds
-/// the root that states the birth of a parked fork which never wrote.
-pub(super) async fn own_floor(
-    observed: &rtdb_log::scoped_head::HeadObservation, log: &DatabaseLog, roots: Option<&UnitStore>,
-) -> Result<RestorableFloor> {
-    let floor = RestorableFloor::from_head(&observed.head).map_err(keeper_refusal)?;
+/// The database's own restorable floor: the one that the standing records, or for a fork that has not raised it, its birth cut.
+/// `history` holds the root that states the birth of a fork which never wrote.
+async fn own_floor(log: &ScopedLog, observed: &Observed, history: &StoredSealHistory) -> Result<RestorableFloor> {
+    let floor = recorded_floor(observed);
     if !head_access_step::needs_birth(floor.position) { return Ok(floor); }
-    let birth = match observed.fork_birth(&log.db).map_err(keeper_refusal)? {
-        Some(birth) => {
-            let fork = birth.forked(log.facts())?.ok_or_else(rtdb_log::seal_pack::malformed)?;
-            Some(fork.point().map(|cut| FloorCut { position: cut.cut.basis.version.0, time: cut.time_micros() }))
-        }
-        None => None,
-    };
-    let cold_cap = if birth.is_none() { inherited_version(observed, log, roots).await? } else { None };
+    let packet = birth_packet(log, observed, Some(history)).await?;
+    let birth = stated_birth(log, observed, packet.as_ref()).await?.and_then(|birth| birth.forked())
+        .map(|fork| fork.point().map(|cut| FloorCut { position: cut.cut.basis.version.0, time: cut.time_micros() }));
+    let cold_cap = if birth.is_none() { inherited_version(log, observed, history.store()).await? } else { None };
     let selected = head_access_step::starting_floor(floor.time_micros, birth, cold_cap);
     Ok(RestorableFloor { position: selected.position, time_micros: selected.time })
 }
 
-/// The version that a parked fork inherited and wrote nothing above. `None` for any other head: a database that wrote has its
-/// signed birth in the head.
-async fn inherited_version(
-    observed: &rtdb_log::scoped_head::HeadObservation, log: &DatabaseLog, roots: Option<&UnitStore>,
-) -> Result<Option<u64>> {
-    let sealed = if let Head::Sealed { cut, .. } = &observed.head.value { Some(cut.through.0) } else { None };
-    if !floors_w41_step::wrote_nothing(sealed) { return Ok(None); }
-    let roots = roots.ok_or_else(|| Anomaly::from_code(
-        rtdb_cell_registers::errors::STORAGE_UNAVAILABLE, "The root that the database was born on is unavailable on this node",
-    ))?;
-    let image = StoredRoots(roots).image_of_head(&log.db, &observed.head).await?
-        .ok_or_else(|| keeper_refusal(Cause::Corrupted))?;
+/// The version that a parked fork inherited and wrote nothing above. `None` for any other database: one that wrote has its birth
+/// in its log.
+async fn inherited_version(log: &ScopedLog, observed: &Observed, roots: &UnitStore) -> Result<Option<u64>> {
+    let parked = if let LogPlace::Parked { through, .. } = &observed.log { Some(through.0) } else { None };
+    if !floors_w41_step::wrote_nothing(parked) { return Ok(None); }
+    let missing = || Anomaly::from_code(rtdb_log::errors::SEAL_UNAVAILABLE, "The root that the database was born on is not readable here");
+    let root = log.log.durable_root(DatabaseId::from(observed.db.0)).await.map_err(StorageRefusal::anomaly)?.ok_or_else(missing)?;
+    let image = StoredRoots(roots).image_of_root(observed.db.0, &root).await?.ok_or_else(missing)?;
     Ok(match image.decode()? {
         ColdRoot::Fork(fork) => Some(fork.frontier.0),
         ColdRoot::Empty { .. } | ColdRoot::Imported(_) | ColdRoot::Root(_) => None,
@@ -236,29 +228,26 @@ async fn include_birth(
 
 impl HeadAccess {
     /// The restorable floor of every writer incarnation of `database` in `pool` ([`IncarnationFloors`]), its restore
-    /// chain read through `history`, confirmed against an unchanged head. A moved or ended database is refused.
+    /// chain read through `history`, confirmed against an unchanged standing. A moved or ended database is refused.
     /// Past [`MAX_INCARNATIONS`] incarnations or [`MAX_RESTORE_TARGETS`] promotable descendants it is
     /// refused `rtdb.cell/restore-targets`.
     pub async fn incarnation_floors(
         &self, pool: &str, database: AdmittedDatabase, history: &StoredSealHistory,
     ) -> std::result::Result<IncarnationFloors, HistoryError<RouteGeneration>> {
-        let database = database.uuid();
-        let db = Db(database);
         let here = Pool::new(pool);
-        let logs = self.logs.of(&here).await?;
-        let log = logs.database(database);
-        let observed = head_evidence::observe(&logs, db).await?;
-        self.ended_or_moved(&here, db, &observed.head).await?;
-        let own = own_floor(&observed, &log, Some(history.store())).await?;
-        let live_marker = observed.last_restore(&log.db)?
-            .map(|latest| latest.marker_position());
+        let (log, observed) = self.observe(&here, database.uuid()).await?;
+        self.ended_or_moved(&here, &observed).await?;
+        let read = self.seal_history_read(pool, database).await?;
+        let database = database.uuid();
+        let own = own_floor(&log, &observed, history).await?;
+        let live_marker = observed.record.value.last_restore().committed.map(|latest| Lsn(latest.frame));
 
         let mut restores = Vec::new();
         let mut from = None;
         loop {
-            let page = history.restore_chain(&log, self.registers.directory(), (&self.cell, &here), from, PAGE_RESTORES).await?;
+            let page = read.restore_chain(history, None, from, PAGE_RESTORES).await?;
             for entry in &page.entries {
-                restores.push(ChainRestore::of(entry, history, &log).await?);
+                restores.push(ChainRestore::of(entry, history, &read).await?);
             }
             if !head_access_step::fits_survey(Survey::Retired(restores.len()), MAX_INCARNATIONS) {
                 return Err(too_many().into());
@@ -269,12 +258,12 @@ impl HeadAccess {
 
         let (targets, lowest_birth) = restore_targets(history.store(), database).await?;
 
-        let current = log.observe_head().await.map_err(keeper_refusal)?.head.version;
-        if !head_access_step::head_stood_still(observed.head.version.0, current.0) {
-            return Err(keeper_refusal(Cause::HeadMoved { current: Box::new(observed.into_head()) }).into());
+        let (_, current) = self.observe(&here, database).await?;
+        if !head_access_step::head_stood_still(observed.version(), current.version()) {
+            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The database changed while its floors were read").into());
         }
         let lowest_birth = lowest_birth.map(|cut| RestorableFloor { position: cut.position, time_micros: cut.time });
-        Ok(IncarnationFloors::of_chain(observed.head.version.0, own, live_marker, &restores, lowest_birth, targets))
+        Ok(IncarnationFloors::of_chain(observed.version(), own, live_marker, &restores, lowest_birth, targets))
     }
 }
 

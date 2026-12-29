@@ -49,12 +49,3 @@ pub(super) fn note_of(refused: bool, writing: bool) -> Note {
         Note::Nothing
     }
 }
-
-/// How often a wake has waited for an earlier writer, where it may wait `limit` times and can still wait `left` times.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    left <= limit ==> out + left == limit,
-    left > limit ==> out == 0,
-))]
-pub(super) fn waits_spent(limit: usize, left: usize) -> usize {
-    if left <= limit { limit - left } else { 0 }
-}

@@ -1,72 +1,56 @@
 {
-  "summary": "Quarantine recovery bound: the withdrawn writer reports the keeper's held seal only when its acknowledged end lies at or before the sent batch's predecessor end, and the cell admits the held seal only when it reaches that end, so the recovery cut keeps every acknowledged append (RTDB System.SuccessorCut WriterBound and heldBound). A late report leaves a head unmarked only if its certified predecessor end excludes the held batch.",
-  "flags": [
-    "--no-external-by-default",
-    "--triggers-mode",
-    "silent",
-    "--verify-module",
-    "cell_bound",
-    "--verify-module",
-    "writer_bound",
-    "--verify-module",
-    "dispute",
-    "--verify-module",
-    "laws"
-  ],
+  "summary": "What a Clear may read of a quarantined log. The withdrawn writer reports the keeper's held seal only when its acknowledged end lies at or before the sent batch's predecessor end (RTDB System.SuccessorCut WriterBound). The cell answers only the order that names the incident on the head, and takes the log from its writer before it reads the end. That the log which was taken holds every acknowledged append is Logkeeper's.",
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent", "--verify-module", "quarantine_step", "--verify-module", "writer_bound", "--verify-module", "laws"],
   "required_functions": {
-    "proof::cell_bound::reaches_acknowledged": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
     "proof::writer_bound::bounds": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+    "proof::quarantine_step::bound": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
     "proof::laws::a_reported_held_seal_reaches_every_acknowledged_end": "verification/verus/quarantine_bound/laws.rs",
     "proof::laws::a_writer_past_the_sent_predecessor_reports_no_held_seal": "verification/verus/quarantine_bound/laws.rs",
-    "proof::laws::a_held_seal_before_the_sent_predecessor_is_refused": "verification/verus/quarantine_bound/laws.rs",
-    "proof::dispute::same_chain": "rust/crates/cell/src/lifecycle/dispute.rs",
-    "proof::dispute::same_end": "rust/crates/cell/src/lifecycle/dispute.rs",
-    "proof::dispute::excludes": "rust/crates/cell/src/lifecycle/dispute.rs",
-    "proof::laws::an_excluded_history_does_not_hold_the_disputed_batch": "verification/verus/quarantine_bound/laws.rs",
-    "proof::laws::a_history_at_the_held_batch_is_marked": "verification/verus/quarantine_bound/laws.rs"
+    "proof::laws::another_incident_touches_no_log": "verification/verus/quarantine_bound/laws.rs",
+    "proof::laws::a_log_is_read_only_after_it_was_taken": "verification/verus/quarantine_bound/laws.rs"
   },
   "controls": {
-    "cell_refuses_the_exact_predecessor": {
-      "defect": "The cell refuses a held seal ending exactly at the sent batch's predecessor end.",
+    "writer_reports_past_the_bound": {
+      "defect": "The writer reports its held seal whatever end it acknowledged.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
-          "find": "    sent_previous_last <= held_last\n}",
-          "replace": "    sent_previous_last < held_last\n}"
+          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+          "find": "        Some(end) => end <= sent_previous_last,\n",
+          "replace": "        Some(_) => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
-          "function": "reaches_acknowledged",
+          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+          "function": "bounds",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "cell_admits_one_short": {
-      "defect": "The cell admits a held seal ending one position before the sent batch's predecessor end.",
+    "writer_reports_without_acknowledged_end": {
+      "defect": "A writer with no acknowledged end reports its held seal.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
-          "find": "    sent_previous_last <= held_last\n}",
-          "replace": "    held_last >= sent_previous_last || sent_previous_last - held_last == 1\n}"
+          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
-          "function": "reaches_acknowledged",
+          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+          "function": "bounds",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "cell_contract_weakened": {
-      "defect": "The cell's check promises only a bound one position short.",
+    "writer_contract_dropped": {
+      "defect": "The writer's report decision promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
-          "find": "    ensures out == (sent_previous_last <= held_last),",
-          "replace": "    ensures out ==> sent_previous_last <= held_last + 1,"
+          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+          "find": "    ensures out == match acknowledged { Some(end) => end <= sent_previous_last, None => false },",
+          "replace": "    ensures true,"
         }
       ],
       "expect": [
@@ -77,7 +61,7 @@
         },
         {
           "file": "verification/verus/quarantine_bound/laws.rs",
-          "function": "a_held_seal_before_the_sent_predecessor_is_refused",
+          "function": "a_writer_past_the_sent_predecessor_reports_no_held_seal",
           "category": "assertion failed"
         }
       ]
@@ -99,95 +83,40 @@
         }
       ]
     },
-    "held_history_excluded": {
-      "defect": "A head that continues the held batch is left unmarked.",
+    "another_incident_reads_the_log": {
+      "defect": "An order for another incident of the database reads its log.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
-          "find": "            if same_end(left, &held.end) {\n                return false;\n            }\n",
-          "replace": ""
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "find": "    if !(named && marked) { return Bound::Refused; }\n",
+          "replace": "    if !named { return Bound::Refused; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
-          "function": "excludes",
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "function": "bound",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "unlinked_history_excluded": {
-      "defect": "A head is left unmarked by position alone when the two batches follow different ends.",
+    "an_open_log_is_read": {
+      "defect": "The end of a log is read while its writer may still append.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
-          "find": "let forked_here = same_end(&held.previous, &dispute.sent.previous);",
-          "replace": "let forked_here = true;"
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "find": "    if open { Bound::Take } else { Bound::Unreadable }\n",
+          "replace": "    if open { Bound::Read } else { Bound::Unreadable }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
-          "function": "excludes",
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "function": "bound",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "chain_prefix_compared": {
-      "defect": "Two chain digests are the same when all but the last byte agree.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
-          "find": "    while i < 32 {",
-          "replace": "    while i < 31 {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
-          "function": "same_chain",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "dispute_contract_dropped": {
-      "defect": "The exclusion check promises nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
-          "find": "    ensures out == excluded_spec(*left, *dispute),",
-          "replace": "    ensures true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/quarantine_bound/laws.rs",
-          "function": "an_excluded_history_does_not_hold_the_disputed_batch",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/quarantine_bound/laws.rs",
-          "function": "a_history_at_the_held_batch_is_marked",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "same_end_without_a_last_b_last": {
-      "defect": "`same_end` no longer asks for `a.last == b.last`.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
-          "find": "a.last == b.last && same_chain(&a.chain, &b.chain)",
-          "replace": "same_chain(&a.chain, &b.chain)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
-          "function": "same_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    }
+    "the_contract_reads_an_open_log": {"defect": "The contract no longer says that only a parked log is read.", "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs", "find": "    out is Read ==> parked,\n    out is Take ==> open && !parked,\n", "replace": "    out is Take ==> open,\n"}], "expect": [{"file": "verification/verus/quarantine_bound/laws.rs", "function": "a_log_is_read_only_after_it_was_taken", "category": "assertion failed"}]}
   }
 }

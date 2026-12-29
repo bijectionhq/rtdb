@@ -1,21 +1,10 @@
-//! Which reader answers for a head, when a parked cut may resume, and what settles the time of a restore.
+//! When a parked cut may resume, and what settles the time of a restore.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Which reader answers for a head.
-#[derive(Clone, Copy)]
-pub enum Source {
-    /// The log of an open database, past the opening that its head names.
-    Writer,
-    /// The end of a dropped database.
-    Ended,
-    /// The root that the head records.
-    Parked,
-}
 
 /// What can settle an asked time that the history does not settle yet.
 #[derive(Clone, Copy)]
@@ -43,20 +32,6 @@ pub enum TimeStand {
 verus! {
 /// A resume rests on the very head that the suspension parked.
 pub open spec fn stands_parked(version: u64, expected: u64, cold: bool) -> bool { version == expected && cold }
-}
-
-/// Which reader answers for a head.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out is Writer <==> hot, out is Ended <==> !hot && ended,
-))]
-pub(super) fn source(hot: bool, ended: bool) -> Source {
-    if hot {
-        Source::Writer
-    } else if ended {
-        Source::Ended
-    } else {
-        Source::Parked
-    }
 }
 
 /// Whether the head is still the parked one that the suspension left.
@@ -122,12 +97,4 @@ pub(super) fn after_mark(written: bool) -> TimeStand {
 ))]
 pub(super) fn after_fence(settled: bool) -> TimeStand {
     if settled { TimeStand::Settled } else { TimeStand::Open }
-}
-
-/// Whether a standing still admits the restore: at the revision that admitted it, and with no loss reserved since.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (revision == expected && !loss_reserved),
-))]
-pub(super) fn admits_restore(revision: u64, expected: u64, loss_reserved: bool) -> bool {
-    revision == expected && !loss_reserved
 }

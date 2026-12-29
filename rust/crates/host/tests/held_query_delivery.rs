@@ -161,7 +161,7 @@ async fn a_change_page_stops_at_the_deadline_of_an_erase_that_followed_its_read(
         table: notes(), ids: vec![EntityId::Integer(1)],
     }])).into(), &cancellation).await.unwrap().system_time;
     let cutoff = fixtures::lineage::erase_serve_cutoff(erased);
-    cell.set_keeper_interval(cutoff.0 - 1, cutoff.0);
+    cell.witness_reaches(cutoff).await;
     let refused = delivery.grant().await.err().expect("a frame past the erase's cutoff is refused");
     assert_eq!(refused.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
 }

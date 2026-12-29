@@ -76,8 +76,8 @@ The asker's look closes that gap.
 ## The asker's own look at the head
 
 The deleting system does not act on the statement alone.
-With credentials of its own it reads the head of the database from Logkeeper's registers bucket (`log.registers`), and it asks no pool and no node.
-It acts only if the head holds an End at the version and position that the statement names.
+With credentials of its own it reads the standing record of the database from the cell's registers bucket, and it asks no pool, no node and no keeper.
+It acts only if the record holds an End at the version and position that the statement names.
 
 What it stops: a false statement under a leaked pool key, a node that reads or decides wrongly, and a wrong or damaged kept record.
 What it does not stop: whoever may write that bucket and is a node of the pool can write a false End. Such a person can also destroy the database itself.
@@ -86,36 +86,33 @@ What it does not stop: whoever may write that bucket and is a node of the pool c
 - `rtdb head-look` makes this look, and `rtdb_head_look::look` is the same function for a program that has a client of its own. It reads the one key once with the caller's own credentials, needs no right to list, and decodes and checks the object as a node does. It takes the version and the position of the statement. Exit code 0 means that the database ended exactly there, and every other code means: delete nothing. A missing object, a refused read, a format that it does not know and a restore under way are "unreadable" and never an end.
 - The tool runs the same code as a node, so it does not protect against a mistake in that code. It protects against a leaked key, a node with another state or build, and a wrong record.
 - `rtdb birth-look` reads the same object with the same right and prints the signed birth alone, as the message `rtdb.admin.v1.BirthEvidence`. An operator of the storage domain who does not own a database shows with it whose database an id is. The output names the parent of a fork with its cut and time, the feed key and the statement of the creator, so it is for that operator only.
-- A head tells the kind of its End, and for an ordered drop which order made it. It does not tell when a drop was admitted.
-- Head slots are never deleted today, so the look is possible at any later time. If RTDB ever deletes them, this half ends with them, and the kept record is the only source left.
+- The record tells the kind of its End, and for an ordered drop which order made it. It keeps the earliest time at which a drop was admitted, which `rtdb head-look` does not print.
+- Standing records are never deleted today, so the look is possible at any later time. If RTDB ever deletes them, this half ends with them, and the kept record is the only source left.
 
-### Who may hold the right to read heads
+### Who may hold the right to read standing records
 
 | | Grant |
 |---|---|
-| normal form | `s3:GetObject` on the exact keys of the databases that the identity may ask about |
-| only for a service of the whole installation | `s3:GetObject` on `head/<domain>/*` |
-| never | anything under `registers/rtdb/keepers/` in RTDB's registers bucket, where the evidence of ends and suspensions is, with database names, the drop order and its caller label, principals and retry keys |
+| normal form | `s3:GetObject` on the exact keys (`StandingRecord::object_key`) of the databases that the identity may ask about |
+| only for a service of the whole installation | `s3:GetObject` on every key of the family `database-standing` |
+| never | any other key of the bucket, where the control records of the whole cell are |
 
-It needs no `s3:ListBucket`. Without it S3 answers 403 for a missing object as well, so 403 never says that a head is absent.
-Logkeeper's registers bucket is encrypted with SSE-S3, so no right to a KMS key is needed.
+It needs no `s3:ListBucket`. Without it S3 answers 403 for a missing object as well, so 403 never says that a record is absent.
+The bucket is encrypted under RTDB's KMS key, so the identity also needs the right to decrypt with that key.
 
-**The right to the whole prefix is not harmless between tenants.**
-What one object under `head/` carries:
+**The right to the whole family is not harmless between tenants.**
+What one standing record carries:
 
-| Part of the head | What it says | What another tenant learns |
+| Part of the record | What it says | What another tenant learns |
 |---|---|---|
-| cell, pool, id, version, nonce | where the database is, and how often its head changed | that it exists, and how active it is |
-| feed key | up to 64 bytes that the creator chose, **in clear text** | whatever the creator put there |
-| root of a parked or ended database | positions, times, floors, digests of files, and the ids of its parent, lost predecessor or imported source | how databases descend from one another |
-| audience digest and creator's statement, in the birth evidence and in birth roots | a digest over the members and ceilings under the salt of the birth record, and 32 bytes of the creator | which databases have the same statement |
-| erases that a root still owes | unsalted digests of the unit ids, with the times of the erase | whether a guessed unit is being erased |
-| selection of a filtered fork | ciphertext and a digest | nothing |
-| annex | floors, deadline roots, the version ceiling, digests of fence lineages, the digest of the order of a drop, the successors of a split or a loss, and the standing, move or resume itself | activity, that somebody ordered the drop, what carries the database on, and whatever a standing says about its suspension. The digest of a control record hid that before annex v11 |
-| memo of an End | empty for a drop, otherwise the successor and a digest of the caller | the successor |
-| genesis of the last segment | keepers, zones, and the certificate of the writer's node | the layout of the installation |
+| id, revision, writer epoch | which database it is, and how often its record changed | that it exists, and how active it is |
+| birth | the signed birth: the parent of a fork with its cut and time, the feed key and the creator's statement, the audience under a salted digest | how databases descend from one another, and whatever the creator put in the feed key |
+| seat and parked end | the node that writes and its key, and the version and time of the last record | where the database is, and when it was last written |
+| retained history and last restore | floors, collections, the digests of stamped namespaces and of retry keys | activity |
+| standing, move and loss | a suspension, the two pools of a move, the successor of a loss | that somebody suspended or moved it, and what carries it on |
+| order of the end | the name of a dropped database and the record of the drop, with the label of its caller | **the name and who ordered the drop, in clear text** |
 
-In the current form nothing there is a database name, a caller label, a principal or the content of a row.
+So an identity that reads for one tenant gets the exact keys of that tenant's databases and never the whole family.
 A creator must not put the number or the name of a customer in the feed key.
 
 ### Proposal: the unsalted digest of an erased unit

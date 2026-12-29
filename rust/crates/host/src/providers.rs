@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use rtdb_blob::RegisterSpace;
 use rtdb_effects::Effects;
-use rtdb_identity::{NodeIdentity, Renewal, Standing};
+use rtdb_identity::{NodeIdentity, Renewal, Standing, cell_authority::EvidenceVerifier};
 use rtdb_keys::{KeyService, service::KeyRetirement};
 use rtdb_cell_custody::pools::Directory;
 use rtdb_net::Network;
@@ -58,6 +58,8 @@ pub struct NodeProviders {
     pub registers: RegisterSpace,
     /// Pool-scoped clients, including the credential renewal policy.
     pub logs: Arc<dyn Directory>,
+    /// Who certifies the keepers and writers of the pool's logs.
+    pub log_identities: Arc<dyn EvidenceVerifier>,
     /// The KEK generations that wrap those data keys, which Control may read and rotate through this node.
     pub pool_keks: Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks>,
     /// The pool's storage domain media.
@@ -177,7 +179,7 @@ pub struct StorageMedia {
     pub opened: rtdb_identity_records::issuer_records::StorageBinding,
     pub key_home: crate::NodeKeyHome,
     pub objects: OpenedObjects,
-    pub recovery_history: Option<rtdb_log::recovery_history::RecoveryHistory>,
+    pub recovery_history: Option<rtdb_reclaim_ledger::recovery::RecoveryHistory>,
     pub keys: Keys,
     pub keyrings: Arc<UnitKeyrings>,
 }

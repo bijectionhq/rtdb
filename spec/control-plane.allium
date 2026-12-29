@@ -25,7 +25,7 @@
 -- If the reason of such an answer passes by itself, the next node gets the same act and finishes what stands. The call still says that the act may have applied until a node answers it as done.
 -- An exact member read shortens that budget to its settlement interval and samples lease time separately at issue.
 -- Completion at the cutoff is unknown, even when a result becomes ready on the same turn.
--- A simulation observing an attached writer samples its applied physical position only under a serving host and the checked active segment of the same held seat and scope.
+-- A simulation observing an attached writer samples its applied physical position only under a serving host and while the same held seat and scope stand.
 -- This sample reserves no append.
 -- A receipt position instead opens the original signed frame through the writer, rechecking seat ownership after the read.
 -- A missing seal cannot establish that the request was absent.
@@ -219,7 +219,6 @@
 -- RTDB keeps no fence for a caller. A caller keeps its fence as a row and guards that row in each batch that has to stand under it.
 -- A restore takes that row back with the database, so the caller raises its fence again after one.
 -- Every refused open is an incident that names the database, the reason and, where a record was refused, the position of that record: when it begins, and again after each 30 minutes in which it is tried. An open that succeeds ends it.
---- A roll that is refused after it took the writer down is a refused open too, and needs no later wake to be told.
 --- The pool then opens the next writer by itself, with growing waits while that is refused, unless the database is parked, ended, moved, suspended or quarantined or another node writes it.
 --- A reason that the build does not list is told with its own code.
 --- A refusal that passes by itself, because a head moves, something is busy or something does not answer, is told once the node has opened no writer for five minutes since the first refusal.
@@ -257,9 +256,8 @@
 -- An independent authority compares the admitted loss and generation and permanently retires the source Cell's writer authority for all databases.
 -- A matching fence retry returns the committed receipt only at the exact successor generation, and an operation with changed coordinates cannot reuse it.
 -- An attempted admission or retirement without confirmed settlement retains uncertainty.
--- Every enrolled writer checks its fixed Cell generation before sending and before acknowledging a batch.
--- A lost or ambiguous authority check after sending leaves the outcome indeterminate.
--- A revoked generation refuses sends and cannot obtain a new seat by reviving its local directory or keepers.
+-- Open: no writer checks its fixed Cell generation before it sends or acknowledges a batch, and nothing checks it before a log is taken over (see StoreAdmission below).
+-- A process observes a retired generation, and nothing stops its writers for it. So a writer of a replaced Cell that still reaches its keepers goes on acknowledging, and the replacement does not have those commits.
 -- Cut publication and replication have no role in ordinary append admission.
 -- ServingScope and ConfirmScopes advertise the independently witnessed latest covered position and logical version and its manifest and database certificate digests when the source Cell is live and coverage verifies.
 -- An absent coverage advertisement authorizes no outbound effect, and a cause above the advertised covered position must wait for later coverage.
@@ -281,10 +279,10 @@
 -- Before wake, Control compares the complete normalized named birth and the original reservation or its first published incarnation.
 -- A later reservation in the same pool cannot take over that admission.
 -- An interrupted root publication can be retried from the same immutable object and exact parked head.
--- After settlement a wake may finish the initial Empty segment at base one without a published singleton.
+-- After settlement a wake may finish the first opening of the log without a published singleton.
 -- Only after observing the signed singleton in the designated pool for the reopened root, replacement, source, logical version and recorded time may Control publish the unnamed route.
 -- The designated node requires its enrolled Cell generation before and after wake.
--- The held attachment must still admit ordinary work at the accepted epoch and own the exact observed Hot segment.
+-- The held attachment must still admit ordinary work at the accepted epoch, and the standing must name its writer.
 -- A surviving singleton on a different writer cannot confirm an earlier wake.
 -- The route journal publishes only from the same reservation or recognizes that exact initial publication on replay.
 -- A missing route after disposal never authorizes a fresh claim by admission.
@@ -363,7 +361,7 @@ enum SuspensionPartyKind {
 
 value KeeperCursor {
     -- How far a reader has read the write-ahead log of one keeper.
-    -- `store` is null for a keeper that joined the pool's segments after the reader began and that was not read yet.
+    -- `store` is null for a keeper that joined the pool after the reader began and that was not read yet.
     -- Such a keeper hides nothing only if its log still begins with its first row.
     keeper: String
     store: String?
@@ -534,23 +532,23 @@ rule DuesAskedOfAnotherPool {
 }
 
 rule NamedWriterAbsenceSettled {
-    -- Only a settled read of the named writer's own advertisement key nominates a fence of another node's Hot writer.
-    -- The key is the node that the Hot genesis's CA-certified writer binding names, verified offline at the genesis issue time.
-    -- Without a verified binding the standing is Unknown: the genesis node alone is a redirect hint and decides nothing.
+    -- Only a settled read of the named writer's own advertisement key nominates the replacement of another node's writer.
+    -- The standing names that writer by its node, its key and the epoch at which it opened the log. While a writer has the log, that seat says whom to ask and proves nothing about who can still append.
+    -- A standing without a seat, or a log that no writer has, names nobody to ask.
     -- A publication, cache, scan or gossip negative only triggers the exact read, which is issued after it.
     -- read_start is sampled on the membership lease clock as the read is issued.
     -- The read settles strictly before both its key-read deadline and the caller deadline.
     -- A certified miss, the matching writer's lease ending at or before read_start, or another writer key at that node is absence.
     -- A matching lease live at read_start defeats the negative even if it ends while the read is in flight.
-    -- A failed, uncertified, malformed, denied or late read is Unknown, and Unknown nominates no fence.
-    -- The nomination names the database, Hot head version, segment, writer key and node.
-    -- A wake that locates a different head version or writer discards it and redirects, and the keeper seal compares the same version.
+    -- A failed, uncertified, malformed, denied or late read is Unknown, and Unknown nominates nothing.
+    -- The nomination names the database, the revision of the standing, the writer key and the node.
+    -- A wake that finds another revision or writer discards it and redirects, and the seat compares the same revision before it takes the log.
+    -- The nomination claims no silence. The log fences the old writer as the next one opens it, so nothing that the old one sends afterwards is acknowledged. RTDB waits for nothing of its own.
     -- Demand wake, the awake timer and the receiving SealAbsent each resolve their own exact read.
-    -- SealAbsent, like every other recovery of an absent writer, refuses a quarantined head: only ClearQuarantine or a Drop moves it.
-    -- The awake timer reevaluates this node's own head, asks a writer live at read start to settle its hold lease; a writer neither live nor settled absent is recovered only under rule AwakeRecoversCertifiedQuorumFence.
-    when: WriterAbsenceNominated(predecessor, binding_verified, read, settled_at, nomination)
-    requires: binding_verified
-        and read.node == predecessor.writer_node
+    -- SealAbsent, like every other recovery of an absent writer, refuses a quarantined database: only ClearQuarantine or a Drop moves it.
+    -- The awake timer reevaluates this node's own database and a log whose writer has no seat, and asks a writer live at read start to settle its hold lease. An Unknown read leaves the due to its retry.
+    when: WriterAbsenceNominated(predecessor, read, settled_at, nomination)
+    requires: read.node == predecessor.writer_node
         and read.issued_after_candidate
         and settled_at < read.key_deadline
         and settled_at < read.caller_deadline
@@ -618,14 +616,14 @@ rule MoverWriterPeerDispatched {
         frame.destination = peer
 }
 
-rule PlannedHandoffPinsConfirmedFence {
-    -- The source stops serving and the writer settles admitted writes before requesting a fence.
-    -- Only a confirmed fence of the segment in the checked Hot head supplies a handoff.
-    when: PlannedHandoff(source, predecessor, keeper_fence, frame)
+rule PlannedHandoffStopsTheSourceFirst {
+    -- The source stops serving, its writer settles the admitted writes, and the source gives up its seat before it asks anybody to take the database.
+    -- The log is not parked and the standing still names the source. So the handoff is the revision of that standing with the writer that it names, and no record of its own.
+    -- A log that still has the source's writer needs no fence before the question: the log fences that writer as the successor opens it.
+    when: PlannedHandoff(source, predecessor, frame)
     requires: predecessor.kind == Hot
         and predecessor.writer_key == source.key
-        and keeper_fence.confirmed
-        and keeper_fence.segment == predecessor.segment
+        and source.seat_released
 
     ensures:
         frame.predecessor = predecessor
@@ -659,12 +657,12 @@ rule DrainAsksTheNextNodeAfterARefusal {
 
 rule HandoffConsumesExactPredecessor {
     -- The private handoff opening is admitted from the authenticated source writer in the same pool.
-    -- One check admits every seat seal, at the head the seal replaces.
-    -- A parked head and this node's own Hot head need no further evidence.
-    -- Another node's writer is replaced only on a settled absence of that writer at that version, on a handoff pinned to them, or for a fork child whose head at that version carries no signed birth.
+    -- One check (SealOver) admits every seat, over the standing that the seat replaces.
+    -- A parked log, a log whose writer has no seat, and this node's own writer need no further evidence.
+    -- Another node's writer is replaced only on a settled absence of that writer at that revision, on a handoff pinned to them, or for a fork child whose standing at that revision carries no signed birth.
     -- No route publishes such a child, so nothing but its preparation knows an earlier writer of it, and nothing says that writer is gone.
-    -- The permission never proves silence: each keeper refuses to fence a segment whose writer it heard within its quiet window, and the seal needs a quorum of those fences.
-    -- The keeper selection compares the handed revision, including annex edits.
+    -- The permission never proves silence. The log fences the old writer when the next one opens, and only the log decides which records stand.
+    -- A changed standing discards the permission, also one that changed for another reason than the writer.
     when: HandoffSeat(source, frame, current, seal)
     requires: source.pool == current.pool
         and source.key == frame.predecessor.writer_key
@@ -680,24 +678,28 @@ rule SeatKeepsTheStandingItWasDecidedOn {
     -- Birth creates revision one and each conditional edit increments that revision without wrapping.
     -- A feed brackets its log observation with two reads of the same revision.
     -- A missing, foreign, malformed or changed record authorizes no lifecycle judgement.
-    -- A changed control section, such as a quarantine the replaced writer recorded late, refuses the seal as HeadMoved before anything is sent, and the wake judges the new Standing.
-    -- A seat never writes Standing, so it cannot erase an incident, a suspension or a retired epoch.
-    -- A held seat answers a wake or settles a forwarded act only while its writer occupies it, the head names its tenure and the head is not quarantined.
-    -- A roll of a quarantined head releases the writer before it seals, and a mark that lands during the roll refuses the reopened writer.
-    -- The rolls the writer starts itself, for log space, after a failed append or for a fork, take the same check (log.allium NoAppendWhileQuarantined).
+    -- A changed control section, such as a quarantine the replaced writer recorded late, refuses the seat as HeadMoved before the log is taken, and the wake judges the new Standing.
+    -- The epoch at which a writer opened the log names its seat. The log gives that epoch at each opening, above every earlier one, and nobody can name it beforehand.
+    -- So a seat takes the log first, opens its writer, and then records the writer by that epoch in one conditional write over the standing that it was judged on.
+    -- That write also records the signed birth where none is on record, and completes the Resume that waited for this writer.
+    -- It changes no other fact, so it cannot erase an incident, a suspension or a retired epoch.
+    -- An older writer never replaces a newer one, an ended database takes none, and a refused writer is closed before it acknowledged anything.
+    -- A held seat answers a wake or settles a forwarded act only while its writer occupies it, the standing names it by its epoch and the database is not quarantined.
+    -- A roll of the log changes neither the writer nor its epoch, so it writes no standing.
     when: WriterSeat(decided, current, seal)
     requires: current.control == decided.control
-        and current.last_seal == decided.last_seal
+        and current.writer_epoch == decided.writer_epoch
 
     ensures:
         seal.control = decided.control
+        seal.writer_epoch > decided.writer_epoch
 }
 
 -- No process runs a pre-warmed handoff. The two rules below hold of cell/src/handoff.rs, which only its tests run: nothing calls `Mover::move_to_prewarmed` or `Mover::hand_over_prewarmed`, and nothing carries a `PreWarmPort` between two nodes.
 -- A planned handoff that runs stops the source writer first, and the successor opens from the sealed head.
 
 rule PreWarmedHandoffPhaseOneLeavesSourceServing {
-    -- Phase 1 of a planned live takeover hydrates the cold root and tails the active segment in read-only mode on the target node while the source writer continues serving writes with zero interruption.
+    -- Phase 1 of a planned live takeover hydrates the cold root and tails the log in read-only mode on the target node while the source writer continues serving writes with zero interruption.
     -- The target reports PreWarmReady only once its applied position lies within the bounded lag threshold behind the live log head.
     -- The target never accepts writes during Phase 1, and any Phase 1 failure, timeout or cancellation aborts without fencing the source writer.
     when: PreWarmPhaseOne(source, target, predecessor, lag_batches, max_lag_batches, cancelled)
@@ -712,21 +714,22 @@ rule PreWarmedHandoffPhaseOneLeavesSourceServing {
 }
 
 rule PreWarmedHandoffPhaseTwoActivatesAfterFence {
-    -- Phase 2 fences the source writer at its parked cut only after Phase 1 reaches PreWarmReady (`predecessor_epoch`, `head_version`, `segment`) and verifies under the database turn (`MoveFenceTarget::ExpectedTenure`) that the held seat and observed head still match that exact `(predecessor_epoch, segment)`, refusing `HEAD_MOVED` without fencing a rolled or returning (`A -> B -> A`) tenure.
-    -- The target staging host matches `(db_id, head_version, predecessor_epoch, segment)` (`take_staged_for`, `discard_for`) so stale callbacks cannot claim or evict a newer staged seat, and shuts down any aborted or replaced read-only handle cleanly.
-    -- The target activates its writer seat only after verifying matching database, pool, and an observed head whose `writer_epoch` strictly exceeds `predecessor_epoch` on the won segment before calling `open_writer_with_grant`, reusing its pre-warmed prefix only when the opening root matches or was applied on the same branch (`Committed::contains_root_publish`) and the prefix tip frame verifies against the won branch (`Committed::verify_branch_prefix`).
+    -- Phase 2 fences the source writer at its parked cut only after Phase 1 reaches PreWarmReady and verifies under the database turn (`MoveFenceTarget::ExpectedTenure`) that the seat is still that of the writer which opened at `predecessor_epoch`, refusing `HEAD_MOVED` without fencing a later or returning (`A -> B -> A`) tenure.
+    -- A roll of the source keeps that epoch and does not refuse the handoff.
+    -- The target staging host matches the database and `predecessor_epoch` (`take_staged_for`, `discard_for`) so stale callbacks cannot claim or evict a newer staged seat, and shuts down any aborted or replaced read-only handle cleanly.
+    -- The log gives the epoch of the successor as the target takes it. Nobody can name that epoch beforehand, so Phase 1 stages none.
+    -- The target activates its writer only after verifying the database, the pool and that this epoch exceeds `predecessor_epoch`, reusing its pre-warmed prefix only when the opening root matches or was applied on the same branch (`Committed::contains_root_publish`) and the prefix tip frame verifies against the won branch (`Committed::verify_branch_prefix`).
     -- Both paths require the same observed masking frontier.
     -- Reuse across different roots requires an applied journal record for the full selected publication, matching depth and physical cut, and no carried erase debt in either opening.
     -- A synthetic publication at the opening cut supplies no journal evidence.
     -- A changed branch discards the pre-warmed prefix and rehydrates from the new branch's cold root.
-    -- The exact installed Hot genesis supplies the predecessor segment and end before the successor appends its own boundary.
-    -- After opening, reobserve the checked head and require the active segment, occupancy, successor role and applied progress through the predecessor end.
+    -- The end of the log that the target took is the predecessor's end, before the successor appends its own boundary.
+    -- After opening, the standing must name the successor by its epoch, and the target must hold the seat and have applied the log through the predecessor's end.
     -- The delta measures that interval even when branch verification requires a longer replay.
     when: PreWarmPhaseTwoCutover(prewarm, fenced_predecessor, successor_epoch, target)
     requires: prewarm.prewarm_ready
         and fenced_predecessor.confirmed
-        and successor_epoch > fenced_predecessor.version
-        and fenced_predecessor.segment = prewarm.segment
+        and successor_epoch > fenced_predecessor.writer_epoch
         and fenced_predecessor.end >= prewarm.through
 
     ensures:
@@ -740,8 +743,8 @@ rule AwakeAsksTheLiveWriter {
     -- A writer whose own advertisement lease was live at read start is asked to bring that lease up to date, whatever its age and whether or not a send needs it.
     -- The due answers Done only once the writer did so and everything it sent has settled; until then it comes back soon.
     -- A redirect alone ends nothing, because the writer that it names did nothing.
-    -- A live node that the head names and that holds no writer of the database seals its own head onward for this and for every other due that asks for the writer (cell/src/agent/mover.rs hold_for_due), because no other node seals over a live one.
-    -- No quorum-fence round is read, and no other node fences or seals.
+    -- A live node that the standing names and that holds no writer of the database opens the log over its own tenure for this and for every other due that asks for the writer (cell/src/agent/mover.rs hold_for_due), because no other node replaces a live one.
+    -- No other node opens the log.
     when: AwakeStandingRead(predecessor, standing, due)
     requires: predecessor.kind == Hot
         and standing == Live
@@ -749,32 +752,23 @@ rule AwakeAsksTheLiveWriter {
     ensures:
         due.asked = predecessor.writer
         due.answer = if predecessor.lease_current and predecessor.tail_settled then Done else Later
-        due.quorum_rounds = 0
 }
 
-rule AwakeRecoversCertifiedQuorumFence {
-    -- The awake timer first takes the exact standing read of the Hot head's bound writer.
-    -- A writer whose own advertisement lease was live at read start is asked under rule AwakeAsksTheLiveWriter, without any quorum-fence round.
-    -- A settled absence fences through rule NamedWriterAbsenceSettled.
-    -- Only a writer neither live nor settled absent, as when its handoff fenced its segment and then failed, may be recovered here.
-    -- The only basis is a read-only quorum-fence round of the head's own segment that Logkeeper answers Certified.
-    -- The certificate is verified again where it is used, against the segment and the cell's keeper identities, and yields the fenced end E and its chain.
-    -- No position of the predecessor above E ever commits, so the recovery seals over that exact Hot revision and its writer; a changed revision refuses the seal.
-    -- An Unknown round is never evidence that the writer is live and never a fence: the due retries.
-    -- Verified fenced positions that contradict each other, or a certificate for another segment, are the typed Corrupted refusal and recover nothing.
-    -- The round fences, repairs and writes nothing.
-    when: AwakeQuorumRecovery(predecessor, standing, round, certificate, seal)
-    requires: standing == Unknown
-        and predecessor.kind == Hot
-        and round.outcome == Certified
-        and certificate.segment == predecessor.segment
-        and certificate.verified_at_use
-        and certificate.holds_quorum
+rule KeyWatchMovesASeatOnlyOnAProof {
+    -- A node whose own test of the keys of its pool's log fails keeps its seats. The keys are those of the pool's log, so one test speaks for every seat of the node.
+    -- After the tests failed for longer than a key copy stays in memory, the node asks the ranked successor of a database whether that node can use its own keys.
+    -- It hands the database over only on a positive answer that names the seat and the revision of the standing, and one answer serves one move.
+    -- Without such an answer the seat stays, and an operator is told (rtdb_seat_without_key_total).
+    -- Each move of one database for want of a key doubles the wait before the next question, counted over a day by this node alone.
+    -- A node that leaves asks at once, and a draining node leaves this watch to its drain.
+    when: KeyDoubtSettled(seat, own_test_failed, failing_for, waits, proof)
+    requires: own_test_failed
+        and failing_for >= waits
+        and proof.usable
+        and proof.seat == seat
 
     ensures:
-        seal.predecessor = predecessor
-        seal.predecessor_writer = predecessor.writer
-        seal.certified_end = certificate.end
+        seat.handed_to = proof.successor
 }
 
 rule LifecycleDispatchUsesCallerDeadline {
@@ -961,7 +955,7 @@ entity ReplicaPushTail {
     -- A bounded, non-blocking push-tail channel notifies subscribed follower replicas when a committed batch lands on Logkeeper.
     -- Publishing never blocks or backpressures the primary writer even when subscribers are slow, stalled or disconnected.
     -- A subscriber that falls behind the bounded ring observes a coalesced Lagged event and falls back cleanly to catching up from Logkeeper.
-    -- A notification names a frame (segment, writer epoch, non-zero sealed frame digest and the keepers said to have acknowledged it).
+    -- A notification names a frame (writer epoch, non-zero sealed frame digest and the keepers said to have acknowledged it).
     -- These are the sender's words, and nothing signs them: a notification proves nothing about the frame that is then fetched.
     -- The fetch proves its own records, exactly as a fetch after a poll does.
     -- Followers never serve unverified push payloads: a well-formed notification only triggers an immediate targeted Logkeeper fetch of the notified LSN range without waiting for the poll timer.
@@ -1033,19 +1027,20 @@ entity PoolEnvelopeReader {
 }
 
 entity PoolFeed {
-    -- The feed pulls from each keeper the commits that this keeper holds of the pool (`KeeperCommits::read_keeper_commits`), and pushes nothing.
-    -- One keeper's word proves nothing. It names a database to read, and what a page tells comes from that database's head register and a quorum of its segment's keepers.
+    -- The feed pulls from each keeper the commits that this keeper holds of the pool (`rtdb_log::CommitStream::read_commits`), and pushes nothing.
+    -- One keeper's word proves nothing. It names a database to read, and what a page tells comes from that database's standing in the cell register and from its log, which a quorum of keepers answers.
     -- One commit can be named by several keepers and more than once, and a page tells each database once, at its present head.
-    -- Only the birth record says which feed key a database was born with, so the feed selects by that record. No segment and no head carries a key.
+    -- Only the birth record says which feed key a database was born with, so the feed selects by that record. Neither the log nor the standing carries a key.
     -- A database without a birth record is not told.
-    -- No keeper names the others. The node learns them from the members of open segments: of every head that a subscriber reads, and of a pass over all heads of the pool that reads up to 1024 every 30 s.
+    -- No keeper names the others. The node learns them from the logs that take records: of every database that a subscriber reads, and of a pass over all databases of the pool that reads up to 1024 every 30 s.
     -- The first pass takes no pauses. A pass that could not read a head leaves the list of keepers incomplete.
     -- A keeper that is no longer listed is left once it told everything. One that refuses then leaves every head to read, and only a complete list ends a reading.
     -- A page asks for at most 128 commits of a keeper at once, and keepers that a page did not reach come first on the next.
     -- A lookup starts at the end of what each keeper holds.
     -- A page fails only if no keeper answered. A refusal that another attempt can change stands before a definite one.
-    -- The feed classifies ended heads for lifecycle notifications and carries the keeper's head details.
-    -- An advance with malformed standing data fails the feed read.
+    -- A change names the last writer that had the seat by the epoch at which it opened. A roll of the log does not change it.
+    -- The feed classifies ended databases for lifecycle notifications and carries the state of the log.
+    -- An advance whose standing cannot be read, or whose log and standing disagree on the end, fails the feed read.
     position: FeedPosition
     gap_seen: Boolean
     heads_read_since_gap: Boolean
@@ -1080,7 +1075,7 @@ entity FeedSubscription {
 
 entity FollowedDatabase {
     -- One database a subscriber follows: named by its subscription, by the cursors it resumed with, by a delivered page or by id.
-    -- Its head register and a quorum of its segment's keepers say how far it has come, whatever single keepers named.
+    -- Its standing and a quorum of its keepers say how far it has come, whatever single keepers named.
     -- A database that no page ever named and no reader asked for is not followed. A quorum of keepers holds each of its commits, so it is named while one of those answers.
     -- A streaming pool feed takes at most 1024 databases by id, reads the head of each at once after its position and then once a period, and delivers the first head it reads.
     -- It serves one only if the head answers and a database subscription would (`covered_birth`: the database's audience and the capability's Read on its birth) and its birth lies in the feed's intervals.
@@ -1118,7 +1113,7 @@ entity NodeCommitReads {
     }
 
     invariant OneHeadReadPerCommit {
-        -- Subscribers that follow one commit (database, segment, end) share the head read in flight, which began after that commit.
+        -- Subscribers that follow one commit (database, position) share the head read in flight, which began after that commit.
         -- A head that is read without a commit is never shared, because nothing says that the read in flight is recent enough.
         head_reads_per_commit <= 1
     }
@@ -1204,7 +1199,7 @@ rule CellIngressRelayBindsTheRequestOrigin {
 rule CellIngressRelayCarriesHomePool {
     -- Routing metadata carries the authenticated client key and the certificate-authorized pool.
     -- Only owner feeds can carry an authorized pool distinct from the authenticated destination.
-    -- An owner feed checks the authoritative home in the cell route register and the installed owner head before serving.
+    -- An owner feed checks the authoritative home in the cell route register, and that the writer of that database has its seat here, before serving.
     when: CellIngressCrossPoolOriginDispatched(ingress_peer, same_cell, addressed_pool, scoped_handler)
     requires: ingress_peer and same_cell and addressed_pool and scoped_handler
 
@@ -1262,9 +1257,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A parked home wakes through the writer's existing front lifecycle and can answer with a typed retry.
 -- A hosted wake holds its writer through admission and hands that use to the requesting operation.
 -- After the last admitted use ends, its writer is due to park immediately.
--- A serving seat's next visit is driven by progress, a required segment roll, or a retry of outstanding work.
--- Releasing an admitted use on a serving seat that needs reseal makes the writer tick due immediately, even while other uses remain.
--- The writer tick handles the outstanding reseal before an idle park.
+-- A serving seat's next visit is driven by progress or by a retry of outstanding work.
+-- The cell rolls no log. A roll happens inside Logkeeper under the writer's own epoch, and writes no standing.
 -- When open seats reach capacity or available memory drops below the per-open threshold, residency evicts idle serving seats in oldest-idle LRU order before refusing an incoming wake with AwakeState overload.
 -- As open-seat utilization rises above 75%, effective idle-park deadlines tighten adaptively toward the minimum tick interval.
 -- A clean cold wake reuses the verified sealed head and runs independent read-only opening steps concurrently without redundant head observations or archive prefix scans.
@@ -1294,11 +1288,11 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- SuspendDatabase returns an opaque token bound to the stopped database. Resume returns it unchanged.
 -- No administration call publishes writer epochs, placement, physical positions or seal chains.
 -- The router polls the pool feed with PeerPort.PoolWatch.
--- A parked head and an ended change carry the chain digest at their cut, the digest of the root reference and the proof that the head register holds.
--- The proof is empty for a log that holds no record. Otherwise it is the checkpoint, which names that root digest, position and chain.
--- The server answers both from the head and reads no root object. A client verifies them offline from these fields and the evidence.
+-- A parked head carries its last position and the digest of the root reference under which the log is parked. An ended change carries only its cause.
+-- Open: the chain, the root digest and the proof of an ended change have fields in the protocol, and the server leaves them empty.
+-- The server answers both from the standing and the state of the log and reads no root object. The committed packet at the cut is what a client verifies offline.
 -- They carry no root, no basis and no masking position.
--- An ended change is classified from the annex of its head, by the one judgment of an end. The page does not advance past a change that cannot be classified.
+-- An ended change is classified from its standing, by the one judgment of an end. The page does not advance past a change that cannot be classified.
 -- A watch distinguishes deletion, succession and loss.
 -- Readers refuse an ended head as gone before releasing a held answer.
 -- An End that cannot be read fails the page and is never told as a drop.
@@ -1477,7 +1471,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Failed reads cannot authorize signing, and no earlier account observation authorizes a later invocation.
 -- A member IAM task role cannot obtain the control identity or a pool identity in a different account.
 
--- Quarantine acceptance requires the verified position to equal the held seal position before a keeper fence or a prior successor can authorize the transition.
+-- Quarantine acceptance requires that the log was read back without a fault to its last position, after it was taken from the writer that met the fault.
 
 ---- Rules
 
@@ -1642,31 +1636,24 @@ rule DropAndLossSelectOriginalEvidence {
     -- A scoped retry opens that plan before looking up the current name or keeper time.
     -- Another order for a dropped database, under another name or quarantine scope, is told that it has ended.
     -- The plan includes the label, original keeper-witnessed unreadability deadline, and original authority.
-    -- The local writer can park for Drop across annex-only revisions that preserve its selected writer and Standing.
-    -- A Drop selects its immutable evidence in the exact End CAS.
-    -- A Drop parks a Hot head first, on the node that writes it.
-    -- A Hot head with only its terminal reserve of two versions left admits no roll, wake or takeover, so an expired segment or a lost writer leaves it no Park.
-    -- When such a head has no writer on this node, or its writer needs a roll that does not fit, the Drop fences the segment and seals End from Hot at the recovered end.
-    -- A Hot head has no Park either when an erase ledger that every writer of the database reads lost an entry, because no writer opens. Its Drop ends it in the same way.
+    -- The local writer can park for Drop across revisions that preserve its seat and its standing.
+    -- The conditional write that ends the standing stores the Drop order whole, and the End is derived from it.
+    -- A Drop parks an open log first, on the node that writes it, and ends the database over the parked root.
+    -- An open log has no Park when an erase ledger that every writer of the database reads lost an entry, because no writer opens. Its Drop takes the log over and ends the database at the last record of the log.
+    -- The same holds for a ledger that lists an entry which is damaged for good, and for a quarantined database.
     -- A scoped order checks the suspended epoch or the barred head's epoch.
-    -- When an unsuspended epoch may have committed since the scoped order, the node seals an empty segment and refuses the stale epoch.
+    -- When an unsuspended epoch may have committed since the scoped order, the node takes the log over, records the new epoch without a writer behind it, and refuses the stale epoch. Nothing is ever committed at that new epoch, so an order that names it can end the database.
     -- A ledger that cannot be read, or whose masking mark was lost, admits no such End.
-    -- A committed restore that is not finished hides the parked head, and only a writer finishes it. If such a ledger lost an entry, a Drop ends the parked base under the restore, at the end of that base, and the restore ends with it.
-    -- The End replaces the exact base whose standing and ledgers were judged.
-    -- The restore may have stored its one record at the position after the end. The disposal accepts evidence there and nowhere further.
-    -- At that reserve a Park whose seal fails temporarily repeats the seal with the root it already cut, a bounded number of times, before it releases its writer.
-    -- Its envelope binds the predecessor, database, cut and the last segment's final batch, or no batch when that segment is empty.
-    -- Any other failed Park that leaves its writer held returns its error for a retry.
-    -- A Hot head that names another node's writer keeps the Drop for that node until one exact read of the writer's own advertisement proves it gone, whether or not the keepers still hear it.
-    -- The direct End carries no root, so disposal certifies the last segment from that batch and needs stored coverage for every earlier generation, or the exception of DestroyDisposedGenerationSeries.
+    -- A Drop after a restore needs no rule of its own. A restore is one record in the log, and the Drop ends the database at the end of whatever the log holds.
+    -- The order that the standing keeps names the end and the last masking record. Over a log that was taken over nobody read the records up to the end, so that end itself stands for the last masking record.
+    -- A Park whose record cannot be written for a moment is written again a bounded number of times. The log is parked by then, so whoever acts next also reads that from the log.
+    -- A standing that names another node's writer keeps the Drop for that node until one exact read of the writer's own advertisement proves it gone.
+    -- An End over a log that was taken over carries no root.
     -- A Drop waits while a fence instance its database issued stands. A quarantined database has no writer that could drain one, so its Drop does not wait and its disposal removes the instance.
-    -- Without a fence quorum such an undisputed head has no Drop, and only a declared loss can end it.
-    -- Suspend, Restore, Move, and a successor seal need the parked root and stay refused on such a head.
+    -- A log that cannot be taken over has no Drop, and only a declared loss can end it.
+    -- Suspend, Restore, Move, and a successor seal need the parked root and stay refused on such a database.
     -- A Drop that finds its End already selected completes its post-seal steps under the same held database turn.
-    -- A declared loss selects the admitted operator evidence and original successor birth in the exact End CAS after the keeper's quorum-loss decision.
-    -- A keeper that the operator confirmed as terminated and that answers raises the alarm of a store recorded as destroyed, and the loss waits for it.
-    -- The keeper head selects the original evidence before the name or disposal projection can complete.
-    -- Disposal opens the exact selected envelope before releasing custody, validating the database, predecessor and cut.
+    -- A declared loss reserves its order in the standing first, with the successor and the cut. Only then the log is declared lost, and the standing ends by the proof that the log gave.
     -- Replay uses the selected evidence even when name or evidence projections must be repaired.
     when: DropOrLossSealed(db)
     requires: db.standing != ended
@@ -1678,8 +1665,8 @@ rule DropAndLossSelectOriginalEvidence {
 
 rule TerminalSealWritesEvidenceBeforeEnd {
     -- The cut of a successor seal is the version of the standing head.
-    -- The ending node finds the exact seal of the batch that holds the cut and the frame at the cut, and records both in the evidence. A request does not carry them, so the digest of the order leaves them out. A cut above version zero without both is refused before the End.
-    -- The frame states the version of the cut, and the seal names log positions. The receipt carries both, and the check of the reply opens the frame under the seal and compares its database and version with the cut.
+    -- The ending node finds the committed packet that ends at the cut, with the receipt that proves it, and records it in the evidence. A request does not carry it, so the digest of the order leaves it out. A cut above version zero without one is refused before the End.
+    -- The last frame of the packet states the version of the cut, and the receipt names log positions. The check of the reply verifies the packet and compares its database and version with the cut.
     -- A database that no writer has opened yet holds no frame of its inherited cut. The order seats it once, its first writer signs the birth record above that cut, and the order is refused HeadMoved with the new head. An order at that head ends the database.
     -- In a local family, a Drop orders after the directory's last entry and no earlier than its admission.
     -- Its unreadability bound starts at the later of witnessed admission and the terminal hold end.
@@ -1693,23 +1680,21 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- One with a single successor is refused as rtdb.multi/terminal-counters-pending while the head still owes an owner counter (transaction.allium R126). A successor is a fork, and a fork takes over no counter. A counter that a settlement retired or parked is owed no more.
     -- An ordered Drop is refused the same way only if the counters were read and one is owed, or if the read failed in a way that does not say that the history is lost or damaged. The order can give them up (DropRecord.counters.abandoned), and a suspension that carries the mark, a head that no writer can open and a history that nobody can read refuse nothing. The answer tells how many were lost where somebody could count them.
     -- The signed direct branch of a sole successor must carry the whole predecessor at the closing cut. This native check grants no hosted authority to order single succession.
-    -- A held writer first parks, and the terminal order verifies the resulting Cold predecessor.
+    -- A held writer first parks, and the terminal order verifies the parked database.
     -- That predecessor must hold the full history on Home's log.
-    -- LifecycleActs stores the terminal evidence create-only under its content digest beside the head, and brackets the exact-version End CAS with cover and exact due reports.
+    -- LifecycleActs brackets the conditional write of the End with cover and exact due reports. That write stores the terminal evidence with the End, over the exact revision at which the order was judged and with the log parked at the decided end.
     -- An equal or higher cover joins an existing report at its stored position.
     -- If the first report is a cover and the seal fails, a lower confirmed serving report joins it without lowering its position.
     -- A higher confirmed seal replaces the stored set, while an equal or lower report against a confirmed seal cannot replace it.
-    -- An annex change moves the predecessor just as a seal does.
-    -- The predecessor travels explicitly to the conditional write, and a successor End without it leaves the order indeterminate.
-    -- The seal envelope carries the selected terminal annex and exact predecessor through Logkeeper's sole seal entry.
-    -- Only a committed terminal End names the evidence, and the evidence names the End's exact predecessor. Evidence that lost its race is named by no head and cannot block a later version's terminal seal.
+    -- Any change of the standing moves the predecessor, also one of another fact than the End judges.
+    -- Only a committed terminal End holds the evidence, and the evidence names the End's exact predecessor. Evidence that lost its race is stored nowhere and cannot block a later terminal seal.
     -- Fresh terminal orders have no write port for historical terminal decision or seal records.
-    -- Historical receipts and drop evidence cannot establish a terminal End without matching the keeper head.
+    -- Historical receipts and drop evidence cannot establish a terminal End without matching the standing record.
     -- The terminal order's expected time is checked against the observation that reports its recorded physical end.
     -- An evidence conflict or lost End CAS reopens the committed head to settle the order.
     -- A matching recorded End replays its original decision. Over any other End that is final, a drop, or another seal, the order is refused as ended, because no repeat can succeed. A lost database goes on in its successor, so its caller is only asked to try again.
     -- When another digest occupies the same predecessor and the re-read head is still live at that exact version, the competing order returns retryable Busy with the predecessor version.
-    -- A lost End CAS with a live head or a source-pool move projection leaves the terminal order indeterminate even when evidence was staged.
+    -- A lost End CAS with a live head or a source-pool move projection leaves the terminal order indeterminate.
     -- ReplayTerminal reads the committed head and verifies the selected TerminalSealEvidenceRecord by content digest without mutating state or writing a receipt.
     -- A terminal receipt retains the End version so that rendering reads the same evidence.
     -- Activation requires the inventory to have no database-only evidence or unexpired terminal receipts without an End version.
@@ -1723,41 +1708,30 @@ rule TerminalSealWritesEvidenceBeforeEnd {
         db.has_idle_seat = false
 }
 
-rule ClearQuarantineRollsDirectlyWithoutWriter {
-    -- Equivocation aborts an act before any End seal, records create-only QuarantineEvidenceRecord, and marks Standing quarantined.
-    -- ClearQuarantine verifies the held batch's recovery bound and installs its continuing direct-roll successor without opening a writer while quarantined, then clears quarantine in Standing so the next wake seats normally.
-    -- Each incident has an immutable (database, evidence digest) key, opened from Standing before display or acceptance.
-    -- The record outlives the Drop and the disposal of its database, also for a fork that ended by itself. It holds a genesis and signed seals and no customer data.
-    -- The verified revision selects a fresh Hot CAS or an already installed direct continuation after reply loss.
-    -- Any other revision at selection or a later roll before the clearance reread refuses even with identical standing.
-    -- Clearance requires both the installed revision and the full verified standing.
-    -- An incident that records no held batch is never cleared: no submitted seal matches it.
-    -- A head that already continues the held batch, Hot or Cold, carries the certificate of its end, so its keepers are not asked for the disputed segment again.
+rule ClearQuarantineAcceptsTheLogAsItReads {
+    -- A fault in the log ends the act that met it. The node records a create-only QuarantineEvidenceRecord, which names the database, the epoch of the writer and the fault, and marks the standing quarantined.
+    -- Two faults quarantine: the log is corrupted, or it regressed behind a commit that it had confirmed.
+    -- The record holds no customer data, no seal and no record of the log.
+    -- Each incident has an immutable (database, evidence digest) key, opened from the standing before display or acceptance.
+    -- The record outlives the Drop and the disposal of its database, also for a fork that ended by itself.
+    -- The operator names the incident by its digest, so a clearance never covers one that came after.
+    -- ClearQuarantine runs Bound, Verify, Clear and Wake under the turn of the database.
+    -- Bound takes the log from the writer that met the fault, so that one commits nothing any more and the end stays the end. A parked log is read as it is.
+    -- A fresh reader then reads the whole log back. Its applied position must equal the last position of the log, or the clearance is refused rtdb.multi quarantine-outside-bound and the quarantine stands.
+    -- Verify records that position in the standing, and Clear lifts the quarantine over exactly the revision that Verify wrote. A standing that changed between the two refuses the clearance.
+    -- A clearance that stopped after Verify goes on from the recorded position when it reads the same end.
+    -- The writer that took the log is dropped without a seat and commits nothing. No writer serves a quarantined database.
     -- Clearing a suspended database seats no writer, and its Resume does.
     -- Clearing any other one arms the due that seats a writer before the clearance wakes the database itself. So a wake that fails leaves no database whose readers wait for somebody else's request.
-    -- Clearance and a recovery roll alone never authorize disposal.
-    -- A parked Drop retains its root and binds its predecessor.
-    -- A quarantined operator Drop fixes the observed revision and incident digest in its authenticated plan.
-    -- From Hot it opens that database's immutable evidence and ends at the exact held batch if the current genesis is the disputed one and keepers corroborate the batch.
-    -- Otherwise that Drop first fences the current segment, which can be a successor of the disputed one.
-    -- Unbound and discarded-fork ends of a quarantined Hot head take the same fenced end.
-    -- It then ends the segment empty, or at a batch that a quorum of fenced keepers holds as its last.
-    -- At any time at most one batch has that quorum, and it follows every acknowledged record, because keepers replace no record.
-    -- That End says where the log ends and never which writer was honest.
-    -- Without such a batch, or while the keepers still hear a writer, the Drop is refused and the head is unchanged.
-    -- Its envelope binds the predecessor, database, cut, final batch and the whole incident.
-    -- The empty-memo End selects the incident bytes and original Drop in its exact predecessor CAS without seating, parking or replay.
-    -- Reopen the incident from the selected last genesis, database, sent bytes and any held bytes it recorded.
-    -- Require the complete held seal in the installed End and the signed terminal fence at its chain.
-    -- The pool watch carries that seal as Exact with the genesis, and carries a genesis alone as Covering.
-    -- A cursor cannot supply the private incident or authorize disposal.
-    -- The scoped register compares the entire proposed annex with the seal request before CAS.
-    -- A known win opens the prepared bytes directly.
-    -- After reply loss, read the checked successor and its selected Terminal control before releasing the tenancy as sealed.
-    -- A distinct control excludes this send, while missing bytes or an inconsistent held certificate leave settlement outstanding.
-    -- An absent reply supplies no outcome and a replacement incident cannot consume the old order.
     -- A replacement incident at the same position requires its own verification.
-    -- Logkeeper returns the exact supplied seal on corroboration, and its last position alone supplies the verified bound.
+    -- A clearance accepts the history as it reads now. It never says which writer was at fault.
+    -- Clearance alone never authorizes disposal.
+    -- A quarantined operator Drop fixes the observed revision and incident digest in its authenticated plan.
+    -- It ends a parked database over its parked root. It takes any other log over and ends the database at the last record of the log, without seating, parking or replay.
+    -- Unbound and discarded-fork ends of a quarantined database take the same end.
+    -- The order that the End stores names the digest of the quarantine.
+    -- A log that cannot be taken over refuses the Drop, and the database is unchanged.
+    -- The pool watch tells the end without a packet or a seal.
     when: QuarantineCleared(db)
     requires: db.standing != ended
 
@@ -1765,11 +1739,14 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
         db.has_idle_seat = false
 }
 
-rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
-    -- DeclareLost verifies confirmed operator termination evidence, births the successor and seals End.Lost.
-    -- Logkeeper alone waits out the quiet window, inside the seal and before the End lands: the longer of the window of the node and that of the segment, inflated by the largest clock rate any policy admits. The act holds no wait of its own.
-    -- The successor serves nothing before the End, so no reader of it meets a writer that still holds its head lease.
-    -- The evidence is judged against the hot segment's members before the birth and the wait, so evidence that cannot stand leaves no successor behind.
+rule DeclareLostEndsTheLogByItsOwnProof {
+    -- DeclareLost checks the operator's confirmation, births the successor, ends the log and then records End.Lost.
+    -- The confirmation names each terminated keeper once with its instance and how the termination was established. An incomplete one is refused LOSS_UNCONFIRMED before anything is written.
+    -- RTDB asks no keeper about it. Logkeeper alone judges whether the log is lost, with its own rules of loss, and the act holds no wait of its own.
+    -- The standing takes the order first, over the revision that the act was judged at and while the log is open: the successor, the cut and the epoch of the writer. Another order for the same database is refused from then on.
+    -- The log is then declared lost. RTDB verifies the proof that it gives, and the proof has to end at the reserved cut.
+    -- One conditional write ends the standing by that proof, and the standing keeps the proof.
+    -- A stop between the steps leaves the reserved order, and the same order goes on from there.
     -- The successor inherits the latest authenticated durable root or the birth root when no checkpoint stands.
     -- The successor's birth preserves the lost database's effective tenant access.
     -- Sealing the loss needs no read above that durable cut.
@@ -1782,12 +1759,12 @@ rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
     -- The first call records a plan create-only before any act: the lost database, its pool, one fresh successor id and the version of the lost head. Every call under the key dispatches the recorded plan.
     -- The same key with the same statement answers the first outcome, also after a lost reply, a restart during a wait, a change of the name or two calls at once. The key refuses any other statement.
     -- Over an End that is no loss, a drop, or a seal, the call is refused as ended, because no repeat can succeed.
-    -- A finished loss is answered from its record or from its End. Any other repeated call seals again with the whole wait, because no earlier wait is recorded.
+    -- A finished loss is answered from its record or from its End. Any other repeated call goes on from the reserved order.
     -- The seal replaces the recorded head version alone. A call that finds another version refuses, and the operator declares again under a new key.
     -- The record lies in the control scope, whose receipts no sweep removes.
     -- The successor's birth record comes before its birth. It names the lost database and the head version that the seal replaces.
     -- A successor ends as unbound only when no seal to it can land: the lost head is past that version, or ended or parked without it. Until then its timer waits, also for a successor that is not born yet.
-    -- If a quorum answers the fence (NOT_LOST), nothing is declared, and the prepared unbound successor ends once the lost head has moved past that version.
+    -- A log that is parked, or that Logkeeper does not accept as lost, is refused and nothing is declared. The prepared unbound successor ends once the lost standing has moved past that version.
     -- The version that the lost database and its successor share is recorded before the name passes, from the successor's lineage register and its birth root, which stay as they were born. A later finisher of an older loss records the same.
     -- When the successor was disposed of first, the loss is recorded without that version.
     -- A database is said to be dropped only where a drop is recorded, by its drop record, its kept end or its End.
@@ -1798,17 +1775,9 @@ rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
     -- A call that stops after the seal leaves the name on the ended database. The End selects the whole order, so any later caller finishes it: a repeat, a declaration under another key, or the unbound timer of the successor, 300 s after its last birth attempt.
     -- A declaration under a new key for such a database plans the sealed successor and never a second one. It is answered with that loss when its statement is the same, and refused otherwise.
     -- Over a loss that is recorded with another successor or statement, the call is refused rtdb.multi/loss-decided. That is final: neither the End nor the plan of a retry key ever changes.
-    -- Only a hot segment is ever lost. A pending restore stands on a parked head, so the act ends it first, and the head that remains is parked and complete: the loss is refused, and the database wakes from it.
-    -- No successor starts from a restore that was not decided.
-    -- A restore whose own segment has lost its keepers cannot be ended by them. A declaration whose evidence names those keepers gives the restore up: the key of the restore records it once and first, then the head returns to its parked base. Nothing is declared lost, and the database wakes from the state before the restore. That key restores nothing any more.
-    -- A pending restore ends by its own due. While that fails it is tried again without an end, and after an hour each failure tells an operator.
-    -- An operator's restore has no retry key. A second one with a newer last commit is a new order and undoes what was committed since.
-    -- A restore whose receipt is stored is decided and is never given up. An erase that waited for the hidden head stays owed.
-    -- A rewind is finished from its receipt and the parked base, and no keeper of its segment is asked. The receipt keeps the fence. A finisher that reads fewer erases than the receipt names is refused.
-    -- Open: a stamp's receipt keeps no fence. If its keepers are lost before its head is parked, the database stays hidden until a quorum is back. Nothing ends a restore whose receipt cannot be read.
-    -- A receipt that cannot be read refuses every act on its restore before a keeper is asked, whether it names a rewind or a stamp.
+    -- Only an open log is ever lost. A restore is one record of the log and is committed or not when its writer ends, so a declaration neither gives up nor finishes one.
     -- What was written after the surviving point is not in the successor. RTDB asks nobody about it: the declaration gives it up.
-    -- Once the successor is rooted or has ended and nothing else needs the lost database, a pass records the lost cut and then collection destroys the segment keys of the lost log.
+    -- Once the successor is rooted or has ended and nothing else needs the lost database, a pass records the lost cut and then collection retires the lost log.
     -- The lost cut names the successor, the version up to which it continues the lost history, and the opaque ids of the pins that ended with the lost database, with whether that list is complete. DatabaseEnd tells it beside the signed end, unsigned, and leaves it out until it is recorded.
     -- The birth record and the record of the loss stay for ever.
     -- A copy of the bucket or of a keeper's disk made before is ciphertext, which nobody can read after that.
@@ -1823,25 +1792,26 @@ rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
 
 rule SuspendDatabase {
     -- Amendment 8: suspending parks the database under a fresh SuspensionId and releases its idle seat.
-    -- Adapter suspension requests name an installed writer epoch and carry a 16 to 64 byte retry key.
+    -- Adapter suspension requests name the writer epoch that the caller was told, which is 0 for a database that never had a writer, and carry a 16 to 64 byte retry key.
     -- The epoch is the head's, or an older one that no resume retired: a park and a wake move the head's epoch, and the caller learns that only from a refusal. An epoch above the head's is refused Fenced, and a retired one is Gone.
-    -- Whatever epoch is named, the head is frozen as it is now. A serving one parks: the exact Hot-to-Cold Park seal publishes suspended standing, retires the serving epoch and names the checked cut.
-    -- A parked one keeps its cut, its writer epoch and its last seal, and takes the suspended standing by one compare of the head. A wake that wins that race moves the head, and the suspension is refused HeadMoved.
-    -- A restore that another caller left pending is settled first.
+    -- Whatever epoch is named, the database is frozen as it is now. A serving one parks: the writer cuts its root and parks its log, and one conditional write records the parked end and the suspended standing together.
+    -- That write retires the serving epoch and names the checked cut. A stop between the parked log and the write leaves a parked database that is not suspended, and the same order suspends it.
+    -- A parked one keeps its cut, its writer epoch and its receipt, and takes the suspended standing by one compare without a wake. A writer that took the seat meanwhile moves the standing, and the suspension is refused HeadMoved.
+    -- A committed restore whose park did not end the suspension is settled first.
     -- A database that was dropped, or sealed is told as ended, and nothing of it is read or written. A Resume and a Restore answer the same. A lost database goes on in its successor, so its caller is only asked to try again.
     -- The dues of an ended database are written only by the step that ends or disposes of it. An act on a living one reads the head again before it reports the dues of the head that it plans, and an End that landed since the act began refuses the act.
     -- An End that lands between that read and the report ranks above it, so the recorded dues stay those of the End. A timer that the report still armed finds the End when it fires.
     -- It stops commits and refuses calls that name a writer epoch. Reads, changes and holds that name none are served, by a replica and by the analytical and family readers too.
-    -- A database born over the history of another one that no writer has opened is seated once, so that its birth record gives the fence an exact seal.
-    -- Any other annex-only standing update can carry suspended standing only with the suspension identity and fence already selected, and it leaves a suspended database suspended. None writes over a pending Resume or states an end.
+    -- A database born over the history of another one that no writer has opened is seated once, so that its birth record gives the fence a receipt.
+    -- Any other update of the standing can carry suspended standing only with the suspension identity and fence already selected, and it leaves a suspended database suspended. None writes over a pending Resume or states an end.
     -- A standing with a field that the reader does not know, or without its quarantine, retired move, first other record or fence seal, is refused. So is one that states an end under a head without an End.
     -- A resume retires the named epoch and every epoch up to the head's, so no late suspension freezes the resumed writer.
     -- While a suspension stands, a Suspend that names its epoch or a later one is told of that suspension, also if an erase or a withdrawn Resume retired the later one. A Suspend that withdraws a pending Resume takes the suspension over instead (ResumeDatabaseWithCas).
-    -- Suspending is transient planning state and cannot be published by an annex update.
+    -- Suspending is transient planning state and cannot be published by an update of the standing.
     -- Receipt recovery uses the original fence, which erasure, flooring and movement preserve.
-    -- The standing keeps the exact seal of the batch holding the fence and the frame at the fence, taken before the suspension is published. For a head that parked earlier the archive has them. Every receipt and the selected Resume carry them.
-    -- A receipt names the fence by its version, which that frame states. The seal names log positions, and the two differ on an imported database.
-    -- A fence above position zero without an exact seal and its frame refuses the suspension before the head changes.
+    -- The standing names the receipt of the committed packet that ends at the fence, which is kept before the suspension is published. For a database that parked earlier the archive has the packet. Every receipt of the order and the selected Resume carry that packet whole.
+    -- The last frame of the packet states the version of the fence, and the receipt names log positions. The two differ on an imported database.
+    -- A fence above position zero without a receipt refuses the suspension before the standing changes.
     -- Scoped head evidence and census use the standing selected by the same head observation.
     -- Census compares register revisions without interpreting them as writer epochs.
     when: DatabaseSuspended(db, suspension_id)
@@ -1902,15 +1872,13 @@ rule ResumeDatabaseWithCas {
     -- A cut other than the parked one is refused HeadMoved with the head and the suspension that stand, so that the caller can follow a head that an erase or a floor raise moved.
     -- The observed register revision is the internal CAS operand.
     -- A parked erase-only seat carries its verified erase extent and highest retired writer epoch.
-    -- BeginResume selects the original keyed order, fence, verified parked extent and successor epoch by exact keeper CAS before seating.
-    -- Selection, seat and completion occupy the three consecutive revisions after the observed parked revision.
-    -- The seat must exceed every retired epoch, and selection must leave room for completion.
-    -- Pending and completed annexes reopen only with that ordered selection and a matching database.
-    -- A later head revision cannot supply a missing step in the retained completion.
-    -- The Cold-to-Hot seal explicitly sets the selected Resume annex from that exact Cold revision and witnesses the installed successor.
+    -- BeginResume selects the original keyed order, the fence, the verified parked extent and the lowest epoch that its writer may have, by one conditional write before any seat.
+    -- Every epoch through the last writer's is retired. The log gives the successor its epoch as it opens, and nobody can name it beforehand.
+    -- A pending Resume has no seated writer. The write that seats the writer also completes the Resume, so the two stand or fall together, and a stop before it leaves the Resume pending.
+    -- A completed Resume keeps its selection. A later revision cannot supply a selection that the completion does not have.
     -- A pending Resume whose caller left is finished by the next wake of the database, by its next due, and by the next Suspend, Resume, Restore or Drop before it reads the head.
     -- No act leaves a database that no act can end.
-    -- A Resume that cannot be finished before its writer is seated, such as one over an erase ledger that lost an entry since, is withdrawn by the next Suspend under another key and by the next Drop. The database stays suspended, nobody has read or written at the selected epoch, and a seat still under way loses the compare of the head.
+    -- A Resume that cannot be finished before its writer is seated, such as one over an erase ledger that lost an entry since, is withdrawn by the next Suspend under another key and by the next Drop. The database stays suspended, no writer has served under it, and a seat still under way loses the compare of the standing.
     -- Any failure to finish it withdraws it, also one that may pass, because the Suspend or the Drop came after the Resume.
     -- The Suspend takes the suspension over in the write that withdraws the Resume: the suspension has its epoch, its key and its party from then on, and keeps the fence. A copy of the withdrawn Resume names the suspension before it, and is answered Gone.
     -- So whoever is told that a Suspend holds is not undone by a Resume that was ordered for an earlier suspension.
@@ -1918,19 +1886,18 @@ rule ResumeDatabaseWithCas {
     -- After a Drop the suspension stands under its own name. The withdrawn Resume has no result and its receipt stays open. If the Drop was refused, a repeat of the Resume lifts that suspension.
     -- A Suspend that finds a suspension and no pending Resume takes nothing over. It is refused Suspended, and that suspension can be lifted by a Resume that names it, also by one that is still on its way.
     -- A wake, a due, a Resume and a Restore withdraw nothing, because their callers want the database to run.
-    -- A Resume whose writer is seated is completed without opening that writer, and a Drop then ends the Hot head.
+    -- A Resume whose writer is seated is complete, and a Drop then parks that writer first.
     -- The expiry of the original order's key does not matter for that, because the head holds the whole order.
     -- An order under another key gets the finished Resume as its receipt, under its own key, if it names the same suspension and the same cut and its party could have ended that suspension. It changes nothing.
     -- Any other late order finds no suspension to resume or the one that stands, so it never ends a suspension that was ordered after the Resume.
-    -- Whoever finishes it goes on from the head that stands, so one successor is seated at the selected epoch and the caller's own repeat answers the same receipt.
+    -- Whoever finishes it goes on from the head that stands, so one successor is seated above every retired epoch and the caller's own repeat answers the same receipt.
     -- A due that finishes a Resume parks the writer that it seated.
-    -- A floor raise or an annex revision can advance the keeper revision at the same parked cut.
-    -- BeginResume selects that newer keeper revision only when the observed position still agrees with the verified parked cut.
-    -- Quarantining a pending Resume before the successor seats restores its parked suspension.
-    -- For a seated successor, the write that quarantines it retires that epoch and releases the pending Resume fence.
-    -- Every seal is refused while a Resume is selected, so a mark that kept the fence could not be dropped.
-    -- Clearance then continues the verified history through its direct-roll successor.
-    -- Completion keeps the original scope, cut, and seals available to its desk receipt.
+    -- A floor raise or another change can advance the revision of the standing at the same parked cut.
+    -- BeginResume selects that newer revision only when the observed position still agrees with the verified parked cut.
+    -- Quarantining a pending Resume gives its suspension back.
+    -- For a seated successor, the write that quarantines it retires that epoch.
+    -- After the clearance the database wakes through an ordinary seat.
+    -- Completion keeps the original scope, the cut and the names of the receipts available to its desk receipt.
     -- Ordinary head scope opens only after completion.
     when: DatabaseResumed(db, expected_head)
     requires: db.standing == suspended and expected_head == db.head_version
@@ -1944,31 +1911,35 @@ rule ResumeDatabaseWithCas {
 rule RestoreDatabaseAdvancesWriterEpoch {
     -- An authorized retry opens the original receipt or authenticated marker before reading fresh standing.
     -- The receipt selects a kept child identity once for the caller's kept name.
-    -- Completion and retry report the cold marker's physical successor of the authenticated source checkpoint, and the proof reports the signed marker version separately.
+    -- A restore is one record that a writer commits to the parked log. A writer opened for this act alone reads the log, judges the last commit again on the log that it restores, commits the restore and parks whatever came of it. It serves nobody.
+    -- The record stands anywhere above the source that it undoes from. The record of the source's own root and the opening beacon of the writer can lie between the two, so nobody may take it to be the next position after the source.
+    -- Completion and retry report the position and the version of the marker from the restore that the standing recorded, with the source through which it undid.
     -- Admin.RestoreDatabase admits the named database, restore target and retry key before lifecycle dispatch.
     -- The order names the suspension under which its sender looked at the legal holds: writer epoch, retry key and the version of the fence. It carries the decision that no hold stood, and that decision names the database.
     -- It is judged under the database's turn before its record is written. A fresh order runs only while exactly that suspension stands, so no commit and no hold lies between the decision and the cut that it undoes. An order that arrives after a resume undoes nothing.
     -- A hosted caller must have begun that suspension, not necessarily the one that restores. An operator freezes a database to look at something, and no hosted restore lifts that freeze or undoes commits under it. The configured operator may restore a database under the suspension that it names.
     -- A restore that was given up undid nothing and never will. Every repeat under its key is refused RestoreGivenUp, and only an order under a new key restores.
-    -- A declared loss gives a restore up, and so does a refusal that no repeat can escape (restore_step::refused_for_good): the order names a suspension, and its decision is about another database, its target lies past the head or is the head that it would stamp, or the history has no such cut.
+    -- A refusal that no repeat can escape gives a restore up (restore_step::refused_for_good): the order names a suspension, and its decision is about another database, its target lies past the head or is the head that it would stamp, or the history has no such cut.
+    -- A restore is not given up while another writer has the log, because that writer may have committed it.
     -- The word is stored under the key before the refusal is answered, in the place of the receipt, which is written once. So an attempt that still runs shows no restored head after it.
     -- A first refusal keeps its own reason. A repeat that finds the word is refused RestoreGivenUp, and both are NOT_APPLIED.
     -- A refusal that can pass is not recorded, nor one of an order that keeps the undone head, which can have borne that fork. A repeat of those leaves the effect open.
     -- An operator can instead name the current commit of a serving database.
     -- The last commit of the head must be exactly that one, when the order is judged and again on the parked head that the restore replaces. Records that only maintain storage are no commits.
-    -- A refusal leaves the suspension as it was. The write that shows the restored head ends it and retires every epoch through the head that it replaced.
+    -- A refusal leaves the suspension as it was. The write that records the parked end behind the restore ends the suspension and retires every epoch through the writer that it replaced.
+    -- If the writer died between its commit and that write, the next act on the database reads the committed restore from the log, records it, and ends the suspension then. The restore ends only a suspension whose cut lies below it.
     -- A restore to the current head undoes nothing and leaves the suspension.
     -- The retry digest covers the retry key, the cut and the decision, and not the pool. Two orders for one cut are two restores.
-    -- A repeat is answered from the record of its own order before it is judged. A record counts only while the head lists its restore. If a later restore to that cut or below dropped it from the list, the record still answers: it was written only after the restore was committed for good, so the head showed it before the later one began.
-    -- A repeat that may start nothing (REPLAY_ONLY) finishes a committed record first, and answers NoDecision only when its receipt would still be kept in this pool and none is there.
+    -- A repeat is answered from the restore that its own order committed, found by the retry digest, before it is judged.
+    -- A repeat that may start nothing settles a committed restore first, and answers NoDecision only when its receipt would still be kept in this pool and none is there.
     -- An order that began without a recorded outcome, or whose receipt can lie in another pool, is Unavailable. A key at or below the watermark is KeyExpired, because its receipt may be gone.
     -- The adapter checks the returned rewind evidence against the admitted scope and target.
-    -- An in-place rewind retains the serving epoch and certifies the surviving version and the undone interval through the signed marker version.
-    -- Its home LSN names the signed incarnation.
-    -- Cold restore compares the requested version with the selected head's logical frontier.
-    -- A restore at the current version returns the recorded home LSN without sealing a marker.
-    -- A cold rewind opens the signed cap and marker versions and checks its singleton batch and source root on the physical home log.
-    -- Restore cites log's segment fence over pass C's writer epoch and handoff.
+    -- An in-place rewind certifies the surviving version and the undone interval through the signed marker version. Its home LSN names the signed incarnation.
+    -- The restore record states the epoch that it replaces and the epoch of the writer that commits it.
+    -- A cold restore compares the requested version with the version at the parked end.
+    -- A restore at the current version returns the recorded home LSN without committing a marker.
+    -- The check of a rewind opens the signed cap and marker versions, and the source and the marker at their own recorded positions.
+    -- A target time at or past the present is refused until it is fenced: a serving writer marks the time, and a parked log takes a restore-time fence from the pool. Without either the order is refused basis-ahead.
     when: DatabaseRestored(db, cap_version, marker_version)
     requires: db.standing != ended and cap_version.value < marker_version.value
 
@@ -1983,21 +1954,21 @@ rule RestoreDatabaseAdvancesWriterEpoch {
 
 rule PoolMoveWithinSameDomain {
     -- The route journal durably admits the destination before the source parks at a full checkpoint.
-    -- A Hot source selects the exact Move in the annex, in the same keeper CAS that parks and fences its writer.
-    -- A Cold source compares its checked parked predecessor and selects the same Move by annex CAS.
-    -- From the keeper fence until matching route publication and source cleanup, the selected Move blocks fresh serving, erasure, due fire, Resume, Restore, Drop, terminal and loss seals, floor publication, other head maintenance, suspension, and unrelated Moves.
+    -- The source parks first. If nobody has the seat, the source seats a writer for that. One conditional write over the parked revision then records the pending Move: its source, its destination, its authority and the position at which the log is parked.
+    -- From that write until matching route publication and source cleanup nobody is seated in either pool, and the pending Move blocks serving, erasure, due fire, Resume, Restore, Drop, terminal and loss seals, floor publication, other maintenance, suspension, and unrelated Moves.
+    -- A source with a hold whose drain has not ended does not leave. A database that is quarantined, that has a pending Resume, that ended, or that another pool has is refused before anything is written.
     -- An authorized retry opens its original receipt first, and a competing keyed act with an unresolved prior effect remains indeterminate.
     -- Historical forks use an authenticated parent observation and refuse cuts above the Move fence.
-    -- Quarantine opens the recorded incident before replacing an unadopted source fence by exact-head CAS against the selected Move identifier.
-    -- An incident after adoption preserves the selected adoption.
-    -- The Move is adopted only by the destination seal at the version right after the selected source cut.
-    -- The destination answers that its Move did not land only when the keepers did not answer its own seal as applied and another seal, or another Move, stands at that version. Every other read leaves the outcome unknown.
-    -- An adoption that loses to quarantine settles the original Move receipt after the desk confirms quarantined standing at the source.
+    -- The destination adopts the log only while the standing names this Move at the revision that it judged, and only if the log still ends at the recorded position. It takes the log over and parks it again at the same root, so no record is written between the two pools.
+    -- An adoption that was done before is found and not done again. A log that the destination took and did not park again is opened and parked by the repeat.
+    -- The destination answers that its Move did not land only when the record says so. Every other read leaves the outcome unknown.
+    -- A refused Move is ended in the record, which then names the source as the home of the database.
+    -- A destination that took the log over after its Move had ended does not keep it. The source reads the database as coming back, its readers are told rtdb.log moving, and the next writer of the source takes the log back.
     -- The admitted move holds source due claims while copying and holds destination claims until publication.
     -- The destination checks the parked version, birth, inherited logical version and exact floor evidence.
-    -- It stages owner locations, pending invitations and fire-once evidence before pulling the parked head by one versioned CAS.
-    -- The CAS changes the recorded pool and carries the Move envelope, checked cut time, frame digest, Standing and SuspensionId.
-    -- A destination head proves adoption only for that selected Move and its exact source predecessor.
+    -- It stages owner locations, pending invitations and fire-once evidence before it takes the log over.
+    -- The standing is the one record of the cell for this database, so the suspension, the retired epochs and the retained floor stand unchanged across the Move.
+    -- The Move ends with one conditional write that clears it and names the destination as the home, after the source name is marked moved and the source queue is empty. The queue is emptied one invitation at a time, and the record is read again before each removal.
     -- The desk publishes the route, marks the source name moved and retires its invitations before releasing the reservation.
     -- The route slot keeps the departed pools after journal trimming, so a subscription checks its admitted birth key and reports the current destination.
     -- A scoped route, Heads, floor or ServingScope answer compares the published route with the live keeper observation before disclosing the destination.
@@ -2028,7 +1999,7 @@ rule RouteIsTheAuthorityForAPool {
     -- It answers Gone only when the head ended, move-in-flight while the route and the head do not agree, and not-held when the pool never held the database.
     -- A refusal is Gone only when the record of the database or of its name says that it is absent, ended or destroyed.
     -- Any other missing thing is named for what it is: a table, a receipt, a retired position, an incomplete history, an unreachable object or an invalid request.
-    -- A wake at the departed pool checks the published destination binding and the keeper head before answering Moved without opening a local attachment.
+    -- A wake at the departed pool checks the published destination binding and the standing before answering Moved without opening a local attachment.
     -- A capability's floor read of a covered database whose audience the caller is in, bound in another pool answers Moved{pool, route_generation} from that binding's route whether the database moved there or was born there, since a chain names no pool; an uncovered one is Unauthorized.
     -- A pool that the ceiling of the caller's chain does not cover is never named by a directory read, a head read, a sealed read, a footprint, a census or a floor. A chain that may read the database hears Unauthorized with outside_pool_ceiling there, so that it can ask for a wider ceiling.
     -- The route read (`PeerPort.Route`) answers {pool, route_generation} from the route on any node of the cell, once the route's pool binds the database; between a move's adoption and its route rebinding it answers Unavailable, never the pool the database left.
@@ -2566,17 +2537,17 @@ value DueInvitation {
     fired: Boolean
 }
 
--- A row expiry invitation for a parked database is armed from its settled root before the Cold head is exposed.
+-- A row expiry invitation for a parked database is armed from its settled root before the parked end is recorded.
 -- A held seat whose writer states a next row expiry keeps the same invitation armed one hour behind that expiry, or behind now when it is over, so a writer that dies leaves it standing.
 -- The writer arms it before it appends the first expiring row, so a writer that dies right after that row leaves it standing.
 -- A later row finds it standing and writes nothing, and an arm that fails refuses no write: the next visit of the seat makes up for it.
 -- The seat's visit writes it for expiring rows that the seat opened with, and again only for an earlier expiry; a database without an expiring row writes nothing.
 -- A fire that meets the arm of an append on its way keeps the invitation.
 -- The earlier time wins when a park and a seat name different ones.
--- Such an invitation that finds the head Hot asks for the writer: a live one names the next time, and one that is gone is replaced under node admission, whose writer sweeps.
+-- Such an invitation that finds the log open asks for the writer: a live one names the next time, and one that is gone is replaced under node admission, whose writer sweeps.
 -- The invitations of the databases of a dead node come at their own times, so nothing lists those databases and they are not started together.
 -- A fire before the park seals keeps the invitation, and a suspension defers it.
--- A live Cold head wakes its writer to resume expiry inspection, and an ended head settles the invitation without a wake.
+-- A parked database that lives wakes its writer to resume expiry inspection, and an ended head settles the invitation without a wake.
 
 -- ReviewArchive binds the issuer and exact erase cut and follows its database without a writer wake.
 -- Its claim increments a wrapping 64-bit turn in the payload in the same generation CAS before any visit.
@@ -2678,7 +2649,7 @@ rule OnlyAFailedActCountsTowardEscalation {
     -- Only a failed act counts toward escalation, so an item that is merely waiting never escalates as an incident.
     -- A later outcome re-times the item to the time the act named and clears its count; not_yet and deferred re-time it one escalation ceiling ahead and keep the count; rerouted re-times it one shard review ahead and keeps the count, so membership churn hands the act to the shard's next owner without an incident.
     -- The first failure since the last success gives the item its failing time, which waits, claims and pool moves keep and only a success clears. A new item of the same kind has none.
-    -- From one hour after that time on, an escalated failure counts as overdue for its kind, which alerts an operator. Restore, Erasure and AfterErase have alerts of their own. Unbound can lawfully wait without a bound, so it counts once after a day and then once a week.
+    -- From one hour after that time on, an escalated failure counts as overdue for its kind, which alerts an operator. Erasure and AfterErase have alerts of their own. Unbound can lawfully wait without a bound, so it counts once after a day and then once a week.
     -- An act whose precondition must eventually hold and never does is a failure, not a wait: an admitted drop whose head never seals answers failed and escalates (Pass C §3.3).
     -- A drop arms its due before it is judged. From 30 minutes after the due first failed on, each failure over a suspension that a judged drop marked also tells an operator, who repeats the drop or resumes the database.
     -- At that time the due ends over a head that no judged drop stops, because the drop was refused or an operator resumed the database. A quarantined head keeps it.
@@ -2749,15 +2720,15 @@ rule ReportArmsInvitationsBeforeRecord {
     -- A cover over a stored record therefore joins its set toward firing and keeps the record's own position, so it outranks no exact report of the tenure that stays when the seal is refused.
     -- Of two entries of one duty the join keeps the one that fires first, and an entry with no instant is due now.
     -- A cover below the stored position is ignored, and a cover with no stored record is stored at its own position, below every exact report at that version.
-    -- The exact report after a seal that ends or parks the head names the committed head version and physical log position returned by that seal.
+    -- A report ranks by the epoch of the last writer that had the seat, then by the revision of the standing at which the database rests, then a cover below an exact report, then by log position.
+    -- The exact report after a park or an end names that epoch, the committed revision and the log position of the end.
+    -- A writer hedges its own park with a cover above all its reports, which joins them. If the park is refused, the next report of the writer replaces the joined set.
     -- Before replacing a completed Resume, both the initial receipt and any finish result must match the selected request fingerprint and exact outcome to confirm retention.
     -- A conflicting record leaves Resume unsettled even when its outcome alone matches.
-    -- After opening a writer and committing its standing, wake observes the head again before publishing the local seat.
-    -- The reported standing version and occupied active segment must still match, including after a same-node return at the same recorded position.
-    -- A fenced roll reopening a writer likewise confirms the occupied active segment before installing it.
-    -- The exact report of a seat or a completed Resume names the writer epoch it seated, the version of the seal that began the tenure, and not the later version of a standing written over that head.
+    -- A wake opens a writer, records it in the standing and only then serves. The seat reports under the epoch at which that writer opened.
+    -- The exact report of a seat or a completed Resume names the writer epoch it seated at revision zero, as every report of that writer does. A writer without a seat reports nothing.
     -- A writer-derived exact report names the same epoch across every roll and orders within it by the physical position the writer has applied on its own log.
-    -- A report ranked at a version a roll or an annex write reached inside a tenure would make every later report of that tenure stale.
+    -- A report ranked at a revision that the record reached beside a serving writer would make every later report of that tenure stale.
     -- A report arms every invitation its set calls for before the report record's CAS, so the record never names an item the time index lacks.
     -- An invitation armed for a CAS that is then lost stays: it may be shared with the winning set, and its fire re-checks what is owed, so it is spurious only.
     when: DueReported(db, position, set)
@@ -2932,12 +2903,7 @@ rule GapIsRepairedFromTheHeads {
     -- A first projected watch change larger than the page byte target settles alone if it fits the hard transport limit.
     -- A nonfitting later change stays beyond the delivered boundary.
     -- A projected change larger than the hard transport limit is a definite page-byte refusal naming the admitted transition.
-    -- A follower whose held segment and the present one are not neighbours is told that its history is incomplete.
-    -- For a gap between signed hot batches, replay starts at the authenticated cursor or segment seed.
-    -- Every inspected keeper batch must link to the current position and chain, authenticate under
-    -- the same genesis and strictly advance without crossing the requested predecessor.
-    -- Stop at the first exact link into the notification. A missing page waits, a bad link refuses.
-    -- Page boundaries do not change the answer and the position gap bounds the number of accepted batches.
+    -- A follower to which the log no longer supplies the records between its cursor and the present head is told that its history is incomplete.
     when: LastHeadAfterGapRead(feed)
     requires: feed.position.owes_heads
 
@@ -2983,7 +2949,7 @@ rule FeedSubscriptionReadsAgainAfterItsWait {
 rule FollowedHeadIsReadEveryPeriod {
     -- `HEAD_READ_PERIOD` (30 s) after the subscription starts, or at once if it asks for databases by id, and then once a period, whatever the keepers named.
     -- A head ahead of the cursor is delivered from the log through the ordinary continuity checks, at the feed's own position, which it does not move.
-    -- When the writer moved to a new segment, the rest of the held segment is delivered first.
+    -- A roll of the log changes nothing for a follower, because positions go on across it.
     -- A head that cannot be read is read again the next period. A database subscription ends with the refusal if that read gives no head either.
     when: HeadReadDue(database, version, committed)
 
@@ -3145,15 +3111,16 @@ entity ScopeDueAdvance {
 -- An absent record is generation 0 and admits every build; a build that states no commit is in no set.
 -- An edit is the next generation by compare-and-set; repeating it answers its record, and an edit naming an older generation changes nothing.
 -- A rollback is a later generation that lists the earlier commit again.
--- Every writing process compares its own compiled commit with the newest record it observed, before each keeper send, before each acknowledgement, and before a roll, a Hot seal or a live resumption; what a caller accepts takes no part.
+-- `StoreAdmission` implements `CellWriteFence`, and the opener of every writing node holds it. The writer asks it before each send and again before anybody is told of a commit, and the cell asks it before it takes a log over.
+-- The region enrollment that `StoreAdmission` holds beside its own judgement is asked with it.
+-- A refusal before the send leaves nothing sent. A refusal after it leaves the outcome unknown.
 -- An observation orders a keeper round before its read of the record, and serves checks only while keeper time is for certain before that round's lower bound plus one term. An observation that excludes the process serves none.
 -- The process judges that age itself, from the round's upper bound and the longest time that can have passed since, on a clock that counts a suspend. No keeper takes part.
--- So no append is acknowledged unless the build was admitted before its send and after its quorum answered.
--- A process that cannot renew its observation stops writing.
+-- So no append is acknowledged unless the build was admitted before its send and after its quorum answered, and a process that cannot renew its observation stops writing.
 -- The floor reaches a generation only on a keeper lower bound strictly above the upper bound of a round begun after that generation was recorded, plus one term, plus the keepers' largest lag.
--- From then on no append made under an observation of an older generation is acknowledged, wherever its process paused.
--- Such a process can still make a record durable, with an unknown outcome, until an admitted successor fences its segment. The exclusion is complete after the floor and that fence.
--- A batch that some keeper accepted before the fence can be completed by the recovery of its segment, which only an admitted writer performs.
+-- No append made under an observation of an older generation is acknowledged from then on, wherever its process paused.
+-- Such a process can still make a record durable, with an unknown outcome, until an admitted successor opens the log and so fences it. The exclusion is complete after the floor and that fence.
+-- A batch that some keeper accepted before the fence can be completed by the recovery of the log, which only an admitted writer should perform.
 -- An excluded process answers existing receipts, drains, and exits; an excluded build does not start.
 -- Move, Drain and FinishBlock require a live operator permit naming the target node and pool.
 -- Control resolves the current registration and verifies the peer before dispatch on the internal maintenance protocol.

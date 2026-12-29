@@ -1,6 +1,6 @@
 //! One SQL database that lives in the memory of this process and ends with it.
 //!
-//! It has the parts that a served database has: in-process keepers with their log, sealed units, one writer, and what its
+//! It has the parts that a served database has: a log with its keeper in this process, sealed units, one writer, and what its
 //! erases, collection and compaction owe afterwards. No cell places it, no account opens it and nothing listens for it.
 //!
 //! [`MemoryDriver`] is the Active Object that runs it, and [`MemoryDatabase`] is what callers hold.
@@ -23,12 +23,13 @@ use tokio_util::sync::CancellationToken;
 mod dues;
 mod duties;
 mod seat;
+mod standing;
 mod storage;
 
 use dues::Dues;
 use duties::DutyRunner;
 use seat::{Held, SeatKeeper};
-use storage::{Keepers, Storage};
+use storage::{Medium, Storage};
 
 #[derive(Clone, Debug)]
 enum Life {
@@ -80,25 +81,25 @@ pub struct MemoryDriver {
 }
 
 /// Prepares an empty database that may use `memory_bytes`, half of it for the work of its sessions.
-/// The caller keeps `scratch` available for the keepers, unit store and merges until the driver ends.
+/// The caller keeps `scratch` available for the log, unit store and merges until the driver ends.
 pub async fn open(effects: Effects, memory_bytes: usize, scratch: &std::path::Path) -> Result<(MemoryDatabase, MemoryDriver)> {
-    open_on(effects, memory_bytes, scratch, Keepers::OnDisk).await
+    open_on(effects, memory_bytes, scratch, Medium::Scratch).await
 }
 
-/// [`open`] over keepers on the virtual clock of `effects`, for deterministic simulation.
+/// [`open`] over a log on the virtual clock of `effects`, for deterministic simulation.
 #[cfg(feature = "sim")]
 pub async fn open_simulated(effects: Effects, memory_bytes: usize, scratch: &std::path::Path) -> Result<(MemoryDatabase, MemoryDriver)> {
-    open_on(effects, memory_bytes, scratch, Keepers::Simulated).await
+    open_on(effects, memory_bytes, scratch, Medium::Simulated).await
 }
 
-async fn open_on(effects: Effects, memory_bytes: usize, scratch: &std::path::Path, keepers: Keepers) -> Result<(MemoryDatabase, MemoryDriver)> {
+async fn open_on(effects: Effects, memory_bytes: usize, scratch: &std::path::Path, medium: Medium) -> Result<(MemoryDatabase, MemoryDriver)> {
     let memory = execution_memory(memory_bytes)?;
     let storage_bytes = storage_memory(memory_bytes);
     let options = NodeOptions { execution_memory_bytes: memory.limit_bytes(), ..NodeOptions::default() };
     let services = rtdb_engine::node_assembly::local_services(&effects, Arc::new(Unmetered));
     let (node, nodes) = rtdb_engine::node_assembly::open_with_memory(options, services, Arc::clone(&memory)).await?;
     let dues = Arc::new(Dues::new(Arc::clone(effects.wall())));
-    let storage = Arc::new(Storage::open(&effects, &memory, storage_bytes, keepers, &dues, scratch).await?);
+    let storage = Arc::new(Storage::open(&effects, &memory, storage_bytes, medium, &dues, scratch).await?);
     let catalog: Arc<str> = storage.database.simple().to_string().into();
     let (told, life) = watch::channel(Life::Opening);
     let database = MemoryDatabase { node: node.clone(), catalog: Arc::clone(&catalog), life };
@@ -160,25 +161,24 @@ async fn serve(
     let served = match opened {
         Ok(()) => {
             told.send_replace(Life::Serving);
-            keep(node, keeper, DutyRunner::new(Arc::clone(&storage), dues, Arc::clone(&held)), storage).await
+            keep(node, keeper, DutyRunner::new(Arc::clone(&storage), dues, Arc::clone(&held))).await
         }
         Err(error) => Err(error),
     };
     node.shutdown();
     let closed = held.close().await;
+    storage.close().await;
     served.and(closed)
 }
 
-/// Keeps the writer, its duties and the served claims going until the node shuts down or one of the three stops.
-async fn keep(node: &Node, keeper: SeatKeeper, duties: DutyRunner, storage: Arc<Storage>) -> Result<()> {
+/// Keeps the writer and its duties going until the node shuts down or one of the two stops.
+async fn keep(node: &Node, keeper: SeatKeeper, duties: DutyRunner) -> Result<()> {
     let stop: CancellationToken = node.cancellation().child_token();
     let mut tasks = JoinSet::new();
     let token = stop.clone();
     tasks.spawn(async move { keeper.run(&token).await });
     let token = stop.clone();
     tasks.spawn(async move { duties.run(&token).await; Ok(()) });
-    let token = stop.clone();
-    tasks.spawn(async move { storage.settle_claims(&token).await; Ok(()) });
     let mut end = Ok(());
     while let Some(joined) = tasks.join_next().await {
         stop.cancel();

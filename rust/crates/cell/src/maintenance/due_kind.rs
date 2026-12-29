@@ -57,8 +57,6 @@ pub enum DueKind {
     /// `scope_job/<issuer>.<job>`: a hold close owed by the issuer, or a scoped-erase job owed by an anchor owner.
     /// The payload is in the body; reach the writer no sooner than the instant it was armed for.
     ScopeJob,
-    /// `restore/<db>`: armed before a restore hides the head. Finish the restore or take it back, whoever began it.
-    Restore,
 }
 
 /// How long a due fails before an operator is told, and how much later again, in milliseconds. Without `every`, each later
@@ -87,7 +85,7 @@ pub open spec fn named_by_token(kind: DueKind) -> bool {
 /// The due was armed on this pool before a step of the life of a database, and asks what became of that step here.
 pub open spec fn asks_about_a_step_here(kind: DueKind) -> bool {
     kind is Unbound || kind is ForkEdge || kind is LateBirth || kind is Dispose
-        || kind is RegisterDisposal || kind is Restore
+        || kind is RegisterDisposal
 }
 
 /// The due takes away what other records still say of a disposed database, or what a late writer of it still stores.
@@ -97,7 +95,7 @@ pub open spec fn cleans_after_disposal(kind: DueKind) -> bool {
 
 /// Another alert says that a due of this kind keeps failing.
 pub open spec fn has_own_alert(kind: DueKind) -> bool {
-    kind is Erasure || kind is AfterErase || kind is Restore
+    kind is Erasure || kind is AfterErase
 }
 
 /// How often an operator is told of a due that has failed for `failing`: once at `after`, and once after each further
@@ -125,7 +123,7 @@ impl DueKind {
             Self::Awake | Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry
             | Self::RowExpiry | Self::FinishErase | Self::AfterErase | Self::ScopeJob | Self::IndexActivation => true,
             Self::Unbound
-            | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
+            | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal => false,
         }
     }
 
@@ -137,7 +135,7 @@ impl DueKind {
             Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,
             Self::Awake | Self::Unbound | Self::Dispose | Self::Erasure | Self::Collect | Self::Maintenance | Self::IndexActivation
             | Self::PinExpiry | Self::RowExpiry | Self::FinishErase | Self::AfterErase
-            | Self::ScopeJob | Self::Restore => false,
+            | Self::ScopeJob => false,
         }
     }
 
@@ -157,8 +155,6 @@ impl DueKind {
             // An erase waits lawfully for days, for a reader, a hold, a fork or a recovery copy, and answers an error each
             // time. Its own incidents tell from one margin before its deadline on.
             Self::Erasure | Self::AfterErase => None,
-            // Its alert also says that the database does not open.
-            Self::Restore => None,
             // The successor of a refused loss waits until the head of the lost database moves on. That can be lawful, has no
             // bound, and can need a person.
             Self::Unbound => Some(Told { after: DAY, every: Some(WEEK) }),

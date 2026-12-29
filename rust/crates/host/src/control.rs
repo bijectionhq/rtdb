@@ -58,7 +58,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let ControlSections {
         peer, operator, advertise_host, home_account, assignment_root, genesis_databases, modules, clock_bounds, legal_erasure_bound, configured_access,
     } = sections;
-    let ControlProviders { effects, identity, certification, registers: store, heads, region_recovery, network } = providers;
+    let ControlProviders { effects, identity, certification, registers: store, region_recovery, network } = providers;
     if !identity.scope().is_control() {
         return Err(Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
     }
@@ -103,7 +103,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         Arc::new(StatelessDrain),
     )?);
     let (plane, appender) = ControlPlane::new(
-        store, heads, cell, dialer, member_agent.instance(), &effects, legal_erasure_bound, clock_bounds,
+        store, cell, dialer, member_agent.instance(), &effects, legal_erasure_bound, clock_bounds,
         home_account,
     )?;
     let active = match plane.open_authority_epoch().await? {

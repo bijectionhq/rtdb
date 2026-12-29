@@ -37,11 +37,8 @@
     "proof::backfill_span::column_bytes": "rust/crates/plan/src/backfill_span.rs",
     "proof::laws::one_element_membership_tests_the_same_operand_as_equality": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::a_current_column_retains_at_least_the_historical_charge": "verification/verus/w20_c03_steps/laws.rs",
-    "proof::receipt_step::epoch_serves": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::names_birth": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::same_time": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::cut_matches": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::names_child": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::key_answers": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::fence_stands": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::anchor_fits": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
@@ -52,7 +49,6 @@
     "proof::receipt_step::restores_cut": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::loss_source": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::source_frame": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::marker_batch": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::marker_versions": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::laws::restore_coordinates": "verification/verus/w20_c03_steps/laws.rs",
     "proof::receipt_step::restore_proof": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
@@ -143,23 +139,6 @@
         {
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "loss_source",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "restore_skips_a_record": {
-      "defect": "The marker is accepted after a gap.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "marker == next && base == marker",
-          "replace": "marker >= next && base == marker"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "function": "marker_batch",
           "category": "postcondition not satisfied"
         }
       ]
@@ -572,40 +551,6 @@
         }
       ]
     },
-    "w20_c03_receipt_epoch_serves": {
-      "defect": "Takes a birth of an epoch that the scope has not reached.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "born > 0 && born <= serving",
-          "replace": "born > 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "function": "epoch_serves",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c03_receipt_names_birth": {
-      "defect": "The birth receipt may name a different placement.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "same_subject && epoch_serves(born, serving) && same_place",
-          "replace": "same_subject && epoch_serves(born, serving)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "function": "names_birth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w20_c03_receipt_same_time": {
       "defect": "Takes a missing time for the one that was named.",
       "mutate": [
@@ -640,23 +585,6 @@
         }
       ]
     },
-    "w20_c03_receipt_names_child": {
-      "defect": "Takes a birth that branched from nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "same_child && branched && same_cell\n}",
-          "replace": "same_child && same_cell\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "function": "names_child",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w20_c03_receipt_key_answers": {
       "defect": "Refuses a receipt where no key was asked.",
       "mutate": [
@@ -675,12 +603,12 @@
       ]
     },
     "w20_c03_receipt_fence_stands": {
-      "defect": "Takes a fence below the suspended epoch.",
+      "defect": "Takes a fence that names no revision of the standing.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "        Some(epoch) => epoch <= head,",
-          "replace": "        Some(_) => true,"
+          "find": "    head > 0\n}",
+          "replace": "    true\n}"
         }
       ],
       "expect": [

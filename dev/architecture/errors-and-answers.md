@@ -182,11 +182,8 @@ A row can name several functions that ask one question.
 | --- | --- | --- | --- | --- | --- |
 | `cell/src/disposal.rs` | `ordered_holds` | `Err(_) => Unknown` | Does a hold stand before this disposal? | safe | `Unknown` is its own answer and waits. |
 | `cell/src/lifecycle/node_heads.rs` | `apply_seal` | `unwrap_or(false)` | May the seal be sent again? | safe | The first error is returned. |
-| `cell/src/lifecycle/pool_heads.rs` | `corroborated_batch`, `disputed_tails` | `.ok()?`, `.ok().flatten()` | Which batch shows the end? | safe | A batch is only a hint. The drop needs a fence quorum, else it is refused and can be sent again. |
-| `cell/src/lifecycle/incident.rs` | `left_at`, `continues_held` | `.ok()`, `.is_ok()` | Did the log leave the disputed segment? | safe | A failed check proves nothing, so the quarantine stays. |
 | `cell/src/lifecycle/region_recovery/barrier.rs` | `reusable` | `.is_ok()` | Can this barrier be used again? | safe | A new one is reserved. |
 | `cell/src/lifecycle/seats/fork.rs` | `prepare_fork` | `.is_err()` | Was the parent edge closed? | safe | The edge stays and its timer closes it. It keeps more. |
-| `cell/src/lifecycle/seats/fork.rs` | `verify_fork_log_cut_at` | `.is_ok()` | Is the cut sealed? | safe | The fork is refused. |
 | `cell/src/lifecycle/seats/parking.rs` | `holds_last_root` | `Err(_) => last` | Is the last root still held? | safe | The earlier answer stays. |
 | `cell/src/lifecycle/seats/restore.rs` | `reconcile_restored_row_deadlines` | `from_head(..).is_ok()` | May listed timers be cleared? | safe | An empty list clears nothing. |
 | `cell/src/lifecycle/seats/birth.rs`, `acts/birth.rs` | `born`, `attach_under_turn` | absent birth as empty bytes | Does the head carry a birth? | safe | Absence comes from the head register, and errors propagate. The reply then carries no birth. |
@@ -194,7 +191,6 @@ A row can name several functions that ask one question.
 | `cell/src/lifecycle/desk/admission.rs` | `with_receipt` | `if let Ok(Some(..))` | Did a concurrent retry finish? | safe | The unknown outcome stands. |
 | `cell/src/lifecycle/desk/genesis.rs` | `validate_all` | `.is_ok()` | Do the ceilings fit the grants? | safe | Refused. |
 | `cell/src/lifecycle/copy_export.rs` | `claim`, `copy_export` | `.is_err()` | Is the export current? | safe | Refused. |
-| `cell/src/head_access.rs` | `verified_exact` | `.is_ok_and` | Does the seal hold the position? | safe | No exact evidence is given. |
 | `cell/src/agent.rs`, `peer/image_holders.rs`, `pool_reads.rs` | `writer_peer`, `holder`, `peer_of` | `.ok()?`, `Unknown` | Who writes this database? | safe | `Unknown` is its own answer. No redirect is given. |
 | `cell/src/peer/image_holders.rs` | `refresh_park` | timeout as an empty list | Who can refresh the image? | safe | With no candidate the refresh is refused. |
 | `cell/src/agent/residency.rs` | `departed_wake` | `let Ok(..) = ..? else` | Is the name bound? | cannot fail | The inner error is the typed refusal of the register. Read errors propagate. |
@@ -214,12 +210,10 @@ A row can name several functions that ask one question.
 | `cell/src/lifecycle/pool_heads.rs` | `birth_slot` | `Err(NotFound) => Free` | What does the head slot hold? | cannot fail | The register was read and is empty. A fenced slot has its own answer. |
 | `cell/src/lifecycle/region_recovery/barrier.rs` | `unborn` | `Err(NotFound) => true` | Was nothing born under this birth record? | cannot fail | The register was read and is empty. A birth creates the head slot and nothing deletes one, so an empty slot in the pool of the birth had no database. A denied, busy, unreachable or malformed read has another refusal and stops the barrier. |
 | `cell/src/head_access.rs` | `served` | `Err(NotFound) => Absent` | Does the database serve here? | cannot fail | The register was read and is empty. The caller answers `Gone`. |
-| `cell/src/lifecycle/node_heads.rs`, `acts/terminal.rs`, `acts/restoration.rs` | `basis_view`, `loss_standing`, `settle_hidden_restore` | `REFUSED_BUSY` as a branch | Does a pending restore hide the head? | safe | The restore is settled, or its basis is read. The act then reads the head again, and other errors propagate or are met there. |
-| `cell/src/control.rs` | the order `Drop` | `REFUSED_BUSY` as an ordinary scope | Is the head quarantined? | safe | A pending restore hides the head, and no quarantined head carries one. The act compares the scope with the head that it finds under its turn. |
 | `cell/src/lifecycle/desk/admission.rs` | `freeze_for_drop` | `Suspended` as the fence | Is the database frozen already? | safe | Only a refusal that carries the epoch and the fence counts. The Drop compares both with the head again. |
 | `cell-registers/src/standing/mod.rs` | `SuspensionId::admit_resume` | another epoch as `Gone` | Did the named suspension end for good? | fixed | `Gone` is said only of an epoch that a resume or a restore retired. Before, every other epoch than the standing one was `Gone`. Now it is `Suspended` with the epoch that stands. |
 | `cell/src/lifecycle/desk/operations.rs` | `not_carried` | five refusals as a question | Must this move stay refused? | safe | The source judges its standing under the turn and records the refusal first. Otherwise the first error is returned. |
-| `cell/src/agent/key_watch.rs` | `look_at_key`, `leave_without_key` | `.is_ok()`, `Err(_)` | Can this node, or its successor, read the segment key? | safe | The seat is given up only when the successor proved that it can. |
+| `cell/src/agent/key_watch.rs` | `look_at_key`, `leave_without_key` | `.is_ok()`, `Err(_)` | Can this node, or its successor, use the keys of the log? | safe | The seat is given up only when the successor proved that it can. |
 | `cell-registers/src/records/names.rs` | `bound_database` | a name without a binding as "ended" | Did the database of this name end? | fixed | An operator's drop in a birth, before the name was bound, answered `Done` over a live database. `gone_answer` asks for the End or for the absence of the birth record. |
 | `cell/src/pool_reads.rs` | `admit` | a name that this pool does not bind as "gone" | Is the database gone? | fixed | The name can have moved or be not bound yet. An admitted caller hears `Moved` or a retry, and anybody else hears what an unknown name is told. |
 | `cell/src/head_evidence.rs`, `head_access.rs`, `head_access/row_deadlines.rs` | `told`, `headless` | a missing route, name or head as "gone" | Did it end? | fixed | `NameGone::UnderWay` while the birth record stands. A caller asks again. |
@@ -294,7 +288,6 @@ A row can name several functions that ask one question.
 | `adapter-services/src/verbs/directory.rs` | `attach_recovery_coverage` | `let Ok else return` | Is the database covered? | safe | Coverage is not stated. |
 | `adapter-services/src/protocol/fields.rs` | `sealed`, `fork_birth_proves` | `.is_err()`, `.is_ok_and` | Is the proof valid? | safe | Refused. |
 | `adapter-services/src/protocol/decode/*`, `admin/*`, `verbs/data.rs`, `data/service/member_probe*` | the decoders | `.ok()` | What did the caller ask? | safe | Each has a named invalid order or a refusal. |
-| `pool-feed/src/lib.rs` | `verify_head`, `verify_genesis`, `check_seal_step` | `.is_ok()`, `.ok()?` | Is the page proved? | safe | The page is refused. |
 | `pool-feed/src/position.rs` | `decode_body`, `take_bytes` | `.ok()?` | Did a reader write this position? | safe | `decode` refuses any other bytes. |
 | `pool-feed/src/lib.rs` | `segment_end` | `Err(NotFound, Punctured, Lapsed or Trimmed) => None` | Where did the segment end? | safe | The page waits for the predecessor and shows no end. |
 | `adapter-services/src/cell/lifecycle/reads.rs` | `require_reach`, `reaches` | no birth record as `Forbidden` | May this caller act on the database? | safe | An unread register is an error of its own. A missing record is `Forbidden` like another tenant's database, so it says nothing about whether the database exists. |

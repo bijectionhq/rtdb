@@ -32,19 +32,8 @@ pub(crate) fn closes_route(closed: Option<u64>, generation: u64) -> Option<u64> 
     }
 }
 
-/// Whether a due goes to the pool that holds the head of its database. `routed` says whether the route names that pool, and
-/// `None` that there is no route. The head can be ahead of the route, and then the due waits for the route to follow.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (routed != Some(false))))]
-pub(crate) fn goes_to_the_head(routed: Option<bool>) -> bool {
-    match routed {
-        Some(named) => named,
-        None => true,
-    }
-}
-
 #[test]
 fn a_closed_route_takes_nothing_and_a_later_one_does() {
     assert_eq!([None, Some(3), Some(4), Some(5)].map(|closed| takes_by_route(closed, 4)), [true, true, false, false]);
     assert_eq!([None, Some(3), Some(4)].map(|closed| closes_route(closed, 4)), [Some(4), Some(4), None]);
-    assert_eq!([None, Some(true), Some(false)].map(goes_to_the_head), [true, true, false]);
 }

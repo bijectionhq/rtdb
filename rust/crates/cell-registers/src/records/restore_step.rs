@@ -217,6 +217,12 @@ impl AdmittedRestore {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ends()))]
     pub fn ends_suspension(&self) -> bool { self.ends_suspension }
 
+    /// Whether the admission is of `database` and its suspension, whatever was committed since.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (database == self.of() && suspended == self.ends())))]
+    pub fn covers_scope(&self, database: u128, suspended: bool) -> bool {
+        database == self.database && suspended == self.ends_suspension
+    }
+
     /// Whether the admission still covers the parked head that the restore is about to replace. An awake writer commits
     /// until its park, after the order was admitted.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

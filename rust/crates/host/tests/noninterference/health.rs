@@ -1,13 +1,8 @@
-use {logkeeper_contract::{BatchSeal, Lsn}, logkeeper_proto::{Cause, SegmentReads, WriteFailure}};
-use logkeeper_testkit::{FaultLog, LogCall};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::AttachmentHealth;
 use rtdb_host::health::{HealthConfig, HealthDriver};
 use std::num::NonZeroUsize;
 use rtdb_outbound::{HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout};
-use rtdb_tx::transact::{Cell, GuardedWrite, Row, RowEffect};
-use rtdb_storage_encoding::id::{EntityId, TableRef};
-use rtdb_storage_encoding::value::Value;
 
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -31,36 +26,9 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     let operator_absent = operator_observations(&client, &base).await;
 
     let database = uuid::Uuid::from_u128(481);
-    let logs = running.cell.logs();
     running.cell.create(database).await;
-    let faults = Arc::new(FaultLog::new(logs.handle(9)));
-    let writer = logs.writer_on(database, 9, Arc::clone(&faults)).await.unwrap();
-    let write = |key| GuardedWrite {
-        key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
-        require: Vec::new(), window: Default::default(), guards: Vec::new(),
-        then: vec![RowEffect::Put {
-            table: TableRef::new("public", "private_rows"),
-            rows: vec![Row {
-                id: EntityId::Integer(1),
-                valid: None,
-                cells: [("value".to_owned(), Cell::Value(Value::I64(i64::from(key))))].into_iter().collect(),
-            }],
-            if_absent: false,
-        }].into(),
-        otherwise: Default::default(), requires: Vec::new(), adapter: None,
-        request_digest: None, request_memory: None, anchor: Default::default(),
-    };
-    writer.transact(write(1)).await.unwrap();
-    let segment = logs.head(database).await.unwrap().value.segment().unwrap();
-    let held = faults.inner().latest_seal(&segment).await.unwrap().unwrap();
-    let sent = BatchSeal { previous_last: Lsn(held.previous_last.0 + 1), ..held };
-    faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Equivocated {
-        held: Some(Box::new(held)),
-        sent: Box::new(sent),
-    }));
-    let error = writer.transact(write(2)).await.unwrap_err();
-    assert_eq!(error.code, rtdb_log::errors::WRITER_EQUIVOCATED);
-    assert!(writer.take_equivocation().await.unwrap().is_some());
+    let writer = running.cell.writer(database, 9).await;
+    writer.end_by_panic().await;
 
     let seat = Seat::new(writer);
     let serving = Arc::new(Attachment::new(
@@ -79,7 +47,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     listener.shutdown();
     task.await.unwrap().unwrap();
     running.node.detach_local(MAIN.into()).await.unwrap();
-    seat.shutdown().await.unwrap();
+    drop(seat);
     running.stop().await;
 }
 

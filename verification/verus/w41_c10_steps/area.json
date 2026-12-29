@@ -1,5 +1,5 @@
 {
-  "summary": "Table versions, changed declarations, restore bounds, movement and decision receipts.",
+  "summary": "Table versions, changed declarations, restore bounds and decision receipts.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/table_versions.rs",
     "rust/crates/tx/src/transact/decide.rs",
@@ -42,12 +42,10 @@
     "proof::rebind_step::changes_consumed": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::state_w41_step::stands_on": "rust/crates/tx/src/transact/state/state_w41_step.rs",
     "proof::state_w41_step::keeps_grant": "rust/crates/tx/src/transact/state/state_w41_step.rs",
-    "proof::movement_w41_step::found_at": "rust/crates/cell/src/lifecycle/seats/movement_w41_step.rs",
     "proof::decision_w41_step::receipt_after": "rust/crates/client-api/src/decision/decision_w41_step.rs",
     "proof::client_write_w41_step::is_versioned": "rust/crates/bounds/src/client_write_w41_step.rs",
     "proof::laws::a_version_is_read_as_it_was_sent": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_later_version_stands_on_the_same_restore": "verification/verus/w41_c10_steps/laws.rs",
-    "proof::laws::a_move_leaves_only_a_head_of_its_pool": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_second_verification_changes_nothing": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_table_has_a_version_where_a_client_puts_rows": "verification/verus/w41_c10_steps/laws.rs"
   },
@@ -490,23 +488,6 @@
         {
           "file": "rust/crates/tx/src/transact/state/state_w41_step.rs",
           "function": "keeps_grant",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c10-movement-found-at": {
-      "defect": "Fences the head of another pool.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/movement_w41_step.rs",
-          "find": "(false, false, _) => Stay::Elsewhere,",
-          "replace": "(false, false, _) => Stay::Parked,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/movement_w41_step.rs",
-          "function": "found_at",
           "category": "postcondition not satisfied"
         }
       ]

@@ -41,13 +41,6 @@ pub(crate) fn successor(source: u64) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == versions(source),
-))]
-pub(crate) fn adoption_versions(source: u64) -> Option<(u64, u64)> {
-    if source == u64::MAX { None } else { Some((source, successor(source))) }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match name { Some(n) => Some((n, from)), None => None },
 ))]
 pub(crate) fn name_record<N, P>(name: Option<N>, from: P) -> Option<(N, P)> {

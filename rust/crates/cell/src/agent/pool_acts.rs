@@ -21,7 +21,6 @@ use rtdb_cell_registers::records::LifecycleOutcome;
 
 use super::NodePresence;
 use rtdb_cell_membership::membership::WriterPeer;
-use logkeeper_contract::KeyDigest;
 use step::{Reply, Sent};
 
 struct LocalPool {
@@ -84,7 +83,7 @@ fn peer_reply(answer: Answer) -> Reply<LifecycleOutcome, LifecycleReadAnswer, An
     }
 }
 
-async fn writer(acts: &LifecycleActs, db: Db, budget: &DispatchBudget) -> Result<Option<KeyDigest>> {
+async fn writer(acts: &LifecycleActs, db: Db, budget: &DispatchBudget) -> Result<Option<[u8; 32]>> {
     let head = budget.run(acts.locate(db)).await.ok_or_else(dispatch_unavailable)??;
     Ok(match head {
         Some((_, Place::Writer(key))) => Some(key),
@@ -93,7 +92,7 @@ async fn writer(acts: &LifecycleActs, db: Db, budget: &DispatchBudget) -> Result
 }
 
 async fn member_at(
-    presence: &NodePresence, cell: &Cell, writer: KeyDigest, budget: &DispatchBudget,
+    presence: &NodePresence, cell: &Cell, writer: [u8; 32], budget: &DispatchBudget,
 ) -> Result<WriterPeer> {
     let peer = presence.writer_peer(cell, writer, budget).await;
     let expired = peer.is_none() && budget.expired();
@@ -107,7 +106,7 @@ async fn member_at(
 }
 
 impl PoolActs {
-    /// Sends `act` once to the node that the head names as the writer of `db`.
+    /// Sends `act` once to the node that the standing names as the writer of `db`.
     async fn send_to_writer(
         &self, db: Db, act: &LifecycleAct, acts: &LifecycleActs, presence: &NodePresence, budget: &DispatchBudget,
     ) -> Result<Sent<LifecycleOutcome, Anomaly>> {
@@ -142,7 +141,7 @@ impl PoolActs {
     }
 
     async fn read_at_writer(
-        &self, read: LifecycleRead, writer: KeyDigest, presence: &NodePresence, budget: &DispatchBudget,
+        &self, read: LifecycleRead, writer: [u8; 32], presence: &NodePresence, budget: &DispatchBudget,
     ) -> Result<LifecycleReadAnswer> {
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
         let member = member_at(presence, &cell, writer, budget).await?;

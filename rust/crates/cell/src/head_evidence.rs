@@ -1,25 +1,28 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
-use {logkeeper_contract::{Checkpoint, CheckpointEvidence, Digest32, Lsn}, logkeeper_proto::{DurablePoint, Head, SealedCut, Versioned}};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
-use rtdb_log::{DatabaseLog, PoolLog, ended::{HeadEnd, feed_end}, log_error, scoped_head::HeadObservation};
-use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_cell_registers::registers::Registers;
-use rtdb_cell_registers::standing::HeadLife;
-use rtdb_history::attachment::access::AttachmentAccess;
-use rtdb_cell_registers::records::{ControlRecords, DatabaseEnd, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
-use rtdb_cell_registers::records::NameRecord;
-use {
-    rtdb_value::error::{Anomaly, Result},
-    rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
+use rtdb_cell_registers::{
+    pool_logs::{PoolLogs, ScopedLog},
+    records::{
+        CommittedRestore, ControlRecords, DatabaseEnd, Departure, LossRecord, LossStage, NameRecord, NamedRecord, RouteGeneration,
+        SurvivingCut,
+    },
+    registers::Registers,
+    standing::{KeptSeal, Standing, TerminalDecision},
 };
+use rtdb_frame_evidence::frame_header::RestoredRecordOpening;
+use rtdb_history::attachment::access::AttachmentAccess;
+use rtdb_log::CommittedPacket;
+use rtdb_reclaim_ledger::receipt_seals;
+use rtdb_storage_encoding::coord::{Lsn, WriterEpoch};
+use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_value::error::{Anomaly, Result};
 
-
-use crate::floor_evidence::FloorEvidence;
-use crate::floor_evidence::restorable_floor;
+use crate::floor_evidence::{FloorEvidence, birth_packet, restorable_floor};
+use crate::observed::{LogPlace, Observed, end_position};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use crate::stored_seal_history::StoredSealHistory;
-use rtdb_head_look::{read_head_end, told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end}};
+use rtdb_head_look::told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end};
 
 #[path = "head_evidence_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -28,113 +31,70 @@ mod head_evidence_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_evidence_w33_step;
 
-use head_evidence_step::{
-    BirthLook, How, Revision, Standing, after_head, after_seals, has_live_standing, is_recorded_drop, name_standing, tells_end,
-};
+use head_evidence_step::{NameStanding, is_recorded_drop, name_standing};
 use head_evidence_w33_step::{Bound, bound_to};
 
-/// The data pool named by this revision.
-pub(crate) fn holder(head: &Versioned<Head>) -> Result<Pool> {
-    Ok(Pool::new(rtdb_log::log_address::pool_id(&head.owner)?.name.as_str()))
-}
-
-fn head_life(head: &Versioned<Head>) -> HeadLife {
-    let revision = match &head.value {
-        Head::Open { .. } => Revision::Open,
-        Head::Sealed { .. } => Revision::Sealed,
-        Head::Ended { .. } => Revision::Ended,
-    };
-    if has_live_standing(revision) { HeadLife::Live } else { HeadLife::Ended }
-}
-
-pub(crate) fn route_holder(head: &Versioned<Head>) -> Result<rtdb_cell_registers::records::RouteHolder> {
-    Ok(rtdb_cell_registers::records::RouteHolder { pool: holder(head)?, life: head_life(head) })
-}
-
-/// Return the observation that the caller must use for a conditional update of this standing.
-pub async fn observe_standing(log: &DatabaseLog) -> Result<(HeadObservation, rtdb_cell_registers::standing::Standing)> {
-    let observed = log.observe_head().await.map_err(log_error)?;
-    let standing = live_standing(log, &observed.head).await?;
-    Ok((observed, standing))
-}
-
-/// Check the move fence and read the annex at the very revision that supplies the standing's place.
-pub(crate) async fn live_standing(log: &DatabaseLog, head: &Versioned<Head>) -> Result<rtdb_cell_registers::standing::Standing> {
-    use rtdb_cell_registers::standing::{ExpectedHead, Standing};
-
-    Standing::read_live(log.database(), head_life(head), async {
-        log.require_not_moving(head).await.map_err(log_error)?;
-        let control = log.control_annex(head).await.map_err(log_error)?;
-        let place = ExpectedHead { version: head.version.0, position: head.value.recorded().0 };
-        Ok((place, control))
-    }).await
-}
-
-/// Evidence attached to an observed parked head.
-pub enum ParkedEvidence {
-    Exact(WriterSeal),
-    FenceBacked(FenceBacked),
-}
-
-pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
-    let log = pool.database(db.0);
-    let observed = log.observe_head().await.map_err(log_error)?;
-    log.check_head(&observed.head.value).map_err(log_error)?;
+/// What one read says of `db` in the pool of `log`. An id without a birth is refused.
+pub async fn observe(records: &ControlRecords, cell: &Cell, log: &ScopedLog, db: Db) -> Result<Observed> {
+    let observed = Observed::read(records, cell, log, db).await?.ok_or_else(rtdb_log::no_head)?;
+    if observed.standing == Standing::Ended(TerminalDecision::Unborn) {
+        return Err(Anomaly::from_code(rtdb_log::errors::RETIRED_UNBORN, format!("{db} was retired before its birth")));
+    }
     Ok(observed)
 }
 
-pub async fn require_scope(pool: &PoolLog, db: Db, observed: &HeadObservation, asked_epoch: u64) -> Result<()> {
-    let log = pool.database(db.0);
-    log.require_not_moving(&observed.head).await.map_err(log_error)?;
-    if !log.holds_pool(&observed.head) { return Err(log_error(logkeeper_proto::Cause::NotInScope)); }
-    live_standing(&log, &observed.head).await?
-        .require_reader_scope(&log.db, observed.writer_epoch, asked_epoch)
+/// Whether a read that names the writer epoch `asked` may be served over `observed`.
+pub fn require_scope(log: &ScopedLog, observed: &Observed, asked: u64) -> Result<()> {
+    observed.record.value.require_not_moving()?;
+    let (db, epoch) = (log.scope.db(observed.db.0), observed.writer_epoch());
+    if (epoch, asked) != (0, 0) { return observed.standing.require_reader_scope(&db, WriterEpoch(epoch), asked); }
+    // No writer had the seat yet. Heads tells epoch 0 of such a database, and a reader may name it.
+    observed.standing.require_unquarantined(observed.db)?;
+    observed.standing.require_not_resuming()?;
+    observed.standing.writer_admission().require_unsuspended(&db)
 }
 
-pub async fn parked(
-    registers: &Registers, cell: &Cell, pool: &PoolLog, db: Db, observed: &HeadObservation,
-) -> Result<Option<ParkedEvidence>> {
-    let Head::Sealed { cut: SealedCut { through, chain, .. }, .. } = &observed.head.value else { return Ok(None) };
-    let Some(checkpoint) = observed.head.value.checkpoint() else { return Ok(None) };
-    let log = pool.database(db.0);
-    if !rtdb_log::log_address::names(&checkpoint.log_ref, &log.db) { return Ok(None); }
-    if let Some(exact) = exact_seal(registers, cell, db, observed, checkpoint, (through, chain)).await? { return Ok(Some(exact)); }
-    fence_backed(&log, observed, checkpoint, (through, chain)).map(Some)
-}
-
-/// The seal that the cell keeps of the parked database, where it opens exactly the observed checkpoint.
-async fn exact_seal(
-    registers: &Registers, cell: &Cell, db: Db, observed: &HeadObservation, checkpoint: &Checkpoint, (through, chain): (&Lsn, &Digest32),
-) -> Result<Option<ParkedEvidence>> {
-    if checkpoint.through == *through && checkpoint.chain == *chain && observed.cut.frame_digest.is_some()
-        && let Some(ParkedSeal::Exact { sealed, .. }) = registers.control_records().parked_seal(cell, db).await?
-        && let Some(kept) = WriterSeal::decode(&sealed)
-        && kept.opens_checkpoint(checkpoint, *through)
-    {
-        return Ok(Some(ParkedEvidence::Exact(kept)));
+/// The receipt that the cell keeps of the packet at which the log is parked. `None` where a later writer opened, or the kept
+/// receipt is of another position.
+async fn kept_seal(records: &ControlRecords, cell: &Cell, log: &ScopedLog, observed: &Observed, through: Lsn) -> Result<Option<KeptSeal>> {
+    let Some(parked) = records.parked_seal(cell, observed.db).await? else { return Ok(None) };
+    if parked.writer_epoch != observed.writer_epoch() { return Ok(None); }
+    match parked.sealed.opened(log.log.as_ref(), observed.db, through) {
+        Ok(_) => Ok(Some(parked.sealed)),
+        Err(error) if error.code == rtdb_log::errors::CUT_EVIDENCE => Ok(None),
+        Err(error) => Err(error),
     }
-    Ok(None)
 }
 
-/// The evidence that a sealed checkpoint carries itself, for a database whose exact seal is not kept.
-fn fence_backed(
-    log: &DatabaseLog, observed: &HeadObservation, checkpoint: &Checkpoint, (through, chain): (&Lsn, &Digest32),
-) -> Result<ParkedEvidence> {
-    if matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. }) {
-        let fenced = FenceBacked { writer_epoch: observed.writer_epoch.0, checkpoint: checkpoint.bytes() };
-        fenced.verify(log.db.db, observed.writer_epoch.0, *through, *chain, log.verifier.as_ref())
-            .ok_or_else(rtdb_log::fence_refused)?;
-        return Ok(ParkedEvidence::FenceBacked(fenced));
+/// The last restore that a standing names, with what a client checks it by: the packet that holds the restore frame, and the
+/// opening of what that frame commits to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShownRestore {
+    pub restore: CommittedRestore,
+    pub packet: CommittedPacket,
+    pub opening: RestoredRecordOpening,
+}
+
+/// The writer keeps the evidence of a restore after its frame committed, so a reader in between is told to ask again.
+async fn shown_restore(log: &ScopedLog, observed: &Observed, history: Option<&StoredSealHistory>) -> Result<Option<ShownRestore>> {
+    let Some(restore) = observed.record.value.last_restore().committed else { return Ok(None) };
+    let unavailable = || Anomaly::from_code(rtdb_log::errors::SEAL_UNAVAILABLE, "The evidence of the last restore is unavailable");
+    let history = history.ok_or_else(unavailable)?;
+    let kept = receipt_seals::restore_opening(history.store(), &history.domain, observed.db.0, Lsn(restore.frame), log.log.as_ref())
+        .await?.ok_or_else(unavailable)?;
+    let fields = &kept.opening.fields;
+    if (fields.cap_position.0, fields.cap_time_micros) != (restore.target.position, restore.target.time_micros) {
+        return Err(Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED, "The restore frame and the standing name different cuts"));
     }
-    Err(Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The observed checkpoint's exact seal is unavailable"))
+    Ok(Some(ShownRestore { restore, packet: kept.packet, opening: kept.opening }))
 }
 
 pub struct Binding {
     pub db: Db,
     pub name: Option<String>,
-    pub pool: rtdb_store::register::Pool,
+    pub pool: Pool,
     /// RTDB's route generation of the route that named `pool`.
-    pub route_generation: rtdb_cell_registers::records::RouteGeneration,
+    pub route_generation: RouteGeneration,
     pub feed_key: Vec<u8>,
 }
 
@@ -157,7 +117,7 @@ pub enum NameGone {
     /// The name serves another database. That says nothing of how this one ended, or whether the other one continues it.
     Rebound([u8; 16]),
     /// The database left the addressed pool: the route's pool and generation (round 28 G3).
-    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_registers::records::RouteGeneration },
+    Moved { pool: Pool, route_generation: RouteGeneration },
     /// `surviving` is absent when nobody recorded the shared prefix in time.
     Lost { predecessor: [u8; 16], successor: [u8; 16], surviving: Option<SurvivingCut> },
 }
@@ -198,12 +158,12 @@ fn name_read_of(db: Db, loss: Option<&LossRecord>, state: Option<&NameRecord>) -
     }
 }
 
-/// What a reader of `db` is told, from the End that its head states, its recorded loss, its recorded drop (`kept`) and its
-/// name. [`told_end`] decides it.
-fn told(db: Db, end: EndRead, loss: Option<&LossRecord>, kept: bool, state: Option<&NameRecord>) -> NameGone {
+/// What a reader of `db` is told where no end was read of its standing, from its recorded loss, its recorded drop (`kept`) and
+/// its name. [`told_end`] decides it.
+fn told(db: Db, loss: Option<&LossRecord>, kept: bool, state: Option<&NameRecord>) -> NameGone {
     let bound = state.and_then(NameRecord::serving);
     let (loss_read, name) = (loss_read_of(loss), name_read_of(db, loss, state));
-    match (told_end(end, kept, loss_read, name), loss, bound) {
+    match (told_end(EndRead::Silent, kept, loss_read, name), loss, bound) {
         (ToldEnd::Dropped, ..) => NameGone::Dropped,
         (ToldEnd::Ended, ..) => NameGone::Ended,
         (ToldEnd::Lost, Some(loss), _) => NameGone::lost(db, loss),
@@ -213,47 +173,26 @@ fn told(db: Db, end: EndRead, loss: Option<&LossRecord>, kept: bool, state: Opti
     }
 }
 
-/// What is told of `db`, whose head was read and has no End, or was not read, by the name that it was asked for.
-pub(crate) fn told_by_name(db: Db, state: Option<&NameRecord>) -> NameGone { told(db, EndRead::Silent, None, false, state) }
+/// What is told of `db`, whose standing was read and has not ended, or was not read, by the name that it was asked for.
+pub(crate) fn told_by_name(db: Db, state: Option<&NameRecord>) -> NameGone { told(db, None, false, state) }
 
-fn how_of(end: EndRead) -> How {
-    match end {
-        EndRead::Silent => How::Silent,
-        EndRead::Dropped => How::Dropped,
-        EndRead::Ended => How::Carried,
-        EndRead::Lost => How::Lost,
-        EndRead::Unexplained => How::Unexplained,
-    }
+/// How `db` ended. `None` for a database that lives, and for an id under which none was ever born.
+pub(crate) async fn database_end(records: &ControlRecords, cell: &Cell, db: Db) -> Result<Option<DatabaseEnd>> {
+    let Some(record) = records.read_standing(cell, db).await? else { return Ok(None) };
+    let Standing::Ended(decision) = record.value.standing()? else { return Ok(None) };
+    let loss = match decision {
+        TerminalDecision::Lost { .. } => records.loss_record(cell, db).await?,
+        TerminalDecision::Unborn | TerminalDecision::Dropped { .. } | TerminalDecision::Sealed { .. } => None,
+    };
+    Ok(DatabaseEnd::decided(&decision, loss))
 }
 
-/// The record of the loss that `end` states, or what the End says where that record is gone.
-async fn head_loss(records: &ControlRecords, cell: &Cell, db: Db, end: &HeadEnd) -> Result<Option<LossRecord>> {
-    let HeadEnd::Lost { successor: Some(successor) } = end else { return Ok(None) };
-    let kept = records.loss_record(cell, db).await?;
-    Ok(Some(kept.unwrap_or_else(|| LossRecord::decided(Db(successor.db), None))))
+/// What a reader of the ended `db` is told. A database that lives tells nothing.
+pub(crate) async fn ended(records: &ControlRecords, cell: &Cell, db: Db) -> Result<NameGone> {
+    Ok(database_end(records, cell, db).await?.map_or(NameGone::Unknown, |end| NameGone::of_end(db, &end)))
 }
 
-/// How `db` ended, read from its `head`, which outlives its records. `None` for a head without an End, and for a loss that
-/// names no successor.
-pub(crate) async fn database_end(records: &ControlRecords, cell: &Cell, db: Db, head: &Versioned<Head>) -> Result<Option<DatabaseEnd>> {
-    let Some(end) = feed_end(head)? else { return Ok(None) };
-    Ok(match end {
-        HeadEnd::Dropped => Some(DatabaseEnd::Dropped),
-        HeadEnd::Decided(_) => Some(DatabaseEnd::Ended),
-        HeadEnd::Lost { .. } => head_loss(records, cell, db, &end).await?.map(DatabaseEnd::Lost),
-    })
-}
-
-/// What a reader of the ended `head` of `db` is told. A head without an End tells nothing.
-pub(crate) async fn ended(records: &ControlRecords, cell: &Cell, db: Db, head: &Versioned<Head>) -> Result<NameGone> {
-    let Some(end) = feed_end(head)? else { return Ok(NameGone::Unknown) };
-    let read = read_head_end(&end);
-    if !tells_end(how_of(read)) { return Ok(NameGone::Unknown); }
-    let loss = head_loss(records, cell, db, &end).await?;
-    Ok(told(db, read, loss.as_ref(), false, None))
-}
-
-/// What is told of `db`, which has no head, to a caller who may read it.
+/// What is told of `db`, which has no standing, to a caller who may read it.
 pub(crate) async fn headless(records: &ControlRecords, cell: &Cell, db: Db) -> Result<NameGone> {
     let stands = records.named(cell, db).await?.is_some();
     Ok(match gone_answer(HeadSeen::Absent, false, stands) {
@@ -314,7 +253,7 @@ async fn unrouted(records: &ControlRecords, cell: &Cell, db: Db, name: Option<&s
     };
     let loss = records.loss_record(cell, db).await?;
     Ok(BindingRefusal::Gone(told(
-        db, EndRead::Silent, loss.as_ref(), drop_kept(records, cell, db).await?, current_name.as_ref(),
+        db, loss.as_ref(), drop_kept(records, cell, db).await?, current_name.as_ref(),
     )))
 }
 
@@ -323,13 +262,13 @@ async fn name_refusal(records: &ControlRecords, cell: &Cell, db: Db, pool: &Pool
     let state = records.name(pool, name).await?.map(|observed| observed.value);
     let own = state.as_ref().and_then(NameRecord::serving).map(|served| served == db);
     match name_standing(matches!(state, Some(NameRecord::Moved { .. })), own) {
-        Standing::Serves => Ok(None),
-        Standing::Moving =>
+        NameStanding::Serves => Ok(None),
+        NameStanding::Moving =>
             Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_IN_FLIGHT, format!("{db}'s route does not name its pool yet; retry"))),
-        Standing::Gone => {
+        NameStanding::Gone => {
             let loss = records.loss_record(cell, db).await?;
             let dropped = records.dropped(pool, db).await?.is_some() || drop_kept(records, cell, db).await?;
-            Ok(Some(BindingRefusal::Gone(told(db, EndRead::Silent, loss.as_ref(), dropped, state.as_ref()))))
+            Ok(Some(BindingRefusal::Gone(told(db, loss.as_ref(), dropped, state.as_ref()))))
         }
     }
 }
@@ -353,146 +292,102 @@ pub(crate) async fn routed_binding(
 }
 
 pub enum ConfirmedKind {
-    Awake {
-        genesis: logkeeper_proto::SegmentGenesis,
-        restorable_floor: FloorEvidence,
-    },
+    Awake { restorable_floor: FloorEvidence },
     Parked {
-        through: u64,
-        chain: Digest32,
-        /// The digest of the root that the head seals. The root itself lies in its object, which is not read here.
-        opaque_root_digest: Digest32,
-        /// What proves the cut to a verifier.
-        proof: DurablePoint,
-        evidence: Option<ParkedEvidence>,
+        through: Lsn,
+        /// The digest of the root that the log goes on from. The root itself lies in its object, which is not read here.
+        root: [u8; 32],
+        /// What the log acknowledged of the parked cut. `None` where the writer that parked it did not live to keep it.
+        sealed: Option<KeptSeal>,
         restorable_floor: FloorEvidence,
     },
     /// The database left the pool read: the route's pool and generation.
-    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_registers::records::RouteGeneration },
+    Moved { pool: Pool, route_generation: RouteGeneration },
     Retired,
 }
 
 pub struct ConfirmedHead {
+    /// The revision of the standing.
     pub version: u64,
-    pub writer_epoch: rtdb_storage_encoding::coord::WriterEpoch,
+    pub writer_epoch: WriterEpoch,
+    /// The last position of the log. Zero where the database left the pool read, which no longer has the log to ask.
     pub position: u64,
+    /// The instant of the parked cut, as its writer stated it. An open log states none.
     pub time_micros: Option<i64>,
-    pub frame_digest: Option<[u8; 32]>,
-    pub birth: Option<SealedBirth>,
-    pub last_restore: Option<rtdb_log::scoped_head::LastRestoreEvidence>,
-    /// The retained first placed Mark, carried opaque; it is re-admitted by the placed verifier where it is rendered.
+    pub birth: Option<CommittedPacket>,
+    pub last_restore: Option<ShownRestore>,
     pub kind: ConfirmedKind,
 }
 
-async fn birth_evidence(
-    log: &DatabaseLog, observed: &HeadObservation, history: Option<&StoredSealHistory>,
-) -> Result<Option<SealedBirth>> {
-    let mut birth = observed.birth(&log.db).map_err(log_error)?;
-    let mut look = after_head(birth.is_some(), log.scoped_heads().is_some(), history.is_some());
-    loop {
-        look = match look {
-            BirthLook::Found | BirthLook::Nowhere => return Ok(birth),
-            BirthLook::Seals => {
-                birth = match history {
-                    Some(history) => history.kept_any_birth(log).await?,
-                    None => None,
-                };
-                after_seals(birth.is_some())
-            }
-            BirthLook::Log => return log.birth_evidence(&observed.head.value).await,
-        };
+impl ConfirmedHead {
+    /// A database that no log of the pool read serves. It states neither its birth nor its last restore.
+    fn gone(observed: &Observed, position: u64, kind: ConfirmedKind) -> Self {
+        Self {
+            version: observed.version(), writer_epoch: WriterEpoch(observed.writer_epoch()), position,
+            time_micros: None, birth: None, last_restore: None, kind,
+        }
     }
-}
-
-/// Where a database went that left the pool it is read in: the pool that its route names, or nowhere.
-async fn departed(
-    registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db, observed: &HeadObservation,
-) -> Result<ConfirmedKind> {
-    Ok(match registers.control_records().departure(cell, pool, db, || route_holder(&observed.head)).await? {
-        rtdb_cell_registers::records::Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
-        rtdb_cell_registers::records::Departure::Gone => ConfirmedKind::Retired,
-    })
-}
-
-/// The birth and the last restore of a database. One that ended states neither.
-async fn life(
-    log: &DatabaseLog, observed: &HeadObservation, history: Option<&StoredSealHistory>,
-) -> Result<(Option<SealedBirth>, Option<rtdb_log::scoped_head::LastRestoreEvidence>)> {
-    if head_life(&observed.head) == HeadLife::Ended { return Ok((None, None)); }
-    let birth = birth_evidence(log, observed, history).await?;
-    Ok((birth, observed.last_restore(&log.db)?))
 }
 
 pub async fn read(
-    logs: &dyn rtdb_cell_registers::pool_logs::PoolLogs, registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db,
-    writer_epoch: Option<u64>, history: Option<&StoredSealHistory>,
+    logs: &dyn PoolLogs, registers: &Registers, cell: &Cell, pool: &Pool, db: Db, writer_epoch: Option<u64>,
+    history: Option<&StoredSealHistory>,
 ) -> Result<ConfirmedHead> {
+    let records = registers.control_records();
     let log = logs.of(pool).await?;
-    let observed = observe(&log, db).await?;
-    let database_log = log.database(db.0);
-    database_log.require_not_moving(&observed.head).await.map_err(log_error)?;
-    if !database_log.holds_pool(&observed.head) {
-        let kind = departed(registers, cell, pool, db, &observed).await?;
-        return Ok(ConfirmedHead {
-            version: observed.head.version.0, writer_epoch: observed.writer_epoch, position: observed.head.value.recorded().0,
-            time_micros: None, frame_digest: None, birth: None, last_restore: None, kind,
-        });
+    let observed = observe(&records, cell, &log, db).await?;
+    observed.record.value.require_not_moving()?;
+    if let Standing::Ended(decision) = &observed.standing {
+        return Ok(ConfirmedHead::gone(&observed, end_position(decision), ConfirmedKind::Retired));
     }
-    if head_life(&observed.head) == HeadLife::Live && let Some(epoch) = writer_epoch {
-        require_scope(&log, db, &observed, epoch).await?;
+    if observed.left() {
+        let kind = match records.departure(cell, pool, db, observed.life()).await? {
+            Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
+            Departure::Gone => ConfirmedKind::Retired,
+        };
+        return Ok(ConfirmedHead::gone(&observed, 0, kind));
     }
-    let position = observed.head.value.recorded().0;
-    let floor = || restorable_floor(&database_log, &observed, history);
-    let (birth, last_restore) = life(&database_log, &observed, history).await?;
-    let kind = match &observed.head.value {
-        Head::Open { genesis, .. } => ConfirmedKind::Awake { genesis: genesis.clone(), restorable_floor: floor().await?, },
-        Head::Sealed { cut: SealedCut { through, chain, opaque_root_digest }, proof } => ConfirmedKind::Parked {
-            through: through.0, chain: *chain, opaque_root_digest: *opaque_root_digest, proof: proof.clone(),
-            evidence: parked(registers, cell, &log, db, &observed).await?, restorable_floor: floor().await?,
+    if let Some(epoch) = writer_epoch { require_scope(&log, &observed, epoch)?; }
+    let position = observed.position(&log).await?.0;
+    let birth = birth_packet(&log, &observed, history).await?;
+    let last_restore = shown_restore(&log, &observed, history).await?;
+    let restorable_floor = restorable_floor(&log, &observed, birth.as_ref(), history).await?;
+    let kind = match &observed.log {
+        LogPlace::Writing(_) => ConfirmedKind::Awake { restorable_floor },
+        LogPlace::Parked { through, digest } => ConfirmedKind::Parked {
+            through: *through, root: *digest, sealed: kept_seal(&records, cell, &log, &observed, *through).await?, restorable_floor,
         },
-        Head::Ended { .. } => ConfirmedKind::Retired,
+        LogPlace::Returning => return Err(crate::observed::coming_back(db)),
+        LogPlace::Over { .. } | LogPlace::Absent => return Err(end_unsettled(db)),
     };
     Ok(ConfirmedHead {
-        version: observed.head.version.0, writer_epoch: observed.writer_epoch, position,
-        time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, birth, last_restore, kind,
+        version: observed.version(), writer_epoch: WriterEpoch(observed.writer_epoch()), position,
+        time_micros: observed.parked_end().and_then(|end| end.time_micros),
+        birth, last_restore, kind,
     })
+}
+
+/// The log is over and the standing does not say why yet. The act that ends the database writes it next.
+pub(crate) fn end_unsettled(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_EVIDENCE_UNSETTLED, format!("{db} takes no record any more and its end is not recorded yet; retry"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 
-    use bytes::Bytes;
-    use {logkeeper_proto::{EndCause, LossCertificate, LossEvidence}, logkeeper_contract::{FenceCertificate, HeadVersion, SegmentId}};
-    use rtdb_log::{EvidenceDigest, head_annex::{Control, HeadAnnex}, succession::{Succession, Successor}, terminal_memo::TerminalMemo};
+    use rtdb_cell_registers::records::{DropBasis, DropCounters, DropOrder, DropOrigin, DropRecord, EndingOrder};
 
-    fn heir(n: u128) -> Successor {
-        Successor { pool: rtdb_log::memory::named("c1", "a").pool, db: uuid::Uuid::from_u128(n) }
+    fn unbound_drop() -> EndingOrder {
+        EndingOrder::Drop(DropOrder {
+            name: None, quarantine: None, last_masking: 3,
+            record: DropRecord {
+                unreadable_by_micros: 90, admitted_at_micros: None, origin: DropOrigin::default(), basis: DropBasis::Unbound,
+                counters: DropCounters::default(),
+            },
+        })
     }
-
-    fn head_ended(cause: EndCause, succession: Option<Succession>) -> Versioned<Head> {
-        let control = Some(Control::Terminal { digest: EvidenceDigest::stored([8; 32]) });
-        Versioned {
-            value: Head::Ended { cut: SealedCut { through: Lsn(3), chain: [0; 32], opaque_root_digest: logkeeper_contract::NO_ROOT }, cause },
-            version: HeadVersion(7),
-            annex: HeadAnnex { control, succession, ..HeadAnnex::default() }.encode().unwrap(),
-            owner: rtdb_log::log_address::group_id(&heir(1).pool),
-        }
-    }
-
-    fn closed(memo: Bytes, succession: Option<Succession>) -> Versioned<Head> {
-        head_ended(EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo }, succession)
-    }
-
-    fn lost(successor: Option<Successor>) -> Versioned<Head> {
-        let certificate = LossCertificate {
-            segment: SegmentId(1), round: 1, members: Vec::new(), fences: FenceCertificate { replies: Vec::new() },
-            evidence: LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
-        };
-        head_ended(EndCause::Lost { durable: DurablePoint::Empty, certificate }, Some(Succession::Lost { successor }))
-    }
-
-    fn named() -> Bytes { TerminalMemo { successor: uuid::Uuid::from_u128(9), capture_digest: [7; 32] }.encode().into_bytes() }
 
     #[test]
     fn gone_tells_a_drop_a_loss_and_a_rebind_apart() {
@@ -503,35 +398,60 @@ mod tests {
         let lost_to = NameGone::Lost {
             predecessor: *db.0.as_bytes(), successor: *successor.0.as_bytes(), surviving,
         };
-        assert_eq!(told(db, EndRead::Silent, None, false, Some(&NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
+        assert_eq!(told(db, None, false, Some(&NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
         // A loss that is sealed and not recorded yet looks like this, so none of them may be called a drop.
         for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::Dropped { db }), Some(NameRecord::Dropped { db: other })] {
-            assert_eq!(told(db, EndRead::Silent, None, false, state.as_ref()), NameGone::UnderWay, "no record of an end: {state:?}");
+            assert_eq!(told(db, None, false, state.as_ref()), NameGone::UnderWay, "no record of an end: {state:?}");
         }
         for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: other })] {
-            assert_eq!(told(db, EndRead::Silent, None, true, state.as_ref()), NameGone::Dropped, "the recorded drop outlives the name: {state:?}");
+            assert_eq!(told(db, None, true, state.as_ref()), NameGone::Dropped, "the recorded drop outlives the name: {state:?}");
         }
         for state in [Some(NameRecord::bound(successor)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: successor }), None] {
-            assert_eq!(told(db, EndRead::Silent, Some(&lost), false, state.as_ref()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
+            assert_eq!(told(db, Some(&lost), false, state.as_ref()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
         }
-        assert_eq!(told(db, EndRead::Silent, Some(&pending), false, Some(&NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
-        assert_eq!(told(db, EndRead::Silent, Some(&pending), false, Some(&NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
-        assert_eq!(told(db, EndRead::Silent, Some(&pending), false, Some(&NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
+        assert_eq!(told(db, Some(&pending), false, Some(&NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
+        assert_eq!(told(db, Some(&pending), false, Some(&NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
+        assert_eq!(told(db, Some(&pending), false, Some(&NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
             "a pending loss the name never reached proves nothing");
-        assert_eq!(told(db, EndRead::Silent, Some(&pending), false, Some(&NameRecord::Dropped { db })), NameGone::UnderWay, "the head tells the end");
+        assert_eq!(told(db, Some(&pending), false, Some(&NameRecord::Dropped { db })), NameGone::UnderWay, "the standing tells the end");
+    }
+
+    #[tokio::test]
+    async fn a_database_without_a_first_writer_is_read_at_epoch_zero_until_a_writer_opens() {
+        let cell = HostedCell::new(std::sync::Arc::new(|| rtdb_value::timestamp::Timestamp(10)));
+        let id = uuid::Uuid::from_u128(1);
+        cell.create(id).await;
+        let log = cell.logs().observer_pool();
+        let read = || async { observe(&cell.records(), &CellLogs::cell(), &log, Db(id)).await.unwrap() };
+        let unwritten = read().await;
+        assert_eq!(unwritten.writer_epoch(), 0);
+        require_scope(&log, &unwritten, 0).unwrap();
+        assert_eq!(require_scope(&log, &unwritten, 1).unwrap_err().code, rtdb_domain::errors::WRITER_EPOCH_STALE);
+
+        let _writer = cell.writer(id, 1).await;
+        let written = read().await;
+        require_scope(&log, &written, written.writer_epoch()).unwrap();
+        assert_eq!(require_scope(&log, &written, 0).unwrap_err().code, rtdb_domain::errors::WRITER_EPOCH_STALE);
     }
 
     #[tokio::test]
     async fn only_the_end_of_a_drop_is_told_as_a_drop() {
         let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-        let (cell, db, successor) = (Cell::new("c1"), Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
-        assert_eq!(ended(&records, &cell, db, &closed(Bytes::new(), None)).await.unwrap(), NameGone::Dropped);
-        assert_eq!(ended(&records, &cell, db, &closed(named(), None)).await.unwrap(), NameGone::Ended);
-        assert_eq!(ended(&records, &cell, db, &lost(None)).await.unwrap(), NameGone::Unknown);
-        let lost = lost(Some(heir(successor.0.as_u128())));
-        let told = NameGone::lost(db, &LossRecord::decided(successor, None));
-        assert_eq!(ended(&records, &cell, db, &lost).await.unwrap(), told, "a loss without its record names the successor and no cut");
+        let (cell, db, unborn) = (Cell::new("c1"), Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
+        assert_eq!(ended(&records, &cell, db).await.unwrap(), NameGone::Unknown, "nothing was born");
+        records.create_standing(&cell, db, &Standing::at_birth()).await.unwrap();
+        assert_eq!(ended(&records, &cell, db).await.unwrap(), NameGone::Unknown, "a database that lives has no end");
+        let live = records.read_standing(&cell, db).await.unwrap().unwrap();
+        records.end_at(&cell, &live, 3, unbound_drop()).await.unwrap();
+        assert_eq!(ended(&records, &cell, db).await.unwrap(), NameGone::Dropped);
+        records.retire_unborn(&cell, unborn).await.unwrap();
+        assert_eq!(database_end(&records, &cell, unborn).await.unwrap(), None, "no database ended under an id retired before its birth");
+    }
 
+    #[tokio::test]
+    async fn a_birth_under_way_is_not_told_as_an_end() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let (cell, db) = (Cell::new("c1"), Db(uuid::Uuid::from_u128(1)));
         let born = NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
         records.create_named(&cell, db, &born).await.unwrap();
         assert_eq!(headless(&records, &cell, db).await.unwrap(), NameGone::UnderWay);

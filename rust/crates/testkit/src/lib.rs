@@ -9,7 +9,6 @@ mod scenario_step;
 use std::{net::{Ipv4Addr, SocketAddr}, num::NonZeroU16, sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use bijection_effects::Skew;
 use rtdb_auth::{AuthConfig, ROOT_USERNAME, Secret};
 use rtdb_client::{
     AdminClient, CellName, TrustBundle, Connections, Effects, FixedCredentials, HandleEvidence, HostedConfig,
@@ -21,7 +20,7 @@ use rtdb_host::{
     assemble::assemble, errors::{INVALID_NODE_CONFIG, NOT_SERVED}, handle::HostHandle,
     memory::{MEMORY_CELL, MemoryMedia}, spec::Role,
 };
-use rtdb_log::memory::{KeeperMedia, SimDiskFaults};
+use rtdb_log::SourceId;
 use rtdb_net::faulty::Faulty;
 
 const POOL: &str = "pool-a";
@@ -79,34 +78,40 @@ pub struct Cluster {
     endpoints: Vec<Endpoint>,
 }
 
-fn keeper_at<T>(members: &[T], index: usize) -> Result<&T> {
-    scenario_step::member(members, index).ok_or_else(|| invalid("Unknown keeper index"))
-}
-
 impl Cluster {
     pub fn endpoints(&self) -> &[Endpoint] { &self.endpoints }
-    pub fn keeper_count(&self) -> usize { self.media.keepers().members().len() }
+    pub fn keeper_count(&self) -> usize { self.media.logs().keepers().len() }
 
-    pub fn stop_keeper(&self, index: usize) -> Result<bool> {
-        let keepers = self.media.keepers();
-        Ok(keepers.stop(keeper_at(&keepers.members(), index)?.keeper))
+    fn keeper(&self, index: usize) -> Result<SourceId> {
+        scenario_step::member(&self.media.logs().keepers(), index).copied().ok_or_else(|| invalid("Unknown keeper index"))
+    }
+
+    pub fn stop_keeper(&self, index: usize) -> Result<()> {
+        self.media.logs().stop(self.keeper(index)?);
+        Ok(())
     }
 
     pub fn restart_keeper(&self, index: usize) -> Result<()> {
-        let keepers = self.media.keepers();
-        keepers.start(keeper_at(&keepers.members(), index)?.keeper, KeeperMedia::Retained, Skew::NONE)
+        self.media.logs().restart(self.keeper(index)?);
+        Ok(())
     }
 
-    /// Restart immediately after losing the unsynced tail, returning the discarded byte count.
-    pub fn crash_keeper(&self, index: usize) -> Result<usize> {
-        let keepers = self.media.keepers();
-        keepers.crash_unfsynced(keeper_at(&keepers.members(), index)?.keeper, Skew::NONE)
+    /// Cuts the power of a keeper and restarts it at once. It lost what its disk had not synced.
+    pub fn crash_keeper(&self, index: usize) -> Result<()> {
+        self.media.logs().crash(self.keeper(index)?);
+        Ok(())
     }
 
-    pub fn fail_disk_writes(&self, enabled: bool) {
-        self.media.keepers().set_disk_faults(SimDiskFaults {
-            enabled, fail_before_write_ppm: 1_000_000, ..SimDiskFaults::calm()
-        });
+    /// Restarts a keeper on an empty disk. It has none of the records that it held.
+    pub fn lose_keeper_disk(&self, index: usize) -> Result<()> {
+        self.media.logs().replace_disk(self.keeper(index)?);
+        Ok(())
+    }
+
+    /// Answers of a keeper take `by` longer. Zero ends the fault.
+    pub fn slow_keeper(&self, index: usize, by: Duration) -> Result<()> {
+        self.media.logs().delay(self.keeper(index)?, by);
+        Ok(())
     }
 
     /// Yield to the same virtual clock as the client retries, node leases and keeper timers.
@@ -150,7 +155,7 @@ fn anchors(media: &MemoryMedia) -> Result<TrustBundle> {
         pem.push(b'\n');
     }
     pem.extend_from_slice(b"-----END CERTIFICATE-----\n");
-    TrustBundle::simulated(CellName::try_from(MEMORY_CELL.to_owned())?, &pem, media.evidence_verifier())
+    TrustBundle::simulated(CellName::try_from(MEMORY_CELL.to_owned())?, &pem, media.logs().identities())
 }
 
 async fn start_control(media: &MemoryMedia, auth: &AuthConfig) -> Result<Process> {
@@ -224,8 +229,8 @@ pub fn run<T>(
     let runtime = DeterministicEffects::new(Seed(seed), FaultPlan::empty())?;
     let effects = runtime.effects();
     let consultation = runtime.consultation();
+    let media = MemoryMedia::simulated(effects.clone(), runtime.handle())?;
     runtime.block_on(async move {
-        let media = MemoryMedia::simulated(effects.clone(), rtdb_domain::lapse::ClockBounds::DEFAULT)?;
         let anchors = anchors(&media)?;
         let auth = AuthConfig::SingleRootUser { password: Secret::new(PASSWORD) };
         let mut control = start_control(&media, &auth).await?;
@@ -244,7 +249,6 @@ pub fn run<T>(
         let result = scenario(&cluster).await;
         for endpoint in cluster.endpoints() { endpoint.heal(); }
         cluster.endpoints.clear();
-        cluster.fail_disk_writes(false);
         let drained = drain_all(&mut processes, &mut control).await;
         scenario_step::finish(result, drained)
     })

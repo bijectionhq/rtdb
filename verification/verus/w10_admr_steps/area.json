@@ -63,11 +63,9 @@
     "proof::domain_step::finalize_job_execution": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::domain_step::offload_run_masked": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::cell_step::writer_continuation_restored_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::seal_history_genesis_within": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::cell_step::restore_chain_marker_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::cell_step::pool_watch_follow_within": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::cell_step::confirm_scopes_nonempty": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::scope_writer_epoch_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::cell_step::route_wait_clamped": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::cell_step::lifecycle_mode_admitted": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::owner_feed_step::unauthorized_masked_as_unknown": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
@@ -82,7 +80,7 @@
     "proof::laws::disk_cache_geometry_and_storage_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::laws::route_trust_root_and_opening_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::laws::domain_jobs_root_and_offload_sound": "verification/verus/w10_admr_steps/laws.rs",
-    "proof::laws::cell_decode_epoch_and_wait_sound": "verification/verus/w10_admr_steps/laws.rs",
+    "proof::laws::cell_decode_places_and_wait_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::laws::owner_feed_auth_and_authority_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::laws::read_capture_residency_and_digest_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::route_step::capable_binding_step": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
@@ -905,23 +903,6 @@
         }
       ]
     },
-    "w10_cell_seal_history_genesis_strict_lt": {
-      "defect": "seal_history_genesis_within rejects genesis equal to through.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
-          "find": "pub fn seal_history_genesis_within(genesis_pos: u64, through_pos: u64) -> bool {\n    genesis_pos <= through_pos\n}",
-          "replace": "pub fn seal_history_genesis_within(genesis_pos: u64, through_pos: u64) -> bool {\n    genesis_pos < through_pos\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
-          "function": "seal_history_genesis_within",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w10_cell_restore_chain_rejects_absent": {
       "defect": "restore_chain_marker_valid rejects absent marker.",
       "mutate": [
@@ -969,23 +950,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "confirm_scopes_nonempty",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_cell_scope_epoch_allows_zero": {
-      "defect": "scope_writer_epoch_valid allows epoch 0.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
-          "find": "pub fn scope_writer_epoch_valid(writer_epoch: u64) -> bool {\n    writer_epoch > 0\n}",
-          "replace": "pub fn scope_writer_epoch_valid(writer_epoch: u64) -> bool {\n    writer_epoch >= 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
-          "function": "scope_writer_epoch_valid",
           "category": "postcondition not satisfied"
         }
       ]

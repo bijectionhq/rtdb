@@ -1,8 +1,6 @@
 //! Pure verified decision steps and state machines for `rtdb-cell::head_access`.
 //!
-//! Covers fence-enrollment
-//! disposal classification, judged-binding head outcomes, owner-feed name matching,
-//! route-change wait gating, sealed-binding terminal selection, quarantine end excuses,
+//! Covers owner-feed name matching, route-change wait gating, quarantine end excuses,
 //! archive floor raising, unnamed-database ownership checks, signed-binding verification
 //! gating, route-confirmation validation, and pool-feed selection.
 //!
@@ -13,47 +11,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Outcome of reading a head in `HeadAccess::judged`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum JudgedHeadOutcome {
-    ReadEnded,
-    Unknown,
-    KeepTold,
-    PropagateError,
-}
-
-/// Classifies a head read inside `HeadAccess::judged`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        (is_ok && is_end_head) ==> (out is ReadEnded),
-        (is_ok && !is_end_head) ==> (out is KeepTold),
-        (!is_ok && is_retired_unborn) ==> (out is Unknown),
-        (!is_ok && !is_retired_unborn && is_not_found) ==> (out is KeepTold),
-        (!is_ok && !is_retired_unborn && !is_not_found) ==> (out is PropagateError),
-))]
-pub fn judged_head_outcome(
-    is_ok: bool,
-    is_end_head: bool,
-    is_retired_unborn: bool,
-    is_not_found: bool,
-) -> JudgedHeadOutcome {
-    if is_ok {
-        if is_end_head {
-            JudgedHeadOutcome::ReadEnded
-        } else {
-            JudgedHeadOutcome::KeepTold
-        }
-    } else if is_retired_unborn {
-        JudgedHeadOutcome::Unknown
-    } else if is_not_found {
-        JudgedHeadOutcome::KeepTold
-    } else {
-        JudgedHeadOutcome::PropagateError
-    }
-}
 
 /// Whether `owner_feed_binding` accepts a bound name against an optional requested filter name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -272,20 +229,12 @@ pub fn idle_reply<E>(position: u64, time: Result<i64, E>) -> IdleReply<E> {
     }
 }
 
-/// Whether `sealed_binding` answers from the recorded terminal decision rather than routed binding.
+/// Whether an end excuses a lingering quarantine record (declared loss or drop).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (has_terminal && has_replay),
+    ensures out <==> (is_lost || is_drop),
 ))]
-pub fn sealed_binding_uses_terminal(has_terminal: bool, has_replay: bool) -> bool {
-    has_terminal && has_replay
-}
-
-/// Whether a head's `End` excuses a lingering quarantine record (declared loss or empty-memo drop).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_lost_end || is_empty_memo_terminal),
-))]
-pub fn quarantine_end_excuses(is_lost_end: bool, is_empty_memo_terminal: bool) -> bool {
-    is_lost_end || is_empty_memo_terminal
+pub fn quarantine_end_excuses(is_lost: bool, is_drop: bool) -> bool {
+    is_lost || is_drop
 }
 
 /// Whether the floor in force on a cut view strictly raises the current archive floor.
@@ -466,16 +415,12 @@ pub fn unnamed_belongs_to_database(published_matches: bool, state_matches_db: bo
     published_matches || state_matches_db
 }
 
-/// Whether a signed birth matches the recorded class, terms, and kept writer binding.
+/// Whether a signed birth names this database under its recorded terms.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (class_eq && terms_eq && writer_binding_ok),
+    ensures out <==> (same_database && terms_eq),
 ))]
-pub fn signed_binding_terms_valid(
-    class_eq: bool,
-    terms_eq: bool,
-    writer_binding_ok: bool,
-) -> bool {
-    class_eq && terms_eq && writer_binding_ok
+pub fn signed_binding_terms_valid(same_database: bool, terms_eq: bool) -> bool {
+    same_database && terms_eq
 }
 
 /// Whether `confirm_database_route` finds the head and route register still agreeing with `route`.

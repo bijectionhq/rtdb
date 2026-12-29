@@ -1,7 +1,7 @@
 //! The `Replica` Active Object of a followed database, outside `rtdb-writer` (Pass E §3.4 Item 7, X6).
 //!
-//! A replica owns its database's passive [`rtdb_tx::follower::Follower`] on its own task and drives it itself: it waits
-//! on the database's log for a record past the position it applied, folds the log through it, and publishes the
+//! A replica owns its database's passive [`rtdb_tx::follower::Follower`] on its own task and drives it itself: it looks at
+//! the end of the database's log, more seldom while nothing is written, folds the log through it, and publishes the
 //! [`AppliedHead`] Monitor readers capture from, with the database's erase masks applied. No reader drives it, so a
 //! followed head keeps pace with the log whether or not anyone reads it.
 //!
@@ -14,17 +14,16 @@
 //! no cut that holds an erase of its database before its masks hold it too: until then it answers at the cut before, where
 //! the rows stood, and asks for the entry itself ([`HeldBack`]).
 //!
-//! A replica follows the one writer segment its read-only seat was opened on. Once a successor writer fences that
-//! segment, or when it was opened on a parked database whose head names no segment, it follows no further and
-//! publishes that it [ended](AppliedHead::ended): its holder opens the database afresh for the next read.
+//! A replica follows the log and not one of its writers, so a roll and a takeover are records like any other to it. Once
+//! the log says that nobody writes it, because the database is parked, ended or gone from this pool, the replica follows no
+//! further and publishes that it [ended](AppliedHead::ended): its holder opens the database afresh for the next read.
 //!
-//! Until that segment's end is recorded the replica reads an unended tail: it counts keepers' answers without any loss
-//! certificate, so a position it serves may rest on a store a later declared loss revokes (residual R-04a of X-4). Each
-//! position it publishes from the segment is first kept as a served claim in a served log ([`rtdb_log::served`]), which
-//! outlives the replica and the process: a pool member's own, or, for a follower process, which writes nothing, that of a
-//! node of its pool. A pool node's answer lasts [`SERVED_CLAIM_LEASE`]; each turn asks again well before it ends, and a
-//! head whose claim lapsed is read no more until it is kept again. Once fenced, the replica reads the head, and every
-//! checked head read settles the claims, raising one incident for each a declared loss revokes.
+//! The end of a log that is still written rests on no loss certificate, so a position that a replica serves may rest on a
+//! store that a later declared loss revokes (residual R-04a of X-4). Each position it publishes is first kept as a served
+//! claim in a served log, which outlives the replica and the process: a pool member's own, or, for a follower process,
+//! which writes nothing, that of a node of its pool. A pool node's answer lasts [`SERVED_CLAIM_LEASE`]; each turn asks
+//! again well before it ends, and a head whose claim lapsed is read no more until it is kept again. Whoever keeps the claims
+//! settles them by the log's end, and raises one incident for each that a declared loss revokes.
 //!
 //! On promotion, [`ReplicaHandle::promote`] ends the replica task and returns the `Follower` by value so the lifecycle
 //! Active Object can pass it into `Writer::open`. Dropping every handle ends the task.
@@ -33,8 +32,6 @@
 mod answer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod follow_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod quorum_proof;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -47,7 +44,6 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use rtdb_log::physical::SegmentId;
 use bijection_effects::{Monotonic, Tick};
 use rtdb_effects::HeldSince;
 use rtdb_domain::plaintext_hold::{PlaintextPlace, fits};
@@ -55,184 +51,66 @@ use rtdb_domain::plaintext_hold::{PlaintextPlace, fits};
 mod last_seen;
 use last_seen::LastSeen;
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_log::{
-    sealed_frame::SealedFrame,
-    segment_log::{Observed, SegmentLog},
-    served::{SERVED_CLAIM_LEASE, ServedStanding},
-};
+use rtdb_log::{CommittedPacket, RtdbLog, State, StorageRefusal};
+use rtdb_served::claims::{ClaimKeeper, SERVED_CLAIM_LEASE, ServedStanding};
 use rtdb_tx::follower::Follower;
 use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId, Lsn, WriterEpoch};
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::{
     FollowerSeed,
-    runtime::{AuthenticatedOpening, FloorFrameRead, FollowedServices, ReadPipeline, VerifiedFloorFrames},
+    runtime::{AuthenticatedOpening, FollowedServices, ReadPipeline},
 };
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
 
 use self::answer::{Answer, answer};
-use self::follow_step::{Notice, ReadFailure, TurnEnd, next_pause, notice, turn_end};
+use self::follow_step::{Notice, TurnEnd, next_pause, notice, turn_end};
 use self::publication::{Publication, publication};
 
 /// Default bounded capacity of one database's push-tail ring before a stalled subscriber observes `Lagged`.
 pub const DEFAULT_PUSH_FEED_CAPACITY: usize = 256;
 
-/// Durable Logkeeper quorum reference authenticating a committed batch notification.
-///
-/// A follower never mutates state directly from a push payload: it validates these quorum and frame
-/// invariants before triggering an immediate targeted Logkeeper fetch through the notified LSN.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct QuorumProofRef {
-    segment_id: SegmentId,
-    writer_epoch: WriterEpoch,
-    frame_digest: [u8; 32],
-    quorum_acks: u16,
-}
-
-impl QuorumProofRef {
-    /// Builds a quorum reference after verifying non-zero writer epoch, commitment digest, and quorum acks.
-    pub fn verified(
-        segment_id: SegmentId,
-        writer_epoch: WriterEpoch,
-        frame_digest: [u8; 32],
-        quorum_acks: u16,
-    ) -> Result<Self> {
-        let proof = Self { segment_id, writer_epoch, frame_digest, quorum_acks };
-        if !proof.is_well_formed() {
-            return Err(Anomaly::from_code(
-                crate::errors::FOLLOWER_PROGRESS_UNAVAILABLE,
-                "A push notification requires a non-zero writer epoch, sealed frame digest, and quorum acknowledgments",
-            ));
-        }
-        Ok(proof)
-    }
-
-    /// Builds a quorum reference by cryptographically verifying a Logkeeper [`SealedFrame`] first.
-    pub fn from_sealed_frame(
-        segment_id: SegmentId,
-        writer_epoch: WriterEpoch,
-        frame: &SealedFrame,
-        quorum_acks: u16,
-    ) -> Result<Self> {
-        frame.verify()?;
-        Self::verified(segment_id, writer_epoch, frame.digest(), quorum_acks)
-    }
-
-    pub fn segment_id(&self) -> SegmentId { self.segment_id }
-    pub fn writer_epoch(&self) -> WriterEpoch { self.writer_epoch }
-    pub fn frame_digest(&self) -> [u8; 32] { self.frame_digest }
-    pub fn quorum_acks(&self) -> u16 { self.quorum_acks }
-
-    /// Whether this proof carries a non-zero epoch, non-zero commitment digest, and at least one quorum ack.
-    pub fn is_well_formed(&self) -> bool {
-        quorum_proof::is_well_formed(self.writer_epoch.0, self.quorum_acks, self.frame_digest)
-    }
-}
-
-/// Reason a follower rejected an incoming push notification without touching its applied state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PushRejection {
-    DatabaseMismatch,
-    CutDatabaseMismatch,
-    ZeroLsn,
-    InvalidQuorumProof,
-}
-
-/// Decision a follower takes after validating a [`PushBatchNotification`] against its database, segment, and position.
+/// What a follower does on a [`PushBatchNotification`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PushVerdict {
-    /// Validated notification ahead of `applied` on the followed segment: fetch `[applied+1..=lsn]` from Logkeeper now.
+    /// The batch is past what the follower applied: read the log through `lsn` now.
     TargetFetch { lsn: Lsn },
-    /// Validated notification already covered by `applied`: no Logkeeper fetch needed.
+    /// The follower applied the batch.
     AlreadyApplied,
-    /// Validated notification names another segment than the one this replica follows: probe Logkeeper immediately
-    /// so fencing is observed without waiting for the poll timer.
-    SegmentChanged { segment_id: SegmentId, writer_epoch: WriterEpoch },
-    /// Unverified or mismatched notification: ignored completely.
-    Rejected(PushRejection),
+    /// The notification is of another database: ignored.
+    Foreign,
 }
 
-/// Quorum-authenticated notification emitted when a committed batch lands on Logkeeper.
+/// The end of a packet that the log confirmed as committed. It only wakes a follower, which applies what it reads itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PushBatchNotification {
-    pub database_id: DatabaseId,
-    pub lsn: Lsn,
-    pub cut: Basis,
-    pub proof: QuorumProofRef,
+    cut: Basis,
+    lsn: Lsn,
 }
 
 impl PushBatchNotification {
-    /// Constructs a validated push notification bound to `database_id`, `lsn`, `cut`, and `proof`.
-    pub fn new(database_id: DatabaseId, lsn: Lsn, cut: Basis, proof: QuorumProofRef) -> Result<Self> {
-        match replica_step::push_batch_validation(lsn.0, cut.database_id() == database_id.0, proof.is_well_formed()) {
-            replica_step::PushBuildVerdict::Valid => Ok(Self { database_id, lsn, cut, proof }),
-            replica_step::PushBuildVerdict::ZeroLsn => Err(Anomaly::from_code(
-                crate::errors::FOLLOWER_PROGRESS_UNAVAILABLE,
-                "A committed push notification must carry a positive LSN",
-            )),
-            replica_step::PushBuildVerdict::ForeignCut => Err(Anomaly::from_code(
-                crate::errors::FOREIGN_BASIS,
-                "The push notification's cut names a different database",
-            )),
-            replica_step::PushBuildVerdict::InvalidProof => Err(Anomaly::from_code(
-                crate::errors::FOLLOWER_PROGRESS_UNAVAILABLE,
-                "The push notification carries an invalid quorum proof",
-            )),
-        }
+    /// Asks `log` whether it committed `packet`.
+    pub fn confirmed(packet: &CommittedPacket, log: &dyn RtdbLog) -> Result<Self> {
+        let lsn = packet.verify(log).map_err(StorageRefusal::anomaly)?.through();
+        let cut = packet.frame(lsn).ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())?.cut;
+        Ok(Self { cut, lsn })
     }
 
-    /// Constructs a push notification directly from a cryptographically verified Logkeeper [`SealedFrame`].
-    pub fn from_sealed_frame(
-        database_id: DatabaseId,
-        segment_id: SegmentId,
-        writer_epoch: WriterEpoch,
-        cut: Basis,
-        frame: &SealedFrame,
-        quorum_acks: u16,
-    ) -> Result<Self> {
-        if frame.witness.genesis.log_ref.log.0.to_be_bytes() != database_id.0 {
-            return Err(Anomaly::from_code(
-                crate::errors::FOREIGN_BASIS,
-                "The sealed frame belongs to another database",
-            ));
-        }
-        let proof = QuorumProofRef::from_sealed_frame(segment_id, writer_epoch, frame, quorum_acks)?;
-        let lsn = frame.position()?;
-        Self::new(database_id, lsn, cut, proof)
-    }
+    /// A notification of a packet that no log committed.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixture(cut: Basis, lsn: Lsn) -> Self { Self { cut, lsn } }
 
-    /// Validates this push notification for a follower reading `expected_db` on `current_segment` at `applied`.
-    pub fn verify_for(
-        &self,
-        expected_db: DatabaseId,
-        current_segment: Option<SegmentId>,
-        applied: Lsn,
-    ) -> PushVerdict {
-        let rejection = replica_step::push_rejection_check(
-            self.database_id == expected_db,
-            self.cut.database_id() == expected_db.0,
-            self.lsn.0,
-            self.proof.is_well_formed(),
-        ).map(push_rejection_from_tag);
-        let same_segment = current_segment.map(|segment| segment == self.proof.segment_id());
-        match notice(rejection.is_none(), same_segment, self.lsn.0, applied.0) {
-            Notice::Ignored => PushVerdict::Rejected(rejection.unwrap_or(PushRejection::InvalidQuorumProof)),
-            Notice::Moved => PushVerdict::SegmentChanged {
-                segment_id: self.proof.segment_id(),
-                writer_epoch: self.proof.writer_epoch(),
-            },
+    pub fn database(&self) -> DatabaseId { self.cut.database }
+    pub fn cut(&self) -> Basis { self.cut }
+    pub fn lsn(&self) -> Lsn { self.lsn }
+
+    /// What a follower of `database` that applied the log through `applied` does on this notification.
+    pub fn verdict(&self, database: DatabaseId, applied: Lsn) -> PushVerdict {
+        match notice(self.database() == database, self.lsn.0, applied.0) {
+            Notice::Ignored => PushVerdict::Foreign,
             Notice::Applied => PushVerdict::AlreadyApplied,
             Notice::Fetch => PushVerdict::TargetFetch { lsn: self.lsn },
         }
-    }
-}
-
-fn push_rejection_from_tag(tag: replica_step::PushRejectionTag) -> PushRejection {
-    match tag {
-        replica_step::PushRejectionTag::DatabaseMismatch => PushRejection::DatabaseMismatch,
-        replica_step::PushRejectionTag::CutDatabaseMismatch => PushRejection::CutDatabaseMismatch,
-        replica_step::PushRejectionTag::ZeroLsn => PushRejection::ZeroLsn,
-        replica_step::PushRejectionTag::InvalidQuorumProof => PushRejection::InvalidQuorumProof,
     }
 }
 
@@ -248,11 +126,11 @@ pub enum PublishOutcome {
 /// Event received by a follower replica on its [`PushSubscription`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PushRecv {
-    /// A quorum-authenticated committed batch notification arrived.
+    /// A committed batch notification arrived.
     Batch(PushBatchNotification),
-    /// The bounded ring overflowed because this follower fell behind; fall back to Logkeeper catch-up.
+    /// The bounded ring overflowed because this follower fell behind; read the log to its end.
     Lagged { skipped: u64 },
-    /// Every publisher handle closed; continue normal Logkeeper polling.
+    /// Every publisher handle closed; go on looking at the log.
     Closed,
 }
 
@@ -333,16 +211,14 @@ impl PushSubscription {
     }
 
     /// Drains any burst already buffered behind `initial` without blocking, coalescing to the highest LSN for the same
-    /// database or surfacing `Lagged` so the replica jumps straight to the latest committed head in one Logkeeper fetch.
+    /// database or surfacing `Lagged` so the replica jumps straight to the latest committed head in one read of the log.
     pub fn try_coalesce_after(&mut self, mut latest: PushBatchNotification) -> PushRecv {
         let mut total_skipped: u64 = 0;
         loop {
             match self.rx.try_recv() {
                 Ok(next) => {
                     if replica_step::coalesce_replaces_latest(
-                        next.database_id == latest.database_id,
-                        next.proof.is_well_formed(),
-                        next.proof.segment_id() == latest.proof.segment_id(),
+                        next.database() == latest.database(),
                         next.lsn.0,
                         latest.lsn.0,
                     ) {
@@ -369,11 +245,13 @@ fn coalesced_push_recv(total_skipped: u64, latest: PushBatchNotification) -> Pus
 }
 
 const REPLICA_CAPACITY: usize = 32;
-/// How long one wait on the log for a record past the applied position lasts before the replica waits again.
-const LOG_POLL: Duration = Duration::from_secs(5);
+/// The pauses in milliseconds between two looks at the end of the log that no hint asked for. They grow while nothing is
+/// written.
+const LOOK_AGAIN_FIRST: u64 = 50;
+const LOOK_AGAIN_MOST: u64 = 1_000;
 /// How long the replica pauses after a transient catch-up failure before it reads the log again.
 const RETRY_AFTER: Duration = Duration::from_millis(100);
-/// A replica that could not read the end of its log for this long, or was fenced this long ago, drops what it decoded
+/// A replica that could not read the end of its log for this long, or ended this long ago, drops what it decoded
 /// and ends. It cannot learn of an erasure any more. Its holder follows the database afresh. The time that the host was
 /// suspended counts.
 const UNREAD_FOR: Duration = Duration::from_secs(600);
@@ -382,8 +260,8 @@ const HEAD_READ_EVERY: Duration = Duration::from_secs(60);
 const _: () = assert!(fits(UNREAD_FOR.saturating_add(LastSeen::LOOK_EVERY), PlaintextPlace::Follower));
 /// A claim a pool node keeps is asked again once this much of its lease has passed.
 const CLAIM_RENEW_AFTER: Duration = Duration::from_secs(10);
-// Every turn publishes, and a turn waits on the log for at most `LOG_POLL`: one more turn renews in time.
-const _: () = assert!(CLAIM_RENEW_AFTER.as_secs() + 2 * LOG_POLL.as_secs() < SERVED_CLAIM_LEASE.as_secs());
+// Every turn publishes, and a turn waits for at most `LOOK_AGAIN_MOST`: one more turn renews in time.
+const _: () = assert!(CLAIM_RENEW_AFTER.as_secs() + 2 * LOOK_AGAIN_MOST / 1_000 < SERVED_CLAIM_LEASE.as_secs());
 
 /// The pauses in milliseconds between two looks for the ledger entry of an erase that the replica folded. In normal operation
 /// the writer writes it right after the commit.
@@ -400,8 +278,7 @@ pub struct AppliedHead {
     opening: Option<AuthenticatedOpening>,
     /// How long this head may be read on the claim kept for its position.
     standing: ServedStanding,
-    /// The replica follows no further: a successor writer fenced its segment, its database was parked when it opened, or
-    /// its log could not be read for [`UNREAD_FOR`]. Its head stays readable while its claim stands, and no longer than
+    /// The replica follows no further: nobody writes its log any more, or it could not be read for [`UNREAD_FOR`]. Its head stays readable while its claim stands, and no longer than
     /// [`UNREAD_FOR`] after the last read of the log's end; a newer cut needs the database followed afresh.
     pub ended: bool,
 }
@@ -484,14 +361,13 @@ pub struct ReplicaProgress {
     pub cut: Basis,
     /// The stream version of the prefix.
     pub position: u64,
-    /// The replica follows no further: a successor fenced its segment, or it opened on a parked database. The writer can have
-    /// committed past this prefix, so it is no writer head.
+    /// Nobody writes the log here any more. The database can go on in another pool, so this prefix is no writer head.
     pub ended: bool,
 }
 
 enum ReplicaCommand {
     Progress(oneshot::Sender<Result<ReplicaProgress>>),
-    CutEvidence { position: u64, reply: oneshot::Sender<Result<Option<rtdb_log::sealed_frame::SealedFrame>>> },
+    CutEvidence { position: u64, reply: oneshot::Sender<Result<Option<CommittedPacket>>> },
     ReadCutOpening { position: u64, reply: oneshot::Sender<Result<Option<rtdb_writer::cut_evidence::CutOpening>>> },
     Promote(oneshot::Sender<Follower>),
 }
@@ -499,8 +375,8 @@ enum ReplicaCommand {
 /// Active Object driving a single database's passive [`Follower`] over its log.
 struct Replica {
     follower: Follower,
-    /// What the follower's latest fold observed, captured before it read: the served identity of its position.
-    observed: Observed,
+    /// Keeps the claims on the positions that the replica serves.
+    claims: ClaimKeeper,
     services: Arc<FollowedServices>,
     monotonic: Arc<dyn Monotonic>,
     applied: watch::Sender<AppliedHead>,
@@ -508,6 +384,7 @@ struct Replica {
     certified: watch::Receiver<u64>,
     push: Option<PushSubscription>,
     ended: bool,
+    next_look: NextLook,
     claimed: Claimed,
     /// Set while the masks lack an erase that the follower folded.
     held_back: Option<HeldBack>,
@@ -525,6 +402,47 @@ enum Turn {
     Promoted(oneshot::Sender<Follower>),
     /// The published head shows no read of the log's end since [`UNREAD_FOR`].
     Unread,
+}
+
+/// When the replica looks at the end of its log without a hint.
+#[derive(Clone, Copy)]
+enum NextLook {
+    /// After a read that reached the end, `pause` milliseconds later.
+    Tail { at: Tick, pause: u64 },
+    /// After a read that failed. Only a push makes it sooner.
+    Retry(Tick),
+}
+
+impl NextLook {
+    /// The look after a read that reached the end, which moved on if `grew`.
+    fn after(self, grew: bool, now: Tick) -> Self {
+        let before = match self {
+            Self::Tail { pause, .. } if !grew => Some(pause),
+            Self::Tail { .. } | Self::Retry(_) => None,
+        };
+        let pause = next_pause(before, LOOK_AGAIN_FIRST, LOOK_AGAIN_MOST);
+        Self::Tail { at: now.saturating_add(Duration::from_millis(pause)), pause }
+    }
+
+    fn at(self) -> Tick {
+        match self { Self::Tail { at, .. } | Self::Retry(at) => at }
+    }
+}
+
+/// What a read of the log reached.
+enum Reached {
+    /// The position that a push named.
+    Pushed,
+    /// The end of the log.
+    End,
+}
+
+/// Whether the log that `follower` reads still has a writer. Only an answer of the log says that it has none.
+async fn is_written(follower: &Follower) -> bool {
+    match follower.log().state(follower.codec().database_id()).await {
+        Ok(state) => matches!(state, Some(State::Writing(_))),
+        Err(_) => true,
+    }
 }
 
 /// The replica folded an erase that its masks lack. Whether it did follows from the two positions and never from this value,
@@ -551,10 +469,10 @@ struct Claimed {
 }
 
 impl Claimed {
-    /// Keeps `position` under `observed`, or refuses, and then the position is not served.
-    async fn keep(observed: &Observed, position: Lsn, clock: &dyn Monotonic) -> Result<Self> {
+    /// Has `claims` keep `position` of `db`, or refuses, and then the position is not served.
+    async fn keep(claims: &ClaimKeeper, db: DatabaseId, position: Lsn, clock: &dyn Monotonic) -> Result<Self> {
         let renew_at = clock.now().saturating_add(CLAIM_RENEW_AFTER);
-        Ok(Self { position, standing: observed.serve(position).await?, renew_at })
+        Ok(Self { position, standing: claims.serve(clock, db, position).await?, renew_at })
     }
 
     /// Whether this claim still answers for `position`. The process's own ledger judges every publication itself.
@@ -603,9 +521,10 @@ impl Replica {
     async fn publish_claimed_head(&mut self, snapshot: &mut AppliedHead) -> bool {
         let stands = self.claimed.covers(snapshot.position, self.monotonic.as_ref());
         let follows = replica_step::publish_follows_tail(self.ended, snapshot.fault.is_some());
+        let db = self.follower.codec().database_id();
         match publication(snapshot.position.0, self.claimed.position.0, stands, follows) {
             Publication::Folded => true,
-            Publication::Claimed => match Claimed::keep(&self.observed, snapshot.position, self.monotonic.as_ref()).await {
+            Publication::Claimed => match Claimed::keep(&self.claims, db, snapshot.position, self.monotonic.as_ref()).await {
                 Ok(claimed) => {
                     self.claimed = claimed;
                     snapshot.standing = self.claimed.standing;
@@ -641,7 +560,7 @@ impl Replica {
             AppliedHead::of(&self.follower, &self.services, self.ended, self.claimed.standing)
         };
         // Once ended the replica serves nothing new and asks for no claim: its holder reopens the database, and the claim
-        // it has runs out. The turn that met the fence may have folded further first, or a turn before it folded a
+        // it has runs out. The turn that met the end may have folded further first, or a turn before it folded a
         // position whose claim was refused, so the end alone is published over the head the claim covers. Before that, the
         // claim on the unended tail is in a served log before any reader can see the position; a claim that cannot be kept
         // leaves the published head where it was, until its own claim lapses, and the next turn publishes again.
@@ -652,12 +571,11 @@ impl Replica {
         let _ = self.applied.send_replace(snapshot);
     }
 
-    /// Follows the log until every handle is gone or the replica is promoted: each turn waits for a record past the
-    /// applied position (or a command), folds the log to its head and publishes the result. A transient failure keeps
+    /// Follows the log until every handle is gone or the replica is promoted: each turn waits for its next
+    /// look at the log, a hint or a command, folds the log to its end and publishes the result. A transient failure keeps
     /// the safe prefix and pauses before the next read; a regression latches and stops the following, never the
     /// commands.
     async fn run(mut self) {
-        let mut retry_at: Option<Tick> = None;
         let clock = Arc::clone(&self.monotonic);
         loop {
             let shown = self.shown;
@@ -665,7 +583,7 @@ impl Replica {
             let turn = tokio::select! {
                 biased;
                 () = shown.over(clock.as_ref()) => Turn::Unread,
-                turn = self.turn(&mut retry_at) => turn,
+                turn = self.turn() => turn,
             };
             match turn {
                 Turn::Again => {}
@@ -695,19 +613,10 @@ impl Replica {
         });
     }
 
-    async fn turn(&mut self, retry_at: &mut Option<Tick>) -> Turn {
-        let monotonic = Arc::clone(&self.monotonic);
+    async fn turn(&mut self) -> Turn {
         let following = replica_step::replica_following(self.follower.regressed().is_some(), self.ended);
-        let log = self.follower.db_log().clone();
         let applied = self.follower.position();
-        let paused = *retry_at;
-        let next_record = async move {
-            if let Some(at) = paused {
-                monotonic.sleep_until(at).await;
-            }
-            let until = monotonic.now().saturating_add(LOG_POLL);
-            log.wait_after(applied, until).await
-        };
+        let (looker, look_at) = (Arc::clone(&self.monotonic), self.next_look.at());
         let (clock, ask_at) = (Arc::clone(&self.monotonic), self.held_back.map(|held| held.ask_at));
         let masks_due = async move {
             match ask_at {
@@ -715,8 +624,8 @@ impl Replica {
                 None => std::future::pending().await,
             }
         };
-        // Only a verified push can request a specific LSN. Other wakeups ask for the log head.
-        let request = tokio::select! {
+        // Only a push can ask for one position. Every other wakeup asks for the end of the log.
+        let target = tokio::select! {
             biased;
             command = self.commands.recv() => match command {
                 None => return Turn::Closed,
@@ -728,7 +637,7 @@ impl Replica {
                     return Turn::Again;
                 }
                 Some(ReplicaCommand::CutEvidence { position, reply }) => {
-                    let result = self.services.archive.follower_cut_evidence(&self.follower, position, false).await;
+                    let result = self.services.archive.follower_cut_evidence(&self.follower, position).await;
                     let _ = reply.send(result);
                     return Turn::Again;
                 }
@@ -738,32 +647,26 @@ impl Replica {
                     return Turn::Again;
                 }
             },
-            changed = self.certified.changed(), if following && retry_at.is_none() => {
+            changed = self.certified.changed(), if following && matches!(self.next_look, NextLook::Tail { .. }) => {
                 if changed.is_err() { return Turn::Closed; }
                 let position = *self.certified.borrow_and_update();
-                // A read index is a basis, not a segment LSN.
+                // A read index is a basis, not a position of the log.
                 if self.applied.borrow().admits(position) { return Turn::Again; }
-                Ok(None)
+                None
             }
             push_event = recv_push(&mut self.push), if following && self.push.is_some() => {
-                *retry_at = None;
                 match push_event {
-                    PushRecv::Batch(batch) => {
-                        let log = self.follower.db_log();
-                        let segment = log.seat().map(|seat| seat.segment().id);
-                        match batch.verify_for(DatabaseId::from(log.database), segment, applied) {
-                            PushVerdict::TargetFetch { lsn } => Ok(Some(lsn)),
-                            PushVerdict::SegmentChanged { .. } => Ok(None),
-                            PushVerdict::AlreadyApplied => return Turn::Again,
-                            PushVerdict::Rejected(reason) => {
-                                tracing::debug!(?reason, "Ignored unverified or mismatched replica push notification");
-                                return Turn::Again;
-                            }
+                    PushRecv::Batch(batch) => match batch.verdict(self.follower.codec().database_id(), applied) {
+                        PushVerdict::TargetFetch { lsn } => Some(lsn),
+                        PushVerdict::AlreadyApplied => return Turn::Again,
+                        PushVerdict::Foreign => {
+                            tracing::debug!("Ignored a push notification of another database");
+                            return Turn::Again;
                         }
-                    }
+                    },
                     PushRecv::Lagged { skipped } => {
-                        tracing::debug!(skipped, "Replica push stream lagged; falling back to Logkeeper catch-up");
-                        Ok(None)
+                        tracing::debug!(skipped, "Replica push stream lagged; reading the log to its end");
+                        None
                     }
                     PushRecv::Closed => {
                         self.push = None;
@@ -775,83 +678,55 @@ impl Replica {
                 self.publish().await;
                 return Turn::Again;
             }
-            waited = next_record, if following => waited.map(|()| None),
+            () = looker.sleep_until(look_at), if following => None,
         };
-        let result = match request {
-            Ok(target) => self.catch_up(target).await,
-            Err(error) => Err(error),
-        };
-        // Only a following turn reaches here, so a fence ends this segment exactly once.
-        *retry_at = None;
-        let failed = result.as_ref().err().map(|error| {
-            if error.is(&Kind::Conflict(ConflictKind::Fenced)) { ReadFailure::Fenced } else { ReadFailure::Other }
-        });
-        match turn_end(failed, self.follower.regressed().is_some()) {
-            TurnEnd::Follows | TurnEnd::Faulted => {}
-            TurnEnd::Ends => {
-                self.ended = true;
-                self.settle_served().await;
-            }
+        let read = self.catch_up(target).await;
+        // A read up to a pushed position says nothing of the end of the log.
+        let written = matches!(read, Ok(Reached::Pushed)) || is_written(&self.follower).await;
+        let now = self.monotonic.now();
+        match turn_end(written, read.is_err(), self.follower.regressed().is_some()) {
+            TurnEnd::Follows => self.next_look = self.next_look.after(self.follower.position() > applied, now),
+            TurnEnd::Faulted => {}
+            TurnEnd::Ends => self.ended = true,
             TurnEnd::ReadsAgain => {
-                if let Err(error) = &result {
+                if let Err(error) = &read {
                     tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
                 }
-                *retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
+                self.next_look = NextLook::Retry(now.saturating_add(RETRY_AFTER));
             }
         }
         self.publish().await;
         Turn::Again
     }
 
-    /// The followed segment was fenced: reads the head once, so that an end it records settles what this replica served
-    /// ([`rtdb_log::checked_head`]). A head that still names the segment, or a failed read, leaves the claims to the
-    /// database's next checked head read.
-    async fn settle_served(&self) {
-        let Some(seat) = self.follower.db_log().seat() else { return };
-        let settled = match seat.log.head().await {
-            Ok(head) => rtdb_log::checked_head(&seat.log, &head.value),
-            Err(error) => Err(rtdb_log::log_error(error)),
-        };
-        if let Err(error) = settled {
-            tracing::debug!(code = %error.code.name, "The fenced replica could not read its head; the next checked head read settles what it served");
-        }
-    }
-
-    async fn catch_up(&mut self, target: Option<Lsn>) -> Result<()> {
-        self.observed = self.follower.db_log().observe();
+    async fn catch_up(&mut self, target: Option<Lsn>) -> Result<Reached> {
         let started = HeldSince::now(self.monotonic.as_ref());
         // A fetch up to a pushed position says nothing of what the log holds past it, such as a later erase.
         if let Some(lsn) = target.filter(|_| self.last_seen.within(HEAD_READ_EVERY, self.monotonic.as_ref())) {
             if rtdb_buggify::buggify!("database::delay_target_fetch") {
                 rtdb_effects::yield_now().await;
             }
-            let targeted = self.follower.catch_up_to(lsn).await.map(drop);
-            let Err(error) = targeted else { return Ok(()) };
-            if replica_step::target_catch_up_aborts(
-                error.is(&Kind::Conflict(ConflictKind::Fenced)),
-                self.follower.regressed().is_some(),
-            ) {
-                return Err(error);
+            match self.follower.catch_up_to(lsn).await.map(drop) {
+                Ok(()) => return Ok(Reached::Pushed),
+                Err(error) if self.follower.regressed().is_some() => return Err(error),
+                Err(_) => {}
             }
         }
         self.follower.catch_up_head().await.map(drop)?;
         self.last_seen.saw(started);
-        Ok(())
+        Ok(Reached::End)
     }
 
     /// Catches up to the log head now and answers the prefix the follower holds then, which is the writer's head unless the
-    /// replica ended. A fenced log still answers: a successor's records are not this follower's to wait for.
+    /// replica ended. A log that nobody writes still answers, also where this pool can read it no more.
     async fn progress(&mut self) -> Result<ReplicaProgress> {
-        self.observed = self.follower.db_log().observe();
         let started = HeldSince::now(self.monotonic.as_ref());
-        let mut ended = self.ended;
-        match self.follower.catch_up_head().await.map(drop) {
+        let read = self.follower.catch_up_head().await.map(drop);
+        let ended = self.ended || !is_written(&self.follower).await;
+        match read {
             Ok(()) => self.last_seen.saw(started),
-            // A successor's erases are not in this segment, so its prefix keeps the age it had.
-            Err(error) if replica_step::progress_fenced_ends(
-                error.is(&Kind::Conflict(ConflictKind::Fenced)),
-                self.follower.committed().is_some(),
-            ) => ended = true,
+            // The prefix keeps the age it had.
+            Err(_) if replica_step::prefix_answers(ended, self.follower.regressed().is_some(), self.follower.committed().is_some()) => {}
             Err(error) => return Err(error),
         }
         let committed = self.follower.committed().ok_or_else(replica_closed)?;
@@ -875,7 +750,6 @@ pub struct ReplicaHandle {
     commands: mpsc::Sender<ReplicaCommand>,
     certified: watch::Sender<u64>,
     applied: watch::Receiver<AppliedHead>,
-    db_log: SegmentLog,
     services: Arc<FollowedServices>,
     monotonic: Arc<dyn Monotonic>,
     _task: Arc<AbortOnDropHandle<()>>,
@@ -884,35 +758,37 @@ pub struct ReplicaHandle {
 impl ReplicaHandle {
     /// Spawns a replica Active Object owning the seed's follower, masking every head it publishes with the
     /// database's erase ledgers, and starts it following the log. Refuses when the seed's position cannot be claimed.
-    pub async fn spawn(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
-        Self::spawn_inner(seed, monotonic, None).await
+    pub async fn spawn(seed: FollowerSeed, claims: ClaimKeeper, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
+        Self::spawn_inner(seed, claims, monotonic, None).await
     }
 
-    /// Spawns a push-tailing replica Active Object that wakes immediately on quorum-authenticated committed batch
-    /// notifications from `push` and fetches `[applied+1..=lsn]` directly from Logkeeper without waiting for the
-    /// log poll timer, falling back seamlessly to Logkeeper catch-up on `Lagged` or channel close.
-    pub async fn spawn_with_push(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: PushSubscription) -> Result<Self> {
-        Self::spawn_inner(seed, monotonic, Some(push)).await
+    /// Spawns a push-tailing replica Active Object that wakes on the committed batch notifications from `push` and reads the
+    /// log through each at once. On `Lagged` it reads the log to its end, and once `push` closes it looks as any other does.
+    pub async fn spawn_with_push(
+        seed: FollowerSeed, claims: ClaimKeeper, monotonic: Arc<dyn Monotonic>, push: PushSubscription,
+    ) -> Result<Self> {
+        Self::spawn_inner(seed, claims, monotonic, Some(push)).await
     }
 
-    async fn spawn_inner(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: Option<PushSubscription>) -> Result<Self> {
-        let FollowerSeed { follower, observed, services } = seed;
-        let ended = follower.db_log().seat().is_none();
+    async fn spawn_inner(
+        seed: FollowerSeed, claims: ClaimKeeper, monotonic: Arc<dyn Monotonic>, push: Option<PushSubscription>,
+    ) -> Result<Self> {
+        let FollowerSeed { follower, services } = seed;
+        let ended = !is_written(&follower).await;
         let last_seen = LastSeen::new(HeldSince::now(monotonic.as_ref()), UNREAD_FOR, PlaintextPlace::Follower);
-        let claimed = Claimed::keep(&observed, follower.position(), monotonic.as_ref()).await?;
+        let claimed = Claimed::keep(&claims, follower.codec().database_id(), follower.position(), monotonic.as_ref()).await?;
         let held_back = unmasked(&follower, &services).then(|| HeldBack { ask_at: monotonic.now(), pause: MASKS_AGAIN_FIRST });
         let initial = if held_back.is_some() {
             AppliedHead::none(follower.epoch(), ended, claimed.standing)
         } else {
             AppliedHead::of(&follower, &services, ended, claimed.standing)
         };
-        let db_log = follower.db_log().clone();
         let (applied_tx, applied_rx) = watch::channel(initial);
         let (commands_tx, commands_rx) = mpsc::channel(REPLICA_CAPACITY);
         let (certified, hints) = watch::channel(0);
         let replica = Replica {
             follower,
-            observed,
+            claims,
             services: Arc::clone(&services),
             monotonic: Arc::clone(&monotonic),
             applied: applied_tx,
@@ -920,6 +796,7 @@ impl ReplicaHandle {
             certified: hints,
             push,
             ended,
+            next_look: NextLook::Tail { at: monotonic.now(), pause: LOOK_AGAIN_FIRST },
             claimed,
             held_back,
             last_seen,
@@ -930,15 +807,14 @@ impl ReplicaHandle {
             commands: commands_tx,
             certified,
             applied: applied_rx,
-            db_log,
             services,
             monotonic,
             _task: Arc::new(AbortOnDropHandle::new(task)),
         })
     }
 
-    /// Coalesce writer pushes on this handle only. A replacement after a fence
-    /// starts with an empty high-water mark. Polling still repairs missed hints.
+    /// Coalesce writer pushes on this handle only. A replacement starts with an
+    /// empty high-water mark. The next look at the log still repairs missed hints.
     pub(crate) fn push_certified(&self, position: u64) {
         if !self.applied.borrow().admits(position) {
             advance_hint(&self.certified, position);
@@ -950,13 +826,6 @@ impl ReplicaHandle {
         let applied = self.applied.borrow().clone();
         applied.at(self.monotonic.as_ref())
     }
-
-    /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
-    /// governing this followed replica's log handle, when seated.
-    pub fn fleet_clock_bounds(&self) -> Option<rtdb_domain::lapse::ClockBounds> {
-        self.db_log.seat().map(|seat| seat.log.fleet_clock_bounds())
-    }
-
 
     pub(crate) fn runtime_opening(&self) -> Result<AuthenticatedOpening> {
         let applied = self.applied();
@@ -1005,8 +874,8 @@ impl ReplicaHandle {
         rx.await.map_err(|_| replica_closed())?
     }
 
-    /// Reads the original Home frame for a cut already applied by this follower replica.
-    pub async fn cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+    /// The packet that holds the frame of a cut already applied by this follower replica.
+    pub async fn cut_evidence(&self, position: u64) -> Result<Option<CommittedPacket>> {
         let (tx, rx) = oneshot::channel();
         self.commands.send(ReplicaCommand::CutEvidence { position, reply: tx }).await.map_err(|_| replica_closed())?;
         rx.await.map_err(|_| replica_closed())?
@@ -1274,51 +1143,28 @@ mod tests {
         assert_eq!(error.code, behind(1, 0).code);
     }
 
-    fn push_notification(db: DatabaseId, segment: u128, epoch: u64, lsn: u64) -> PushBatchNotification {
-        let proof = QuorumProofRef::verified(SegmentId(segment), WriterEpoch(epoch), [lsn as u8 | 1; 32], 3).unwrap();
-        PushBatchNotification::new(db, Lsn(lsn), Basis::new(db.0, lsn), proof).unwrap()
+    fn push_notification(db: DatabaseId, lsn: u64) -> PushBatchNotification {
+        PushBatchNotification::fixture(Basis::new(db.0, lsn), Lsn(lsn))
     }
 
     #[test]
-    fn quorum_proof_rejects_zero_epoch_digest_or_quorum_acks() {
-        assert!(QuorumProofRef::verified(SegmentId(1), WriterEpoch(0), [1; 32], 3).is_err());
-        assert!(QuorumProofRef::verified(SegmentId(1), WriterEpoch(1), [0; 32], 3).is_err());
-        assert!(QuorumProofRef::verified(SegmentId(1), WriterEpoch(1), [1; 32], 0).is_err());
-        assert!(QuorumProofRef::verified(SegmentId(1), WriterEpoch(1), [1; 32], 2).is_ok());
-    }
-
-    #[test]
-    fn verify_for_rejects_mismatched_or_unverified_and_accepts_valid_ahead_pushes() {
+    fn a_push_of_another_database_is_ignored_and_one_ahead_is_fetched() {
         let db = DatabaseId::from_log_number(7);
-        let other = DatabaseId::from_log_number(8);
-        let valid = push_notification(db, 11, 2, 10);
+        let pushed = push_notification(db, 10);
+        assert_eq!(pushed.verdict(db, Lsn(5)), PushVerdict::TargetFetch { lsn: Lsn(10) });
+        assert_eq!(pushed.verdict(db, Lsn(10)), PushVerdict::AlreadyApplied);
+        assert_eq!(pushed.verdict(DatabaseId::from_log_number(8), Lsn(5)), PushVerdict::Foreign);
+    }
 
-        assert_eq!(valid.verify_for(db, Some(SegmentId(11)), Lsn(5)), PushVerdict::TargetFetch { lsn: Lsn(10) });
-        assert_eq!(valid.verify_for(db, Some(SegmentId(11)), Lsn(10)), PushVerdict::AlreadyApplied);
-        assert_eq!(
-            valid.verify_for(db, Some(SegmentId(9)), Lsn(5)),
-            PushVerdict::SegmentChanged { segment_id: SegmentId(11), writer_epoch: WriterEpoch(2) }
-        );
-        assert_eq!(
-            valid.verify_for(other, Some(SegmentId(11)), Lsn(5)),
-            PushVerdict::Rejected(PushRejection::DatabaseMismatch)
-        );
-
-        let unverified = PushBatchNotification {
-            database_id: db,
-            lsn: Lsn(12),
-            cut: Basis::new(db.0, 12),
-            proof: QuorumProofRef {
-                segment_id: SegmentId(11),
-                writer_epoch: WriterEpoch(2),
-                frame_digest: [0; 32],
-                quorum_acks: 3,
-            },
-        };
-        assert_eq!(
-            unverified.verify_for(db, Some(SegmentId(11)), Lsn(5)),
-            PushVerdict::Rejected(PushRejection::InvalidQuorumProof)
-        );
+    #[test]
+    fn the_looks_at_a_quiet_log_grow_apart_and_a_new_record_brings_them_together() {
+        let now = rtdb_effects::system::monotonic().now();
+        let mut look = NextLook::Retry(now).after(false, now);
+        for pause in [50, 100, 200, 400, 800, 1_000, 1_000] {
+            assert_eq!(look.at(), now + Duration::from_millis(pause));
+            look = look.after(false, now);
+        }
+        assert_eq!(look.after(true, now).at(), now + Duration::from_millis(LOOK_AGAIN_FIRST));
     }
 
     #[tokio::test]
@@ -1329,9 +1175,9 @@ mod tests {
         let mut stalled = feed.subscribe();
 
         for lsn in 1..=20 {
-            assert_eq!(feed.publish(push_notification(db, 1, 1, lsn)), PublishOutcome::Delivered(2));
+            assert_eq!(feed.publish(push_notification(db, lsn)), PublishOutcome::Delivered(2));
             if lsn <= 4 {
-                assert_eq!(fast.recv().await, PushRecv::Batch(push_notification(db, 1, 1, lsn)));
+                assert_eq!(fast.recv().await, PushRecv::Batch(push_notification(db, lsn)));
             }
         }
         assert_eq!(feed.published_count(), 20);
@@ -1340,7 +1186,7 @@ mod tests {
             PushRecv::Lagged { skipped } => assert!(skipped >= 16, "expected >=16 skipped, got {skipped}"),
             other => panic!("expected Lagged, got {other:?}"),
         }
-        assert_eq!(stalled.recv().await, PushRecv::Batch(push_notification(db, 1, 1, 17)));
+        assert_eq!(stalled.recv().await, PushRecv::Batch(push_notification(db, 17)));
     }
 
     #[tokio::test]
@@ -1350,11 +1196,11 @@ mod tests {
         let mut sub = feed.subscribe();
 
         for lsn in 1..=6 {
-            feed.publish(push_notification(db, 3, 2, lsn));
+            feed.publish(push_notification(db, lsn));
         }
         let PushRecv::Batch(first) = sub.recv().await else { panic!("expected first batch") };
-        assert_eq!(first.lsn, Lsn(1));
-        assert_eq!(sub.try_coalesce_after(first), PushRecv::Batch(push_notification(db, 3, 2, 6)));
+        assert_eq!(first.lsn(), Lsn(1));
+        assert_eq!(sub.try_coalesce_after(first), PushRecv::Batch(push_notification(db, 6)));
     }
 
     #[tokio::test]
@@ -1363,12 +1209,12 @@ mod tests {
         let feed = ReplicaPushFeed::new(2);
         let mut push = Some(feed.subscribe());
         for lsn in [1, 4, 3] {
-            feed.publish(push_notification(db, 1, 1, lsn));
+            feed.publish(push_notification(db, lsn));
         }
         drop(feed);
 
         assert_eq!(recv_push(&mut push).await, PushRecv::Lagged { skipped: 1 });
-        assert_eq!(recv_push(&mut push).await, PushRecv::Batch(push_notification(db, 1, 1, 4)));
+        assert_eq!(recv_push(&mut push).await, PushRecv::Batch(push_notification(db, 4)));
         assert_eq!(recv_push(&mut push).await, PushRecv::Closed);
     }
 
@@ -1396,19 +1242,6 @@ impl FollowedRead {
                 "The follower's catalog no longer admits the Home runtime"));
         }
         applied.head.ok_or_else(replica_unloaded)
-    }
-}
-
-#[async_trait::async_trait]
-impl FloorFrameRead for FollowedRead {
-    async fn floor_frame(
-        &self, log: &rtdb_log::DatabaseLog, head: &rtdb_log::scoped_head::HeadObservation,
-        archive: Option<&rtdb_reclaim_ledger::seal_archive::Archive<'_>>, version: rtdb_storage_encoding::coord::Version,
-    ) -> Result<Option<rtdb_log::sealed_frame::SignedHomeBoundary>> {
-        self.head()?;
-        let frame = VerifiedFloorFrames.floor_frame(log, head, archive, version).await?;
-        self.head()?;
-        Ok(frame)
     }
 }
 

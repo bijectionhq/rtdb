@@ -426,17 +426,16 @@ impl CellRecord {
     }
 }
 
-/// Identity of a park candidate, selected only by the checked Cold checkpoint of the same tenure.
+/// Identity of a parked image: the root that the log of the database is parked on, and the end of the log.
 pub struct ParkBinding {
     pub database: Uuid,
-    pub segment: u128,
     pub root: [u8; 32],
     pub through: u64,
 }
 
 impl ParkBinding {
     fn cut(&self) -> ParkedCut<'_> {
-        ParkedCut { database: self.database, segment: self.segment, root: &self.root, through: self.through }
+        ParkedCut { database: self.database, root: &self.root, through: self.through }
     }
 }
 
@@ -530,7 +529,7 @@ struct NewestPublicationRecord {
     cut: DatabaseCut,
 }
 
-/// The certified image of one parked checkpoint, and the family head that its certificate names.
+/// The certified image of one parked root, and the family head that its certificate names.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ParkedRecord {
@@ -736,7 +735,7 @@ impl RecoveryWitness {
         update(self.registers(), &WitnessKey::parked(cell, park.cut()), |held| Self::decide_parked_record(held, &cut, certified)).await
     }
 
-    /// The publication bound to this exact Cold checkpoint. Its live eligibility is checked by the census.
+    /// The publication bound to this exact parked root. Its live eligibility is checked by the census.
     /// `None` also if the family head moved since its certificate, because a restore refuses an image without the effects
     /// that a later head retired.
     pub async fn parked_cut(&self, cell: &str, park: &ParkBinding) -> Result<Option<DatabaseCut>> {
@@ -744,7 +743,7 @@ impl RecoveryWitness {
         let Some(stored) = stored else { return Ok(None) };
         let ParkedRecord { cut, certified } = decode(&stored.value)?;
         if !witness_step::park_binding_matches(cut.bucket.database == park.database, cut.covered_position == park.through) {
-            return Err(fault("The witnessed park certificate disagrees with the Cold checkpoint"));
+            return Err(fault("The witnessed park certificate disagrees with the parked root"));
         }
         let family = FamilyAddress { domain: StorageDomain::new(cut.bucket.domain.as_str())?, founder: cut.bucket.founder };
         let unmoved = FamilyWitnessRead::read_index(self, &family).await? == Some(certified);

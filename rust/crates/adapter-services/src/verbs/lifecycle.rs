@@ -7,16 +7,14 @@ use std::collections::BTreeSet;
 
 use rtdb_storage_encoding::coord::Lsn;
 use prost::Message;
-use rtdb_store::register::ScopeRef;
-use rtdb_cell_registers::records::{Db};
+use rtdb_cell_registers::records::{Db, ScopeRef};
 use rtdb_frame_evidence::frame_facts::FrameFacts;
-use rtdb_log::writer_seal::WriterSeal;
 use rtdb_storage_encoding::coord::{TerminalCut, Version};
 use rtdb_value::error::Anomaly;
 use tonic::Status;
 
 use crate::protocol::{
-    APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence,
+    APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence::{self, OpenedEvidence},
     status::{internal_status, limit_exceeded_status, status_from_anomaly},
 };
 use crate::protocol::fields::*;
@@ -33,14 +31,6 @@ fn names_cut(asked: Option<&proto::NamedCut>, told: Option<&proto::Cut>) -> bool
     }
 }
 
-pub(crate) fn exact_custody_seal(sealed: &proto::SealEvidence, at: u64) -> Result<WriterSeal, Status> {
-    let (writer, verified) = verified_exact_seal(sealed)?;
-    if !verified.holds(Lsn(at)) {
-        return Err(internal("adapter receipt seal is not an exact seal of its cut"));
-    }
-    Ok(writer)
-}
-
 pub(crate) fn matching_scope(answer: Option<&proto::ServingScope>, asked: Option<&proto::ScopeRef>) -> Result<(), Status> {
     let asked = asked.ok_or_else(|| internal("adapter request omitted its scope reference"))?;
     let actual = serving_scope_reply(answer, &asked.database_id)?;
@@ -48,13 +38,17 @@ pub(crate) fn matching_scope(answer: Option<&proto::ServingScope>, asked: Option
     Ok(())
 }
 
+fn names_frame(record: &proto::read_cut_evidence::Record, opened: &OpenedEvidence) -> bool {
+    record.frame_digest.as_ref() == opened.opening.opening().header.digest().as_slice()
+}
+
 /// Whether `anchor` names the frame that a fence opened, or the genesis where it opened none.
-fn is_anchored(anchor: Option<&proto::read_cut_evidence::Anchor>, opened: Option<&rtdb_frame_evidence::frame_facts::VerifiedOpening>) -> bool {
+fn is_anchored(anchor: Option<&proto::read_cut_evidence::Anchor>, opened: Option<&OpenedEvidence>) -> bool {
     use proto::read_cut_evidence::Anchor;
 
     let (genesis, same_frame) = match (anchor, opened) {
         (Some(Anchor::Genesis(_)), _) => (true, false),
-        (Some(Anchor::Record(record)), Some(opened)) => (false, record.frame_digest.as_ref() == opened.opening().header.digest().as_slice()),
+        (Some(Anchor::Record(record)), Some(opened)) => (false, names_frame(record, opened)),
         _ => (false, false),
     };
     receipt_step::anchor_fits(opened.is_some(), genesis, same_frame)
@@ -70,7 +64,7 @@ pub(crate) fn suspension_receipt(
         return Err(internal("adapter suspend answered another scope or retry key"));
     }
     let database: &[u8] = asked.map_or(&[], |scope| &scope.database_id[..]);
-    if !receipt_step::fence_stands(receipt.fence_head_version, asked.map(|scope| scope.writer_epoch)) {
+    if !receipt_step::fence_stands(receipt.fence_head_version) {
         return Err(internal("adapter suspension receipt has no matching fence head version"));
     }
     let evidence = receipt.cut_evidence.as_ref().ok_or_else(|| internal("adapter suspension receipt has no cut evidence"))?;
@@ -103,7 +97,7 @@ pub(crate) fn resumption_receipt(
 /// The cut of a receipt, with the frame that states its version. No batch holds a cut at zero, so it has none.
 struct SealedVersion {
     version: Version,
-    opened: Option<rtdb_frame_evidence::frame_facts::VerifiedOpening>,
+    opened: Option<OpenedEvidence>,
 }
 
 /// The version that `cut` names in `database`. Above zero, an exact seal with its genesis inlined verifies on its own, and the
@@ -117,13 +111,9 @@ fn sealed_version(
     let version = cut.and_then(|cut| cut.told().ok()).filter(|cut| cut.database.as_slice() == database)
         .map(|cut| Version(cut.position)).ok_or_else(unproved)?;
     if !receipt_step::proof_fits(version.0, sealed.is_some(), frame.is_some()) { return Err(unproved()); }
-    let opened = match sealed.zip(frame) {
-        None => None,
-        Some((sealed, frame)) => {
-            verified_exact_seal(sealed)?;
-            Some(seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| unproved())?)
-        }
-    };
+    let opened = sealed.zip(frame)
+        .map(|(sealed, frame)| seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| unproved()))
+        .transpose()?;
     Ok(SealedVersion { version, opened })
 }
 
@@ -173,9 +163,7 @@ fn exact_restore_source(
     let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
     let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
     let opened = seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| invalid())?;
-    if !receipt_step::source_frame(
-        record.frame_digest.as_ref() == opened.opening().header.digest().as_slice(), opened.at().0, source_through.0,
-    ) {
+    if !receipt_step::source_frame(names_frame(record, &opened), opened.at().0, source_through.0) {
         return Err(invalid());
     }
     Ok(())
@@ -203,8 +191,8 @@ fn restore_source(
             }
         }
         (Some(Proof::ForkBirth(birth)), None) if fork_birth_proves(cut, birth) => {
-            let (_, genesis) = seal_evidence::verify_fork_birth_with_genesis(birth).map_err(|_| invalid())?;
-            if !receipt_step::source_covers(genesis.predecessor_end().0, source_through.0) {
+            let (_, opened) = seal_evidence::opened_fork_birth(birth).map_err(|_| invalid())?;
+            if !receipt_step::source_covers(opened.at().0, source_through.0) {
                 return Err(invalid());
             }
         }
@@ -233,16 +221,10 @@ fn cold_restore_marker(
     let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
     let frame = exact.frame.as_ref().ok_or_else(invalid)?;
     let opening = marker_evidence.opening.as_ref().ok_or_else(invalid)?;
-    let (signed, _) = seal_evidence::verify_restored_opening(database, sealed, frame, opening, facts).map_err(|_| invalid())?;
-    let marker_lsn = signed.marker_position;
-    let writer = exact_custody_seal(sealed, marker_lsn.0).map_err(|_| invalid())?;
-    let batch = writer.seal.ok_or_else(invalid)?;
-    let opened = seal_evidence::verify_frame(frame, sealed, marker_lsn).map_err(|_| invalid())?;
-    if !receipt_step::marker_batch(
-        source_through.0, marker_lsn.0, writer.genesis.base.0, batch.previous_last.0, batch.last.0,
-        evidence.source_root.len(),
-        successor.pool == writer.genesis.log_ref.owner.group.as_str() && successor.cell == writer.genesis.log_ref.cluster.as_str(),
-        record.frame_digest.as_ref() == opened.opening().header.digest().as_slice(),
+    let (signed, opened) = seal_evidence::verify_restored_opening(database, sealed, frame, opening, facts).map_err(|_| invalid())?;
+    if !receipt_step::marker_follows(
+        source_through.0, opened.at().0, evidence.source_root.len(),
+        successor.pool == opened.pool() && successor.cell == opened.cell(), names_frame(record, &opened),
     ) || !receipt_step::marker_versions(
         (signed.cap_position.0, signed.marker_version.0, signed.cap_time_micros),
         (restored.cap, restored.at, restored.cap_time),
@@ -257,25 +239,19 @@ fn cold_restore_marker(
 mod restore_tests {
     use super::*;
     use crate::protocol::decode::cell::{DecodedRestore, LifecycleDecodeError};
+    use crate::protocol::seal_evidence::test_log::{digest, restored};
+    use rtdb_frame_evidence::frame_header::RestoredControlFields;
 
-    fn restore_genesis(signer: &logkeeper_contract::Signer, database: [u8; 16]) -> logkeeper_proto::SegmentGenesis {
-        use crate::protocol::seal_evidence::tests::{empty, genesis, seal};
-        use {logkeeper_contract::{Checkpoint, CheckpointEvidence, ClusterId, LogId, chain_base}, logkeeper_proto::Predecessor};
+    /// The exact evidence of the record of a restore, and its opening.
+    async fn marker_evidence(fields: RestoredControlFields, cut: proto::Cut) -> proto::RestoreMarkerEvidence {
+        use proto::read_cut_evidence::{Anchor, Record};
 
-        let mut source = genesis(signer, 1, empty());
-        source.log_ref.log = LogId(u128::from_be_bytes(database));
-        source.log_ref.owner = logkeeper_testkit::test_group("p");
-        source.log_ref.cluster = ClusterId::new("c").unwrap();
-        let source = logkeeper_testkit::bind_writer(source);
-        let seal = seal(signer, &source, 0, 8, chain_base(source.id()), [8; 32], 8);
-        let predecessor = Predecessor::Checkpoint(Box::new(Checkpoint {
-            log_ref: source.log_ref.clone(), through: seal.last, chain: seal.chain, opaque_root_digest: [2; 32],
-            evidence: CheckpointEvidence::Committed { genesis: source.header(), batch_seal: seal },
-        }));
-        let mut marker = genesis(signer, 9, predecessor);
-        marker.log_ref = source.log_ref;
-        marker.feed_key = source.feed_key;
-        logkeeper_testkit::bind_writer(marker)
+        let proto::SealedRestore { sealed, frame, opening } = restored(rtdb_storage_encoding::coord::DatabaseId([1; 16]), fields, [1; 32]).await;
+        let frame_digest = digest(sealed.as_ref().unwrap(), frame.as_ref().unwrap());
+        let anchor = Some(Anchor::Record(Record { frame_digest }));
+        proto::RestoreMarkerEvidence {
+            cut: Some(cut), exact: Some(proto::ReadCutEvidence { frame, anchor, sealed, certificate: None }), opening,
+        }
     }
 
     #[test]
@@ -292,7 +268,6 @@ mod restore_tests {
         assert_eq!(proto::RestoreDone::decode(expected.as_slice()).unwrap(), done);
     }
 
-
     #[test]
     fn legacy_restore_by_time_without_a_scope_is_refused() {
         use prost::Message as _;
@@ -307,8 +282,8 @@ mod restore_tests {
             if status.code() == tonic::Code::InvalidArgument));
     }
 
-    #[test]
-    fn a_rewind_advances_the_epoch_and_proves_the_requested_cut() {
+    #[tokio::test]
+    async fn a_rewind_advances_the_epoch_and_proves_the_requested_cut() {
         let database_id: bytes::Bytes = vec![1; 16].into();
         let reference = proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 };
         let to = proto::Cut { database_id, position: Some(0), time_micros: None };
@@ -320,7 +295,7 @@ mod restore_tests {
             fence_cut: Some(proto::NamedCut { database_id: to.database_id.clone(), position: Some(12), time_micros: None }),
             mode: proto::LifecycleMode::Order.into(),
         }).unwrap();
-        let scope = proto::ServingScope::placed(reference.clone(), "p", "c");
+        let scope = proto::ServingScope::placed(reference.clone(), "pool", "cell");
         let mut done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope), ..Default::default() };
         assert!(restore_done(&done, asked.scope, asked.target, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_ok());
         done.successor.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch += 1;
@@ -335,26 +310,11 @@ mod restore_tests {
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
         assert!(restore_done(&done, asked.scope, asked.target, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
-        use crate::protocol::seal_evidence::tests::sealed_aligned_restore_entry;
-        use logkeeper_contract::Signer;
-        use rtdb_frame_evidence::frame_header::RestoredControlFields;
-        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
-        let segment = restore_genesis(&signer, [1; 16]);
-        let signed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
+        done.restored.as_mut().unwrap().at = Some(52);
+        done.marker_evidence = Some(marker_evidence(RestoredControlFields {
             marker_position: Lsn(9), marker_version: Version(52), cap_position: Version(0),
             cap_time_micros: None, previous_marker: None, restore_time_micros: Some(500),
-        }, [1; 32]);
-        done.restored.as_mut().unwrap().at = Some(52);
-        done.marker_evidence = Some(proto::RestoreMarkerEvidence {
-            cut: Some(proto::Cut { position: Some(52), ..to.clone() }),
-            exact: Some(proto::ReadCutEvidence {
-                frame: signed.frame,
-                anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: vec![3; 32].into() })),
-                sealed: signed.sealed,
-                certificate: None,
-            }),
-            opening: signed.opening,
-        });
+        }, proto::Cut { position: Some(52), ..to.clone() }).await);
         assert!(restore_done(&done, asked.scope, asked.target, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_ok());
         let other_cut = TerminalCut { position: 1, ..asked.target };
         assert!(restore_done(&done, asked.scope, other_cut, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
@@ -366,25 +326,17 @@ mod restore_tests {
         assert!(restore_done(&done, asked.scope, asked.target, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
     }
 
-    #[test]
-    fn a_single_log_cold_restore_opens_exact_without_an_extension() {
-        use crate::protocol::seal_evidence::tests::sealed_aligned_restore_entry;
-        use logkeeper_contract::Signer;
+    #[tokio::test]
+    async fn a_single_log_cold_restore_opens_exact_without_an_extension() {
         use prost::Message as _;
-        use rtdb_frame_evidence::{frame_facts::AlignedFacts, frame_header::RestoredControlFields};
+        use rtdb_frame_evidence::frame_facts::AlignedFacts;
 
         let db = Db(uuid::Uuid::from_bytes([1; 16]));
         let asked = ScopeRef { database_id: db, writer_epoch: 7 };
         let scope = |writer_epoch| proto::ServingScope::placed(
-            proto::ScopeRef { database_id: db.0.as_bytes().to_vec().into(), writer_epoch }, "p", "c",
+            proto::ScopeRef { database_id: db.0.as_bytes().to_vec().into(), writer_epoch }, "pool", "cell",
         );
         let cut = |position| proto::Cut { database_id: db.0.as_bytes().to_vec().into(), position: Some(position), time_micros: None };
-        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
-        let segment = restore_genesis(&signer, *db.0.as_bytes());
-        let sealed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
-            marker_position: Lsn(9), marker_version: Version(9), cap_position: Version(0),
-            cap_time_micros: None, previous_marker: None, restore_time_micros: Some(500),
-        }, [1; 32]);
         let done = proto::RestoreDone {
             predecessor: Some(scope(7)),
             successor: Some(scope(8)),
@@ -399,16 +351,10 @@ mod restore_tests {
                 })),
                 exact_frame: None,
             }),
-            marker_evidence: Some(proto::RestoreMarkerEvidence {
-                cut: Some(cut(9)),
-                exact: Some(proto::ReadCutEvidence {
-                    frame: sealed.frame,
-                    anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: vec![3; 32].into() })),
-                    sealed: sealed.sealed,
-                    ..Default::default()
-                }),
-                opening: sealed.opening,
-            }),
+            marker_evidence: Some(marker_evidence(RestoredControlFields {
+                marker_position: Lsn(9), marker_version: Version(9), cap_position: Version(0),
+                cap_time_micros: None, previous_marker: None, restore_time_micros: Some(500),
+            }, cut(9)).await),
             ..Default::default()
         };
         let wire = done.encode_to_vec();
@@ -426,17 +372,16 @@ mod restore_tests {
         read.marker_evidence.as_mut().unwrap().cut = Some(cut(10));
         assert!(restore_done(&read, asked, target, &AlignedFacts).is_err());
     }
-
-
 }
 
 #[cfg(test)]
 mod suspension_tests {
-    use logkeeper_contract::Signer;
-    use rtdb_frame_evidence::frame_facts::AlignedFacts;
+    use rtdb_frame_evidence::{frame_facts::AlignedFacts, frame_header::FrameCoordinates};
+    use rtdb_log::CommittedPacket;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     use super::*;
-    use crate::protocol::seal_evidence::tests::{empty, genesis, sealed_frame};
+    use crate::protocol::seal_evidence::test_log::{PacketWriter, Shown, covering, digest, shown};
 
     const DATABASE: [u8; 16] = [1; 16];
 
@@ -457,29 +402,21 @@ mod suspension_tests {
         proto::NamedCut { database_id, position, time_micros }
     }
 
-    /// The versions of the database lie this far above its log positions, as after an import.
-    const DISTANCE: u64 = 100;
-
-    fn segment(writer: &Signer) -> logkeeper_proto::SegmentGenesis {
-        let mut segment = genesis(writer, 1, empty());
-        segment.log_ref.log = logkeeper_contract::LogId(u128::from_be_bytes(DATABASE));
-        logkeeper_testkit::bind_writer(segment)
+    /// The batch (3, 7] that ends at the fence, and the batch (7, 9] after it, on a log of its own. The versions of the database
+    /// lie 100 above its log positions, as after an import.
+    async fn batches() -> (CommittedPacket, CommittedPacket) {
+        let (mut log, _) = PacketWriter::created(DatabaseId(DATABASE), FrameCoordinates::aligned(100)).await;
+        log.commit_group(3, None).await;
+        (log.commit_group(7, None).await, log.commit_group(9, None).await)
     }
 
-    type Proof = (proto::SealEvidence, proto::FrameEvidence);
-
-    /// The frame at log position `at` under the exact seal of the batch `(previous_last, last]`, genesis inlined.
-    fn exact(writer: &Signer, previous_last: u64, last: u64, at: u64) -> Proof {
-        sealed_frame(writer, &segment(writer), previous_last, last, at, DISTANCE as i64)
-    }
-
-    fn receipt(fence: u64, proof: Option<Proof>) -> proto::SuspensionReceipt {
+    fn receipt(fence: u64, proof: Option<Shown>) -> proto::SuspensionReceipt {
         use proto::read_cut_evidence::{Anchor, Record};
 
-        let (sealed, frame) = proof.unzip();
-        let anchor = frame.as_ref().map_or(Anchor::Genesis(proto::Empty {}), |frame| Anchor::Record(Record {
-            frame_digest: rtdb_frame_evidence::frame_header::FrameHeader::decode(&frame.header).unwrap().digest().to_vec().into(),
+        let anchor = proof.as_ref().map_or(Anchor::Genesis(proto::Empty {}), |(sealed, frame)| Anchor::Record(Record {
+            frame_digest: digest(sealed, frame),
         }));
+        let (sealed, frame) = proof.unzip();
         proto::SuspensionReceipt {
             scope: Some(placed(4)), retry_key: vec![9; 16].into(), fence_cut: Some(cut(fence)),
             cut_evidence: Some(proto::ReadCutEvidence { frame, anchor: Some(anchor), sealed: None, certificate: None }), sealed,
@@ -491,27 +428,26 @@ mod suspension_tests {
         suspension_receipt(receipt, Some(scope), Some(key), &AlignedFacts).is_ok()
     }
 
-    #[test]
-    fn a_suspension_receipt_proves_the_version_of_its_fence_with_nothing_else() {
-        let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
+    #[tokio::test]
+    async fn a_suspension_receipt_proves_the_version_of_its_fence_with_nothing_else() {
+        let (fence, _) = batches().await;
         let (scope, later, key) = (scope(4), scope(5), [9; 16]);
-        let good = receipt(107, Some(exact(&writer, 3, 7, 7)));
+        let good = receipt(107, Some(shown(&fence, 7)));
         assert!(checked(&good, &scope, &key));
-        assert!(checked(&receipt(105, Some(exact(&writer, 3, 7, 5))), &scope, &key), "a fence inside the batch");
+        assert!(checked(&receipt(105, Some(shown(&fence, 5))), &scope, &key), "a fence inside the batch");
         assert!(!checked(&good, &later, &key));
         assert!(!checked(&good, &scope, &[8; 16]));
 
         for told in [7, 106, 108] {
-            assert!(!checked(&receipt(told, Some(exact(&writer, 3, 7, 7))), &scope, &key), "{told} is not the version of the frame");
+            assert!(!checked(&receipt(told, Some(shown(&fence, 7))), &scope, &key), "{told} is not the version of the frame");
         }
-        let (sealed, frame) = exact(&writer, 3, 7, 7);
-        let stranger = exact(&Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), 3, 7, 7);
+        let (sealed, frame) = shown(&fence, 7);
+        let stranger = shown(&batches().await.0, 7);
         assert!(!checked(&receipt(107, Some((sealed.clone(), stranger.1))), &scope, &key), "a frame of another segment");
         let [id, _, seal] = sealed.batch_fields().unwrap();
         let forged = proto::SealEvidence { proof: Some(proto::CommitProof::batch(id, stranger.0.batch_fields().unwrap()[1], seal)), ..sealed.clone() };
         assert!(!checked(&receipt(107, Some((forged, frame.clone()))), &scope, &key), "a seal under another segment key");
-        let covering = proto::SealEvidence { kind: proto::SealKind::Covering as i32, ..sealed.clone() };
-        assert!(!checked(&receipt(107, Some((covering, frame.clone()))), &scope, &key));
+        assert!(!checked(&receipt(107, Some((covering(&sealed), frame.clone()))), &scope, &key));
         let bare = proto::SealEvidence { proof: None, ..sealed.clone() };
         assert!(!checked(&receipt(107, Some((bare, frame))), &scope, &key), "an exact seal inlines its genesis");
 
@@ -528,35 +464,71 @@ mod suspension_tests {
         assert!(!checked(&proto::SuspensionReceipt { fence_cut: None, ..receipt(0, None) }, &scope, &key));
     }
 
-    #[test]
-    fn a_resumption_names_a_later_epoch_at_or_past_the_fence_with_its_own_exact_seal() {
-        let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
+    #[tokio::test]
+    async fn a_resumption_names_a_later_epoch_at_or_past_the_fence_with_its_own_exact_seal() {
+        let (fenced, after) = batches().await;
         let asked_at = |at: u64| proto::ResumeRequest {
             scope: Some(scope(4)), retry_key: vec![8; 16].into(), expected_head: Some(named(at)),
             suspension_retry_key: vec![9; 16].into(),
         };
         let asked = asked_at(107);
-        let resumed = |successor: u64, at: u64, proof: Option<Proof>| {
+        let resumed = |successor: u64, at: u64, proof: Option<Shown>| {
             let (sealed, resumed_frame) = proof.unzip();
             proto::ResumptionReceipt {
-                suspension: Some(receipt(107, Some(exact(&writer, 3, 7, 7)))),
+                suspension: Some(receipt(107, Some(shown(&fenced, 7)))),
                 successor: Some(placed(successor)), retry_key: asked.retry_key.clone(), resumed_cut: Some(cut(at)), sealed, resumed_frame,
             }
         };
         let checked = |receipt: &proto::ResumptionReceipt, asked: &proto::ResumeRequest| resumption_receipt(receipt, asked, &AlignedFacts).is_ok();
-        let fence = || Some(exact(&writer, 3, 7, 7));
-        let erased = || Some(exact(&writer, 7, 9, 9));
+        let fence = || Some(shown(&fenced, 7));
+        let erased = || Some(shown(&after, 9));
         assert!(checked(&resumed(6, 107, fence()), &asked));
         assert!(checked(&resumed(6, 109, erased()), &asked_at(109)), "erases moved the head past the fence");
         assert!(!checked(&resumed(6, 109, erased()), &asked), "the resumed cut must match expected_head");
         assert!(!checked(&resumed(6, 9, erased()), &asked_at(9)), "a log position is no version");
         assert!(!checked(&resumed(4, 107, fence()), &asked), "the suspended epoch is retired");
-        assert!(!checked(&resumed(6, 106, Some(exact(&writer, 3, 7, 6))), &asked_at(106)), "a head below the fence");
+        assert!(!checked(&resumed(6, 106, Some(shown(&fenced, 6))), &asked_at(106)), "a head below the fence");
         assert!(!checked(&resumed(6, 109, None), &asked_at(109)), "the resumed head is sealed exactly");
         assert!(!checked(&resumed(6, 109, fence()), &asked_at(109)), "a seal of the fence is not one of the resumed head");
         let mut frameless = resumed(6, 107, fence());
         frameless.resumed_frame = None;
         assert!(!checked(&frameless, &asked), "a seal alone does not state a version");
+    }
+
+    /// The suspension has its first writer sign the birth, which the fence then names.
+    #[tokio::test]
+    async fn a_database_that_never_had_a_writer_is_suspended_resumed_and_restored_by_the_scope_that_it_was_told() {
+        use crate::protocol::decode::cell::{DecodedRestore, DecodedResume, DecodedSuspend};
+
+        let told = proto::ServingScope::placed(scope(0), "p", "c");
+        let asked = told.r#ref.clone();
+        let (key, suspension_key) = (bytes::Bytes::from(vec![8; 16]), bytes::Bytes::from(vec![9; 16]));
+
+        let suspend = DecodedSuspend::try_from(&proto::SuspendRequest { scope: asked.clone(), retry_key: suspension_key.clone() }).unwrap();
+        assert_eq!(suspend.scope.writer_epoch, 0);
+        let (_, birth) = PacketWriter::created(DatabaseId(DATABASE), FrameCoordinates::default()).await;
+        let suspended = proto::SuspensionReceipt { scope: Some(told.clone()), ..receipt(1, Some(shown(&birth, 1))) };
+        assert_eq!(suspension_receipt(&suspended, asked.as_ref(), Some(&suspension_key[..]), &AlignedFacts).unwrap(), Version(1));
+
+        let restore = DecodedRestore::try_from(proto::RestoreRequest {
+            scope: asked.clone(), to: Some(named(1)), retry_key: key.clone(), suspension_retry_key: suspension_key.clone(),
+            fence_cut: Some(named(1)), mode: proto::LifecycleMode::Order.into(),
+        }).unwrap();
+        let kept = proto::RestoreDone { predecessor: Some(told.clone()), successor: Some(told), ..Default::default() };
+        restore_done(&kept, restore.scope, restore.target, &AlignedFacts).unwrap();
+
+        let request = proto::ResumeRequest {
+            scope: asked, retry_key: key.clone(), expected_head: Some(named(1)), suspension_retry_key: suspension_key,
+        };
+        assert_eq!(DecodedResume::try_from(&request).unwrap().scope, suspend.scope);
+        let (sealed, frame) = shown(&birth, 1);
+        let resumed = |successor| proto::ResumptionReceipt {
+            suspension: Some(suspended.clone()), successor: Some(placed(successor)), retry_key: key.clone(), resumed_cut: Some(cut(1)),
+            sealed: Some(sealed.clone()), resumed_frame: Some(frame.clone()),
+        };
+        resumption_receipt(&resumed(2), &request, &AlignedFacts).unwrap();
+        assert!(resumption_receipt(&resumed(0), &request, &AlignedFacts).is_err(), "a resumption has a writer");
+        assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: None, retry_key: key }).is_err());
     }
 
     #[test]

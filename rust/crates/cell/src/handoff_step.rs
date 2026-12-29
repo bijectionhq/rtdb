@@ -1,4 +1,4 @@
-//! Pre-warm origin, progress, failure and staging decisions.
+//! Pre-warm origin, progress and staging decisions.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -33,17 +33,10 @@ pub(crate) fn same_head(version: u64, epoch: u64, expected: u64, writer: u64) ->
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (database && segment == other),
+    ensures out <==> (database && head),
 ))]
-pub(crate) fn same_log(database: bool, segment: u128, other: u128) -> bool {
-    database && segment == other
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (log && head),
-))]
-pub(crate) fn origin(log: bool, head: bool) -> bool {
-    log && head
+pub(crate) fn origin(database: bool, head: bool) -> bool {
+    database && head
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -82,13 +75,6 @@ pub(crate) fn claim(staged: Option<bool>) -> bool {
         Some(current) => current,
         None => false,
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if fenced { None } else { Some(error) },
-))]
-pub(crate) fn failure<T>(fenced: bool, error: T) -> Option<T> {
-    if fenced { None } else { Some(error) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

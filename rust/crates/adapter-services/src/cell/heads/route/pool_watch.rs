@@ -3,27 +3,20 @@ mod pool_watch_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_domain::{names::PoolName, placement::DbRef};
-use rtdb_log::{
-    ended::HeadEnd, log_address, succession::{Successor},
-    physical::{
-        BatchSeal, CheckpointEvidence, DurablePoint, EMPTY_CHAIN, EndCause, Head, HeadVersion, Lsn, NO_ROOT, SealedCut,
-        SegmentGenesis, Versioned,
-    },
-};
+use rtdb_domain::{feed_key::FeedInterval, time::TimeOracle};
+use rtdb_log::{CommittedPacket, State, StorageRefusal};
 use prost::Message;
 
 use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refusal};
-use crate::protocol::{decode::cell::PoolWatchSelection, seal_evidence::{decode, read_proof}};
+use crate::protocol::{decode::cell::PoolWatchSelection, seal_evidence::{birth_opening, fork_birth}};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::head_access::Db;
 use rtdb_pool_feed::{
-    Claim, FeedChange, FeedChangeKind, FeedPageEnd, FeedPollError, FeedPosition, FeedSelection, HeadSweeps, PoolFeed, PoolFeedVerifier, SealStep, WatchTime,
+    Claim, FeedChange, FeedChangeKind, FeedPageEnd, FeedPollError, FeedPosition, FeedSelection, HeadEnd, HeadSweeps, PoolFeed,
 };
 use bijection_effects::{Monotonic, WallClock};
-use rtdb_domain::feed_key::FeedInterval;
-use rtdb_log::scoped_head::HeadProjection;
-use rtdb_frame_evidence::{frame_header::FrameCoordinates, writer_evidence::VerifiedSeal};
+use rtdb_frame_evidence::frame_header::FrameCoordinates;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_trust::acl::{AccessTarget};
 use rtdb_trust::session::DatabaseSession;
 use rtdb_auth::policy_cache::PolicyCache;
@@ -34,7 +27,7 @@ use rtdb_storage_encoding::key_range::KeyRange;
 
 use super::{page_step::{Room, room}, reach_step::{PoolHeld, PoolReach, pool_reach}, told_step::{FeedFault, FeedTold, feed_told}};
 use super::*;
-use pool_watch_step::{Applied, TerminalFrame};
+use pool_watch_step::Applied;
 
 const PER_SOURCE: usize = 64;
 const CHANGE_BYTES: usize = 4 * 1024 * 1024;
@@ -156,7 +149,6 @@ struct FeedReader<'a> {
     node: &'a NodeHeads,
     principal: &'a Principal,
     capability: &'a DatabaseSession,
-    verifier: &'a PoolFeedVerifier,
     ranges: &'a [FeedInterval],
 }
 
@@ -172,6 +164,8 @@ pub struct PoolWatch {
     pub(super) pool: String,
     pub(super) monotonic: Arc<dyn Monotonic>,
     pub(super) wall: Arc<dyn WallClock>,
+    /// The time of the keepers, which bounds what a sweep of head reads may claim.
+    pub(super) time: Arc<dyn TimeOracle>,
     pub(super) roots: Arc<PolicyCache>,
 }
 
@@ -180,11 +174,11 @@ impl PoolWatch {
         pool: String,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
+        time: Arc<dyn TimeOracle>,
         roots: Arc<PolicyCache>,
     ) -> Self {
-        Self { pool, monotonic, wall, roots }
+        Self { pool, monotonic, wall, time, roots }
     }
-
 
     /// Mints the release of one directory page under the caller's `renewed` chain.
     pub(super) fn release_directory(
@@ -317,7 +311,6 @@ impl PoolWatch {
             }
             match self.apply_told(&read.reader, change, read.cursors, changes).await? {
                 Applied::Consumed => {}
-                Applied::AwaitingPredecessor => return Err(incomplete()),
                 Applied::PageFull => return Ok(Some(index)),
             }
         }
@@ -345,15 +338,10 @@ impl PoolWatch {
                 .access
                 .pool_feed(&self.pool)
                 .ok_or(Reason::Unavailable(Empty {}))?;
-            let verifier = node
-                .access
-                .feed_verifier(&self.pool).await
-                .map_err(|error| refusal(&error))?
-                .ok_or(Reason::Unavailable(Empty {}))?;
             let prior_pos = request_position(node.access.cell(), &request)?;
             let read = FeedRead {
                 feed,
-                reader: FeedReader { node, principal, capability: &capability, verifier: &verifier, ranges },
+                reader: FeedReader { node, principal, capability: &capability, ranges },
                 database,
                 cursors,
             };
@@ -402,9 +390,8 @@ impl PoolWatch {
         seal_pool_page(page, &registered, origin, &signer).map_err(|error| refusal(&error))
     }
 
-    /// Applies one head change to its database's cursor and to the page.
-    /// `quorum` is the end of `change`'s batch when this node itself read from a keeper quorum that it is committed.
-    /// Otherwise the position is the one the writer's seal says is committed.
+    /// Applies one head change to its database's cursor and to the page. A change states the whole head and the committed end
+    /// that one bracketed read of the standing and the log gave, so it stands without the changes before it.
     ///
     /// Coverage names no tenant, so an advance of a database whose audience does not admit the reader is left out: it would
     /// tell that the database exists and when it is written, which the head answers and a subscription refuse. The audience
@@ -414,14 +401,13 @@ impl PoolWatch {
         &self,
         reader: &FeedReader<'_>,
         change: &FeedChange,
-        quorum: Option<Lsn>,
         cursors: &DatabaseCursors,
         changes: &mut PageChanges,
     ) -> Reply<Applied> {
         if !self.reads_change(reader, change)? {
             return Ok(Applied::Consumed);
         }
-        let FeedReader { node, principal, verifier, .. } = *reader;
+        let FeedReader { node, principal, .. } = *reader;
         let database = change.db.db;
         let id = Bytes::copy_from_slice(database.as_bytes());
         if changes.left_out.contains(&database) {
@@ -434,10 +420,8 @@ impl PoolWatch {
             return Ok(Applied::Consumed);
         }
         let mut state = changes.opened(cursors, &id);
-
-        let Some(head) = advance_cursor(verifier, change, quorum, &id, &mut state).await? else {
-            return Ok(Applied::AwaitingPredecessor);
-        };
+        let head = wire_head(change)?;
+        advance_cursor(&mut state, change, &head)?;
         self.publish(reader, change, id, state, head, changes)
     }
 
@@ -450,35 +434,29 @@ impl PoolWatch {
         Ok(true)
     }
 
-    /// The versions that a birth opens, and the detail of a forked one. Any other change has neither.
-    fn birth_told(node: &NodeHeads, change: &FeedChange) -> Reply<BirthTold> {
-        let mut line = None;
-        let detail = if let Some(birth_bytes) = &change.birth {
-            let birth = rtdb_log::sealed_frame::SealedBirth::decode(birth_bytes).map_err(|_| incomplete())?;
-            if !log_address::names(&birth.witness.genesis.log_ref, &change.db) {
-                return Err(incomplete());
-            }
-            line = Some(birth.version_line(node.frame_facts()).map_err(|_| incomplete())?);
-            if birth.is_forked() {
-                let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|_| incomplete())?;
-                Some(proto::pool_watch_lifecycle::Detail::Forked(birth))
-            } else {
-                None
-            }
+    /// The versions that a birth opens, and the detail of a forked one. A change without a recorded birth has neither.
+    fn birth_told(change: &FeedChange) -> Reply<BirthTold> {
+        let Some(birth) = &change.birth else { return Ok((None, None)) };
+        let packet = CommittedPacket::decode(birth.clone()).map_err(|_| incomplete())?;
+        if packet.database().uuid() != change.db.db { return Err(incomplete()); }
+        let header = birth_opening(&packet).map_err(|_| incomplete())?.header;
+        let line = header.coordinates().map_err(|_| incomplete())?;
+        let detail = if header.birth().and_then(rtdb_history::lineage::Birth::forked).is_some() {
+            Some(proto::pool_watch_lifecycle::Detail::Forked(fork_birth(&packet).map_err(|_| incomplete())?))
         } else {
             None
         };
-        Ok((line, detail))
+        Ok((Some(line), detail))
     }
 
-    /// Puts an authenticated change on the page, with the cursor that it leads to.
+    /// Puts a change on the page, with the cursor that it leads to.
     fn publish(
         &self, reader: &FeedReader<'_>, change: &FeedChange, id: Bytes, state: proto::PoolWatchDatabaseCursor,
         head: proto::PoolWatchHead, changes: &mut PageChanges,
     ) -> Reply<Applied> {
-        let FeedReader { node, capability, .. } = *reader;
+        let FeedReader { capability, .. } = *reader;
         let database = change.db.db;
-        let (line, detail) = Self::birth_told(node, change)?;
+        let (line, detail) = Self::birth_told(change)?;
         let event = wire_event(&change.kind, head, detail);
         let scope = state.head.as_ref().and_then(|h| h.scope.clone());
         let committed = state.committed.as_ref().map(proto::Cut::told).transpose().map_err(|_| incomplete())?;
@@ -533,7 +511,7 @@ fn wire_event(
 fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_lifecycle::Kind {
     use proto::pool_watch_lifecycle::Kind;
     let ordinary = match kind {
-        FeedChangeKind::Hot { .. } => Kind::Woken,
+        FeedChangeKind::Hot => Kind::Woken,
         FeedChangeKind::Cold { .. } | FeedChangeKind::Quarantined => Kind::Parked,
         FeedChangeKind::Suspended => Kind::Suspended,
         FeedChangeKind::Resuming => Kind::Resumed,
@@ -547,372 +525,60 @@ fn ended_kind(end: &HeadEnd) -> proto::pool_watch_lifecycle::Kind {
     match end {
         HeadEnd::Lost { .. } => Kind::Lost,
         HeadEnd::Dropped => Kind::Dropped,
-        HeadEnd::Decided(_) => Kind::Continued,
+        HeadEnd::Decided { .. } => Kind::Continued,
     }
 }
 
-/// The last segment of a log that was awake at its end, with the batch that an incident selected.
-fn last_segment(last: Option<&SegmentGenesis>, held: Option<&BatchSeal>) -> Reply<Option<proto::SealEvidence>> {
-    Ok(match pool_watch_step::terminal_form(last, held) {
-        TerminalFrame::Exact(genesis, batch) => Some(seal_evidence(genesis, Some(batch), proto::SealKind::Exact)),
-        TerminalFrame::Covering(genesis) => Some(seal_evidence(genesis, None, proto::SealKind::Covering)),
-        TerminalFrame::Absent => None,
-        TerminalFrame::Orphan => return Err(incomplete()),
-    })
-}
-
-/// The checkpoint that a fence sealed at the cut of a parked head.
-fn fence_evidence(observed: &HeadProjection, cut: &SealedCut, proof: &DurablePoint) -> Option<proto::parked_head::Evidence> {
-    let checkpoint = proof.checkpoint().filter(|checkpoint| pool_watch_step::checkpoint_at(
-        matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. }),
-        checkpoint.through.0, cut.through.0, checkpoint.chain == cut.chain,
-    ))?;
-    Some(proto::parked_head::Evidence::FenceBacked(proto::FenceBacked {
-        writer_epoch: observed.writer_epoch.0,
-        proof: Some(proto::HistoryProof::fence(checkpoint.bytes())),
-    }))
-}
-
-/// The proof of an ended head and the cause that the wire tells. The head and `end` have to agree on how it ended.
-fn ended_cause<'a>(
-    cause: &'a EndCause, end: &HeadEnd,
-) -> Reply<(&'a DurablePoint, proto::pool_watch_ended::Cause)> {
+/// How the wire tells an end in `pool`. A loss is declared in the pool where its successor is born. The kind of the lifecycle
+/// event tells a drop from a terminal seal.
+fn ended_cause(end: &HeadEnd, pool: &str) -> proto::pool_watch_ended::Cause {
     use proto::pool_watch_ended::{Cause, Destination, Loss, Terminal};
-    let destination = |to: &Successor| Destination {
-        pool: to.pool.name.as_str().into(), database_id: Bytes::copy_from_slice(to.db.as_bytes()),
-    };
-    Ok(match (cause, end) {
-        (EndCause::Lost { durable, .. }, HeadEnd::Lost { successor }) =>
-            (durable, Cause::Lost(Loss { successor: successor.as_ref().map(destination) })),
-        (EndCause::Closed { proof, last, held, .. }, HeadEnd::Dropped | HeadEnd::Decided(_)) =>
-            (proof, Cause::Terminal(Terminal { last_segment: last_segment(last.as_deref(), held.as_deref())? })),
-        (EndCause::Lost { .. }, _) | (EndCause::Closed { .. }, HeadEnd::Lost { .. }) => return Err(incomplete()),
-    })
+    match end {
+        HeadEnd::Lost { successor } => Cause::Lost(Loss {
+            successor: successor.map(|to| Destination { pool: pool.into(), database_id: Bytes::copy_from_slice(&to.0) }),
+        }),
+        HeadEnd::Dropped | HeadEnd::Decided { .. } => Cause::Terminal(Terminal::default()),
+    }
 }
 
-/// `end` is how an ended head ended, which [`rtdb_log::ended::head_end`] alone says.
-pub(super) fn wire_head(
-    observed: &HeadProjection, end: Option<&HeadEnd>, db: &DbRef, id: &Bytes,
-) -> Reply<proto::PoolWatchHead> {
+/// The head that `change` tells. A log that takes no record any more has an end in the standing, and without it no head.
+pub(super) fn wire_head(change: &FeedChange) -> Reply<proto::PoolWatchHead> {
     use proto::pool_watch_head::Head as WireHead;
-    let genesis_only = |genesis| seal_evidence(genesis, None, proto::SealKind::Covering);
-    let at = observed.head.value.recorded().0;
-    let head = match &observed.head.value {
-        Head::Open { genesis, .. } => WireHead::Awake(proto::AwakeHead { sealed: Some(genesis_only(genesis)) }),
-        Head::Sealed { cut, proof } => WireHead::Parked(proto::ParkedHead {
-            through: at,
-            opaque_root_digest: Bytes::copy_from_slice(&cut.opaque_root_digest),
-            proof: Some(proto::HistoryProof::parked(&cut.chain, &proof_bytes(proof))),
-            evidence: fence_evidence(observed, cut, proof),
+    let (database_id, pool) = (Bytes::copy_from_slice(change.db.db.as_bytes()), change.db.pool.name.as_str());
+    let through = change.through.0;
+    let head = match (&change.kind, &change.state) {
+        (FeedChangeKind::Ended(end), _) => WireHead::Ended(proto::PoolWatchEnded {
+            cause: Some(ended_cause(end, pool)), ..Default::default()
         }),
-        Head::Ended { cut: SealedCut { chain, opaque_root_digest, .. }, cause } => {
-            let (proof, cause) = ended_cause(cause, end.ok_or_else(incomplete)?)?;
-            WireHead::Ended(proto::PoolWatchEnded {
-                chain: Bytes::copy_from_slice(chain),
-                opaque_root_digest: Bytes::copy_from_slice(opaque_root_digest),
-                proof: proof_bytes(proof),
-                cause: Some(cause),
-            })
-        }
+        (_, State::Writing(_)) => WireHead::Awake(proto::AwakeHead {}),
+        (_, State::Parked { digest, .. }) => WireHead::Parked(proto::ParkedHead {
+            through, opaque_root_digest: Bytes::copy_from_slice(digest), evidence: None,
+        }),
+        (_, State::Closed { .. } | State::Lost { .. }) => return Err(incomplete()),
     };
     Ok(proto::PoolWatchHead {
-        version: observed.head.version.0,
+        version: change.head_version,
         head: Some(head),
         scope: Some(proto::ServingScope::placed(
-            proto::ScopeRef { database_id: id.clone(), writer_epoch: observed.writer_epoch.0 },
-            db.pool.name.as_str(),
-            db.cell.as_str(),
+            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: change.writer_epoch },
+            pool, change.db.cell.as_str(),
         )),
-        cut: Some(proto::Cut { database_id: id.clone(), position: Some(at), time_micros: observed.cut.time_micros }),
-        frame_digest: observed.cut.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
+        cut: Some(proto::Cut { database_id, position: Some(through), time_micros: None }),
+        ..Default::default()
     })
 }
 
-/// Authenticates a head and its seal against the private copy of this page's cursor.
-/// A predecessor gap discards that copy before it can enter the page.
-async fn advance_cursor(
-    verifier: &PoolFeedVerifier,
-    change: &FeedChange,
-    quorum: Option<Lsn>,
-    id: &Bytes,
-    state: &mut proto::PoolWatchDatabaseCursor,
-) -> Reply<Option<proto::PoolWatchHead>> {
-    let observed = observed_head(change);
-    verifier.verify_head(&change.db, &observed).map_err(unverified)?;
-    let end = match &change.kind {
-        FeedChangeKind::Ended(end) => Some(end),
-        _ => None,
-    };
-    let head = wire_head(&observed, end, &change.db, id)?;
-    if pool_watch_step::head_advances(state.head.as_ref().map(|before| before.version), head.version) {
-        let lost = matches!(end, Some(HeadEnd::Lost { .. }));
-        if !links_head(verifier, &change.db, state, &observed, lost, &head)? {
-            return Ok(None);
-        }
-        take_head(state, &head, lost)?;
+/// Moves the cursor to `head`, which `change` tells. An older head leaves it. Only a declared loss takes back a position.
+fn advance_cursor(state: &mut proto::PoolWatchDatabaseCursor, change: &FeedChange, head: &proto::PoolWatchHead) -> Reply<()> {
+    let held = state.head.as_ref().map(|before| before.version);
+    if !pool_watch_step::head_stands(held, head.version) { return Ok(()); }
+    let prior = state.committed.as_ref().and_then(|cut| cut.position);
+    let lost = matches!(change.kind, FeedChangeKind::Ended(HeadEnd::Lost { .. }));
+    if pool_watch_step::takes_cut(prior, change.through.0, lost) {
+        state.committed = Some(head.cut.clone().ok_or_else(incomplete)?);
     }
-    Ok(take_seal(verifier, change, quorum, id, state).await?.map(|()| head))
-}
-
-fn observed_head(change: &FeedChange) -> HeadProjection {
-    HeadProjection::from_parts(
-        Versioned {
-            owner: log_address::group_id(&change.db.pool),
-            value: change.head.clone(),
-            version: HeadVersion(change.head_version),
-            annex: Bytes::new(),
-        },
-        rtdb_storage_encoding::coord::WriterEpoch(change.head_version),
-        HeadVersion(change.head_version),
-        Default::default(),
-    )
-}
-
-/// Moves the cursor to a head that was linked to it.
-fn take_head(state: &mut proto::PoolWatchDatabaseCursor, head: &proto::PoolWatchHead, lost: bool) -> Reply<()> {
-    let prior = state.committed.as_ref().and_then(|cut| cut.position.map(|at| (at, cut.time_micros)));
-    let mut cut = head.cut.clone().ok_or_else(incomplete)?;
-    let at = cut.position.ok_or_else(incomplete)?;
-    if let pool_watch_step::HeadCut::Replace(time) = pool_watch_step::head_cut(prior, at, cut.time_micros, lost) {
-        cut.time_micros = time;
-        state.committed = Some(cut);
-    }
-    if lost { state.last = None; }
     state.head = Some(head.clone());
     Ok(())
-}
-
-/// Moves the cursor along the seal of `change`, if it has one. `None` when the seal waits for its predecessor.
-async fn take_seal(
-    verifier: &PoolFeedVerifier, change: &FeedChange, quorum: Option<Lsn>, id: &Bytes,
-    state: &mut proto::PoolWatchDatabaseCursor,
-) -> Reply<Option<()>> {
-    let Some((genesis, seal)) = &change.seal else { return Ok(Some(())) };
-    let advance = match seal_step(verifier, state, genesis, seal).await? {
-        SealStep::Wait => return Ok(None),
-        SealStep::Advance => true,
-        SealStep::Duplicate => false,
-    };
-    let prior = state.committed.as_ref().and_then(|cut| cut.position);
-    if let Some(at) = pool_watch_step::seal_cut(
-        advance, quorum.map(|point| point.0), seal.commit.0, seal.last.0, genesis.base.0, prior,
-    ) {
-        let time_micros = sealed_time(verifier, genesis, state, at).await?;
-        state.committed = Some(proto::Cut { database_id: id.clone(), position: Some(at), time_micros });
-    }
-    if advance {
-        state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
-    }
-    Ok(Some(()))
-}
-
-/// The time of the cut `at`. A cut without a batch since the last one keeps the time of that.
-async fn sealed_time(
-    verifier: &PoolFeedVerifier, genesis: &SegmentGenesis, state: &proto::PoolWatchDatabaseCursor, at: u64,
-) -> Reply<Option<i64>> {
-    let before = state.committed.as_ref().map(proto::Cut::told).transpose().map_err(|_| incomplete())?;
-    Ok(match verifier
-        .time_at(genesis, Lsn(before.map_or(0, |cut| cut.position)), Lsn(at))
-        .await
-        .map_err(|error| refusal(&error))?
-    {
-        WatchTime::Batch(time) => Some(time),
-        WatchTime::NoBatch => before.and_then(|cut| cut.time_micros),
-        WatchTime::Missing => None,
-    })
-}
-
-fn links_head(
-    verifier: &PoolFeedVerifier,
-    db: &DbRef,
-    state: &proto::PoolWatchDatabaseCursor,
-    observed: &HeadProjection,
-    is_lost: bool,
-    head: &proto::PoolWatchHead,
-) -> Reply<bool> {
-    if !pool_watch_step::head_advances(state.head.as_ref().map(|before| before.version), head.version) {
-        return Err(incomplete());
-    }
-    let previous = match cursor_head(verifier, db, state)? {
-        Some(HeldHead::Stands(head)) => Some(head),
-        Some(HeldHead::Lost) | None => None,
-    };
-    let last = last_seal(verifier, db, state)?;
-    verifier
-        .links_head(previous, last, &observed.head.value, is_lost)
-        .map_err(|_| incomplete())
-}
-
-pub(super) async fn seal_step(
-    verifier: &PoolFeedVerifier,
-    state: &proto::PoolWatchDatabaseCursor,
-    genesis: &Arc<SegmentGenesis>,
-    seal: &BatchSeal,
-) -> Reply<SealStep> {
-    let db = log_address::database(&genesis.log_ref).map_err(|_| incomplete())?;
-    let prior = last_seal(verifier, &db, state)?;
-    let step = match cursor_head(verifier, &db, state)? {
-        // The follower was told what a declared loss gave up, so a verified seal of that log adds nothing.
-        // The log's keepers are not asked, because they may be what was lost.
-        Some(HeldHead::Lost) => verifier.verify_seal(genesis, seal).map(|_| SealStep::Duplicate),
-        Some(HeldHead::Stands(head)) => verifier.check_seal_step(Some(head), prior, genesis, seal).await,
-        None => verifier.check_seal_step(None, prior, genesis, seal).await,
-    };
-    step.map_err(|error| match pool_watch_step::seal_failure(
-        matches!(&error, rtdb_log::physical::Cause::Corrupted),
-        matches!(&error, rtdb_log::physical::Cause::Equivocated { .. }),
-    ) {
-        pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
-        pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(error)),
-    })
-}
-
-/// The head that a cursor holds.
-#[derive(Debug, PartialEq)]
-pub(super) enum HeldHead {
-    Stands(Head),
-    /// A declared loss. The wire carries no certificate of it, so no [`Head`] is made of it. Nothing follows such a head.
-    Lost,
-}
-
-pub(super) fn cursor_head(
-    verifier: &PoolFeedVerifier,
-    db: &DbRef,
-    state: &proto::PoolWatchDatabaseCursor,
-) -> Reply<Option<HeldHead>> {
-    let Some(last) = &state.head else { return Ok(None) };
-    let scope = last.scope.as_ref().ok_or_else(incomplete)?;
-    let coordinates = scope.r#ref.as_ref().ok_or_else(incomplete)?;
-    let cut = last.cut.as_ref().ok_or_else(incomplete)?.told().map_err(|_| incomplete())?;
-    let id = db.db.into_bytes();
-    if !pool_watch_step::cursor_scope(
-        scope.cell == db.cell.as_str(), scope.pool == db.pool.name.as_str(),
-        coordinates.database_id.as_ref() == id, cut.database == id,
-        coordinates.writer_epoch, last.version,
-    ) {
-        return Err(incomplete());
-    }
-    let at = Lsn(cut.position);
-    let Some(value) = opened_head(verifier, db, last.head.as_ref().ok_or_else(incomplete)?, at)? else {
-        return Ok(Some(HeldHead::Lost));
-    };
-    let version = HeadVersion(last.version);
-    let head = HeadProjection::from_parts(
-        Versioned { value, version, owner: log_address::group_id(&db.pool), annex: Bytes::new() },
-        rtdb_storage_encoding::coord::WriterEpoch(coordinates.writer_epoch),
-        version,
-        Default::default(),
-    );
-    if head.head.value.recorded() != at { return Err(incomplete()); }
-    verifier.verify_head(db, &head).map_err(unverified)?;
-    Ok(Some(HeldHead::Stands(head.head.value)))
-}
-
-/// The head that a cursor states at `at`. `None` for a declared loss, which no [`Head`] is made of.
-fn opened_head(
-    verifier: &PoolFeedVerifier, db: &DbRef, head: &proto::pool_watch_head::Head, at: Lsn,
-) -> Reply<Option<Head>> {
-    use proto::pool_watch_head::Head as WireHead;
-    match head {
-        WireHead::Awake(awake) => {
-            let genesis = inline_genesis(verifier, db, awake.sealed.as_ref().ok_or_else(incomplete)?)?;
-            Ok(Some(Head::open(genesis)))
-        }
-        WireHead::Parked(parked) if parked.through == at.0 => {
-            let [chain, point] = crate::protocol::seal_evidence::parked_fields(parked).map_err(|_| incomplete())?;
-            let (cut, proof) = stated_cut(at, chain, &parked.opaque_root_digest, point)?;
-            Ok(Some(Head::Sealed { cut, proof }))
-        }
-        WireHead::Ended(ended) => ended_head(verifier, db, ended, at),
-        _ => Err(incomplete()),
-    }
-}
-
-fn inline_genesis(verifier: &PoolFeedVerifier, db: &DbRef, evidence: &proto::SealEvidence) -> Reply<SegmentGenesis> {
-    let (genesis, seal) = decode(evidence).map_err(|_| incomplete())?;
-    if seal.is_some() || genesis.log_ref != log_address::log_ref(db) { return Err(incomplete()); }
-    verifier.verify_genesis(&genesis).map_err(unverified)?;
-    Ok(genesis)
-}
-
-fn stated_cut(at: Lsn, chain: &[u8], root: &[u8], proof: &[u8]) -> Reply<(SealedCut, DurablePoint)> {
-    let cut = SealedCut {
-        through: at,
-        chain: chain.try_into().map_err(|_| incomplete())?,
-        opaque_root_digest: root.try_into().map_err(|_| incomplete())?,
-    };
-    Ok((cut, read_proof(proof).ok_or_else(incomplete)?))
-}
-
-fn ended_head(verifier: &PoolFeedVerifier, db: &DbRef, ended: &proto::PoolWatchEnded, at: Lsn) -> Reply<Option<Head>> {
-    use proto::pool_watch_ended::Cause;
-    let (cut, proof) = stated_cut(at, &ended.chain, &ended.opaque_root_digest, &ended.proof)?;
-    let last_segment = match ended.cause.as_ref().ok_or_else(incomplete)? {
-        Cause::Moved(_) => return Err(incomplete()),
-        Cause::Lost(loss) => {
-            if let Some(to) = &loss.successor { destination(&to.pool, &to.database_id)?; }
-            if !proves_lost(db, &cut, &proof) { return Err(incomplete()); }
-            return Ok(None);
-        }
-        Cause::Terminal(terminal) => &terminal.last_segment,
-    };
-    let (last, held) = terminal_segment(verifier, db, last_segment.as_ref())?;
-    Ok(Some(Head::Ended { cut, cause: EndCause::Closed { proof, last, held, memo: Bytes::new() } }))
-}
-
-/// The last segment of a log that was awake at its end, authenticated, and the batch that an incident selected.
-fn terminal_segment(
-    verifier: &PoolFeedVerifier, db: &DbRef, evidence: Option<&proto::SealEvidence>,
-) -> Reply<(Option<Box<SegmentGenesis>>, Option<Box<BatchSeal>>)> {
-    Ok(match evidence {
-        None => (None, None),
-        Some(evidence) => {
-            let exact = match proto::SealKind::try_from(evidence.kind).map_err(|_| incomplete())? {
-                proto::SealKind::Exact => true,
-                proto::SealKind::Covering => false,
-            };
-            let (genesis, seal) = decode(evidence).map_err(|_| incomplete())?;
-            let (genesis, held) = pool_watch_step::open_terminal(exact, genesis, seal).ok_or_else(incomplete)?;
-            if genesis.log_ref != log_address::log_ref(db) { return Err(incomplete()); }
-            verifier.verify_genesis(&genesis).map_err(unverified)?;
-            (Some(Box::new(genesis)), held.map(Box::new))
-        }
-    })
-}
-
-/// The database that a cursor names as one that continues another.
-fn destination(pool: &str, id: &[u8]) -> Reply<(PoolName, uuid::Uuid)> {
-    let pool = PoolName::try_from(pool.to_owned()).map_err(|_| incomplete())?;
-    Ok((pool, uuid::Uuid::from_bytes(pool_watch_step::database_bytes(id).ok_or_else(incomplete)?)))
-}
-
-/// Whether `proof` is of `db`'s log at the cut that its declared loss states. A loss before the first durable record states none.
-fn proves_lost(db: &DbRef, cut: &SealedCut, proof: &DurablePoint) -> bool {
-    match proof {
-        DurablePoint::Empty => *cut == SealedCut { through: Lsn(0), chain: EMPTY_CHAIN, opaque_root_digest: NO_ROOT },
-        DurablePoint::Checkpoint(checkpoint) => log_address::names(&checkpoint.log_ref, db)
-            && *cut == SealedCut {
-                through: checkpoint.through, chain: checkpoint.chain, opaque_root_digest: checkpoint.opaque_root_digest,
-            },
-    }
-}
-
-fn last_seal(
-    verifier: &PoolFeedVerifier,
-    db: &DbRef,
-    state: &proto::PoolWatchDatabaseCursor,
-) -> Reply<Option<VerifiedSeal>> {
-    state
-        .last
-        .as_ref()
-        .map(|evidence| {
-            let (genesis, seal) = decode(evidence).map_err(|_| incomplete())?;
-            let seal = seal.ok_or_else(incomplete)?;
-            if genesis.log_ref != log_address::log_ref(db) { return Err(incomplete()); }
-            verifier.verify_genesis(&genesis).map_err(unverified)?;
-            VerifiedSeal::verify(&genesis, &seal).map_err(|_| incomplete())
-        })
-        .transpose()
 }
 
 /// The registered intervals, each with what `sweeps` lets a page claim of it. The only place that claims completeness.
@@ -949,33 +615,28 @@ fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {
         .collect()
 }
 
-/// A head or segment that does not verify leaves the page incomplete. One of another replication policy is told
-/// as that: it is no damage, and a client that starts again would meet it again.
-fn unverified(refused: rtdb_log::physical::Cause) -> Reason {
-    match pool_watch_step::genesis_failure(matches!(&refused, rtdb_log::physical::Cause::OtherReplication { .. })) {
-        pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(refused)),
-        pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
-    }
-}
-
 fn incomplete() -> Reason {
     Reason::IncompleteHistory(Empty {})
 }
 
-fn keeper_fault(refused: &rtdb_log::physical::Cause) -> FeedFault {
+fn keeper_fault(refused: &StorageRefusal) -> FeedFault {
     match refused {
-        rtdb_log::physical::Cause::Corrupted => FeedFault::Corrupted,
-        rtdb_log::physical::Cause::Malformed => FeedFault::Malformed,
-        rtdb_log::physical::Cause::NotInScope => FeedFault::NotInScope,
+        StorageRefusal::IntegrityFault => FeedFault::Corrupted,
+        StorageRefusal::Invalid => FeedFault::Malformed,
+        StorageRefusal::Unauthorized => FeedFault::NotInScope,
         _ => FeedFault::Keeper,
     }
+}
+
+/// What the caller of a feed is told where the keepers refused.
+fn refused_feed(refused: StorageRefusal) -> Reason {
+    feed_reason(keeper_fault(&refused)).unwrap_or_else(|| refusal(&refused.anomaly()))
 }
 
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
     match error {
         FeedPollError::Unread(error) => refusal(&error),
-        FeedPollError::KeeperRefused(refused) =>
-            feed_reason(keeper_fault(&refused)).unwrap_or_else(|| refusal(&rtdb_log::log_error(refused))),
+        FeedPollError::KeeperRefused(refused) => refused_feed(refused),
     }
 }
 
@@ -998,35 +659,60 @@ mod page_changes_tests {
     use super::*;
 
     #[test]
-    fn cursor_destinations_require_a_data_pool() {
-        for name in [rtdb_identity_records::CONTROL_POOL, rtdb_identity_records::INGRESS_POOL] {
-            assert!(destination(name, &[1; 16]).is_err());
+    fn a_keeper_refusal_is_told_by_what_it_says_of_the_request_and_the_log() {
+        for (refused, told) in [
+            (StorageRefusal::Unauthorized, Reason::Forbidden(Empty {})),
+            (StorageRefusal::IntegrityFault, incomplete()),
+            (StorageRefusal::Invalid, Reason::Internal(Empty {})),
+        ] {
+            assert_eq!(feed_poll_refusal(FeedPollError::KeeperRefused(refused)), told);
         }
-        assert_eq!(destination("orders", &[1; 16]).unwrap().0.as_str(), "orders");
-        assert!(destination("orders", &[1; 15]).is_err());
+    }
+
+    fn change(head_version: u64, through: u64, state: State, kind: FeedChangeKind) -> FeedChange {
+        use rtdb_domain::placement::{DbRef, PoolId};
+        let db = DbRef {
+            cell: "cell".to_owned().try_into().unwrap(),
+            pool: PoolId::new("domain".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
+            db: uuid::Uuid::from_u128(5),
+        };
+        FeedChange {
+            db, feed_key: Bytes::from_static(b"key"), head_version, writer_epoch: 3, state, through: Lsn(through),
+            source_id: 0, source_seq: 0, kind, birth: None,
+        }
     }
 
     #[test]
-    fn keeper_scope_denials_use_the_existing_forbidden_refusal() {
-        let scope = logkeeper_proto::Cause::NotInScope;
-        assert!(matches!(
-            feed_poll_refusal(FeedPollError::KeeperRefused(scope)),
-            Reason::Forbidden(_),
-        ));
-    }
-
-    #[test]
-    fn a_corrupt_keeper_reply_is_incomplete_history() {
-        assert_eq!(
-            feed_poll_refusal(FeedPollError::KeeperRefused(logkeeper_proto::Cause::Corrupted)),
-            incomplete(),
+    fn a_cursor_never_goes_back_but_for_a_declared_loss() {
+        let mut cursor = proto::PoolWatchDatabaseCursor::default();
+        let parked = |version, through| change(
+            version, through, State::Parked { through: Lsn(through), digest: [7; 32] }, FeedChangeKind::Cold { through },
         );
+        let mut at = |change: FeedChange| {
+            advance_cursor(&mut cursor, &change, &wire_head(&change).unwrap()).unwrap();
+            (cursor.head.as_ref().unwrap().version, cursor.committed.as_ref().unwrap().position)
+        };
+        assert_eq!(at(parked(2, 9)), (2, Some(9)));
+        assert_eq!(at(parked(1, 12)), (2, Some(9)), "an older head says nothing");
+        assert_eq!(at(parked(2, 11)), (2, Some(11)), "a commit under the same standing");
+        assert_eq!(at(parked(3, 10)), (3, Some(11)));
+        let successor = Some(rtdb_storage_encoding::coord::DatabaseId([2; 16]));
+        let lost = change(4, 8, State::Lost { through: Lsn(8) }, FeedChangeKind::Ended(HeadEnd::Lost { successor }));
+        assert_eq!(at(lost), (4, Some(8)));
     }
 
     #[test]
-    fn a_malformed_keeper_request_is_an_internal_refusal() {
-        let error = FeedPollError::KeeperRefused(logkeeper_proto::Cause::Malformed);
-        assert_eq!(feed_poll_refusal(error), Reason::Internal(Empty {}));
+    fn a_head_states_the_root_that_it_is_parked_at_and_a_closed_log_needs_its_end() {
+        use proto::pool_watch_head::Head;
+        let parked = change(2, 9, State::Parked { through: Lsn(9), digest: [7; 32] }, FeedChangeKind::Suspended);
+        let head = wire_head(&parked).unwrap();
+        let Some(Head::Parked(told)) = head.head else { panic!("expected a parked head") };
+        assert_eq!((told.through, told.opaque_root_digest.as_ref()), (9, [7; 32].as_slice()));
+        assert_eq!(head.scope.unwrap().r#ref.unwrap().writer_epoch, 3);
+        let closed = State::Closed { through: Lsn(9) };
+        assert_eq!(wire_head(&change(3, 9, closed.clone(), FeedChangeKind::Suspended)), Err(incomplete()));
+        let dropped = wire_head(&change(3, 9, closed, FeedChangeKind::Ended(HeadEnd::Dropped))).unwrap();
+        assert!(matches!(dropped.head, Some(Head::Ended(_))));
     }
 
     #[test]
@@ -1087,7 +773,7 @@ mod page_changes_tests {
 
 #[cfg(test)]
 mod audience_tests {
-    use super::super::{test_fixtures::{Fixture, empty_root, query}, tests::feed_range_reader};
+    use super::super::{test_fixtures::{Fixture, query}, tests::feed_range_reader};
     use super::*;
 
     /// Both databases lie in the reader's coverage. Coverage names no tenant.
@@ -1100,16 +786,15 @@ mod audience_tests {
         let ranges = [FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
         let admitted = fixture.create("admitted", within(1)).await;
         let foreign = fixture.bind_with_birth_access("foreign", within(2), Some(rtdb_history::attachment::tenant_access::TenantAccess::Hidden)).await;
-        fixture.born(foreign, &empty_root()).await.unwrap();
+        fixture.born(foreign).await;
 
         let (node, watch) = (&fixture.heads, fixture.heads.pool_watch.as_ref().unwrap());
         let capability = reader.role_session().unwrap();
-        let verifier = node.access.feed_verifier("pool").await.unwrap().unwrap();
         let applied = async |database: uuid::Uuid, cursors: &DatabaseCursors| {
             let change = node.access.read_feed_head("pool", database).await.unwrap().unwrap();
             let mut changes = PageChanges::default();
-            let reader = FeedReader { node, principal: &reader, capability, verifier: &verifier, ranges: &ranges };
-            assert_eq!(watch.apply_feed_change(&reader, &change, None, cursors, &mut changes).await.unwrap(), Applied::Consumed);
+            let reader = FeedReader { node, principal: &reader, capability, ranges: &ranges };
+            assert_eq!(watch.apply_feed_change(&reader, &change, cursors, &mut changes).await.unwrap(), Applied::Consumed);
             changes.by_database.into_keys().collect::<Vec<_>>()
         };
         assert_eq!(applied(admitted.0, &DatabaseCursors::new()).await, [query(admitted).database_id]);

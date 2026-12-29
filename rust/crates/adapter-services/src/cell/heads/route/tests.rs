@@ -1,27 +1,20 @@
-use rtdb_domain::scope::DecisionScope;
 use rtdb_trust::rights::{Right, RightSet};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use {bijection_object_store::{Condition, Objects}, logkeeper::{KeeperSet, Log, LogConfig}, logkeeper_testkit::MemoryRegisters};
-use logkeeper_proto::locator::head_key;
-use {logkeeper_contract::{EMPTY_CHAIN, Lsn, NO_ROOT, NodeId, chain_base, root_digest}, logkeeper_proto::{Head, Next, Cause}};
-use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
-use prost::Message as _;
-use crate::protocol::seal_evidence::decode;
-use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
+use crate::protocol::seal_evidence::{VerifiedFloor, batch_end, verify_birth, verify_fork_birth, verify_frame, verify_restorable_floor};
 use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell_registers::records::NamedRecord;
-use rtdb_cell_registers::records::NameRecord;
+use rtdb_cell::test_support::{cell_logs::unordered_drop, hosted_cell::HostedCell};
+use rtdb_cell_registers::records::{DropOrder, DropRecord, EndingOrder, NameRecord, NamedRecord, TerminalSealEvidenceRecord};
+use rtdb_frame_evidence::frame_facts::AlignedFacts;
+use rtdb_frame_evidence::frame_header::{FrameCoordinates, RestoredControlFields};
+use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+use rtdb_storage_encoding::coord::{Cut, Lsn, TimedCut, Version};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell::maintenance::due_store::DueStore;
-use rtdb_log::{
-    PoolLog, ProvenRoot, append_capacity::AppendKind, log_address, scoped_head::{RecordedCut, ScopedHeadRegisters}, seat::Seat,
-    succession::Successor, terminal::LogEnding,
-};
-use rtdb_log::writer_seal::WriterSeal;
+use rtdb_log::CommittedPacket;
 use uuid::Uuid;
 
 use rtdb_adapter_api::evidence::database_end::{EndStatedByPool, StatedCause};
@@ -29,10 +22,46 @@ use crate::protocol::decode::cell::DecodedDatabaseEnd;
 
 use super::*;
 use super::test_fixtures::{
-    Fixture, NamedCommits, Q, SeedCustody, address, configured_reader, empty_root, evidence_record,
-    evidence_record_at, evidence_record_with_birth, placed, query,
-    reader, restored_evidence_record, route_feed_roles, sealed_restore_from_singleton,
+    Fixture, FrameWriter, NamedCommits, SeedCustody, configured_reader, query, reader, route_feed_roles, terms,
 };
+
+/// The order of a drop of `name` that `record` describes, for a log without a masking record.
+fn dropped(name: &str, record: DropRecord) -> EndingOrder {
+    EndingOrder::Drop(DropOrder { name: Some(name.to_owned()), record, quarantine: None, last_masking: 0 })
+}
+
+/// A page of the seals of `db` from `start` through the position `through`.
+fn seals(db: Db, start: proto::seals_after_request::Start, through: u64) -> DecodedSealsAfter {
+    let database_id = query(db).database_id;
+    proto::SealsAfterRequest {
+        database_id: database_id.clone(), start: Some(start), writer_epoch: None,
+        through: Some(proto::Cut { database_id, position: Some(through), time_micros: None }),
+    }.try_into().unwrap()
+}
+
+fn from_birth() -> proto::seals_after_request::Start {
+    proto::seals_after_request::Start::Genesis(proto::GenesisStart::default())
+}
+
+fn behind(packet: &CommittedPacket) -> proto::seals_after_request::Start {
+    let exact = crate::protocol::seal_evidence::exact_frame(packet, packet.last()).unwrap();
+    proto::seals_after_request::Start::After(exact.sealed)
+}
+
+fn retired_at(db: Db, position: u64) -> Reason {
+    Reason::CutRetired(proto::CutRetired {
+        cut: Some(proto::Cut { database_id: query(db).database_id, position: Some(position), time_micros: None }),
+    })
+}
+
+/// The cursor of a reader that a feed told `db` as it is now.
+async fn told_cursor(fixture: &Fixture, db: Db) -> proto::PoolWatchDatabaseCursor {
+    let change = fixture.heads.access.read_feed_head("pool", db.0).await.unwrap().unwrap();
+    let head = super::pool_watch::wire_head(&change).unwrap();
+    proto::PoolWatchDatabaseCursor {
+        database_id: query(db).database_id, committed: head.cut.clone(), head: Some(head),
+    }
+}
 
 #[tokio::test]
 async fn a_mixed_directory_batch_releases_only_the_successful_entries() {
@@ -60,39 +89,6 @@ async fn a_mixed_directory_batch_releases_only_the_successful_entries() {
 }
 
 #[tokio::test]
-async fn confirm_scopes_refuses_every_scope_of_a_cell_whose_region_no_longer_answers() {
-    use rtdb_domain::region_answer::RegionAnswer;
-    use rtdb_domain::write_fence::CellWriteFence;
-
-    struct Region(std::sync::Mutex<RegionAnswer>);
-
-    impl CellWriteFence for Region {
-        fn check(&self, _: &rtdb_domain::names::CellName) -> futures::future::BoxFuture<'_, std::result::Result<(), rtdb_domain::write_fence::WriteRefusal>> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn region(&self) -> Option<RegionAnswer> { Some(*self.0.lock().unwrap()) }
-
-        fn coverage(&self, _: uuid::Uuid) -> Option<rtdb_domain::write_fence::RegionCoverage> { None }
-    }
-
-    let fixture = Fixture::new();
-    let database = fixture.create("orders", 1).await;
-    let region = Arc::new(Region(std::sync::Mutex::new(RegionAnswer::Served)));
-    assert!(fixture.cell_fence.set(region.clone()).is_ok());
-    let bound = fixture.heads.clone().bind(reader(&["orders"]).await, None);
-    for (answer, confirmed) in [
-        (RegionAnswer::Served, true), (RegionAnswer::Unwitnessed, false), (RegionAnswer::Served, true), (RegionAnswer::Replaced, false),
-    ] {
-        *region.0.lock().unwrap() = answer;
-        let request = proto::ConfirmScopesRequest { database_ids: vec![query(database).database_id], writer_epoch: None };
-        let (reply, checked) = crate::verbs::confirm_scopes(&bound, request, None).await.unwrap().into_parts();
-        assert_eq!(matches!(reply.scopes[0].outcome, Some(proto::serving_scope_reply::Outcome::Scope(_))), confirmed, "{answer:?}");
-        assert_eq!(checked.is_some(), confirmed, "a refusal carries no check");
-    }
-}
-
-#[tokio::test]
 async fn watch_access_checks_coverage_and_signed_expiry() {
     use rtdb_trust::acl::Coverage;
     use rtdb_storage_encoding::key_range::KeyRange;
@@ -113,8 +109,7 @@ async fn watch_access_checks_coverage_and_signed_expiry() {
 async fn pool_feed_is_scoped_to_its_configured_pool() {
     let fixture = Fixture::new();
     let access = &fixture.heads.access;
-    assert!(access.feed_verifier("pool").await.unwrap().is_some());
-    assert!(access.feed_verifier("another").await.unwrap().is_none());
+    assert!(access.pool_feed("pool").is_some());
     assert!(access.pool_feed("another").is_none());
 }
 
@@ -153,470 +148,62 @@ async fn an_account_without_a_grant_hears_of_a_database_as_of_an_unknown_id() {
 }
 
 #[tokio::test]
-async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
-    use super::pool_watch::{HeldHead, cursor_head, wire_head};
-    use logkeeper_contract::HeadVersion;
-    use rtdb_log::{ended::head_end, scoped_head::HeadObservation};
-
-    let fixture = Fixture::new();
-    let database = fixture.create("orders", 1).await;
-    let db = address(database);
-    let head = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&db), HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
-    let read_log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(database.0);
-    let ended = read_log.seal_terminal_at(head.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), Bytes::from(serde_json::json!({"predecessor": head.version.0}).to_string())).await.unwrap().into_head();
-    let expected = ended.value.clone();
-    let observation = HeadObservation::from_parts(ended.clone(), rtdb_storage_encoding::coord::WriterEpoch(head.version.0), ended.version, RecordedCut::default());
-    let id = Bytes::copy_from_slice(database.0.as_bytes());
-    let cursor = proto::PoolWatchDatabaseCursor {
-        database_id: id.clone(), head: Some(wire_head(&observation, head_end(&ended).unwrap().as_ref(), &db, &id).unwrap()), ..Default::default()
-    };
-    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
-    assert_eq!(cursor_head(&verifier, &db, &cursor).unwrap(), Some(HeldHead::Stands(expected)));
-}
-
-#[tokio::test]
-async fn pool_watch_preserves_the_selected_held_batch_and_refuses_a_missing_exact_seal() {
-    use super::pool_watch::{HeldHead, cursor_head, wire_head};
-    use {logkeeper_contract::HeadVersion, logkeeper_proto::SealEnvelope};
-    use rtdb_log::{ended::head_end, scoped_head::HeadObservation};
-
-    let fixture = Fixture::new();
-    let database = fixture.create("orders", 1).await;
-    let db = address(database);
-    let (hot, writer) = fixture.log.seal(SealEnvelope::new(
-        &log_address::log_ref(&db), HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None },
-    )).await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    let record = evidence_record(writer.segment().id, &35i64.to_be_bytes());
-    writer.send(Lsn(1), vec![record]).unwrap().await.unwrap();
-    let batch = writer.committed_seal(Lsn(1)).unwrap();
-    let mut held = Vec::new();
-    batch.put(&mut held);
-    let selected = Bytes::from(serde_json::json!({"predecessor": hot.version.0, "held": held}).to_string());
-    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(database.0);
-    let ended = log.seal_held_terminal_at(hot.version, batch, Lsn(0), selected).await.unwrap().into_head();
-    let observed = HeadObservation::from_parts(ended.clone(), rtdb_storage_encoding::coord::WriterEpoch(hot.version.0), ended.version, RecordedCut::default());
-    let id = Bytes::copy_from_slice(database.0.as_bytes());
-    let mut cursor = proto::PoolWatchDatabaseCursor {
-        database_id: id.clone(), head: Some(wire_head(&observed, head_end(&ended).unwrap().as_ref(), &db, &id).unwrap()), ..Default::default()
-    };
-    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
-    assert_eq!(cursor_head(&verifier, &db, &cursor).unwrap(), Some(HeldHead::Stands(ended.value)));
-    for kind in [proto::SealKind::Covering as i32, i32::MAX] {
-        let mut changed = cursor.clone();
-        let Some(proto::pool_watch_head::Head::Ended(end)) = &mut changed.head.as_mut().unwrap().head else { panic!() };
-        let Some(proto::pool_watch_ended::Cause::Terminal(terminal)) = &mut end.cause else { panic!() };
-        terminal.last_segment.as_mut().unwrap().kind = kind;
-        assert!(cursor_head(&verifier, &db, &changed).is_err());
-    }
-    let Some(proto::pool_watch_head::Head::Ended(end)) = &mut cursor.head.as_mut().unwrap().head else { panic!() };
-    let Some(proto::pool_watch_ended::Cause::Terminal(terminal)) = &mut end.cause else { panic!() };
-    let evidence = terminal.last_segment.as_mut().unwrap();
-    assert_eq!(evidence.kind(), proto::SealKind::Exact);
-    evidence.proof = None;
-    assert!(cursor_head(&verifier, &db, &cursor).is_err());
-}
-
-#[tokio::test]
 async fn heads_built_before_their_storage_read_a_database_that_never_wrote_once_its_history_is_bound() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::before_storage();
     let db = fixture.create("orders", 1).await;
-    let store = rtdb_unit_store::memory::writer_for(db.0);
-    rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db.0, &super::test_fixtures::empty_birth(), None).await.unwrap();
     let line = || fixture.heads.access.version_line("pool", db.0, fixture.heads.seal_history.get());
 
-    assert_eq!(line().await.unwrap_err().code, rtdb_erasure::errors::SEAL_UNAVAILABLE);
-    fixture.heads.bind_seal_history(rtdb_cell::seal_history::StoredSealHistory::new(store, "domain".into()));
+    assert_eq!(line().await.unwrap_err().code, rtdb_log::errors::SEAL_UNAVAILABLE);
+    fixture.open_storage();
     assert!(line().await.unwrap().is_some());
 }
 
 #[tokio::test]
-async fn a_cursor_holds_a_declared_loss_without_its_certificate_and_refuses_a_head_without_its_proof() {
-    use super::pool_watch::{HeldHead, cursor_head};
-    use proto::{pool_watch_ended::{Cause, Destination, Loss}, pool_watch_head::Head as WireHead};
-
-    let fixture = Fixture::new();
-    let (db, id) = (address(Db(Uuid::from_u128(1))), Bytes::copy_from_slice(Uuid::from_u128(1).as_bytes()));
-    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
-    let held = |head| cursor_head(&verifier, &db, &proto::PoolWatchDatabaseCursor {
-        database_id: id.clone(),
-        head: Some(proto::PoolWatchHead {
-            version: 3,
-            head: Some(head),
-            scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: id.clone(), writer_epoch: 2 }, "pool", "cell")),
-            cut: Some(proto::Cut { database_id: id.clone(), position: Some(0), time_micros: None }),
-            frame_digest: None,
-        }),
-        ..Default::default()
-    });
-    let lost = proto::PoolWatchEnded {
-        chain: Bytes::copy_from_slice(&EMPTY_CHAIN),
-        opaque_root_digest: Bytes::copy_from_slice(&NO_ROOT),
-        proof: Bytes::from_static(&[0]),
-        cause: Some(Cause::Lost(Loss { successor: Some(Destination { pool: "orders".into(), database_id: Bytes::from_static(&[2; 16]) }) })),
-    };
-    assert_eq!(held(WireHead::Ended(lost.clone())), Ok(Some(HeldHead::Lost)));
-    let parked = proto::ParkedHead {
-        through: 0, opaque_root_digest: Bytes::from_static(&[6; 32]), proof: Some(proto::HistoryProof::parked(&lost.chain, &lost.proof)), evidence: None,
-    };
-    assert!(matches!(held(WireHead::Parked(parked.clone())), Ok(Some(HeldHead::Stands(Head::Sealed { .. })))));
-
-    let incomplete = Err(Reason::IncompleteHistory(Empty {}));
-    for proof in [&[][..], &[1], &[2], &[0, 0]] {
-        let proof = Bytes::copy_from_slice(proof);
-        assert_eq!(held(WireHead::Parked(proto::ParkedHead { proof: Some(proto::HistoryProof::parked(&lost.chain, &proof)), ..parked.clone() })), incomplete);
-        assert_eq!(held(WireHead::Ended(proto::PoolWatchEnded { proof, ..lost.clone() })), incomplete);
-    }
-    assert_eq!(held(WireHead::Parked(proto::ParkedHead { opaque_root_digest: Bytes::new(), ..parked })), incomplete);
-    assert_eq!(held(WireHead::Ended(proto::PoolWatchEnded { opaque_root_digest: Bytes::from_static(&[6; 32]), ..lost })), incomplete);
-}
-
-
-#[tokio::test]
-async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_on_retry() {
-    private_restore_retry().await;
-}
-
-
-async fn private_restore_retry() {
-    use bijection_object_store::{Condition, RegisterError, Objects, Tag};
-    use {logkeeper_proto::{BoxFuture, Cause}, logkeeper_contract::HeadVersion};
-    use rtdb_fold_persisted::durable_roots::ColdImage;
-    use rtdb_writer::recovery::Won;
-    use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
-    use rtdb_storage_encoding::coord::TerminalCut;
-    use crate::cell::test_support::hosted_cell::HostedCell;
-    use rtdb_history::lineage::restore::RestoreScopeChange;
-    use rtdb_value::timestamp::Timestamp;
-    use std::sync::{Mutex, atomic::{AtomicI64, Ordering}};
-
-    #[derive(Default)]
-    struct PausePublication {
-        inner: MemoryRegisters,
-        after: Mutex<Option<HeadVersion>>,
-    }
-
-    impl Objects for PausePublication {
-        fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
-            self.inner.get(key)
-        }
-
-        fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
-            Box::pin(async move {
-                if let Some(head) = decode_head_record(&bytes).filter(|head| matches!(head.head, Head::Sealed { .. })) {
-                    let mut after = self.after.lock().unwrap();
-                    if after.is_some_and(|predecessor| head.version > predecessor) {
-                        after.take();
-                        return Err(RegisterError::Busy);
-                    }
-                }
-                self.inner.put_if(key, bytes, condition).await
-            })
-        }
-    }
-
-    let store = Arc::new(PausePublication::default());
-    let db = Uuid::from_u128(42);
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
-    cell.create(db).await;
-    let storage = cell.storage().clone();
-    let memory = MemoryKeepers::new(3, 3, Q.as_millis() as u64).in_cluster(log_address::cluster(&placed().cell)).unwrap();
-    let (scope, group) = (placed(), log_address::group_ref(&placed()));
-    let keys = Arc::new(MemorySegmentKeys::new());
-    memory.read_keys(keys.copies());
-    let connect = |node| {
-        let registers = Arc::new(ScopedHeadRegisters::new(store.clone()).with_frame_facts(&rtdb_frame_evidence::frame_facts::AlignedFacts));
-        let client = {
-            let (memory, keys, group) = (memory.clone(), keys.clone(), group.clone());
-            move |heads: Arc<dyn bijection_object_store::Objects>| Log::new(
-                memory.port([node; 32], NodeId(u128::from(node)), group.cluster.clone(), group.owner.clone()),
-                heads, keys.clone(), KeeperSet::new(memory.members()), group.cluster.clone(), group.owner.clone(),
-                LogConfig::new(Q), memory.identities(),
-                rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
-            ).unwrap()
-        };
-        let log = Arc::new(client(registers.clone()));
-        registers.bind_log(&log, scope.clone(), rtdb_log::scoped_head::LogRecords::Untracked).unwrap();
-        registers.bind_staging(Box::new(move |heads| {
-            let staged = Arc::new(client(heads).without_maintenance());
-            Box::pin(std::future::ready(Ok(staged)))
-        })).unwrap();
-        let limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
-        PoolLog::new(log, memory.identities(), limits, scope.clone()).with_scoped_heads(registers).database(db)
-    };
-    let log: DatabaseLog = connect(1);
-    let registers = log.scoped_heads().unwrap();
-    let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    let cold = log.heads().birth(&log.log_ref(), logkeeper_proto::Birth::empty(log_address::log_id(log.db.db), root_digest(&birth.root))).await.unwrap();
-    let (hot, writer) = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&log.db), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let database = storage.writer_database(db).await.unwrap();
-    database.open_writer(Won {
-        log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
-    }).await.unwrap();
-    let scope_epoch = database.adapter_writer().await.unwrap().epoch;
-    let table = rtdb_schema::model::TableName::new("app", "rows").unwrap();
-    let order = |key: u8, mutation| rtdb_submit::submit::Submit {
-        blinding: None,
-        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(db.into_bytes())).bytes(),
-        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![mutation], within: None,
-    };
-    let define = rtdb_submit::submit::Mutation::Define(rtdb_schema::model::TableDef {
-        table: table.clone(),
-        columns: vec![rtdb_schema::model::ColumnDef {
-            name: "v".to_owned(), ty: rtdb_schema::model::ColumnType::Utf8, nullable: true, backfill: None,
-        }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
-    });
-    let (retained, _) = database.adapter_submit(scope_epoch, [1; 32], order(1, define),
-        None, DecisionScope::unrestricted()).await.unwrap();
-    assert!(matches!(retained.adapter, Some(rtdb_submit::submit::Evidence::Applied { .. })));
-    let (covered, _) = database.retained_root(None).await.unwrap();
-    assert!(covered >= retained.basis.position());
-    let put = rtdb_submit::submit::Mutation::Put {
-        table,
-        row: rtdb_submit::submit::PutRow {
-            key: rtdb_schema::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"k".to_vec() }, units: Default::default(),
-            valid_from: None, valid_to: None, expires: None,
-            columns: [("v".to_owned(), rtdb_submit::submit::Term::Value(rtdb_schema::model::Value::Utf8("undone".to_owned())))].into(),
-        },
-    };
-    let (undone, _) = database.adapter_submit(scope_epoch, [1; 32], order(2, put),
-        None, DecisionScope::unrestricted()).await.unwrap();
-    assert!(matches!(undone.adapter, Some(rtdb_submit::submit::Evidence::Applied { .. })));
-    assert!(undone.basis.position() > retained.basis.position());
-    let to = TerminalCut { position: retained.basis.position(), time_micros: Some(retained.system_time.0) };
-    let parked = database.park_cold().await.unwrap();
-    let predecessor = database.seal_parked(parked).await.unwrap();
-    let observed = log.observe_head().await.unwrap();
-    assert_eq!(observed.head, predecessor);
-    let retry = [7; 32];
-    let change = RestoreScopeChange {
-        database: db.into_bytes(), retry_digest: retry, 
-        predecessor_epoch: observed.writer_epoch.0, successor_epoch: predecessor.version.0 + 1,
-        pool: placed().pool.name.as_str().into(), cell: placed().cell.as_str().into(), cut_time_micros: to.time_micros, proof: None,
-    };
-    *store.after.lock().unwrap() = Some(predecessor.version);
-    let restorer = storage.reader_database(db).await.unwrap();
-    let failed = restorer.restore_cold_cut(&log, to, predecessor.version, change.clone(), None).await.unwrap_err();
-    assert!(store.after.lock().unwrap().is_none(), "the restore failed before publication: {failed:?}");
-    drop(restorer);
-    assert_eq!(log.head_with_epoch().await, Err(Cause::Busy));
-    let (_, prepared, _) = registers.restore_state(&log.db, retry, change.predecessor_epoch).await.unwrap().unwrap();
-    assert!(prepared.version > predecessor.version && matches!(prepared.value, Head::Sealed { .. }));
-
-    let other = connect(2);
-    let restarted = storage.reader_database(db).await.unwrap();
-    // The receipt is stored already. No head shows the restore yet, so the receipt alone answers nothing.
-    let hidden = restarted.recorded_restore(other.clone(), retry).await.unwrap_err();
-    assert!(hidden.prior_use_unknown());
-    let (published, replayed) = restarted.restore_cold_cut(&other, to, predecessor.version, change.clone(), None).await.unwrap();
-    let saved = restarted.recorded_restore(other.clone(), retry).await.unwrap().expect("the head shows the restore");
-    assert_eq!(replayed, Some(saved.clone()));
-    assert_eq!(saved.restore.at, prepared.value.recorded().0);
-    assert_eq!(published, prepared);
-    let observed = other.observe_head().await.unwrap();
-    assert_eq!((observed.head, observed.writer_epoch.0), (published, change.successor_epoch));
-    assert_eq!(observed.cut, RecordedCut::parked(to.time_micros, saved.marker.frame_digest));
-    let marker = WriterSeal::decode(&saved.marker.sealed).unwrap();
-    assert_eq!(marker.genesis.base.0, saved.restore.at);
-    assert!(VerifiedSeal::verify(&marker.genesis, &marker.seal.unwrap()).unwrap().holds(Lsn(saved.restore.at)));
-    assert_eq!(saved.restore.position, to.position);
-    assert_eq!(marker.seal.unwrap().previous_last, predecessor.value.recorded());
-
-}
-
-#[tokio::test]
-async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis() {
-    use rtdb_pool_feed::SealStep;
-    use super::pool_watch::{seal_step, wire_head};
-
+async fn seals_after_pages_the_archive_and_refuses_a_foreign_or_a_retired_anchor() {
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
-    let address = address(db);
-    let sealed = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
-        .await.unwrap();
-    let (versioned, writer) = sealed.into_parts();
-    let genesis = Arc::new(versioned.value.segment().unwrap().genesis);
-    let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &35i64.to_be_bytes())]).unwrap().await.unwrap();
-    let segment = logkeeper_proto::SegmentRef::new(genesis.as_ref().clone());
-    let seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
-    let pool = Pool::new("pool");
-    let verifier = fixture.heads.access.feed_verifier(pool.as_str()).await.unwrap().unwrap();
-    let observed = verifier.current_head(&address).await.unwrap();
-    let id = Bytes::copy_from_slice(db.0.as_bytes());
-    let cursor = proto::PoolWatchDatabaseCursor {
-        database_id: id.clone(), head: Some(wire_head(&observed, None, &address, &id).unwrap()), ..Default::default()
-    };
-    assert_eq!(seal_step(&verifier, &cursor, &genesis, &seal).await, Ok(SealStep::Advance));
-    let consumed = proto::PoolWatchDatabaseCursor {
-        last: Some(crate::protocol::seal_evidence::seal_evidence(&genesis, Some(&seal), proto::SealKind::Covering)),
-        ..cursor.clone()
-    };
-    assert_eq!(seal_step(&verifier, &consumed, &genesis, &seal).await, Ok(SealStep::Duplicate));
-    let head = cursor.head.clone().unwrap();
-    let lost = proto::PoolWatchDatabaseCursor {
-        head: Some(proto::PoolWatchHead {
-            version: head.version + 1,
-            cut: Some(proto::Cut { database_id: id.clone(), position: Some(0), time_micros: None }),
-            head: Some(proto::pool_watch_head::Head::Ended(proto::PoolWatchEnded {
-                chain: Bytes::copy_from_slice(&EMPTY_CHAIN),
-                opaque_root_digest: Bytes::copy_from_slice(&NO_ROOT),
-                proof: Bytes::from_static(&[0]),
-                cause: Some(proto::pool_watch_ended::Cause::Lost(proto::pool_watch_ended::Loss { successor: None })),
-            })),
-            ..head
-        }),
-        ..cursor.clone()
-    };
-    assert_eq!(seal_step(&verifier, &lost, &genesis, &seal).await, Ok(SealStep::Duplicate));
-    let mut bad_seal = seal;
-    bad_seal.chain[3] ^= 1;
-    assert_eq!(seal_step(&verifier, &lost, &genesis, &bad_seal).await, Err(Reason::IncompleteHistory(Empty {})));
-    let bad_cursor = proto::PoolWatchDatabaseCursor {
-        last: Some(crate::protocol::seal_evidence::seal_evidence(&genesis, Some(&bad_seal), proto::SealKind::Covering)),
-        ..cursor.clone()
-    };
-    assert_eq!(seal_step(&verifier, &bad_cursor, &genesis, &seal).await, Err(Reason::IncompleteHistory(Empty {})));
-    assert_eq!(seal_step(&verifier, &cursor, &genesis, &bad_seal).await, Err(Reason::IncompleteHistory(Empty {})));
-}
+    let mut writer = fixture.write(db).await;
+    writer.commit_through(2).await;
+    writer.archive().await;
+    writer.commit_through(4).await;
 
-#[tokio::test]
-async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
-    let fixture = Fixture::new();
-    let db = fixture.create("orders", 1).await;
-    let address = address(db);
-    let (previous, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_parts();
-    let segment = previous.value.segment().unwrap();
-    let writer = writer.unwrap();
-    for at in 1_u64..=2 {
-        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
-    }
-    let before = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
-    let final_seal = fixture.log.seal_holding(&segment, Lsn(2)).await.unwrap();
-    let (next, _) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), previous.version, Next::Open { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_parts();
-
-    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
-    let held = |seal| Some(VerifiedSeal::verify(&segment.genesis, &seal).unwrap());
-    assert!(!verifier.links_head(Some(previous.value.clone()), None, &next.value, false).unwrap());
-    assert!(!verifier.links_head(Some(previous.value.clone()), held(before), &next.value, false).unwrap());
-    assert!(verifier.links_head(Some(previous.value), held(final_seal), &next.value, false).unwrap());
-}
-
-#[tokio::test]
-async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_retired_anchor() {
-    use rtdb_seal_history::{HistoryStart, SealHistory};
-    use rtdb_cell::seal_history::StoredSealHistory;
-    use rtdb_reclaim_ledger::{seal_archive::Archive, seal_archive::SegmentRange};
-    use rtdb_log::restorable_floor::RestorableFloor;
-
-    let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(1));
-    let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
-        seal_history: Some(StoredSealHistory::new(store.clone(), "domain".into())), ..Default::default()
-    });
-    let db = fixture.create("orders", 1).await;
-    let db_address = address(db);
-    let pool = Pool::new("pool");
-    let archive = Archive::new(store.as_ref(), "domain", db.0, logkeeper_contract::Replication::Standard);
-
-    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_parts();
-    let first = hot.value.segment().unwrap();
-    let writer = writer.unwrap();
-    for at in 1..=2 {
-        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
-    }
-    let old = fixture.log.seals_after(&first, Lsn(0), first.genesis.last_allowed, 2).await.unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&db_address), hot.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let second = hot.value.segment().unwrap();
-    let writer = writer.unwrap();
-    for at in 3_u64..=4 {
-        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
-    }
-
-    let openings = (1_u64..=2).map(|at| {
-        let record = evidence_record(first.id, &at.to_be_bytes());
-        rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening
-    }).collect::<Vec<_>>();
-    let packed = rtdb_log::seal_pack::encode(&first.genesis, &old, &openings, logkeeper_contract::Replication::Standard).unwrap();
-    assert!(!packed.windows(32).any(|window| window == [6; 32]));
-    assert!(!packed.windows(b"fixture ciphertext".len()).any(|window| window == b"fixture ciphertext"));
-    let packed = archive.keep(store.as_ref(), SegmentRange { first: Lsn(1), last: Lsn(2), segment: first.id.0 }, packed).await.unwrap();
-    assert!(archive.cut(Lsn(1)).await.unwrap().is_none());
-    archive.publish(packed).await.unwrap();
-    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
-    let history = StoredSealHistory::new(store.clone(), "domain".into());
-    let anchor = WriterSeal { genesis: first.genesis, seal: Some(old[0]) };
-    let page = history.page(&log, HistoryStart::After(anchor.clone()), Lsn(4), 2).await.unwrap();
-    assert_eq!(page.iter().map(|entry| entry.witness().seal.unwrap().last).collect::<Vec<_>>(), [Lsn(2), Lsn(3)]);
-    assert_eq!(page[1].witness().genesis, second.genesis);
-    let end = history.page(&log, HistoryStart::After(page[1].witness().clone()), Lsn(4), 2).await.unwrap();
-    assert_eq!(end[0].witness().seal.unwrap().last, Lsn(4));
-
-    let mut bad = anchor.clone();
-    bad.seal.as_mut().unwrap().chain[0] ^= 1;
-    assert!(matches!(history.page(&log, HistoryStart::After(bad), Lsn(4), 2).await, Err(rtdb_seal_history::HistoryError::Discontinuous)));
-
-    use proto::seals_after_request::Start;
-    let id = query(db).database_id;
-    let request = proto::SealsAfterRequest {
-        database_id: id.clone(), start: Some(Start::After(seal_evidence(&anchor.genesis, anchor.seal.as_ref(), proto::SealKind::Exact))),
-        through: Some(proto::Cut { database_id: id.clone(), position: Some(4), time_micros: None }),
-        writer_epoch: None,
-    };
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
-    assert_eq!(denied.seals_after(request.clone().try_into().unwrap()).await, Err(gone(GoneCause::Unspecified)));
-    let reader = fixture.heads.clone().bind(reader(&["orders"]).await, None);
-    let reply = reader.seals_after(request.clone().try_into().unwrap()).await.unwrap();
-    assert_eq!(reply.entries.len(), 3);
-    assert!(reply.continuation.is_none());
-    for (at, entry) in (2..=4).zip(reply.entries.iter()) {
-        let header = crate::protocol::seal_evidence::verify_frame(
-            &entry.frames[0], entry.sealed.as_ref().unwrap(), Lsn(at),
-        ).unwrap();
-        let rtdb_frame_evidence::frame_header::FrameHeader::Continuing(header) = &header.opening().header else { panic!("continuing frame") };
-        assert_eq!(header.system_time(), Some(rtdb_value::timestamp::Timestamp(at as i64)));
-    }
+    assert_eq!(denied.seals_after(seals(db, from_birth(), 4)).await, Err(gone(GoneCause::Unspecified)));
+    let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    let archived = route.seals_after(seals(db, from_birth(), 4)).await.unwrap();
+    assert_eq!(archived.entries.len(), 2, "a page ends where the archive ends");
+    let anchor = proto::seals_after_request::Start::After(archived.continuation.unwrap());
+    assert_eq!(route.seals_after(seals(db, anchor.clone(), 4)).await, Err(Reason::CutUnsealable(proto::CutUnsealable {
+        cut: Some(proto::Cut { database_id: query(db).database_id, position: Some(4), time_micros: None }), inherited_through: None,
+    })));
 
-    let from_genesis = |genesis: &logkeeper_proto::SegmentGenesis| proto::SealsAfterRequest {
-        start: Some(Start::Genesis(proto::GenesisStart::new(&genesis.id().0.to_be_bytes(), &chain_base(genesis.id()), genesis.predecessor_end().0))),
-        ..request.clone()
-    };
-    for (genesis, first, len) in [(&anchor.genesis, Lsn(1), 4), (&second.genesis, Lsn(3), 2)] {
-        let page = reader.seals_after(from_genesis(genesis).try_into().unwrap()).await.unwrap();
-        assert_eq!(page.entries.len(), len);
-        let (held, seal) = decode(page.entries[0].sealed.as_ref().unwrap()).unwrap();
-        let seal = seal.unwrap();
-        assert_eq!(&held, genesis);
-        assert_eq!(seal.last, first);
-        assert_eq!(seal.previous_last, genesis.predecessor_end());
-        assert_eq!(seal.previous, chain_base(genesis.id()));
+    writer.archive().await;
+    for (start, first) in [(from_birth(), 1), (anchor.clone(), 3)] {
+        let page = route.seals_after(seals(db, start, 4)).await.unwrap();
+        assert!(page.continuation.is_none());
+        let told = page.entries.iter().map(|entry| {
+            let [frame] = entry.frames.as_slice() else { panic!("one frame to a packet") };
+            let opened = verify_frame(entry.sealed.as_ref().unwrap(), frame).unwrap();
+            assert_eq!(opened.database(), db.0.into_bytes());
+            (opened.at(), opened.opening.opening().header.system_time().unwrap())
+        }).collect::<Vec<_>>();
+        let expected = (first..=4_u64).map(|at| (Lsn(at), (at > 1).then_some(Timestamp(at as i64)))).collect::<Vec<_>>();
+        assert_eq!(told, expected);
     }
 
     let foreign = fixture.create("foreign", 8).await;
-    let (other, _) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(foreign)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_parts();
-    let foreign = other.value.segment().unwrap().genesis;
-    assert_eq!(reader.seals_after(from_genesis(&foreign).try_into().unwrap()).await, Err(Reason::IncompleteHistory(Empty {})));
-    let mut wrong_base = from_genesis(&anchor.genesis);
-    if let Some(Start::Genesis(genesis)) = &mut wrong_base.start {
-        *genesis = proto::GenesisStart::new(&anchor.genesis.id().0.to_be_bytes(), &[0; 32], genesis.position);
-    }
-    assert_eq!(reader.seals_after(wrong_base.try_into().unwrap()).await, Err(Reason::IncompleteHistory(Empty {})));
+    let mut other = fixture.write(foreign).await;
+    let id = query(db).database_id;
+    let refused = DecodedSealsAfter::try_from(proto::SealsAfterRequest {
+        database_id: id.clone(), start: Some(behind(&other.commit(2).await)), writer_epoch: None,
+        through: Some(proto::Cut { database_id: id, position: Some(4), time_micros: None }),
+    }).err().unwrap();
+    assert_eq!(refused.code(), tonic::Code::InvalidArgument);
 
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 2, time_micros: Some(2) }, rtdb_storage_encoding::coord::Lsn(2)).await.unwrap();
-    assert_eq!(reader.seals_after(from_genesis(&anchor.genesis).try_into().unwrap()).await, Err(Reason::CutRetired(proto::CutRetired {
-        cut: Some(proto::Cut { database_id: id.clone(), position: Some(2), time_micros: None }),
-    })));
-    assert_eq!(reader.seals_after(request.try_into().unwrap()).await, Err(Reason::CutRetired(proto::CutRetired {
-        cut: Some(proto::Cut { database_id: id, position: Some(2), time_micros: None }),
-    })));
+    writer.raise_floor(Lsn(3), 3).await;
+    for start in [from_birth(), anchor] {
+        assert_eq!(route.seals_after(seals(db, start, 4)).await, Err(retired_at(db, 3)));
+    }
 }
 
 /// A reader the cell issuer admits on `db` alone.
@@ -682,25 +269,24 @@ async fn a_subscription_reports_a_commit_made_between_its_starting_cut_and_its_f
     let source = Arc::new(NamedCommits::default());
     let fixture = Fixture::with_commits(DueStore::new(store.clone()), source.clone());
     let db = fixture.create("orders", 29).await;
-    let writer = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_parts().1.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
+    let mut writer = fixture.write(db).await;
+    writer.commit(2).await;
     let backend = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
 
     let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
     let event = subscription.next().await.unwrap().unwrap();
     let Some(proto::subscription_event::Event::Changed(changed)) = event.event else { panic!("expected a change") };
-    assert_eq!(changed.through.unwrap().position.unwrap(), 1);
+    assert_eq!(changed.through.unwrap().position.unwrap(), 2);
     assert!(!event.resume_cursor.is_empty());
 
-    for (cut, cursor) in [(0, event.resume_cursor.clone()), (1, Bytes::from_static(&[0xff]))] {
+    for (cut, cursor) in [(0, event.resume_cursor.clone()), (2, Bytes::from_static(&[0xff]))] {
         let Err(refused) = backend.subscribe(subscribe_after(db, cut, cursor), MemoryBudget::new(32 << 20)).await else {
             panic!("the cursor does not fit the cut")
         };
         assert_eq!(crate::protocol::watch_subscription_refusal(&refused), start_again());
     }
-    let mut resumed = backend.subscribe(subscribe_after(db, 1, event.resume_cursor), MemoryBudget::new(32 << 20)).await.unwrap();
-    let mut caught_up = backend.subscribe(subscribe_after(db, 1, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
+    let mut resumed = backend.subscribe(subscribe_after(db, 2, event.resume_cursor), MemoryBudget::new(32 << 20)).await.unwrap();
+    let mut caught_up = backend.subscribe(subscribe_after(db, 2, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
     for quiet in [&mut subscription, &mut resumed, &mut caught_up] {
         assert!(tokio::time::timeout(std::time::Duration::from_millis(200), quiet.next()).await.is_err());
     }
@@ -715,9 +301,7 @@ async fn an_account_withdrawn_during_a_subscription_gets_no_further_page() {
         let source = Arc::new(NamedCommits::default());
         let fixture = Fixture::with_commits(DueStore::new(store.clone()), source);
         let db = fixture.create("orders", 29).await;
-        let writer = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
-            .await.unwrap().into_parts().1.unwrap();
-        writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
+        let _writer = fixture.write(db).await;
         let age = Duration::from_secs(1);
         let (issuer, account) = TestIssuer::login(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), age).await;
         let bearer = rtdb_auth::TokenSubject::Account(account.proved_account().unwrap());
@@ -739,18 +323,10 @@ async fn an_account_withdrawn_during_a_subscription_gets_no_further_page() {
 
 #[tokio::test]
 async fn a_subscription_to_a_database_that_already_ended_reports_the_end() {
-    use {logkeeper_contract::HeadVersion, logkeeper_proto::SealEnvelope};
-
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let source = Arc::new(NamedCommits::default());
-    let fixture = Fixture::with_birth_root(DueStore::new(store.clone()), source, 29).await;
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let db = fixture.create("orders", 29).await;
-    let head = fixture.log.seal(SealEnvelope::new(&log_address::log_ref(&address(db)), HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
-    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
-    log.seal_terminal_at(
-        head.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0),
-        Bytes::from(serde_json::json!({"predecessor": head.version.0}).to_string()),
-    ).await.unwrap();
+    fixture.end(db, 0, dropped("orders", unordered_drop())).await;
     let backend = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
 
     let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
@@ -765,14 +341,12 @@ async fn a_subscription_tells_a_commit_that_a_keeper_names_before_it_reads_the_h
     let source = Arc::new(NamedCommits::default());
     let fixture = Fixture::with_commits(DueStore::new(store.clone()), source.clone());
     let db = fixture.create("orders", 29).await;
-    let writer = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_parts().1.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
+    let mut writer = fixture.write(db).await;
     let backend = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
     let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
     subscription.next().await.unwrap().unwrap();
 
-    writer.send(Lsn(2), vec![evidence_record(writer.segment().id, &2u64.to_be_bytes())]).unwrap().await.unwrap();
+    writer.commit(2).await;
     source.name(db, 2);
     let started = tokio::time::Instant::now();
     let (event, _) = subscription.next().await.unwrap().unwrap();
@@ -785,7 +359,7 @@ async fn a_subscription_tells_a_commit_that_a_keeper_names_before_it_reads_the_h
 async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
     let fixture = Fixture::new();
     fixture.create("idle", 28).await;
-    fixture.take();
+    fixture.log_reads();
     let principal = reader(&["idle"]).await;
 
     let backend = fixture.heads.clone().bind(principal, None);
@@ -796,7 +370,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
     let answer = backend.pool_watch(selection.clone().try_into().unwrap()).await.map(|page| page.into_value());
     assert_eq!(answer, Err(Reason::Forbidden(Empty {})));
     assert!(matches!(backend.subscribe_feed(selection.try_into().unwrap(), MemoryBudget::new(32 << 20)).await, Err(Reason::Forbidden(_))));
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
+    assert_eq!(fixture.log_reads(), 0);
 }
 
 #[test]
@@ -874,75 +448,15 @@ fn pool_feed_resumes_a_sampled_position_and_waits_for_the_next_commit() {
 
 #[tokio::test]
 async fn a_poll_after_a_gap_tells_from_the_logs_what_the_keepers_forgot() {
-    use rtdb_cell_registers::grant_roots::GrantRoots;
-    use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
-    use rtdb_identity::NodeKey;
-    use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
-    use rtdb_trust::acl::Coverage;
-    use rtdb_trust::{
-        rights::{Right, RightSet}
-    };
-    use rtdb_storage_encoding::{key_range::KeyRange};
-    use rtdb_domain::{names::{CellName}};
-
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(NamedCommits::default());
     let fixture = Fixture::with_commits(DueStore::new(store.clone()), source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
-    let db_address = address(db);
-    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_parts();
-    let segment = hot.value.segment().unwrap();
-    let writer = writer.unwrap();
-    for at in 1_u64..=4 {
-        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
-    }
-    let held_seal = writer.committed_seal_holding(Lsn(1)).unwrap();
-    let live_seal = writer.committed_seal_holding(Lsn(4)).unwrap();
-    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
-    let observed = verifier.current_head(&db_address).await.unwrap();
-    let database_id = query(db).database_id;
-    let db_cursor = proto::PoolWatchDatabaseCursor {
-        database_id: database_id.clone(),
-        head: Some(super::pool_watch::wire_head(&observed, None, &db_address, &database_id).unwrap()),
-        committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(1), time_micros: Some(1) }),
-        last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
-    };
+    let mut writer = fixture.write(db).await;
+    let held = told_cursor(&fixture, db).await;
+    writer.commit_through(4).await;
 
-    let roots = GrantRoots::new(store, Cell::new("cell"));
-    roots.install_test_epoch().await.unwrap();
-    let pool = Pool::new("pool");
-    let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
-    let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
-    let rights = RightSet::only(Right::Read);
-    roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
-    let watch = fixture.heads.pool_watch.as_ref().unwrap();
-    watch.roots.for_version(rtdb_trust::policy::PolicyVersions { cell: 1, signer: 0 }).await.unwrap();
-    let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
-    let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let leaf = DatabaseClaims {
-        pool_ceiling: rtdb_trust::acl::PoolCeiling::CellWide,
-        cell: cell.clone(),
-        issued_at: rtdb_value::timestamp::Timestamp(now.0),
-        subject_key: KeyDigest::from([7; 32]),
-        coverage,
-        rights,
-        expires_at: rtdb_value::timestamp::Timestamp(now.0 + 30_000_000),
-        access: None,
-    };
-    let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
-    let chain = DatabaseToken::from_signed(signed).unwrap();
-    let auth = Authenticator::open(
-        AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
-    ).await.unwrap();
-    let principal = auth.admit_test_token(
-        &chain.encode_cbor(),
-        rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-        rtdb_auth::TokenSubject::KeyOnly,
-        &watch.roots,
-        watch.wall.now(),
-    ).unwrap();
-    let backend = Arc::clone(&fixture.heads).bind(principal, None);
+    let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let initial = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
@@ -953,17 +467,16 @@ async fn a_poll_after_a_gap_tells_from_the_logs_what_the_keepers_forgot() {
 
     let watch_req = |position| proto::PoolWatchRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], position,
-        databases: vec![db_cursor.clone()], ..Default::default()
+        databases: vec![held.clone()], ..Default::default()
     };
     let repaired = backend.pool_watch(watch_req(Some(initial.clone())).try_into().unwrap()).await.unwrap().into_value();
     assert_eq!(repaired.from_feed_position, initial.feed_position, "a page after a gap still starts where the reader stood");
     let [change] = repaired.changes.as_slice() else { panic!("expected the change that the gap hid") };
-    assert_eq!(change.database_id, database_id);
-    assert_eq!(change.committed.as_ref().unwrap().position.unwrap(), 4);
+    assert_eq!(change.database_id, held.database_id);
+    assert_eq!(change.committed.as_ref().unwrap().position, Some(4));
+    assert_eq!(change.cursor.as_ref().unwrap().committed, change.committed);
     let [horizon] = repaired.shard_horizons.as_slice() else { panic!("expected one feed shard") };
     assert_eq!(horizon.complete_through_us, None, "a poll follows no head, so it claims nothing");
-    let live = change.cursor.as_ref().unwrap().last.as_ref().unwrap();
-    assert!(decode(live).unwrap().1.unwrap().reseals(&live_seal));
 
     let caught_up = backend.pool_watch(watch_req(repaired.position).try_into().unwrap()).await.unwrap().into_value();
     assert!(caught_up.changes.is_empty(), "a gap is made good once");
@@ -980,26 +493,23 @@ fn only_a_refusal_says_that_a_pool_does_not_admit_the_caller() {
 }
 
 #[tokio::test]
-async fn serving_scope_reads_only_the_head_register_of_the_authorized_database() {
+async fn serving_scope_reads_the_log_of_an_authorized_database_once() {
     let fixture = Fixture::new();
     let db = fixture.create("parked", 1).await;
-    let id = query(db).database_id;
-    let before = fixture.log.head(&log_address::log_ref(&address(db))).await.unwrap().unwrap();
-    fixture.take();
+    let (id, before) = (DatabaseId::from(db.0), fixture.standing(db).await);
+    fixture.log_reads();
 
     let route = Arc::clone(&fixture.heads);
-    let denied = route.bind(reader(&["other"]).await, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await;
+    let denied = route.bind(reader(&["other"]).await, None).serving_scope(id).await;
     assert_eq!(denied, Err(gone(GoneCause::Unspecified)));
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
+    assert_eq!(fixture.log_reads(), 0);
 
-    let scope = route.bind(reader(&["parked"]).await, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
+    let scope = route.bind(reader(&["parked"]).await, None).serving_scope(id).await.unwrap();
     assert_eq!(scope, proto::ServingScope::placed(
-        proto::ScopeRef { database_id: id, writer_epoch: before.version.0 }, "pool", "cell",
-    ));
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
-    let after = fixture.log.head(&log_address::log_ref(&address(db))).await.unwrap().unwrap();
-    assert_eq!(after.version, before.version);
-    assert!(matches!(after.value, Head::Sealed { .. }));
+        proto::ScopeRef { database_id: query(db).database_id, writer_epoch: 0 }, "pool", "cell",
+    ), "no writer had the seat yet");
+    assert_eq!(fixture.log_reads(), 1);
+    assert_eq!(fixture.standing(db).await.tag, before.tag);
 }
 
 #[tokio::test]
@@ -1008,8 +518,6 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     let db = fixture.create("moving", 41).await;
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let (cell, source, dest) = (Cell::new("cell"), Pool::new("pool"), Pool::new("dest"));
-    let destination = fixture.add_destination(&dest).database(db.0);
-    let source_log = fixture.logs.of(&source).await.unwrap().database(db.0);
     let route = Arc::clone(&fixture.heads);
 
     assert_eq!(
@@ -1018,12 +526,6 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     );
     let before = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     assert_eq!(before, proto::DatabaseRoute { pool: "pool".into(), route_generation: 1 });
-
-    let move_id = Uuid::from_u128(42);
-    let opened = source_log.observe_head().await.unwrap();
-    source_log.fence_parked_for_move(&opened, move_id, Bytes::from_static(b"route fixture move")).await.unwrap();
-    let fenced = source_log.observe_head().await.unwrap();
-    destination.adopt_move_at(&fenced, move_id).await.unwrap();
 
     let records = fixture.registers.control_records();
     records.put_name(&dest, "moving", None, &NameRecord::bound(db)).await.unwrap();
@@ -1035,8 +537,6 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     );
 
     records.move_route(&cell, "moving", &source, &dest, db).await.unwrap();
-    let adopted = destination.observe_head().await.unwrap();
-    destination.finish_move(&adopted, move_id, Bytes::new()).await.unwrap();
     let after = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     assert_eq!(after, proto::DatabaseRoute { pool: "dest".into(), route_generation: before.route_generation + 1 });
 }
@@ -1048,13 +548,11 @@ async fn directory_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason
 
 /// What the reads of a head, of its seals and of its restores refuse `bound` for `database`.
 async fn history_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 3] {
-    use proto::seals_after_request::Start;
-
     let Some(Kind::Refusal(refusal)) = bound.heads(DecodedHeadsRequest::unchallenged(vec![database.into()])).await.into_parts().0.remove(0).head else { panic!("a refused head") };
     let id = Bytes::copy_from_slice(&database.0);
     let seals = proto::SealsAfterRequest {
         database_id: id.clone(), through: Some(proto::Cut { database_id: id.clone(), position: Some(0), time_micros: None }), writer_epoch: None,
-        start: Some(Start::Genesis(proto::GenesisStart::new(&[7; 16], &[0; 32], 0))),
+        start: Some(from_birth()),
     };
     [
         refusal.reason().unwrap(),
@@ -1135,9 +633,7 @@ fn verified_end(signed: &[u8], db: Uuid, birth_key: &[u8]) -> EndStatedByPool {
 
 #[tokio::test]
 async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradicts_the_head_signs_nothing() {
-    use rtdb_cell_registers::records::{
-        DatabaseEnd, DropBasis, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase,
-    };
+    use rtdb_cell_registers::records::{DatabaseEnd, DropBasis, DropOrigin, EndedAccess, EndedAt, EndedDatabase};
     use rtdb_history::attachment::access::AttachmentAccess;
     use rtdb_trust::acl::{Coverage};
     use rtdb_domain::end_order::DropOrdered;
@@ -1150,18 +646,13 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     let issue = route_feed_roles(&fixture, store).await;
     let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
     let db = fixture.create("orders", 81).await;
-    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
-    let hot = log.seal(log.head().await.unwrap().version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
     let record = DropRecord {
         unreadable_by_micros: 9_000_000, admitted_at_micros: Some(2_000_000), counters: Default::default(), origin: DropOrigin::default(),
-        basis: DropBasis::Ordered { expected_version: hot.version.0 },
+        basis: DropBasis::Ordered { expected_version: fixture.standing(db).await.value.revision() },
     };
-    let order = serde_json::json!({
-        "predecessor": hot.version.0, "database": db, "cut": 0, "over_restore": null,
-        "evidence": { "Named": { "name": "orders", "record": &record, "scope": "Ordinary" } },
-    });
-    let made_by = rtdb_log::end_order::stated_order(order.to_string().as_bytes()).unwrap().unwrap();
-    log.seal_terminal_at(hot.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), Bytes::from(order.to_string())).await.unwrap();
+    let order = dropped("orders", record.clone());
+    let made_by = order.shown().unwrap().unwrap();
+    let head_version = fixture.end(db, 0, order).await;
 
     let own = |birth_key: &[u8]| Coverage::Database { id: db.0.into_bytes(), birth_key: birth_key.to_vec() };
     let ask = async |coverage: Coverage, rights: Right, asked: DecodedDatabaseEnd| {
@@ -1171,7 +662,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
         cell: "cell".into(), pool: "pool".into(), database: db.0,
         birth_key_digest: rtdb_adapter_api::evidence::database_end::birth_key_digest(db.0, db.0.as_bytes()),
         cause: StatedCause::Dropped { unreadable_by: Some(Timestamp(9_000_000)), dropped_at: Some(Timestamp(2_000_000)), ordered: Some(DropOrdered::By(made_by)) },
-        head_version: hot.version.0 + 1, position: 0, recorded_at: None, challenge: [5; 32], observed_at: Timestamp(0),
+        head_version, position: 0, recorded_at: None, challenge: [5; 32], observed_at: Timestamp(0),
     };
     let told = async |coverage: Coverage| {
         let signed = ask(coverage, Right::Read, end_asked(db.0, db.0.as_bytes())).await.unwrap().unwrap();
@@ -1179,17 +670,6 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
         EndStatedByPool { observed_at: Timestamp(0), ..stated }
     };
     assert_eq!(told(Coverage::Cell).await, expected);
-    // The asker's own look finds the End where the statement puts it, and asks no node.
-    let head = rtdb_head_look::AskedHead::new("cell", placed().pool.domain.as_str(), DatabaseId::from(db.0)).unwrap();
-    let look = async |head_version: u64| {
-        let named = rtdb_head_look::told_end::NamedPlace { head_version: Some(head_version), position: Some(expected.position) };
-        rtdb_head_look::look(fixture.changing.as_ref(), &head, named).await
-    };
-    let found = look(expected.head_version).await;
-    assert_eq!((found.exit_code, look(expected.head_version + 1).await.exit_code), (0, 12));
-    // It shows the order that the pool states.
-    assert!(matches!(&found.report, rtdb_head_look::HeadReport::Ended { order: Some(shown), .. }
-        if *shown == rtdb_storage_encoding::ordered_hex::hex_bytes(made_by.bytes())), "{:?}", found.report);
     assert_eq!(told(own(db.0.as_bytes())).await, expected);
 
     let unknown = || Err(Reason::Unauthorized(Default::default()));
@@ -1209,7 +689,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     let records = fixture.registers.control_records();
     let birth = records.named(&cell, db).await.unwrap().unwrap().value;
     let kept = |database: Db, kind: DatabaseEnd| EndedDatabase::of(
-        database, &birth, kind, EndedAt::of(hot.version.0 + 1, 0, Some(&record), 7), EndedAccess::of(database, &pool, &AttachmentAccess::Open),
+        database, &birth, kind, EndedAt::of(head_version, 0, Some(&record), 7), EndedAccess::of(database, &pool, &AttachmentAccess::Open),
     );
     records.record_end(&cell, db, &kept(db, DatabaseEnd::Dropped)).await.unwrap();
     records.forget_named(&cell, db).await.unwrap();
@@ -1219,7 +699,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     refused(db.0).await;
     assert!(incidents.take().is_empty());
 
-    // The record says dropped, and the head lives.
+    // The record says dropped, and the database lives.
     let live = fixture.create("live", 82).await;
     records.record_end(&cell, live, &kept(live, DatabaseEnd::Dropped)).await.unwrap();
     assert_eq!(ask(Coverage::Cell, Right::Read, end_asked(live.0, live.0.as_bytes())).await, Err(Reason::Unavailable(Empty {})));
@@ -1242,47 +722,29 @@ async fn a_node_that_cannot_report_a_contradiction_signs_no_end() {
 
 #[tokio::test]
 async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_hears_how_it_ended() {
-    use logkeeper_proto::LossEvidence;
     use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
+    use rtdb_domain::end_order::DropOrdered;
     use rtdb_trust::acl::{Coverage};
     use rtdb_storage_encoding::key_range::KeyRange;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
-    let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(1)));
+    let storage = HostedCell::new(Arc::new(|| Timestamp(1)));
     let fixture = Fixture::with_parts(DueStore::new(store.clone()), CellHeadsCollaborators {
         incidents: Some(incidents.clone()),
         database_opener: Some(storage.storage().clone()), ..Default::default()
     });
     let issue = route_feed_roles(&fixture, store).await;
     let (pool, successor) = (Pool::new("pool"), Uuid::from_u128(90));
-    let logs = fixture.logs.of(&pool).await.unwrap();
     let dropped = fixture.create("orders", 81).await;
     let lost = fixture.create("lost", 82).await;
     let closed = fixture.bind_with_birth_access("closed", 83, None).await;
-    fixture.born(closed, &empty_root()).await.unwrap();
+    fixture.born(closed).await;
     let live = fixture.create("live", 84).await;
-    let act = |version: logkeeper_contract::HeadVersion| Bytes::from(serde_json::json!({"predecessor": version.0}).to_string());
-    for db in [dropped, closed] {
-        let log = logs.database(db.0);
-        let hot = log.seal(log.head().await.unwrap().version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
-        let made_by = rtdb_log::end_order::stated_order(order.to_string().as_bytes()).unwrap().unwrap();
-    log.seal_terminal_at(hot.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), act(hot.version)).await.unwrap();
-    }
-    let log = logs.database(lost.0);
-    let (hot, writer) = log.seal(log.head().await.unwrap().version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &5i64.to_be_bytes())]).unwrap().await.unwrap();
-    let root = Bytes::from_static(b"surviving catalog");
-    let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root)).unwrap();
-    let keepers: Vec<_> = writer.segment().genesis.members[..2].iter().map(|member| member.keeper).collect();
-    for keeper in &keepers { fixture.memory.stop(*keeper); }
-    log.seal_terminal_at(hot.version, LogEnding::Lost {
-        evidence: LossEvidence { keepers: keepers.clone(), statement: Bytes::from_static(b"terminated") },
-        durable: ProvenRoot::assumed(address(lost), checkpoint.through, checkpoint.chain, &root).rooted(checkpoint),
-        successor: Some(Successor { pool: placed().pool, db: successor }),
-    }, Lsn(0), act(hot.version)).await.unwrap();
-    for keeper in keepers { fixture.memory.replace_store(keeper); }
+    fixture.end(dropped, 0, self::dropped("orders", unordered_drop())).await;
+    fixture.end(closed, 0, self::dropped("closed", unordered_drop())).await;
+    let _writer = fixture.write(lost).await;
+    let lost_version = fixture.lose(lost, successor, 1).await;
 
     let read = RightSet::only(Right::Read);
     let named = |id: Uuid, birth_key: &[u8]| Coverage::Database { id: id.into_bytes(), birth_key: birth_key.to_vec() };
@@ -1319,7 +781,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
             }
         }
     }
-    // The name of a lost database passes on to its successor, and its route goes. Its head still tells the loss.
+    // The name of a lost database passes on to its successor, and its route goes. Its standing still tells the loss.
     let cell = Cell::new(fixture.heads.access.cell());
     let heir = fixture.bind("heir", 90).await;
     assert_eq!(heir.0, successor);
@@ -1334,14 +796,14 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
         assert_eq!(ask(coverage, rights, lost.0).await, (Err(unknown.clone()), Err(unknown.clone())));
     }
 
-    // The pool signs the loss with the successor that the head names. A living database gets no statement, and one whose drop
-    // order cannot be read has to be asked for again.
+    // The pool signs the loss with the successor that the standing names, and a drop that nobody ordered as one. A living
+    // database gets no statement.
     let signed = async |coverage: Coverage, db: Uuid| {
         Arc::clone(&fixture.heads).bind(issue(coverage, read), None).database_end(end_asked(db, db.as_bytes())).await.map(|end| end.map(|end| end.statement))
     };
     let statement = verified_end(&signed(Coverage::Cell, lost.0).await.unwrap().unwrap(), lost.0, lost.0.as_bytes());
     assert_eq!(statement.cause, StatedCause::Lost { successor, shared: None });
-    assert_eq!((statement.head_version, statement.recorded_at), (hot.version.0 + 1, None));
+    assert_eq!((statement.head_version, statement.position, statement.recorded_at), (lost_version, 1, None));
     // Nothing says which pins were lost until a pass recorded it.
     let lost_cut = async || {
         let bound = Arc::clone(&fixture.heads).bind(issue(Coverage::Cell, read), None);
@@ -1361,7 +823,10 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
         pins_lost: Some(proto::PinsLost { pin_ids: vec![Bytes::from(vec![7; 32]), Bytes::from(vec![8; 32])], complete: true }),
     })));
     assert_eq!(signed(Coverage::Cell, live.0).await, Ok(None));
-    assert_eq!(signed(Coverage::Cell, dropped.0).await, Err(Reason::Unavailable(Empty {})));
+    let statement = verified_end(&signed(Coverage::Cell, dropped.0).await.unwrap().unwrap(), dropped.0, dropped.0.as_bytes());
+    assert_eq!(statement.cause, StatedCause::Dropped {
+        unreadable_by: Some(Timestamp(unordered_drop().unreadable_by_micros)), dropped_at: None, ordered: Some(DropOrdered::ByNobody),
+    });
     for db in [closed.0, Uuid::from_u128(85)] {
         assert_eq!(signed(named(db, db.as_bytes()), db).await, Err(unknown.clone()));
     }
@@ -1528,7 +993,7 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
     membership.refresh_node(fixture.registers.directory(), &client, &pool, &node.node, wall.as_ref(), Duration::from_secs(10), false)
         .await.unwrap();
 
-    fixture.take();
+    fixture.log_reads();
     let published = envelope().pool_envelope().await.unwrap();
     assert_eq!(published.pool, "pool");
     assert_eq!(published.limits, Some(proto::PoolLimits {
@@ -1541,34 +1006,32 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
     assert_eq!((headroom.live_nodes, headroom.draining_nodes, headroom.free_node_capacity), (1, 0, 0.75));
     assert_eq!(headroom.summary_version, membership.pool(&pool).unwrap().version);
     assert!(headroom.refresh_by_millis > headroom.updated_at_millis);
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
+    assert_eq!(fixture.log_reads(), 0);
 }
 
 #[tokio::test]
 async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
     let fixture = Fixture::new();
     let db = fixture.create("parked", 19).await;
-    let id = Bytes::copy_from_slice(db.0.as_bytes());
+    let id = DatabaseId::from(db.0);
+    let first = fixture.write(db).await;
+    let first_epoch = first.log.epoch.0;
+    first.park([7; 32], None).await;
+    let before = fixture.standing(db).await;
     let principal = reader(&["parked"]).await;
-    let other = reader(&["other"]).await;
-    let before = fixture.log.head(&log_address::log_ref(&address(db))).await.unwrap().unwrap();
-    fixture.take();
 
     let route = Arc::clone(&fixture.heads);
-    let parked = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
-    let parked_ref = parked.r#ref.as_ref().unwrap();
-    assert_eq!((parked.pool.as_str(), parked_ref.database_id.as_ref(), parked_ref.writer_epoch), ("pool", db.0.as_bytes().as_slice(), before.version.0));
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
-    assert!(matches!(fixture.log.head(&log_address::log_ref(&address(db))).await.unwrap().unwrap().value, Head::Sealed { .. }));
-    assert!(route.bind(other, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.is_err());
+    let scope = async || route.bind(Arc::clone(&principal), None).serving_scope(id).await.unwrap().r#ref.unwrap();
+    assert_eq!(scope().await, proto::ScopeRef { database_id: query(db).database_id, writer_epoch: first_epoch });
+    assert_eq!(fixture.standing(db).await.tag, before.tag, "still parked");
+    assert!(route.bind(reader(&["other"]).await, None).serving_scope(id).await.is_err());
 
-    let (_, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), before.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let _writer = writer.expect("the wake installed a writer");
-    let awake = route.bind(principal, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
-    assert!(awake.r#ref.unwrap().writer_epoch > parked_ref.writer_epoch);
+    let woken = fixture.rewrite(db).await;
+    assert!(woken.log.epoch.0 > first_epoch);
+    assert_eq!(scope().await.writer_epoch, woken.log.epoch.0);
 }
 
-/// A caller that knew an earlier writer learns from one read of the head whether it may go on under the later one.
+/// A caller that knew an earlier writer learns from one read of the database whether it may go on under the later one.
 #[tokio::test]
 async fn a_later_writer_continues_an_earlier_one_from_one_read_of_the_head() {
     use rtdb_store::register::ScopeRef;
@@ -1576,26 +1039,25 @@ async fn a_later_writer_continues_an_earlier_one_from_one_read_of_the_head() {
 
     let fixture = Fixture::new();
     let db = fixture.create("parked", 23).await;
-    let parked = fixture.log.head(&log_address::log_ref(&address(db))).await.unwrap().unwrap();
+    let earlier = fixture.write(db).await;
+    let first = earlier.log.epoch.0;
+    earlier.park([7; 32], None).await;
     let principal = reader(&["parked"]).await;
     let ask = |principal: &Arc<Principal>, writer_epoch, restored_at| {
         let bound = Arc::clone(&fixture.heads).bind(Arc::clone(principal), None);
         async move { bound.writer_continuation(DecodedWriterContinuation { scope: ScopeRef { database_id: db, writer_epoch }, restored_at }).await }
     };
-    let first = parked.version.0;
-    fixture.take();
+    fixture.log_reads();
     assert_eq!(ask(&principal, first, None).await.unwrap().1, Continuation::Current);
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
-    assert!(matches!(fixture.log.head(&log_address::log_ref(&address(db))).await.unwrap().unwrap().value, Head::Sealed { .. }), "still parked");
+    assert_eq!(fixture.log_reads(), 1);
     let other = reader(&["other"]).await;
     assert_eq!(ask(&other, first, None).await, Err(gone(GoneCause::Unspecified)));
 
-    let (_, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), parked.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let _writer = writer.expect("the wake installed a writer");
+    let woken = fixture.rewrite(db).await;
     let (scope, continued) = ask(&principal, first, None).await.unwrap();
     assert_eq!(continued, Continuation::Continued);
     let later = scope.r#ref.unwrap().writer_epoch;
-    assert!(later > first);
+    assert_eq!(later, woken.log.epoch.0);
     assert_eq!(ask(&principal, first, Some(7)).await.unwrap().1, Continuation::Broken(Break::Restored));
     assert_eq!(ask(&principal, later + 1, None).await.unwrap().1, Continuation::Ahead);
 }
@@ -1603,181 +1065,87 @@ async fn a_later_writer_continues_an_earlier_one_from_one_read_of_the_head() {
 #[tokio::test]
 async fn a_heads_read_of_parked_databases_wakes_none() {
     let fixture = Fixture::new();
-    let mut queries = Vec::new();
+    let mut parked = Vec::new();
     for n in 1..=3 {
-        queries.push(query(fixture.create(&format!("parked{n}"), n).await));
+        let db = fixture.create(&format!("parked{n}"), n).await;
+        parked.push((db, fixture.standing(db).await.tag));
     }
-    fixture.take();
+    let queries = parked.iter().map(|(db, _)| query(*db)).collect::<Vec<_>>();
+    fixture.log_reads();
     let heads = fixture.read(reader(&["parked1", "parked2", "parked3"]).await, &queries).await;
-    let (keepers, registers) = fixture.take();
+    assert_eq!(fixture.log_reads(), queries.len(), "one read per database");
     assert!(heads.iter().all(|head| matches!(&head.head, Some(Kind::Parked(parked)) if parked.through == 0)), "{heads:?}");
-    assert!(keepers.is_empty(), "no keeper is asked, so no segment is made: {keepers:?}");
-    assert_eq!(registers.get("put"), None, "no head is sealed");
-    assert_eq!(registers.get("get"), Some(&queries.len()), "one head register read per database");
-    for query in &queries {
-        let db = Db(Uuid::from_slice(&query.database_id).unwrap());
-        assert!(matches!(fixture.log.head(&log_address::log_ref(&address(db))).await.unwrap().unwrap().value, Head::Sealed { .. }), "still parked");
+    for (db, tag) in parked {
+        assert_eq!(fixture.standing(db).await.tag, tag, "still parked");
     }
 }
 
 #[tokio::test]
 async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
-
     let fixture = Fixture::new();
     let awake = fixture.create("awake", 1).await;
-    let cold = fixture.log.head(&log_address::log_ref(&address(awake))).await.unwrap().unwrap();
-    let (_, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(awake)), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let writer = writer.expect("a hot seal");
-    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, b"one")]).unwrap().await.unwrap();
+    let _writer = fixture.write(awake).await;
     let parked = fixture.create("parked", 2).await;
     let ended = fixture.create("ended", 3).await;
-    let cold = fixture.log.head(&log_address::log_ref(&address(ended))).await.unwrap().unwrap();
-    let decided = LogEnding::Decision { expected_end: Lsn(0), memo: rtdb_log::terminal_memo::TerminalMemo {
-        successor: Uuid::from_u128(9), capture_digest: [7; 32],
-    }.encode() };
-    fixture.logs.of(&Pool::new("pool")).await.unwrap().database(ended.0)
-        .seal_terminal_at(cold.version, decided, Lsn(0), Bytes::from(serde_json::json!({"predecessor": cold.version.0}).to_string())).await.unwrap();
+    fixture.end(ended, 0, EndingOrder::Successor(TerminalSealEvidenceRecord {
+        database: ended, successor: Uuid::from_u128(9), cut_version: Version(0), cut_time_micros: None, capture_digest: [7; 32],
+        sealed_batch: None, retain_for: 0, retain_until_micros: None,
+    })).await;
     let hidden = fixture.create("hidden", 4).await;
     let unknown = Db(Uuid::from_u128(5));
 
     let queries = [query(awake), query(parked), query(ended), query(hidden), query(unknown)];
     let heads = fixture.read(reader(&["awake", "parked", "ended"]).await, &queries).await;
 
-    let Some(Kind::Awake(head)) = &heads[0].head else { panic!("an awake head: {:?}", heads[0]) };
-    let evidence = head.sealed.as_ref().unwrap();
-    assert_eq!(evidence.kind(), proto::SealKind::Covering);
-    let (genesis, seal) = decode(evidence).unwrap();
-    assert_eq!(genesis.id(), writer.segment().id);
-    assert!(seal.is_none());
-    assert_eq!(genesis.predecessor_end(), Lsn(0));
-    assert_eq!(heads[0].cut.as_ref().unwrap().position.unwrap(), 0);
-    assert!(matches!(&heads[1].head, Some(Kind::Parked(head)) if head.through == 0 && head.proof.as_ref().unwrap().parked_fields().unwrap()[0] == EMPTY_CHAIN));
-    assert_eq!(heads[2].head, Some(refused(Reason::CutRetired(proto::CutRetired {
-        cut: Some(proto::Cut { database_id: queries[2].database_id.clone(), position: Some(0), time_micros: None }),
-    }))));
+    assert!(matches!(&heads[0].head, Some(Kind::Awake(_))), "{:?}", heads[0]);
+    assert_eq!(heads[0].cut.as_ref().unwrap().position, Some(1));
+    assert!(matches!(&heads[1].head, Some(Kind::Parked(head)) if head.through == 0 && head.opaque_root_digest.len() == 32));
+    assert_eq!(heads[2].head, Some(refused(retired_at(ended, 0))));
     assert!(matches!(&heads[3].head, Some(Kind::Refusal(refusal)) if refusal.reason() == Some(gone(GoneCause::Unspecified))), "one database the principal may not read");
     assert!(matches!(&heads[4].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason(), Some(Reason::Gone(_)))), "an id no name binds");
     assert!(heads[..2].iter().all(|head| head.version > 0));
 }
 
 #[tokio::test]
-async fn heads_uses_one_observation_across_concurrent_head_replacement() {
-    let fixture = Fixture::new();
-    let db = fixture.create("awake", 1).await;
-    let address = address(db);
-    let cold = fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
-    let verifier: Arc<dyn logkeeper_contract::EvidenceVerifier> = fixture.memory.identities();
-    let first = 9i64.to_be_bytes();
-    writer.append(Lsn(1), vec![evidence_record(writer.segment().id, &first)], AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-    writer.roll(writer.segment().id, None).await.unwrap();
-    let first_roll = fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap();
-    let key = head_key(&log_address::log_ref(&address));
-    let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    writer.append(Lsn(2), vec![evidence_record(writer.segment().id, &19i64.to_be_bytes())], AppendKind::Other, verifier).await.unwrap();
-    let replacement = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), first_roll.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
-    let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
-    *fixture.changing.after_get.lock().unwrap() = Some(new);
-    fixture.take();
-
-    let query = query(db);
-    let route = fixture.heads.clone();
-    let heads = route.bind(reader(&["awake"]).await, Some(hot.version.0)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()])).await.into_parts().0;
-    let answer = &heads[0];
-    assert_eq!(answer.version, first_roll.version.0);
-    assert_eq!(answer.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, hot.version.0);
-    assert_eq!(answer.cut, Some(proto::Cut { database_id: query.database_id, position: Some(1), time_micros: Some(9) }));
-    assert_eq!(answer.frame_digest, Some(Bytes::copy_from_slice(&rtdb_log::segment_log::commitment::frame_digest(&evidence_record(writer.segment().id, &first).bytes).unwrap())));
-    let Some(Kind::Awake(awake)) = &answer.head else { panic!("expected an awake answer: {answer:?}") };
-    assert_eq!(decode(awake.sealed.as_ref().unwrap()).unwrap().0.id(), first_roll.value.segment().unwrap().id);
-    assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
-    assert_eq!(fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap(), replacement);
-}
-
-#[tokio::test]
-async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
-    use rtdb_log::restorable_floor::RestorableFloor;
+async fn heads_proves_the_restorable_floor_of_an_awake_database() {
     use proto::restorable_floor::Evidence;
 
     let fixture = Fixture::new();
     let db = fixture.create("awake", 1).await;
-    let address = address(db);
-    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
-    let cold = log.head().await.unwrap();
-    let (hot, writer) = log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &9i64.to_be_bytes())]).unwrap().await.unwrap();
-    let seal = fixture.log.seal_holding(writer.segment(), Lsn(1)).await.unwrap();
-    let key = head_key(&log_address::log_ref(&address));
-    let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(),
-        RestorableFloor { position: 1, time_micros: Some(9) }, rtdb_storage_encoding::coord::Lsn(1)).await.unwrap();
-    let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
-    *fixture.changing.after_get.lock().unwrap() = Some(new);
-    fixture.take();
-
+    let mut writer = fixture.write(db).await;
+    writer.commit(9).await;
+    writer.archive().await;
     let principal = reader(&["awake"]).await;
     let before = fixture.read(principal.clone(), &[query(db)]).await.pop().unwrap();
     assert!(matches!(before.head, Some(Kind::Awake(_))));
-    assert_eq!(before.version, hot.version.0);
-    let Evidence::Genesis(genesis) = before.restorable_floor.unwrap().evidence.unwrap() else { panic!("expected Genesis") };
-    assert_eq!(genesis.opening().unwrap()[0], writer.segment().id.0.to_be_bytes().as_slice());
-    assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
+    assert_eq!(before.version, fixture.standing(db).await.value.revision());
+    assert_eq!(before.restorable_floor.unwrap().evidence, Some(Evidence::Genesis(proto::GenesisStart::default())));
 
+    writer.raise_floor(Lsn(2), 9).await;
     let after = fixture.read(principal, &[query(db)]).await.pop().unwrap();
     assert!(matches!(after.head, Some(Kind::Awake(_))));
-    assert_eq!(after.version, raised.version.0);
+    assert_eq!(after.version, fixture.standing(db).await.value.revision());
+    assert!(after.version > before.version);
     assert_eq!(after.scope, before.scope);
     assert_eq!(after.cut, before.cut);
-    assert_eq!(after.cut.unwrap().position.unwrap(), 0);
     let floor = after.restorable_floor.unwrap();
-    assert_eq!(floor.cut.unwrap().position.unwrap(), 1);
-    let Evidence::Exact(exact) = floor.evidence.unwrap() else { panic!("expected Exact") };
-    assert_eq!(decode(&exact).unwrap(), (writer.segment().genesis.clone(), Some(seal)));
-    assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
+    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(db).database_id, position: Some(2), time_micros: Some(9) }));
+    assert_eq!(verify_restorable_floor(db.0.as_bytes(), &floor, &AlignedFacts), Ok(VerifiedFloor { position: 2, made_at: Some(Lsn(2)) }));
 }
 
 #[tokio::test]
 async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
-    use crate::protocol::seal_evidence::verify_fork_birth;
     use proto::restorable_floor::Evidence;
-    use rtdb_frame_evidence::frame_header::FrameCoordinates;
-    use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_history::lineage::{Birth, ForkOrigin, ForkedBirth};
-    use rtdb_storage_encoding::coord::{Cut, Version};
-    use rtdb_log::sealed_frame::SealedBirth;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let parent = fixture.create("parent", 1).await;
-    let child = fixture.bind("child", 2).await;
-    let pool = fixture.logs.of(&Pool::new("pool")).await.unwrap();
-    let parent_log = pool.database(parent.0);
-    let child_log = pool.database(child.0);
-    let cold = parent_log.head().await.unwrap();
-    let (_, writer) = parent_log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &5i64.to_be_bytes())]).unwrap().await.unwrap();
-    let cold = child_log.create(Bytes::from_static(b"inherited")).await.unwrap();
-    let principal = reader(&["child"]).await;
-    let pending = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
-    assert!(matches!(pending.head, Some(Kind::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 14, .. }), .. }))));
-    assert_eq!(child_log.head().await.unwrap(), cold);
-
-    let (hot, writer) = child_log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    let at = Lsn(hot.value.recorded().0 + 1);
-    assert_eq!(at, Lsn(1), "a child's log starts at its own first record");
+    let child = fixture.create("child", 2).await;
+    let fork = ForkedBirth::new(child.0.into(), ForkOrigin::Branch { from: Cut::new(parent.0.into_bytes(), 1) }, terms()).unwrap();
     let line = FrameCoordinates::aligned_at(Lsn(0), Version(1)).unwrap();
-    let fork = ForkedBirth::new(child.0.into(), ForkOrigin::Branch {
-        from: Cut::new(parent.0.into_bytes(), 1),
-    }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    writer.send(at, vec![evidence_record_at(writer.segment().id, b"birth", Some(Birth::Forked(fork)), line)]).unwrap().await.unwrap();
-    let birth = SealedBirth::from_batch(child_log.frame_batch(writer.segment(), at).await.unwrap()).unwrap();
-    child_log.scoped_heads().unwrap().publish_birth(&birth).await.unwrap();
+    let mut writer = fixture.write_born(child, line, |_| Birth::Forked(fork)).await;
+
+    let principal = reader(&["child"]).await;
     let awake = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
     assert!(matches!(awake.head, Some(Kind::Awake(_))));
     assert_eq!(capable_head(&fixture, store, child).await, awake, "a grant hears the head of an ordinary fork unsealed");
@@ -1785,38 +1153,26 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     assert_eq!(floor.cut, Some(proto::Cut { database_id: query(child).database_id, position: Some(1), time_micros: None }));
     let Some(Evidence::ForkBirth(proof)) = floor.evidence else { panic!("expected the child's sealed birth") };
     assert_eq!(verify_fork_birth(&proof).unwrap(), fork);
-    assert_eq!(awake.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(proof.clone())) }));
+    assert_eq!(awake.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(proof)) }));
 
-    let at = Lsn(at.0 + 1);
-    writer.send(at, vec![evidence_record_at(writer.segment().id, &9i64.to_be_bytes(), None, line)]).unwrap().await.unwrap();
-    let raised = child_log.raise_restorable_floor(child_log.observe_head().await.unwrap(),
-        RestorableFloor { position: at.0 + 1, time_micros: Some(9) }, rtdb_storage_encoding::coord::Lsn(at.0)).await.unwrap();
+    writer.commit(9).await;
+    writer.archive().await;
+    writer.raise_floor(Lsn(2), 9).await;
     let own = fixture.read(principal, &[query(child)]).await.pop().unwrap();
     assert!(matches!(own.head, Some(Kind::Awake(_))));
-    assert_eq!(own.version, raised.version.0);
-    assert_eq!(own.restorable_floor.unwrap().cut.unwrap().position.unwrap(), at.0 + 1);
-    assert_eq!(own.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(proof)) }));
+    let floor = verify_restorable_floor(child.0.as_bytes(), own.restorable_floor.as_ref().unwrap(), &AlignedFacts);
+    assert_eq!(floor, Ok(VerifiedFloor { position: 3, made_at: Some(Lsn(2)) }), "the second record of the child made version 3");
+    assert_eq!(own.birth, awake.birth);
 }
 
 /// A database of this cell that continues version 4 of a database of another cell, open and with its signed birth.
-async fn imported(fixture: &Fixture, name: &str, n: u128) -> Db {
-    use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::{Audience, AudienceSalt, Birth, BirthStatement, ForkPoint, ForkedBirth}};
-    use rtdb_log::sealed_frame::SealedBirth;
-    use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
-
+async fn imported<'a>(fixture: &'a Fixture, name: &str, n: u128) -> (Db, FrameWriter<'a>) {
     let db = fixture.create(name, n).await;
-    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
-    let cold = log.head().await.unwrap();
-    let writer = log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts().1.unwrap();
     let lost = [0xee; 16];
     let point = ForkPoint { cut: TimedCut { basis: Cut::new(lost, 4), system_time: Timestamp(5) } };
-    let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
-    let birth = ForkedBirth::imported(db.0.into(), DatabaseId(lost), point, [3; 32], terms).unwrap();
-    let coordinates = FrameCoordinates::aligned_at(Lsn(0), Version(4)).unwrap();
-    writer.send(Lsn(1), vec![evidence_record_at(writer.segment().id, b"birth", Some(Birth::Forked(birth)), coordinates)]).unwrap().await.unwrap();
-    let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
-    log.scoped_heads().unwrap().publish_birth(&birth).await.unwrap();
-    db
+    let birth = ForkedBirth::imported(db.0.into(), DatabaseId(lost), point, [3; 32], terms()).unwrap();
+    let line = FrameCoordinates::aligned_at(Lsn(0), Version(4)).unwrap();
+    (db, fixture.write_born(db, line, |_| Birth::Forked(birth)).await)
 }
 
 #[tokio::test]
@@ -1826,7 +1182,7 @@ async fn a_capability_caller_gets_the_sealed_head_of_an_imported_database_with_i
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
-    let db = imported(&fixture, "imported", 41).await;
+    let (db, _writer) = imported(&fixture, "imported", 41).await;
     let bound = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -1977,291 +1333,114 @@ async fn a_grant_hears_the_incarnation_of_its_own_database_under_the_published_n
 
 #[tokio::test]
 async fn heads_reports_created_birth_before_and_after_restorable_floor_advances() {
-    use crate::protocol::seal_evidence::verify_created_birth;
     use proto::restorable_floor::Evidence;
-    use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_history::lineage::Birth;
-    use rtdb_log::sealed_frame::SealedBirth;
-    use rtdb_storage_encoding::coord::WriterEpoch;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let db = fixture.create("created", 1).await;
-    let pool = fixture.logs.of(&Pool::new("pool")).await.unwrap();
-    let log = pool.database(db.0);
-    let cold = log.head().await.unwrap();
-    let (hot, writer) = log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) };
-    writer.send(Lsn(1), vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(created))]).unwrap().await.unwrap();
-    let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
-    let asked = rtdb_head_look::AskedHead::new("cell", placed().pool.domain.as_str(), DatabaseId::from(db.0)).unwrap();
-    assert_eq!(rtdb_head_look::look_at_birth(fixture.changing.as_ref(), &asked).await, rtdb_head_look::BirthLook::Unsigned);
-    log.scoped_heads().unwrap().publish_birth(&birth).await.unwrap();
-    // An operator of the domain takes the birth from the store as the writer signed it.
-    let looked = rtdb_head_look::look_at_birth(fixture.changing.as_ref(), &asked).await;
-    assert_eq!(looked, rtdb_head_look::BirthLook::Signed(Box::new(birth.clone())));
+    let mut writer = fixture.write(db).await;
 
     let principal = reader(&["created"]).await;
     let initial = fixture.read(principal.clone(), &[query(db)]).await.pop().unwrap();
     // A grant hears the same head, unsealed and without the challenge that it sent.
     assert_eq!(capable_head(&fixture, store, db).await, initial);
-    let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(proof)) }) = initial.birth else {
-        panic!("expected signed created birth evidence");
-    };
-    let (verified, genesis) = verify_created_birth(&proof).unwrap();
-    assert_eq!(verified, created);
-    assert_eq!(genesis.id(), writer.segment().id);
-    let Some(Evidence::Genesis(start)) = initial.restorable_floor.unwrap().evidence else { panic!("expected Genesis floor") };
-    assert_eq!(start.opening().unwrap()[0], writer.segment().id.0.to_be_bytes().as_slice());
+    let (birth, opened) = verify_birth(initial.birth.as_ref().unwrap()).unwrap();
+    assert_eq!(birth, Birth::Created { database: db.0.into(), writer_epoch: writer.log.epoch, terms: terms() });
+    assert_eq!((opened.database(), opened.at()), (db.0.into_bytes(), Lsn(1)));
+    assert_eq!(initial.restorable_floor.unwrap().evidence, Some(Evidence::Genesis(proto::GenesisStart::default())));
 
-    writer.send(Lsn(2), vec![evidence_record(writer.segment().id, &15i64.to_be_bytes())]).unwrap().await.unwrap();
-    log.raise_restorable_floor(log.observe_head().await.unwrap(),
-        RestorableFloor { position: 2, time_micros: Some(15) }, rtdb_storage_encoding::coord::Lsn(2)).await.unwrap();
+    writer.commit(15).await;
+    writer.archive().await;
+    writer.raise_floor(Lsn(2), 15).await;
     let after = fixture.read(principal, &[query(db)]).await.pop().unwrap();
     let floor = after.restorable_floor.unwrap();
-    assert_eq!(floor.cut.unwrap().position.unwrap(), 2);
+    assert_eq!(floor.cut.unwrap().position, Some(2));
     assert!(matches!(floor.evidence, Some(Evidence::Exact(_))));
-    assert_eq!(after.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(proof)) }));
+    assert_eq!(after.birth, initial.birth);
 }
 
-#[test]
-fn heads_reports_the_declared_loss_successors_surviving_basis() {
-    let det = rtdb_effects::deterministic::DeterministicEffects::new(
-        rtdb_effects::deterministic::Seed(0),
-        rtdb_effects::deterministic::FaultPlan::empty(),
-    ).unwrap();
-    det.block_on(async move {
-    use crate::protocol::seal_evidence::verify_fork_birth;
-    use logkeeper_proto::LossEvidence;
+#[tokio::test]
+async fn heads_reports_the_declared_loss_successors_surviving_basis() {
     use proto::restorable_floor::Evidence;
-    use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
-    use rtdb_log::{RootBasis, sealed_frame::SealedBirth, seat::{Continued, Seat}};
-    use rtdb_storage_encoding::coord::{Cut, TimedCut};
-    use rtdb_value::timestamp::Timestamp;
 
     let fixture = Fixture::new();
-    let cell = Cell::new("cell");
-    let pool = Pool::new("pool");
+    let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
     let lost = fixture.create("orders", 1).await;
     let successor = Db(Uuid::from_u128(2));
-    let log = fixture.logs.of(&pool).await.unwrap().database(lost.0);
-    let (hot, writer) = log.seal(log.head().await.unwrap().version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &5i64.to_be_bytes())]).unwrap().await.unwrap();
-    let root = Bytes::from_static(b"surviving catalog");
-    let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root)).unwrap();
-    let successor_log = log.sibling(successor.0);
-    let cold = successor_log.create(Bytes::from_static(b"successor catalog")).await.unwrap();
+    let _lost_writer = fixture.write(lost).await;
 
-    let names = fixture.registers.control_records();
+    let names = fixture.records();
     let predecessor = names.named(&cell, lost).await.unwrap().unwrap();
     let birth_access = predecessor.value.birth_access.clone();
     names.create_named(&cell, successor, &NamedRecord { succeeds: Some(lost), birth_access, ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) })
         .await.unwrap().applied().unwrap();
-    let keepers: Vec<_> = writer.segment().genesis.members[..2].iter().map(|member| member.keeper).collect();
-    for keeper in &keepers { fixture.memory.stop(*keeper); }
-    log.seal_terminal_at(hot.version, LogEnding::Lost {
-        evidence: LossEvidence { keepers: keepers.clone(), statement: Bytes::from_static(b"terminated") },
-        durable: ProvenRoot::assumed(address(lost), checkpoint.through, checkpoint.chain, &root).rooted(checkpoint.clone()),
-        successor: Some(Successor { pool: placed().pool, db: successor.0 }),
-    }, Lsn(0), Bytes::from(serde_json::json!({"predecessor": hot.version.0}).to_string())).await.unwrap();
-    for keeper in keepers { fixture.memory.replace_store(keeper); }
+    fixture.lose(lost, successor.0, 1).await;
     names.succeed_name(&cell, &pool, "orders", lost, successor).await.unwrap();
     assert_eq!(names.read_named_route(&cell, "orders").await.unwrap().unwrap().value.database, successor);
     assert_eq!(names.named(&cell, lost).await.unwrap().unwrap().value, predecessor.value);
 
-    let loss_birth = ForkedBirth::new(successor.0.into(), ForkOrigin::SucceedsLoss {
+    fixture.born(successor).await;
+    let birth = ForkedBirth::new(successor.0.into(), ForkOrigin::SucceedsLoss {
         lost: lost.0.into(),
-        start: LossStart::At(ForkPoint {
-            cut: TimedCut { basis: Cut::new(lost.0.into_bytes(), 1), system_time: Timestamp(5) },
-        }),
-    }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    let (succ_hot, succ_writer) = Seat::seal_hot(&successor_log, &cold, Some(Continued {
-        lost: lost.0.into(), basis: &RootBasis::Fork { parent: Box::new(checkpoint) },
-    })).await.unwrap().unwrap().into_parts();
-    let succ_writer = succ_writer.unwrap();
-    let at = Lsn(succ_hot.value.recorded().0 + 1);
-    succ_writer.send(at, vec![evidence_record_at(
-        succ_writer.segment().id, b"loss-birth", Some(Birth::Forked(loss_birth)),
-        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(Lsn(0), rtdb_storage_encoding::coord::Version(1)).unwrap(),
-    )]).unwrap().await.unwrap();
-    let birth = SealedBirth::from_batch(successor_log.frame_batch(succ_writer.segment(), at).await.unwrap()).unwrap();
-    successor_log.scoped_heads().unwrap().publish_birth(&birth).await.unwrap();
+        start: LossStart::At(ForkPoint { cut: TimedCut { basis: Cut::new(lost.0.into_bytes(), 1), system_time: Timestamp(5) } }),
+    }, terms()).unwrap();
+    let line = FrameCoordinates::aligned_at(Lsn(0), Version(1)).unwrap();
+    let _writer = fixture.write_born(successor, line, |_| Birth::Forked(birth)).await;
 
     let answered = fixture.read(reader(&["orders"]).await, &[query(successor)]).await.pop().unwrap();
     assert!(matches!(answered.head, Some(Kind::Awake(_))), "{:?}", answered.head);
     let floor = answered.restorable_floor.unwrap();
-    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: Some(1), time_micros: None }));
+    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: Some(1), time_micros: Some(5) }));
+    verify_restorable_floor(successor.0.as_bytes(), &floor, &AlignedFacts).unwrap();
     let Some(Evidence::ForkBirth(evidence)) = floor.evidence else { panic!("expected signed loss birth evidence") };
-    assert_eq!(verify_fork_birth(&evidence).unwrap(), loss_birth);
-    });
+    assert_eq!(verify_fork_birth(&evidence).unwrap(), birth);
 }
 
 #[tokio::test]
-async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
-    use rtdb_cell::seal_history::StoredSealHistory;
-    use rtdb_reclaim_ledger::{seal_archive::Archive, seal_archive::SegmentRange};
-    use rtdb_log::restorable_floor::RestorableFloor;
-
-    let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(1));
-    let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
-        seal_history: Some(StoredSealHistory::new(store.clone(), "domain".into())), ..Default::default()
-    });
-    let db = fixture.create("parked", 1).await;
-    let address = address(db);
-    let cold = fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    let segment = writer.segment().clone();
-    let bytes = 9i64.to_be_bytes();
-    let records = vec![evidence_record(segment.id, &bytes)];
-    let expected = logkeeper_proto::AppendExpectation::for_records(segment.id, Lsn(1), &records).unwrap();
-    let end = writer.send(Lsn(1), records).unwrap()
-        .resolve_verified(&segment, &expected, &*fixture.memory.identities()).await.unwrap();
-    let seal = writer.committed_seal(Lsn(1)).unwrap();
-    let root = Bytes::from_static(b"root at 1");
-    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
-    let digest = rtdb_log::segment_log::commitment::frame_digest(&evidence_record(writer.segment().id, &bytes).bytes).unwrap();
-    let parked = log.seal_parked(hot.version, rtdb_log::ParkedRoot::assumed(root.clone(), Lsn(1), end.chain(), Lsn(0)),
-        RecordedCut::parked(Some(9), digest)).await.unwrap();
-    let kept = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
-    fixture.registers.control_records().keep_parked_seal(&Cell::new("cell"), db,
-        &rtdb_cell_registers::records::ParkedSeal::Exact {
-            writer_epoch: parked.version.0, sealed: kept.bytes().unwrap(),
-        }).await.unwrap();
-    let record = evidence_record(writer.segment().id, &bytes);
-    let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
-    let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening], logkeeper_contract::Replication::Standard).unwrap();
-    let archive = Archive::new(store.as_ref(), "domain", db.0, logkeeper_contract::Replication::Standard);
-    let pack = archive.keep(store.as_ref(), SegmentRange { first: Lsn(1), last: Lsn(1), segment: segment.id.0 }, pack).await.unwrap();
-    archive.publish(pack).await.unwrap();
-    let backend = fixture.logs.of(&Pool::new("pool")).await.unwrap().log;
-    let installed = backend.durable_root(DatabaseId::from(db.0)).await.unwrap().unwrap();
-    assert_eq!(installed.cursor().through(), rtdb_storage_encoding::coord::Lsn(1));
-    assert!(installed.matches(&root));
-    assert_eq!(backend.admin().trim(installed.cursor(), installed.digest()).await.unwrap(), installed);
-    let observed = log.observe_head().await.unwrap();
-    let key = head_key(&log_address::log_ref(&address));
-    let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    log.raise_restorable_floor(observed, RestorableFloor { position: 1, time_micros: Some(9) }, rtdb_storage_encoding::coord::Lsn(1)).await.unwrap();
-    let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
-    *fixture.changing.after_get.lock().unwrap() = Some(new);
-    fixture.take();
-
-    let principal = reader(&["parked"]).await;
-    let heads = fixture.read(principal.clone(), &[query(db)]).await;
-    assert_eq!(heads[0].version, parked.version.0);
-    assert_eq!(heads[0].cut.as_ref().unwrap().time_micros, Some(9));
-    assert_eq!(heads[0].frame_digest.as_deref(), Some(digest.as_slice()));
-    let Some(Kind::Parked(evidence)) = &heads[0].head else { panic!("expected parked evidence: {heads:?}") };
-    assert_eq!(evidence.opaque_root_digest.as_ref(), root_digest(&root).as_slice());
-    assert_eq!(evidence.proof.as_ref().unwrap().parked_fields().unwrap()[1], crate::cell::heads::proof_bytes(parked.value.proof().unwrap()).as_ref());
-    crate::protocol::seal_evidence::verify_parked_exact(&heads[0]).unwrap();
-    let Some(proto::parked_head::Evidence::Exact(exact)) = &evidence.evidence else { panic!("expected Exact evidence") };
-    assert_eq!(exact.kind, i32::from(proto::SealKind::Exact));
-    assert_eq!(decode(exact).unwrap(), (kept.genesis.clone(), kept.seal));
-    let floor = heads[0].restorable_floor.as_ref().unwrap();
-    assert_eq!(floor.cut.as_ref().unwrap().position.unwrap(), 0);
-    let Some(proto::restorable_floor::Evidence::Genesis(genesis)) = &floor.evidence else { panic!("expected Genesis evidence") };
-    assert_eq!(genesis.opening().unwrap()[0], segment.id.0.to_be_bytes().as_slice());
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
-
-    let heads = fixture.read(principal, &[query(db)]).await;
-    assert_eq!(heads[0].version, parked.version.0 + 1);
-    assert_eq!(heads[0].scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, parked.version.0);
-    let floor = heads[0].restorable_floor.as_ref().unwrap();
-    assert_eq!(floor.cut, heads[0].cut);
-    let Some(proto::restorable_floor::Evidence::Exact(exact)) = &floor.evidence else { panic!("expected Exact floor evidence") };
-    assert_eq!(decode(exact).unwrap(), (kept.genesis, kept.seal));
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
-}
-
-#[tokio::test]
-async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
-    use crate::protocol::seal_evidence::{verify_parked_exact, verify_parked_fence};
-
+async fn heads_shows_the_kept_receipt_of_a_parked_cut_and_proves_the_floor_at_it() {
     let fixture = Fixture::new();
     let db = fixture.create("parked", 1).await;
-    let address = address(db);
-    let cold = fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let writer_ref = writer.as_ref().unwrap();
-    let writer_segment = writer_ref.segment().clone();
-    let records = vec![evidence_record(writer_segment.id, &9i64.to_be_bytes())];
-    let expected = logkeeper_proto::AppendExpectation::for_records(writer_segment.id, Lsn(1), &records).unwrap();
-    let at = writer_ref.send(Lsn(1), records).unwrap()
-        .resolve_verified(&writer_segment, &expected, &*fixture.memory.identities()).await.unwrap().end();
-    let continuation = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), hot.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
-    let segment = continuation.value.segment().unwrap();
-    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
-    let cut = log.observe_head().await.unwrap().cut;
-    let parked = log.seal_parked(continuation.version, rtdb_log::ParkedRoot::assumed(
-        Bytes::from_static(b"empty checkpoint"), at, chain_base(segment.id), Lsn(0),
-    ), cut).await.unwrap();
-    fixture.take();
+    let mut writer = fixture.write(db).await;
+    writer.commit(9).await;
+    writer.archive().await;
+    writer.raise_floor(Lsn(2), 9).await;
+    let epoch = writer.log.epoch.0;
+    writer.park([0x33; 32], Some(9)).await;
+    fixture.log_reads();
 
-    let heads = fixture.read(reader(&["parked"]).await, &[query(db)]).await;
-    let Some(Kind::Parked(head)) = &heads[0].head else { panic!("expected a parked head: {heads:?}") };
-    assert!(matches!(&head.evidence, Some(proto::parked_head::Evidence::FenceBacked(_))));
-    assert_eq!(head.through, at.0);
-    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
-    let checkpoint = verify_parked_fence(&heads[0], log.verifier.as_ref()).unwrap();
-    assert_eq!(Some(&checkpoint), parked.value.checkpoint());
-    assert!(verify_parked_exact(&heads[0]).is_err());
-    assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
+    let head = fixture.read(reader(&["parked"]).await, &[query(db)]).await.pop().unwrap();
+    assert_eq!(fixture.log_reads(), 1);
+    assert_eq!(head.version, fixture.standing(db).await.value.revision());
+    assert_eq!(head.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, epoch);
+    assert_eq!(head.cut, Some(proto::Cut { database_id: query(db).database_id, position: Some(2), time_micros: Some(9) }));
+    let Some(Kind::Parked(parked)) = &head.head else { panic!("expected parked evidence: {head:?}") };
+    assert_eq!((parked.through, parked.opaque_root_digest.as_ref()), (2, [0x33; 32].as_slice()));
+    let Some(proto::parked_head::Evidence::Exact(exact)) = &parked.evidence else { panic!("expected Exact evidence") };
+    assert_eq!(batch_end(&DatabaseId::from(db.0), exact), Ok(Lsn(2)));
+    let floor = head.restorable_floor.as_ref().unwrap();
+    assert_eq!(floor.cut, head.cut);
+    assert_eq!(verify_restorable_floor(db.0.as_bytes(), floor, &AlignedFacts), Ok(VerifiedFloor { position: 2, made_at: Some(Lsn(2)) }));
 }
 
 #[tokio::test]
-async fn scoped_head_confirmation_checks_the_writer_epoch() {
+async fn a_head_read_that_names_an_epoch_is_answered_only_while_its_writer_serves() {
     let fixture = Fixture::new();
     let db = fixture.create("awake", 1).await;
-    let cold = fixture.log.head(&log_address::log_ref(&address(db))).await.unwrap().unwrap();
-    let (hot, _) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let epoch = hot.version.0;
+    let writer = fixture.write(db).await;
+    let epoch = writer.log.epoch.0;
     let principal = reader(&["awake"]).await;
     let route = Arc::clone(&fixture.heads);
-    let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId(db.0.into_bytes()).into()])).await.into_parts().0;
-    assert_eq!(refused[0].head, Some(refused_scope(db, epoch)));
-    let matching = route.bind(principal, Some(epoch)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId(db.0.into_bytes()).into()])).await.into_parts().0;
-    assert!(matches!(matching[0].head, Some(Kind::Awake(_))));
-}
+    let asked = async |epoch: u64| {
+        let asked = DecodedHeadsRequest::unchallenged(vec![DatabaseId::from(db.0).into()]);
+        route.bind(Arc::clone(&principal), Some(epoch)).heads(asked).await.into_parts().0.remove(0).head
+    };
+    assert_eq!(asked(epoch + 1).await, Some(refused_scope(db, epoch)));
+    assert!(matches!(asked(epoch).await, Some(Kind::Awake(_))));
 
-#[tokio::test]
-async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_installation() {
-    let fixture = Fixture::new();
-    let db = fixture.create("orders", 1).await;
-    let database = address(db);
-    let query = query(db);
-    let cold = fixture.log.head(&log_address::log_ref(&database)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&database), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
-    writer.append(Lsn(1), vec![evidence_record(writer.segment().id, b"before roll")], AppendKind::Other, fixture.memory.identities()).await.unwrap();
-    let principal = reader(&["orders"]).await;
-    let route = Arc::clone(&fixture.heads);
-    let before = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
-
-    let from = writer.segment().id;
-    writer.roll(from, None).await.unwrap();
-    let rolled = fixture.log.head(&log_address::log_ref(&database)).await.unwrap().unwrap();
-    assert!(rolled.version > hot.version);
-    assert_ne!(writer.segment().id, from);
-    fixture.take();
-
-    let after = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
-    assert_eq!(after, before);
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
-
-    let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()])).await.into_parts().0;
-    assert!(matches!(current[0].head, Some(Kind::Awake(_))));
-
-    let successor = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&database), rolled.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
-    let new_scope = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
-    assert_eq!(new_scope.r#ref.as_ref().unwrap().writer_epoch, successor.version.0);
-    assert!(new_scope.r#ref.as_ref().unwrap().writer_epoch > before.r#ref.as_ref().unwrap().writer_epoch);
-    let stale = route.bind(principal, Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()])).await.into_parts().0;
-    assert_eq!(stale[0].head, Some(refused_scope(db, new_scope.r#ref.as_ref().unwrap().writer_epoch)));
+    writer.park([7; 32], None).await;
+    assert!(matches!(asked(epoch).await, Some(Kind::Parked(_))), "no later writer took the seat");
+    let next = fixture.rewrite(db).await;
+    assert_eq!(asked(epoch).await, Some(refused_scope(db, next.log.epoch.0)));
 }
 
 fn refused_scope(db: Db, epoch: u64) -> Kind {
@@ -2319,20 +1498,12 @@ async fn floors_never_cross_database_access_boundaries() {
     }])).unwrap(), Default::default()));
     {
         let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-        let history = rtdb_unit_store::memory::writer_for(Uuid::from_u128(91));
-        let fixture = Fixture::with_parts(DueStore::new(store.clone()), CellHeadsCollaborators {
-            seal_history: Some(rtdb_cell::seal_history::StoredSealHistory::new(history, "domain".into())),
-            ..Default::default()
-        });
+        let fixture = Fixture::with_registers(DueStore::new(store.clone()));
         let own = fixture.bind_with_birth_access("own", 91, of(7)).await;
         let foreign = fixture.bind_with_birth_access("foreign", 92, of(8)).await;
         let absent = Db(Uuid::from_u128(93));
         for db in [own, foreign] {
-            let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(
-                rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
-                rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
-            ).unwrap();
-            fixture.born(db, &image.root).await.unwrap();
+            fixture.born(db).await;
         }
         let issue = route_feed_roles(&fixture, store).await;
         let database = |db: Db| Coverage::Database {
@@ -2365,91 +1536,32 @@ async fn floors_never_cross_database_access_boundaries() {
 
 #[tokio::test]
 async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
-    use proto::seals_after_request::Start;
-    use rtdb_cell::seal_history::StoredSealHistory;
-    use rtdb_frame_evidence::frame_header::RestoredControlFields;
-    use rtdb_log::{restorable_floor::RestorableFloor};
-
-    let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(42));
-    let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
-        seal_history: Some(StoredSealHistory::new(store, "domain".into())), ..Default::default()
-    });
+    let fixture = Fixture::new();
     let db = fixture.create("orders", 42).await;
-    let db_address = address(db);
-    let pool = Pool::new("pool");
-
-    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_parts();
-    let segment = hot.value.segment().unwrap();
-    let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
-    let verifier: Arc<dyn logkeeper_contract::EvidenceVerifier> = fixture.memory.identities();
-    for at in 1_u64..=3 {
-        writer.append(Lsn(at), vec![evidence_record(segment.id, &at.to_be_bytes())], AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-    }
-    let seals = fixture.log.seals_after(&segment, Lsn(0), segment.genesis.last_allowed, 3).await.unwrap();
-    writer.roll(segment.id, None).await.unwrap();
-    let successor = writer.segment();
-    assert_eq!(successor.genesis.base, Lsn(4));
-    writer.append(Lsn(4), vec![evidence_record(successor.id, &4_u64.to_be_bytes())], AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-    let fields = RestoredControlFields {
-        marker_position: Lsn(5),
-        marker_version: rtdb_storage_encoding::coord::Version(5),
-        cap_position: rtdb_storage_encoding::coord::Version(2),
-        cap_time_micros: Some(2),
-        previous_marker: None,
-        restore_time_micros: Some(502),
-    };
-    let (restore_record, restore_frame, restore_opening) = restored_evidence_record(writer.segment().id,
-        fields,
-        [0xb1; 32],
-        b"restore payload",
-    );
-    writer.append(Lsn(5), vec![restore_record], AppendKind::Other, verifier).await.unwrap();
-    let restore_seals = fixture.log.seals_after(&successor, Lsn(3), successor.genesis.last_allowed, 2).await.unwrap();
-    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
+    let mut writer = fixture.write(db).await;
+    let second = writer.commit(2).await;
+    let third = writer.commit(3).await;
+    writer.commit(4).await;
+    let restore = writer.restore(RestoredControlFields {
+        marker_position: Lsn(5), marker_version: Version(5), cap_position: Version(2), cap_time_micros: Some(2),
+        previous_marker: None, restore_time_micros: Some(502),
+    }, [0xb1; 32], b"restore payload").await;
+    writer.record_restore(restore).await;
+    writer.archive().await;
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
-    let id = query(db).database_id;
 
-    let restore = sealed_restore_from_singleton(&successor.genesis, restore_seals[1], restore_frame, restore_opening);
-    log.scoped_heads().unwrap().publish_last_restore(&log.db, &restore).await.unwrap();
+    let cut = |position| Some(proto::Cut { database_id: query(db).database_id, position: Some(position), time_micros: Some(2) });
+    let undone = Reason::Undone(proto::refusal::Undone { restored_marker: cut(5), cap: cut(2) });
+    assert_eq!(route.seals_after(seals(db, behind(&third), 5)).await, Err(undone.clone()));
+    assert_eq!(route.seals_after(seals(db, from_birth(), 4)).await, Err(undone));
+    for (start, entries) in [(from_birth(), 5), (behind(&second), 3)] {
+        assert_eq!(route.seals_after(seals(db, start, 5)).await.unwrap().entries.len(), entries);
+    }
 
-    let expected_undone = Reason::Undone(proto::refusal::Undone {
-        restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: Some(2) }),
-        cap: Some(proto::Cut { database_id: id.clone(), position: Some(2), time_micros: Some(2) }),
-    });
-    let undone_after = proto::SealsAfterRequest {
-        database_id: id.clone(),
-        start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[2]), proto::SealKind::Exact))),
-        through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
-        writer_epoch: None,
-    };
-    assert_eq!(route.seals_after(undone_after.try_into().unwrap()).await, Err(expected_undone.clone()));
-    let undone_genesis = proto::SealsAfterRequest {
-        database_id: id.clone(),
-        start: Some(Start::Genesis(proto::GenesisStart::new(&successor.id.0.to_be_bytes(), &chain_base(successor.id), 3))),
-        through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
-        writer_epoch: None,
-    };
-    assert_eq!(route.seals_after(undone_genesis.try_into().unwrap()).await, Err(expected_undone));
-
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 5, time_micros: Some(2) }, rtdb_storage_encoding::coord::Lsn(5)).await.unwrap();
-    let expected_retired = Reason::CutRetired(proto::CutRetired {
-        cut: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
-    });
-    let retired_after = proto::SealsAfterRequest {
-        database_id: id.clone(),
-        start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[1]), proto::SealKind::Exact))),
-        through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
-        writer_epoch: None,
-    };
-    assert_eq!(route.seals_after(retired_after.try_into().unwrap()).await, Err(expected_retired.clone()));
-    let retired_genesis = proto::SealsAfterRequest {
-        database_id: id.clone(),
-        start: Some(Start::Genesis(proto::GenesisStart::new(&segment.genesis.id().0.to_be_bytes(), &chain_base(segment.genesis.id()), 0))),
-        through: Some(proto::Cut { database_id: id, position: Some(5), time_micros: None }),
-        writer_epoch: None,
-    };
-    assert_eq!(route.seals_after(retired_genesis.try_into().unwrap()).await, Err(expected_retired));
+    writer.raise_floor(Lsn(5), 2).await;
+    for start in [from_birth(), behind(&second)] {
+        assert_eq!(route.seals_after(seals(db, start, 5)).await, Err(retired_at(db, 5)));
+    }
 }
 
 /// A capability-chain reader of the feed interval `[a, b)` in `pool`.
@@ -2499,19 +1611,13 @@ pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::Regis
 #[tokio::test(start_paused = true)]
 async fn a_keeper_that_never_names_a_commit_cannot_hide_it() {
     use proto::subscription_event::Event;
-    use std::sync::atomic::Ordering;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(NamedCommits::default());
     let fixture = Fixture::with_commits(DueStore::new(store.clone()), source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
-    let (_, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(
-        &log_address::log_ref(&address(db)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None },
-    )).await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    for at in 1_u64..=4 {
-        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
-    }
+    let mut writer = fixture.write(db).await;
+    writer.commit_through(4).await;
     let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
     let id = query(db).database_id;
     let mut subscription = backend.subscribe(proto::SubscribeRequest {
@@ -2522,7 +1628,7 @@ async fn a_keeper_that_never_names_a_commit_cannot_hide_it() {
     let opened = subscription.next().await.unwrap().unwrap();
     let Some(Event::Changed(changed)) = opened.event else { panic!("expected what the opening read found") };
     assert_eq!(changed.through.unwrap().position.unwrap(), 4);
-    writer.send(Lsn(5), vec![evidence_record(writer.segment().id, &5_u64.to_be_bytes())]).unwrap().await.unwrap();
+    writer.commit(5).await;
 
     let started = tokio::time::Instant::now();
     let event = subscription.next().await.unwrap().unwrap();
@@ -2542,7 +1648,7 @@ async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_r
     let idle = fixture.create("idle", within(1)).await;
     let outside = fixture.create("outside", u128::from(b'c') << 120).await;
     let hidden = fixture.bind_with_birth_access("hidden", within(2), Some(rtdb_history::attachment::tenant_access::TenantAccess::Hidden)).await;
-    fixture.born(hidden, &empty_root()).await.unwrap();
+    fixture.born(hidden).await;
     let late = Db(Uuid::from_u128(within(3)));
 
     let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
@@ -2583,25 +1689,9 @@ async fn a_feed_claims_to_be_complete_only_after_it_told_a_commit_that_no_keeper
     let source = Arc::new(NamedCommits::default());
     let fixture = Fixture::with_commits(DueStore::new(store.clone()), source);
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
-    let db_address = address(db);
-    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(
-        &log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None },
-    )).await.unwrap().into_parts();
-    let segment = hot.value.segment().unwrap();
-    let writer = writer.unwrap();
-    for at in 1_u64..=4 {
-        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
-    }
-    let held_seal = writer.committed_seal_holding(Lsn(1)).unwrap();
-    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
-    let observed = verifier.current_head(&db_address).await.unwrap();
-    let database_id = query(db).database_id;
-    let held = proto::PoolWatchDatabaseCursor {
-        database_id: database_id.clone(),
-        head: Some(super::pool_watch::wire_head(&observed, None, &db_address, &database_id).unwrap()),
-        committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(1), time_micros: Some(1) }),
-        last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
-    };
+    let mut writer = fixture.write(db).await;
+    let held = told_cursor(&fixture, db).await;
+    writer.commit_through(4).await;
     let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
     let intervals = vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }];
     let position = backend.feed_position(proto::FeedPositionRequest {

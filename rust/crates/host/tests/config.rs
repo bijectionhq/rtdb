@@ -469,6 +469,7 @@ fn search_is_on_by_default_and_switches_off_without_touching_other_settings() {
 #[tokio::test]
 async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_retirement() {
     use std::sync::Arc;
+    use rtdb_cell::test_support::cell_logs::CellLogs;
     use rtdb_host::providers::{Keys, OpenedObjects, StorageMedia};
 
     /// Keepers that witness nothing: the refusal under test comes before the removal job would ask for time.
@@ -500,26 +501,22 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
     };
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
     let registers = rtdb_cell::maintenance::due_store::DueStore::in_memory();
+    let keepers = CellLogs::keepers(&rtdb_effects::system::effects());
+    let log = rtdb_cell_registers::pool_logs::ScopedLog { scope: CellLogs::scope(), log: CellLogs::observer_of(&keepers) };
     let seat = rtdb_host::process::PoolSeat {
-        replication: logkeeper_contract::Replication::Standard,
         registers: &registers,
         pool: &rtdb_store::register::Pool::new("pool-a"),
         node: &rtdb_store::register::NodeId::new("node"),
         cell: rtdb_store::register::Cell::new("cell"),
+        log: &log,
+        write_fence: None,
     };
-    struct NoEquivocations;
-    #[async_trait::async_trait]
-    impl rtdb_writer::EquivocationRecorder for NoEquivocations {
-        async fn record(&self, _: rtdb_store::register::Db, _: &rtdb_writer::EquivocationReport) -> rtdb_value::error::Result<()> { Ok(()) }
-    }
-
     let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
     let refused = rtdb_host::process::node_domain(
         &configuration, media, &memory, None, &rtdb_effects::system::effects(), seat, roots,
         Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         Arc::new(NoErasureTime),
         &rtdb_host::database_runtime::install(),
-        Arc::new(NoEquivocations),
     ).err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE);
 }

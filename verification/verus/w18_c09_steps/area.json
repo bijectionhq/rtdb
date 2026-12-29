@@ -31,11 +31,8 @@
     "proof::frame_step::companions_stand": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::bounds_stand": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::may_publish": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::seating_step::continues_end": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-    "proof::seating_step::gate_of": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
     "proof::seating_step::has_tail": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-    "proof::seating_step::outside_of": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-    "proof::seating_step::lost_writer": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+    "proof::seating_step::after_write": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
     "proof::seating_step::arms_next": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
     "proof::seating_step::owes_seat": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
     "proof::catalog_step::row_room": "rust/crates/database/src/attached/catalog_step.rs",
@@ -46,7 +43,6 @@
     "proof::laws::every_node_has_a_slot": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::additions_need_puts": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::an_empty_application_needs_a_companion": "verification/verus/w18_c09_steps/laws.rs",
-    "proof::laws::a_segment_continues_one_end": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::an_empty_snapshot_weighs_its_container": "verification/verus/w18_c09_steps/laws.rs"
   },
   "controls": {
@@ -322,47 +318,13 @@
         }
       ]
     },
-    "w18_c09_seating_continues_end": {
-      "defect": "Goes on from another chain.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-          "find": "=> same_chain && through == end,",
-          "replace": "=> through == end,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-          "function": "continues_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_seating_gate_of": {
-      "defect": "Opens a writer of another segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-          "find": "        Some(false) => Gate::OtherSegment,",
-          "replace": "        Some(false) => Gate::Opens,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-          "function": "gate_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w18_c09_seating_has_tail": {
-      "defect": "Does not see a single fenced segment.",
+      "defect": "Takes a writer for one that covers records of earlier writers although its newest root is the end.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-          "find": "    tail != 0\n",
-          "replace": "    tail > 1\n"
+          "find": "    root < found\n",
+          "replace": "    root <= found\n"
         }
       ],
       "expect": [
@@ -373,36 +335,19 @@
         }
       ]
     },
-    "w18_c09_seating_outside_of": {
-      "defect": "Tells a Resume that its epoch is retired.",
+    "w18_c09_seating_after_write": {
+      "defect": "Asks for the seat again over a fact that nobody judged for it.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-          "find": "    if resuming { Outside::OtherSelection } else { Outside::Retired }\n",
-          "replace": "    Outside::Retired\n"
+          "find": "else if !same { After::Moved }",
+          "replace": "else if !same { After::Again }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-          "function": "outside_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_seating_lost_writer": {
-      "defect": "Arms a due beside a writer that is held.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-          "find": "    refused && !held\n",
-          "replace": "    refused\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-          "function": "lost_writer",
+          "function": "after_write",
           "category": "postcondition not satisfied"
         }
       ]

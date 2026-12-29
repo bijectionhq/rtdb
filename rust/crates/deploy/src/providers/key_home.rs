@@ -85,10 +85,10 @@ fn cloud_home(bound: &Bound<'_>, keys: &KmsKeyHome, domain: &StorageDomain) -> R
 }
 
 /// Recovery history uses the replica key home's region, scoped to its own bucket's origins.
-pub(super) fn recovery_history(cloud: &Cloud, bound: &Bound<'_>) -> Result<rtdb_log::recovery_history::RecoveryHistory> {
+pub(super) fn recovery_history(cloud: &Cloud, bound: &Bound<'_>) -> Result<rtdb_reclaim_ledger::recovery::RecoveryHistory> {
     let (name, key) = step::history_route(cloud.recovery_history_bucket.as_str(), routes(&cloud.keys));
     let bucket = objects(bound, name, key)?;
-    Ok(rtdb_log::recovery_history::RecoveryHistory::new(Arc::new(bucket)))
+    Ok(rtdb_reclaim_ledger::recovery::RecoveryHistory::new(Arc::new(bucket)))
 }
 
 /// One key bucket as the generations are kept in it, which also reads the bucket's settings.

@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub enum End { Dropped, Sealed, Lost }
+pub enum End { Unborn, Dropped, Sealed, Lost }
 pub enum Refusal { Final, Lost }
 pub enum Seat { Waking, Held, Parking, Released }
 pub enum Call<T, S> { Answer(T), Seal(S) }
@@ -46,7 +46,7 @@ pub open spec fn authorized<S, B>(seal: S, right: Option<B>) -> SealOrder<S, B> 
 pub(super) fn final_end(end: End) -> bool {
     match end {
         End::Lost => false,
-        End::Dropped | End::Sealed => true,
+        End::Unborn | End::Dropped | End::Sealed => true,
     }
 }
 

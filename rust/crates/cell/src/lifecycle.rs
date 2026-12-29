@@ -11,32 +11,23 @@ mod birth_maintenance;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod caller_step;
 pub mod desk;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod dispute;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_judge_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_park_step;
-mod end_run;
 pub mod equivocation;
-mod incident;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_answer;
 pub mod key_holder;
 mod ledger_loss;
-pub(crate) mod move_fence;
 pub mod node_heads;
 pub mod placed_caller;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod placed_step;
 pub mod placement;
-mod place_run;
 pub mod pool_heads;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_heads_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod quarantine_bound;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod receipt_step;
 pub mod region_recovery;
@@ -51,7 +42,6 @@ pub mod succession;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod wake_step;
 
-pub(crate) use incident::report_contradicted_fence;
 pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};
 
 /// When the timer of a birth that Control reserves fires first: the dispatch and one whole attempt fit before it.

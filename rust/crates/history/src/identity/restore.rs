@@ -1,7 +1,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
-use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
+use rtdb_storage_encoding::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]

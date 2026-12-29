@@ -1052,12 +1052,6 @@ class LogShellTests(ShellCase):
             "=> return Err(rtdb_log::log_error(refusal)),", ("=> return Ok(Roll::Fenced),",),
         )
 
-    def test_a_lost_roll_cannot_keep_rolling_in_place(self):
-        self.check_rejected_replacements(
-            "seat-roll", "the lifecycle tears down a fenced or lost roll and never tries it again in place",
-            "Ok(Roll::Fenced) => Told::Fenced,", ("Ok(Roll::Fenced) => Told::Idle,",),
-        )
-
     def test_a_rolled_head_fork_cannot_use_the_later_head(self):
         law = "a head fork that rolls uses the rolled end in application coordinates"
         for original, mutant in (
@@ -1127,8 +1121,6 @@ class LogShellTests(ShellCase):
              '        if installed.cursor().through().0 != durable.through.0 || !installed.matches(&durable.root) {\n'
              '            return Err(mismatched(lost));\n'
              '        }\n', ("",)),
-            ("what continues a loss is the durable point that its successor was born from",
-             "        if !rtdb_log::seat::matches_loss_basis(DatabaseId::from(lost.0), &point_of(lost_birth), lost_birth, basis) { return None; }\n", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (

@@ -2,13 +2,14 @@ use rtdb_value::error::public;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rtdb_domain::placement::{PoolId, Scope};
 use {rtdb_storage_encoding::coord::SpaceId, rtdb_keys::names::KeyName};
 use rtdb_keys::GenerationState;
 use rtdb_store::register::Cell;
 use rtdb_value::error::AnomalyCategory;
 
 use super::family_ingress::{assignment_chain, hosted_node_spec, minimal_configuration, node_spec, with_chain};
-use super::{MEMORY_CELL, MemoryMedia};
+use super::{MEMORY_CELL, MEMORY_DOMAIN, MemoryMedia};
 use crate::assemble::assemble;
 use crate::driver::HostExit;
 use crate::providers::{Keys, Providers, WorkerProviders};
@@ -24,7 +25,7 @@ fn operator_dialer(media: &MemoryMedia, name: &str) -> (rtdb_adapter_services::a
 }
 
 fn media() -> MemoryMedia {
-    MemoryMedia::new(&std::env::temp_dir(), rtdb_effects::system::effects()).unwrap()
+    MemoryMedia::new(rtdb_effects::system::effects()).unwrap()
 }
 
 #[tokio::test]
@@ -35,7 +36,7 @@ async fn embedded_node_spec_uses_memory_limits_and_disables_client_services() {
     let spec = media.embedded_node_spec(cache_dir, allocation_limit, std::time::UNIX_EPOCH).unwrap();
     let Role::Node(node) = spec.role else { panic!("expected embedded node") };
     assert_eq!(node.allocation_limit_bytes, allocation_limit);
-    assert_eq!(node.limits.quiet_ms(), media.limits().quiet_ms());
+    assert_eq!(node.limits.quota_bytes, media.limits().quota_bytes);
     assert_eq!(node.cache_dir, cache_dir);
     assert!(node.configuration.pgwire.is_none());
     assert!(node.configuration.grpc.is_none());
@@ -45,14 +46,27 @@ async fn embedded_node_spec_uses_memory_limits_and_disables_client_services() {
 }
 
 #[tokio::test]
-async fn a_process_over_memory_media_is_a_node_of_the_memory_cell_whose_keeper_boundary_presents_its_key() {
+async fn a_process_over_memory_media_is_a_node_of_the_memory_cell_that_reaches_only_the_logs_of_its_domain() {
     let media = media();
     let Providers::Node(providers) = media.providers("pool-a").await.unwrap() else {
         panic!("expected node providers");
     };
     assert_eq!(providers.identity.scope().cell.as_str(), MEMORY_CELL);
     assert_eq!(providers.identity.scope().pool(), "pool-a");
-    assert_eq!(providers.log.key(), providers.identity.key().digest());
+    let scope = |cell: &str, domain: &str| Scope {
+        cell: cell.to_owned().try_into().unwrap(),
+        pool: PoolId::new(domain.to_owned().try_into().unwrap(), "pool-a".to_owned().try_into().unwrap()),
+    };
+    let own = scope(MEMORY_CELL, MEMORY_DOMAIN);
+    let client = providers.logs.connect(&own).await.unwrap();
+    assert!(Arc::ptr_eq(&client, &providers.logs.connect(&own).await.unwrap()), "a process opens one client for each pool");
+    let roster = providers.logs.sources(&own).await.unwrap();
+    assert!(roster.complete);
+    assert_eq!(roster.keepers, media.logs().keepers());
+    for foreign in [scope("other", MEMORY_DOMAIN), scope(MEMORY_CELL, "other")] {
+        assert!(providers.logs.connect(&foreign).await.is_err());
+        assert!(providers.logs.sources(&foreign).await.is_err());
+    }
     assert!(matches!(providers.domain.storage.keys, Keys::Retiring(_)), "a node disposes of its databases' key series");
 }
 
@@ -448,7 +462,6 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         identity: node.identity,
         certification: node.certification,
         registers: node.registers,
-        heads: rtdb_log::scoped_head::HeadCensus::new(media.heads.clone()),
         region_recovery: None,
         network: node.network,
     });

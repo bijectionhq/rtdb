@@ -53,7 +53,7 @@ OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the i
 (a PKCS#8 DER key; the certificate is not renewed).\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs), drop (database_id, expected_version,\n\
 quarantine_digest, owed_counters_abandoned), fork\n\
-(tier, window_secs), restore (statement), move (to_pool), declare_loss (keepers, replaced, terminated, statement, confirmed, retry_key),\n\
+(tier, window_secs), restore (statement), move (to_pool), declare_loss (keepers, terminated, statement, confirmed, retry_key),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool), settle_member (pool, node, instance, because),\n\
 read_pool_kek (pool) or rotate_pool_kek (pool, replaces); see `admin::Request`.\n\
@@ -95,15 +95,12 @@ last part of the lost log and its keys are destroyed once RTDB recorded what was
 goes on, and the ids of the retention pins that ended with the database. DatabaseEnd of rtdb.peer.observation.v1 answers both. RTDB asks\n\
 nobody before that. No RTDB command reads the lost commits back, and a copy of the bucket or of a keeper's disk is encrypted.\n\
 So if somebody needs the last commits, save them as readable data before you declare the loss.\n\
-If the keepers of the segment before are lost for good as well, and no checkpoint covers its end, the call is refused. Then\n\
-name each member of that segment that is gone in replaced, a second list beside keepers, under a new key. Name them one by\n\
-one, and only after the cloud provider's own record shows for each that its instance is terminated and its store deleted. That\n\
-it does not answer is no proof. The successor starts at the newest checkpoint, so commits above it that callers saw as\n\
-committed are lost too. RTDB asks every member again. One that answers refutes the statement, and a silent one that you did not\n\
-name refuses the call. If a statement is false and that keeper stays silent, those commits are destroyed for good although it\n\
-still had them. Start a keeper that still has its disk first: one member of that segment is enough to keep them. The End\n\
-records your principal and what was given up. The outcome is final. When the object store, a key or a permission fails, nothing\n\
-is declared: repair that and repeat the call with the same key.\n\
+Name the lost keepers one by one, and only after the cloud provider's own record shows for each that its instance is\n\
+terminated and its store deleted. That it does not answer is no proof. When the log is not lost without the keepers that you\n\
+named, the call is refused. If a statement is false and that keeper stays silent, the commits that only it still had are\n\
+destroyed for good. So start a keeper that still has its disk first. The End records your principal and what was given up.\n\
+The outcome is final. When the object store, a key or a permission fails, nothing is declared: repair that and repeat the call\n\
+with the same key.\n\
 When only a pending restore lost its keepers, name those keepers: the call gives that restore up, declares nothing and answers\n\
 rtdb.multi/loss-refuted. The database is as it was before the restore. Order a new restore under a new\n\
 key, with the last_commit that restore_points answers now. If the restore had stored its receipt before, it is decided and\n\

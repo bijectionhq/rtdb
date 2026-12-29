@@ -4,7 +4,7 @@
 //! left-this-pool error recognition, drop outcome, retry basis and quarantine scope
 //! validation, winner digest verification, post-clearance seating, import-end verdict and
 //! retirement routing, unsealed loss failure classification, unbound drop finish gating,
-//! quarantine evidence matching, and unbound import-hold checks.
+//! and unbound import-hold checks.
 //!
 //! `verification/verus/w11_cchb_steps` mounts this file and `rust/crates/cell` verifies it in place.
 
@@ -20,7 +20,8 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TerminalDecisionTag {
     Sealed,
-    DroppedOrLost,
+    /// Dropped, lost or never born.
+    Unsealed,
 }
 
 /// Outcome route for `terminal_outcome`.
@@ -74,12 +75,12 @@ pub fn declaration_matches_order(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (kind is Sealed) ==> (out is Sealed),
-        (kind is DroppedOrLost) ==> (out is Over),
+        (kind is Unsealed) ==> (out is Over),
 ))]
 pub fn terminal_outcome_kind(kind: TerminalDecisionTag) -> TerminalOutcomeKind {
     match kind {
         TerminalDecisionTag::Sealed => TerminalOutcomeKind::Sealed,
-        TerminalDecisionTag::DroppedOrLost => TerminalOutcomeKind::Over,
+        TerminalDecisionTag::Unsealed => TerminalOutcomeKind::Over,
     }
 }
 
@@ -195,14 +196,6 @@ pub fn loss_failure_is_unsealed(
 ))]
 pub fn drop_finished_is_unbound_drop(is_dropped: bool, is_unbound_evidence: bool) -> bool {
     is_dropped && is_unbound_evidence
-}
-
-/// Whether recorded quarantine evidence carries the exact held batch seal submitted for clearance.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (has_held && seal_eq),
-))]
-pub fn quarantine_evidence_matches(has_held: bool, seal_eq: bool) -> bool {
-    has_held && seal_eq
 }
 
 /// Whether a settled unbound end should instead answer `Held` because a lost-region import holds the id.

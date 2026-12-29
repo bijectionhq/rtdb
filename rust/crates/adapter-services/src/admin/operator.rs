@@ -134,7 +134,7 @@ const ROUTES: &[(&str, Handler)] = &[
     (path::DECLARE_LOSS, command!(DeclareLossRequest, Creation, |b| {
         let loss = b.loss?;
         Command::DeclareLoss {
-            name: b.name, keepers: loss.keepers, replaced: b.replaced, terminated: loss.terminated,
+            name: b.name, keepers: loss.keepers, terminated: loss.terminated,
             statement: loss.statement, confirmed: loss.confirmed, retry_key: b.retry_key.try_into().ok()?,
         }
     })),

@@ -1,6 +1,6 @@
 //! Composition laws for point admission, evidence and retained index reads.
 
-use crate::{collection_kind_step, derive_step, index_source_step, kept_total_step, quarantine_step};
+use crate::{collection_kind_step, derive_step, index_source_step, kept_total_step};
 use vstd::prelude::*;
 
 verus! {
@@ -14,19 +14,6 @@ proof fn a_database_without_a_suffix_has_no_record_offset(end: usize)
 proof fn a_record_starts_immediately_after_the_id(end: usize, len: usize)
     requires collection_kind_step::named_database(end, len), end < len,
     ensures collection_kind_step::next(end, len) == Some(33usize),
-{
-}
-
-proof fn a_present_empty_seal_differs_from_an_absent_seal()
-    ensures
-        quarantine_step::held_size(Some(0usize)) == Some(0u32),
-        quarantine_step::held_size(None) is None,
-        quarantine_step::tagged(true) != quarantine_step::tagged(false),
-{
-}
-
-proof fn the_two_optional_fields_use_the_same_presence_byte(at: Option<i64>)
-    ensures kept_total_step::discriminator(at) == quarantine_step::tagged(at is Some),
 {
 }
 

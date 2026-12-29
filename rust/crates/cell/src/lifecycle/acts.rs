@@ -4,9 +4,9 @@
 //!
 //! Plan execution order is strictly enforced:
 //! 1. Cover report (before seal, omitted only when cover adds nothing)
-//! 2. Seal / `Standing` head-annex CAS under the database's single [`Tenancy`] turn
-//!    (equivocation aborts before an `End` seal and records quarantine in `Standing` + evidence)
-//! 3. Record writes (quarantine evidence, terminal-seal evidence, drop record, birth binding, the pool name)
+//! 2. Seal / `Standing` CAS under the database's single [`Tenancy`] turn
+//!    (a writer that withdrew over a fault in its log aborts before an `End` seal, and its incident is recorded)
+//! 3. Record writes (terminal-seal evidence, drop record, birth binding, the pool name)
 //! 4. Exact report (ALWAYS before returning the outcome so it precedes the request's receipt)
 //! 5. Hygiene steps (propagating all read errors; I05-07, I05-08).
 
@@ -22,8 +22,8 @@ use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_history::{attachment::tenant_access::TenantAccess, lineage::{BirthStatement, BirthTerms}, succession::Succession};
 use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_log::CommittedPacket;
 use rtdb_value::error::{AfterApply, Anomaly, AnomalyCategory, Result};
-use rtdb_writer::EquivocationReport;
 
 use rtdb_fold_persisted::obligations::{Disposition, DueReporter};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
@@ -33,22 +33,20 @@ use rtdb_cell_registers::records::{
     AdmittedRestore, MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, RestoreStatement,
     SuspensionOrder, TerminalSealEvidenceRecord,
 };
-use rtdb_log::EvidenceDigest;
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::{HeadView, IdClaim, LostErases};
 use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
-use super::seat_types::{KeptLook, Reopening, Rolled};
 use crate::lifecycle::started::StartedActs;
 use crate::tenure::Permit;
 use crate::peer::node::lifecycle_read::HostLifecycleRead;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use rtdb_cell_registers::standing::{
-    CompletedResume, ExpectedHead, KeptSeal, Quarantine, ResumeOrder, ResumeSelection, ResumeTarget, Service, Standing, StandingEvent, SuspensionCut, SuspensionParty,
+    CompletedResume, EvidenceDigest, ExpectedHead, ResumeOrder, ResumeSelection, ResumeTarget, Service, Standing, StandingEvent, SuspensionCut, SuspensionParty,
     SuspensionId, TerminalDecision, quarantined,
 };
 
-/// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,
+/// Result of retiring a reserved fork child: either it is fenced unborn with a receipt,
 /// or a head already exists for it (so its discard verifies the birth and ends it by drop).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RetireOutcome {
@@ -106,8 +104,9 @@ impl<S> SealPlan<S> {
         Self { cover: None, seal, exact, successor_version }
     }
 
-    pub const fn cover_position(&self) -> ReportPosition {
-        ReportPosition::cover(self.successor_version)
+    /// `writer_epoch` is that of the last writer that had the seat before the seal.
+    pub const fn cover_position(&self, writer_epoch: u64) -> ReportPosition {
+        ReportPosition::cover(writer_epoch, self.successor_version)
     }
 }
 
@@ -115,11 +114,11 @@ impl SealOp {
     fn effects(&self) -> acts_w50_step::Effects {
         use acts_w50_step::Seal;
         acts_w50_step::effects(match self {
-            Self::Drop { .. } | Self::DropUnderRestore { .. } => Seal::Drop,
+            Self::Drop { .. } => Seal::Drop,
             Self::Adopt { .. } => Seal::Adopt,
             Self::Park { .. } | Self::Suspend { .. } | Self::End { .. }
             | Self::DeclareLost { .. } | Self::Restore { .. } => Seal::Release,
-            Self::RecordQuarantine { .. } | Self::BeginResume { .. } | Self::FinishResume { .. }
+            Self::BeginResume { .. } | Self::FinishResume { .. }
             | Self::WithdrawResume { .. } | Self::CommitStanding { .. } | Self::Seat { .. }
             | Self::PrepareMove { .. } | Self::RefuseMove { .. } => Seal::Keep,
         })
@@ -129,8 +128,8 @@ impl SealOp {
     /// Whether the seal ends the database.
     fn ends(&self) -> bool {
         match self {
-            Self::End { .. } | Self::Drop { .. } | Self::DropUnderRestore { .. } | Self::DeclareLost { .. } => true,
-            Self::RecordQuarantine { .. } | Self::BeginResume { .. } | Self::FinishResume { .. } | Self::WithdrawResume { .. }
+            Self::End { .. } | Self::Drop { .. } | Self::DeclareLost { .. } => true,
+            Self::BeginResume { .. } | Self::FinishResume { .. } | Self::WithdrawResume { .. }
             | Self::CommitStanding { .. } | Self::Seat { .. } | Self::Park { .. } | Self::Suspend { .. } | Self::Restore { .. } | Self::PrepareMove { .. }
             | Self::RefuseMove { .. } | Self::Adopt { .. } => false,
         }
@@ -140,29 +139,22 @@ impl SealOp {
 /// Abstract seal action carried inside [`SealPlan`] and executed by [`HeadAuthority`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SealOp {
-    RecordQuarantine { mark: Quarantine },
     BeginResume { expected_version: u64, next_standing: Standing },
-    FinishResume { expected_version: u64, next_standing: Standing },
-    /// Give the suspension back from a selected Resume over the parked head, if no writer was seated under it.
+    /// Open the log for the Resume that the standing at `expected_version` selected, and seat and complete it in one write.
+    FinishResume { expected_version: u64, permit: Permit },
+    /// Give the suspension back from the Resume that the standing at `expected_version` selected.
     WithdrawResume { expected_version: u64, next_standing: Standing },
-    /// Update `Standing` in the head annex (with or without a head transition).
+    /// Replace the `Standing` and touch no log.
     CommitStanding { expected_version: u64, next_standing: Standing },
-    /// Seat a successor writer at `writer_epoch` under `next_standing` (e.g. `Resuming` during
-    /// Amendment 8 resume, before `CompleteResume` transitions to `Serving`).
-    Seat { expected_version: u64, permit: Permit, writer_epoch: u64, next_standing: Standing },
+    /// Open the log and seat its writer. The standing stays as it is, and the outcome says the epoch that the log gave. It is
+    /// refused while a Resume is pending.
+    Seat { expected_version: u64, permit: Permit },
     /// Park a seated database into `Sealed` carrying `next_standing`.
     Park { expected_version: u64, standing: Standing },
     /// Ends the specified serving epoch and publishes its suspension at the Park seal.
     Suspend { expected_version: u64, identity: SuspensionId },
     /// Seal a Drop using the evidence admitted for this database.
     Drop { expected_version: u64, standing: Standing, evidence: DropEvidence },
-    /// Seal a Drop at the parked base under a restore that no writer can finish
-    /// ([`HeadAuthority::base_under_lost_restore`]). The End takes the restore with it.
-    DropUnderRestore {
-        expected_version: u64, evidence: DropEvidence,
-        /// The code of the last try to finish the restore, if that says that something is damaged or gone.
-        damaged: Option<String>,
-    },
     /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
     End { expected_version: u64, decision: TerminalDecision },
     /// Restore the database to `target_position`, `Sealed{R} -> Sealed{R'}` once its writer has parked. `admitted` says that
@@ -265,13 +257,13 @@ pub struct Born {
     pub loss_cut: Option<rtdb_cell_registers::records::LossRecord>,
 }
 
-/// The parked cut selected by Resume, with the name of the stored exact seal of the batch holding it. The suspension names the fence's own.
+/// The parked cut selected by Resume, with the name of the kept seal of the frame holding it. The suspension names the fence's own.
 pub struct ResumeCut {
     pub cut: SuspensionCut,
     pub sealed: Option<EvidenceDigest>,
 }
 
-/// Evidence admitted for a loss before the keeper decides its End.
+/// Evidence admitted for a loss before the standing takes its End.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LossOrder {
@@ -289,7 +281,6 @@ pub struct LossOrder {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PostSealRecord {
     DropEvidence(DropRecord),
-    QuarantineEvidence(QuarantineEvidenceRecord),
     /// What the seal makes of the pool name: written after the seal, so a name never binds a database before its
     /// birth or past its `End`.
     Name(NameWrite),
@@ -321,9 +312,9 @@ fn drop_projections(db: Db, evidence: DropEvidence) -> Vec<PostSealRecord> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SealOutcome {
     Sealed { version: u64, lsn: u64, writer_epoch: u64 },
-    /// Writer equivocation detected during the act: abort before an `End` seal and record
-    /// quarantine in `Standing` + create-only `QuarantineEvidenceRecord` (Pass C §3.2).
-    Equivocated(EquivocationReport),
+    /// The writer withdrew over a fault in its log during the act: abort before an `End` seal and record the incident
+    /// (Pass C §3.2).
+    Equivocated(QuarantineEvidenceRecord),
 }
 
 /// Why a seal did not answer as sealed. An error that nobody judged converts to [`Self::Unknown`], which is always true.
@@ -337,9 +328,9 @@ pub enum Unsealed {
 
 impl Unsealed {
     /// What `error` of the one write of a seal says of it.
-    pub(crate) fn of(error: logkeeper_proto::WriteFailure) -> Self {
-        let definite = matches!(error, logkeeper_proto::WriteFailure::Definite(_));
-        let error = rtdb_log::write_error(error);
+    pub(crate) fn of(error: rtdb_log::MutationError) -> Self {
+        let definite = matches!(error, rtdb_log::MutationError::Refused(_));
+        let error = error.anomaly();
         if definite { Self::NotWritten(error) } else { Self::Unknown(error) }
     }
 }
@@ -360,7 +351,7 @@ pub enum BirthAdmission {
     Replay,
 }
 
-/// Outcome of fencing an abandoned birth whose Logkeeper head was never created.
+/// Outcome of fencing an abandoned birth whose database was never recorded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AbandonedUnborn {
     /// The database's head slot is durably fenced `RetiredUnborn`; no delayed birth can succeed.
@@ -382,50 +373,37 @@ pub enum LossSuccessorStatus {
 }
 
 /// The one injected storage port backing [`LifecycleActs`] (Pass C §4: `seam` deleted, one
-/// injected storage port stays). It keeps `LifecycleActs` testable over in-memory or real
-/// Logkeeper heads.
+/// injected storage port stays). It keeps `LifecycleActs` testable without a log.
 #[async_trait]
 pub trait HeadAuthority: Send + Sync {
     /// The committed head's version, log position and `Standing`.
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)>;
-    /// Ends a restore that another caller left pending on `db`'s parked head, so that the act can use the head. The caller
-    /// holds the database's turn. A restore whose record is committed is finished and never asked for again, so an act that
-    /// may refuse a restore refuses before its record.
+    /// Makes the incident of a writer that withdrew over a fault in its log durable, and marks its database unless a later
+    /// writer read the log back. The caller holds the database's turn.
+    async fn record_incident(&self, incident: &QuarantineEvidenceRecord) -> Result<()>;
+    /// Ends a restore that another caller left unfinished on the parked `db`, so that the act can use it. The caller holds
+    /// the database's turn. A restore whose frame is in the log is finished and never asked for again, so an act that
+    /// may refuse a restore refuses before its frame.
     async fn settle_standing_restore(&self, db: Db) -> Result<()>;
-    /// Gives up the restore that hides `db`'s parked head when `evidence` shows that the restore's own segment lost its
-    /// keepers, under the caller's turn. The head returns to the state before the restore. `false` when that segment is not
-    /// lost, so that [`Self::settle_standing_restore`] can end the restore.
-    async fn give_up_lost_restore(&self, db: Db, evidence: &LossEvidence) -> Result<bool>;
     /// Records that the restore `retry_digest` of the parked `db` was refused for good, under the caller's turn. From then on
-    /// [`Self::recorded_restore`] refuses it as given up, and no attempt of it shows a restored head. `false` when nothing was
-    /// recorded.
+    /// [`Self::recorded_restore`] refuses it as given up, and no attempt of it is written. `false` when nothing was recorded.
     async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool>;
-    /// The version, position and `Standing` of the parked head under a committed restore that nobody can finish: an erase ledger
-    /// that every writer reads lost an entry or the restore receipt is unreadable.
-    /// The order can give up counters where an entry or the
-    /// receipt can only not be read now, or where `damaged`, the code of the last try to finish the restore, says that a root or
-    /// the history is damaged or gone. Only a Drop may go on from it. It writes nothing.
-    async fn base_under_lost_restore(&self, db: Db, gives_up_counters: bool, damaged: Option<&str>) -> Result<Option<(u64, u64, Standing)>>;
     /// The logical frontier, last commit and writer epoch of the recorded head at `expected`.
-    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier>;
+    async fn restore_frontier(&self, db: Db, expected: u64) -> Result<RestoreFrontier>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>>;
     async fn apply_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, Unsealed>;
-    /// [`Self::apply_seal`] for one try of a wake. An authority that looks before it seals keeps the look in `kept` for the
-    /// next try.
-    async fn apply_seal_again(&self, db: Db, op: SealOp, _kept: &mut KeptLook) -> Result<SealOutcome> {
-        Ok(self.apply_seal(db, op).await?)
-    }
     /// Notes that an open of `db` was `refused`, or that this node writes it.
     fn woken(&self, _db: Db, _refused: Option<&Anomaly>) {}
     async fn selected_drop(&self, db: Db, version: u64) -> Result<DropEvidence>;
     async fn selected_loss(&self, db: Db, version: u64) -> Result<LossOrder>;
-    /// Whether `evidence` shows the hot segment of `db`'s head at `version` lost, judged before the declaration waits,
+    /// Whether `evidence` shows the log of `db` lost at `version`, judged before the declaration waits,
     /// births a successor or recovers a root, so a refusal leaves nothing behind.
     async fn admit_loss(&self, db: Db, version: u64, successor: Db, evidence: &LossEvidence) -> Result<()>;
     async fn resume_cut(&self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<EvidenceDigest>) -> Result<ResumeCut>;
-    /// The seal that a standing of `db` names. A missing or altered one is refused.
-    async fn kept_seal(&self, db: Db, named: Option<EvidenceDigest>) -> Result<Option<KeptSeal>>;
+    /// The committed packet of `db` that ends at `at`, whose receipt the standing names `named`. A missing or altered one is
+    /// refused.
+    async fn kept_packet(&self, db: Db, named: Option<EvidenceDigest>, at: Lsn) -> Result<Option<CommittedPacket>>;
     /// Births `db` (`Heads::birth` → `Sealed`) under a birth that signs `terms`; create-only, so a retry answers the birth
     /// that stands.
     async fn birth(&self, db: Db, plan: BirthPlan, terms: BirthTerms, admission: BirthAdmission) -> Result<Born>;
@@ -445,9 +423,6 @@ pub trait HeadAuthority: Send + Sync {
     /// Whether no later attempt can fork `parent` as `child`: the parent opens no fork edge any more, and no birth image of
     /// `child` stands that a retry could still adopt. An attempt whose edge is open can still finish.
     async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool>;
-    /// Whether the lineage registers tell of a fork of `parent` as `child`, whichever pool holds it: one under way, one that was
-    /// linked, or one that was refused for good. They outlast every receipt.
-    async fn names_fork(&self, parent: Db, child: Db) -> Result<bool>;
     /// Refuses an id with a disposal tombstone or pre-existing birth media before recording a genesis claim.
     async fn require_unused_media(&self, db: Db) -> Result<()>;
     /// Pass E's pure `derive` over `db`'s committed state, with or without a writer.
@@ -461,45 +436,29 @@ pub trait HeadAuthority: Send + Sync {
     async fn lost_erases(&self, db: Db) -> Result<LostErases>;
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
-    /// The head an act on `db` starts from. While a restore is pending that is its parked base, and the act ends the
-    /// restore before it writes ([`Self::settle_standing_restore`]). Without one it is [`Self::head_view`].
-    async fn basis_view(&self, db: Db) -> Result<Option<HeadView>>;
-    /// The signed birth `child`'s head carries, once it has one.
-    /// Checks the original Exact batch at the physical position obtained from the parent's version map.
-    async fn verify_fork_log_cut(&self, parent: Db, cut: TerminalCut, seal: &[u8]) -> Result<()>;
-
+    /// The signed birth of `child`, once it has one.
     async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>>;
     /// Whether `db` was born over another database's history and no writer has opened it yet, so no batch of its own seals
     /// its position.
     async fn is_unopened(&self, db: Db) -> Result<bool>;
     async fn birth_evidence(&self, db: Db) -> Result<Option<Vec<u8>>>;
-    /// The keepers' witnessed time, checked, carrying exact `policy_floor` and `effective_bounds`.
+    /// The store's witnessed time, checked, carrying exact `policy_floor` and `effective_bounds`.
     async fn fork_time(&self, minimum: rtdb_cell_registers::timing::ValidatedClockBounds) -> Result<rtdb_cell_registers::timing::ForkTimeWitness>;
-    /// The exact cut `db` restores to as of `as_of_micros`, from a head this node may seal (a restore's
-    /// pending basis first), with that head's writer epoch.
+    /// The exact cut `db` restores to as of `as_of_micros`, from a head this node may seal, with that head's writer epoch.
     async fn resolve_restore_time(&self, db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)>;
-    /// The position through which the keepers' recovery reseals the held batch `seal` that `evidence` records
-    /// for `db`'s quarantined segment.
-    async fn verify_quarantine_bound(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64>;
-    /// Installs the exact successor of the held batch `seal`, over `expected_version`. Returns the revision of the direct roll
-    /// continuing the held batch, sealed now or found sealed by an earlier attempt. No writer is opened.
-    async fn install_quarantine_successor(
-        &self,
-        db: Db,
-        evidence: &QuarantineEvidenceRecord,
-        seal: &[u8],
-        expected_version: u64,
-    ) -> Result<u64>;
-    /// Verifies terminal evidence and returns the exact Sealed head version it is prepared against,
+    /// Takes the log of the quarantined `db` from the writer of `incident` and reads it back to its end, which is the
+    /// answer. A history that still shows the fault is refused.
+    async fn verify_quarantine_bound(&self, db: Db, incident: &QuarantineEvidenceRecord) -> Result<u64>;
+    /// Verifies terminal evidence and returns the exact parked version it is prepared against.
     async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64>;
-    /// The exact seal of the batch holding the final cut of `evidence`, which the receipt of the End carries to its caller.
-    async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<KeptSeal>>;
+    /// The committed packet that holds the final cut of `evidence`, which the receipt of the End carries to its caller.
+    async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<CommittedPacket>>;
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`,
     /// if storage already recorded that restore for `db`.
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<RestoreReceipt>>;
     /// Durably fences an abandoned unborn birth via `retire_unborn`, or reports `Occupied` if a head already exists.
     async fn retire_abandoned_unborn(&self, db: Db) -> Result<AbandonedUnborn>;
-    /// Arms a durable `DueKind::Unbound` timer before a birth begins, paced by keeper time.
+    /// Arms a durable `DueKind::Unbound` timer before a birth begins, paced by the store's time.
     async fn arm_unbound_birth(&self, db: Db) -> Result<Option<crate::maintenance::due_queue::ArmedTimer>>;
     /// Ends when a birth attempt that began with this call has run for its whole bound, and answers why it is given up. A port
     /// without a bound never answers.
@@ -524,11 +483,11 @@ pub trait HeadAuthority: Send + Sync {
     /// Retires the source copies of a move whose destination has been published.
     async fn retire_moved_dues(&self, guard: &MoveGuard<'_>) -> Result<()>;
     async fn run_hygiene(&self, db: Db) -> Result<()>;
-    /// The held writer's roll ([`Seats::roll`](crate::lifecycle::seats::Seats::roll)), which hands back what
-    /// `reopening` returns when it reseats.
-    async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled>;
     /// Releases the writer this node holds of `db`, if any, and shuts it down.
     async fn release(&self, db: Db);
+    /// Releases the writer this node holds of `db` where it withdrew by itself, and sees that the next one is seated. Answers
+    /// whether it did.
+    async fn release_withdrawn(&self, db: Db) -> bool;
     /// The old writer's half of a planned move ([`Seats::fence_for_move`](crate::lifecycle::seats::Seats::fence_for_move)):
     /// returns the exact predecessor the local writer successfully fenced. An error leaves the seat held if no fence was sent.
     async fn fence_for_move(&self, db: Db, target: MoveFenceTarget) -> Result<Option<Handed>>;
@@ -539,39 +498,19 @@ pub trait HeadAuthority: Send + Sync {
 pub enum MoveFenceTarget {
     /// Fence whatever active writer this node currently holds for the database.
     AnyHeld,
-    /// Fence ONLY if the held seat and observed head still match this exact `(writer_epoch, segment)`.
-    ExpectedTenure {
-        writer_epoch: u64,
-        segment: logkeeper_contract::SegmentId,
-    },
-    /// As `ExpectedTenure`, for a writer whose node cannot read the key of `segment`. A successor has proved that it can.
-    UnreadTenure {
-        writer_epoch: u64,
-        segment: logkeeper_contract::SegmentId,
-    },
+    /// Fence ONLY if the held seat and the observed standing still name the writer that opened at this epoch.
+    ExpectedTenure { writer_epoch: u64 },
 }
 
 impl MoveFenceTarget {
-    /// The writer epoch and segment the fence is for, or `None` for whichever writer is held.
-    pub fn expected(self) -> Option<(u64, logkeeper_contract::SegmentId)> {
+    /// The epoch of the writer that the fence is for, or `None` for whichever writer is held.
+    pub fn expected(self) -> Option<u64> {
         match self {
             Self::AnyHeld => None,
-            Self::ExpectedTenure { writer_epoch, segment } | Self::UnreadTenure { writer_epoch, segment } => Some((writer_epoch, segment)),
+            Self::ExpectedTenure { writer_epoch } => Some(writer_epoch),
         }
     }
 
-    /// What the writer does before its fence.
-    pub fn basis(self) -> rtdb_writer::MoveBasis {
-        if acts_step::settles_first(self.fence()) { rtdb_writer::MoveBasis::Settled } else { rtdb_writer::MoveBasis::Unread }
-    }
-
-    fn fence(self) -> acts_step::Fence {
-        match self {
-            Self::AnyHeld => acts_step::Fence::Held,
-            Self::ExpectedTenure { .. } => acts_step::Fence::Tenure,
-            Self::UnreadTenure { .. } => acts_step::Fence::Unread,
-        }
-    }
 }
 
 /// Passive executor running pure `decide` / [`SealPlan`] plans under each database's single
@@ -687,9 +626,9 @@ impl LifecycleActs {
         self.started.for_caller(right, async move { acts.seal_terminal(seal.db, seal.evidence).await }).await
     }
 
-    /// Records the equivocation this database's last writer reported, under the turn, before that writer or its tenancy
-    /// is let go: from the held seat it withdrew, or from the tenancy that closed it. Answers whether there was one.
-    /// Until the record lands the report stays owed, a withdrawn seat stays held for the writer tick to retry, and no
+    /// Records the incident of this database's last writer, under the turn, before that writer or its tenancy is let go:
+    /// from the held seat that it withdrew, or from the tenancy that closed it. Answers whether there was one.
+    /// Until the record lands the incident stays owed, a withdrawn seat stays held for the writer tick to retry, and no
     /// writer is seated over it.
     pub(super) async fn settle_incident(&self, db: Db, tenancy: &Tenancy) -> Result<bool> {
         {
@@ -699,33 +638,18 @@ impl LifecycleActs {
                 .map(|seated| crate::residency::occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff);
             if acts_step::asks_report(handed_off)
                 && let Some(seated) = held
-                && let Some(report) = seated.seat.writer().take_equivocation().await?
+                && let Some(incident) = super::seats::incident_of(db, seated.writer_epoch(), &seated.seat)
             {
-                tenancy.owe_incident(report);
+                tenancy.owe_incident(incident);
             }
         }
-        let Some(report) = tenancy.owed_incident() else { return Ok(false) };
-        self.record_equivocation_quarantine(db, tenancy, &report).await?;
+        let Some(incident) = tenancy.owed_incident() else { return Ok(false) };
+        self.record_incident(tenancy, &incident).await?;
         Ok(true)
     }
 
-    async fn record_equivocation_quarantine(
-        &self,
-        db: Db,
-        tenancy: &Tenancy,
-        report: &EquivocationReport,
-    ) -> Result<()> {
-        // The writer had it recorded before it answered. An operator may have resolved the incident since, and marking it
-        // again would undo that.
-        if !report.recorded {
-            let evidence = super::seat_types::equivocation_evidence(db, report);
-            let digest = evidence.digest();
-            let key = self.records.quarantine_evidence_key(&self.cell, db, &digest)?;
-            let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
-            crate::lifecycle::aside(self.heads.apply_seal(db, SealOp::RecordQuarantine {
-                mark: Quarantine { evidence_digest: digest, verified_through: None },
-            })).await?;
-        }
+    async fn record_incident(&self, tenancy: &Tenancy, incident: &QuarantineEvidenceRecord) -> Result<()> {
+        crate::lifecycle::aside(self.heads.record_incident(incident)).await?;
         // Forgotten before anything else is waited for, so an incident that is recorded is not recorded again.
         tenancy.settle_incident();
         self.release_sealed_tenancy(tenancy).await;
@@ -768,11 +692,12 @@ impl LifecycleActs {
             // Only a step that ends the database writes the dues of an ended one. The head can end after the act judged it. An
             // End that lands after this read stands above the cover: its exact report ranks higher and replaces the set, and an
             // invitation that the cover armed asks the head again when it fires.
-            if !plan.seal.ends() { verbs::require_live(db, &self.heads.read_standing(db).await?.2)?; }
-            self.due_reporter.report(db.0, plan.cover_position(), cover).await?;
+            let before = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?;
+            if !plan.seal.ends() { verbs::require_live(db, &before.standing)?; }
+            self.due_reporter.report(db.0, plan.cover_position(before.writer_epoch), cover).await?;
         }
 
-        // 2. Execute seal; abort before End on equivocation and record quarantine instead.
+        // 2. Execute seal; abort before End on a fault of the log and record the incident instead.
         let outcome = self.heads.apply_seal(db, plan.seal).await;
         if outcome.is_err() {
             // The seal alone says whether it can have landed.
@@ -782,8 +707,9 @@ impl LifecycleActs {
         // The seal was sent. No failure from here on may tell the caller that its order did nothing.
         let finished: AfterApply<()> = async {
             let exact_position = match &outcome {
-                SealOutcome::Sealed { version, lsn, .. } => ReportPosition::sealed(*version, Lsn(*lsn)),
-                SealOutcome::Equivocated(report) => return Ok(self.record_equivocation_quarantine(db, tenancy, report).await?),
+                SealOutcome::Sealed { version, lsn, writer_epoch } =>
+                    self.report_position(tenancy, effects.release, *writer_epoch, *version, Lsn(*lsn)),
+                SealOutcome::Equivocated(incident) => return Ok(self.record_incident(tenancy, incident).await?),
             };
 
             // Once a Park or End seal has landed, tenancy release is obligatory; exact report and
@@ -798,6 +724,16 @@ impl LifecycleActs {
         }.await;
         finished?;
         Ok(outcome)
+    }
+
+    /// Where an exact report ranks. A writer that serves here goes on to report at its own positions, so a report beside it ranks
+    /// among those. Else, and where the seal ended that writer, the database rests as its standing says at `version`.
+    fn report_position(&self, tenancy: &Tenancy, released: bool, writer_epoch: u64, version: u64, lsn: Lsn) -> ReportPosition {
+        if !released && tenancy.held().is_some_and(|held| held.writer_epoch() == writer_epoch) {
+            ReportPosition::of_writer(writer_epoch, lsn)
+        } else {
+            ReportPosition::sealed(writer_epoch, version, lsn)
+        }
     }
 
     async fn finish_seal(
@@ -823,10 +759,10 @@ impl LifecycleActs {
         Ok(())
     }
 
-    /// Records an equivocation of a writer that an act let go. A failure is told of here and changes nothing of the act's end.
+    /// Records the incident of a writer that an act let go. A failure is told of here and changes nothing of the act's end.
     async fn settle_released_incident(&self, db: Db, tenancy: &Tenancy) {
         if let Err(error) = self.settle_incident(db, tenancy).await {
-            tracing::error!(target: "rtdb::incident", %db, code = %error.code.name, "A released writer's equivocation is not recorded yet");
+            tracing::error!(target: "rtdb::incident", %db, code = %error.code.name, "The incident of a released writer is not recorded yet");
         }
     }
 
@@ -837,12 +773,8 @@ impl LifecycleActs {
                 PostSealRecord::DropEvidence(ev) => {
                     if self.records.record_drop(&self.pool, db, &ev).await? != ev {
                         return Err(Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_EVIDENCE_UNSETTLED,
-                            "The Drop projection disagrees with the selected keeper evidence"));
+                            "The Drop projection disagrees with the selected evidence"));
                     }
-                }
-                PostSealRecord::QuarantineEvidence(ev) => {
-                    let key = self.records.quarantine_evidence_key(&self.cell, db, &ev.digest())?;
-                    let _ = self.records.quarantine_evidence().create(&key, &ev).await?;
                 }
                 PostSealRecord::Name(write) => self.write_name(write).await?,
             }

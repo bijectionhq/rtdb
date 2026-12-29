@@ -43,7 +43,7 @@ use uuid::Uuid;
 use act_sends::{ActSends, Next};
 use repeat_ask::{AskNext, Heard, next_ask};
 
-use crate::admin::{Reply, Request};
+use crate::admin::{QuarantineIncident, Reply, Request};
 use crate::decide::LossEvidence;
 use rtdb_cell_registers::extension::unsupported;
 use rtdb_cell_membership::dispatch::DispatchBudget;
@@ -66,7 +66,7 @@ use rtdb_cell_registers::standing::ReceiptKey;
 use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
     ControlRecords, DropOrigin, EndEvidence, FounderRaise, HistoryPolicy,
-    JournalReply, JournalRequest, LifecycleOutcome, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
+    JournalReply, JournalRequest, LifecycleOutcome, NamedRecord, Provisioned,
     ReceiptBirth, RetryId, RouteAppender, RouteAppends,
     ServingScope, unknown_birth,
 };
@@ -74,7 +74,7 @@ use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_store::DueStore};
 use rtdb_cell_registers::registers::Registers;
 use rtdb_cell_registers::timing::{ACT_TIMEOUT, ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 use rtdb_cell_membership::routing::{MembershipRouter, RouteControl};
-use rtdb_cell_registers::standing::Standing;
+use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 use rtdb_storage_encoding::coord::Version;
 
 /// How far Control's clock may lie behind true time at least before the keeper time that a node states is disbelieved.
@@ -122,14 +122,18 @@ struct ControlDispatcher {
     edge: Arc<MembershipRouter>,
     dialer: Dialer,
     registers: DueStore,
-    heads: Arc<rtdb_log::scoped_head::HeadCensus>,
+}
+
+/// The refusal of a birth under an id that was retired before any birth.
+fn ended_unborn(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_registers::errors::PLANNED_ENDED, format!("{db} ended unborn; no database is born under it"))
 }
 
 impl ControlDispatcher {
-    /// The head of `db`, which `pool` addresses.
-    async fn head(&self, pool: &Pool, db: Db) -> Result<logkeeper_proto::ReadResult<rtdb_log::scoped_head::HeadObservation>> {
+    /// How `db` stands in the whole cell. `None` for an id that no database was ever born under and that nothing retired.
+    async fn standing(&self, db: Db) -> Result<Option<Standing>> {
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
-        Ok(self.heads.read(&self.registers.control_records().placed(&cell, pool, db).await?).await)
+        self.registers.control_records().read_standing(&cell, db).await?.map(|record| record.value.standing()).transpose()
     }
 }
 
@@ -138,12 +142,10 @@ impl ActDispatcher for ControlDispatcher {
     async fn arm_birth(&self, pool: &Pool, db: Db, budget: &DispatchBudget) -> Result<()> {
         // Before a record stands under the id: the record of a refused birth would let its writer reach the id, and learn that
         // somebody used it.
-        match self.head(pool, db).await? {
-            Err(logkeeper_proto::Cause::NotFound) => {}
-            Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => return Err(Anomaly::from_code(
-                rtdb_cell_registers::errors::PLANNED_ENDED, format!("{db} ended unborn; no database is born under it"))),
-            Ok(_) => return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, format!("{db} has a head"))),
-            Err(error) => return Err(rtdb_log::log_error(error)),
+        match self.standing(db).await? {
+            None => {}
+            Some(Standing::Ended(TerminalDecision::Unborn)) => return Err(ended_unborn(db)),
+            Some(_) => return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, format!("{db} has a standing"))),
         }
         // The timer fires by the time of the pool's keepers, so it is armed by that time too. It stands for a birth that no node
         // ever attempts, and leaves room for the dispatch. Each attempt arms a timer of its own beside it.
@@ -154,12 +156,8 @@ impl ActDispatcher for ControlDispatcher {
         self.registers.timers().arm_named(&marker, "control", Some(&expires_at.to_string())).await
     }
 
-    async fn ended_unborn(&self, pool: &Pool, db: Db) -> Result<bool> {
-        match self.head(pool, db).await? {
-            Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(true),
-            Ok(_) | Err(logkeeper_proto::Cause::NotFound) => Ok(false),
-            Err(error) => Err(rtdb_log::log_error(error)),
-        }
+    async fn ended_unborn(&self, _: &Pool, db: Db) -> Result<bool> {
+        Ok(self.standing(db).await? == Some(Standing::Ended(TerminalDecision::Unborn)))
     }
 
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
@@ -280,7 +278,7 @@ impl ControlDispatcher {
         }
     }
 
-    /// Creates the founder authority of an id without a route and without a head. Where either stands, another dispatch can have
+    /// Creates the founder authority of an id without a route and without a standing. Where either is there, another dispatch can have
     /// created the authority since, so it is opened again.
     async fn found(&self, pool: &Pool, db: Db, initial_bound: StaleWorkBound) -> Result<()> {
         let control = self.dialer.identity();
@@ -290,14 +288,14 @@ impl ControlDispatcher {
             records.open_founder_birth(&cell, db, pool).await?;
             return Ok(());
         }
-        match self.head(pool, db).await? {
-            Err(logkeeper_proto::Cause::NotFound) => {
+        match self.standing(db).await? {
+            None => {
                 records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
             }
-            Ok(_) => {
+            Some(Standing::Ended(TerminalDecision::Unborn)) => return Err(ended_unborn(db)),
+            Some(_) => {
                 records.open_founder_birth(&cell, db, pool).await?;
             }
-            Err(error) => return Err(rtdb_log::log_error(error)),
         }
         Ok(())
     }
@@ -378,7 +376,6 @@ fn no_birth_pool(db: Db) -> Anomaly {
 pub struct ControlPlane {
     control: RouteControl,
     registers: DueStore,
-    heads: Arc<rtdb_log::scoped_head::HeadCensus>,
     grant_roots: rtdb_cell_registers::grant_roots::GrantRoots,
     proof_clock: Arc<rtdb_auth::policy_cache::CredentialClock>,
     wall: Arc<dyn WallClock>,
@@ -584,7 +581,6 @@ impl ControlPlane {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         registers: rtdb_blob::RegisterSpace,
-        heads: rtdb_log::scoped_head::HeadCensus,
         cell: Cell,
         dialer: Dialer,
         instance: Uuid,
@@ -605,10 +601,8 @@ impl ControlPlane {
         );
         let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone());
         let edge = Arc::new(MembershipRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
-        let heads = Arc::new(heads);
         let dispatcher: Arc<dyn ActDispatcher> = Arc::new(ControlDispatcher {
             edge: Arc::clone(&edge), dialer: dialer.clone(), registers: registers.clone(),
-            heads: Arc::clone(&heads),
         });
         let desk = LifecycleDesk::new(
             effects,
@@ -626,7 +620,6 @@ impl ControlPlane {
             wall,
             control: RouteControl { registers: registers.directory().clone(), cell },
             registers,
-            heads,
             dialer,
             dispatcher,
             desk,
@@ -645,7 +638,6 @@ impl ControlPlane {
     #[allow(clippy::too_many_arguments)]
     pub fn with_dispatcher(
         registers: rtdb_blob::RegisterSpace,
-        heads: rtdb_log::scoped_head::HeadCensus,
         cell: Cell,
         dialer: Dialer,
         instance: Uuid,
@@ -666,7 +658,6 @@ impl ControlPlane {
         );
         let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone());
         let edge = Arc::new(MembershipRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
-        let heads = Arc::new(heads);
         let desk = LifecycleDesk::new(
             effects,
             cell.clone(),
@@ -683,7 +674,6 @@ impl ControlPlane {
             wall,
             control: RouteControl { registers: registers.directory().clone(), cell },
             registers,
-            heads,
             dialer,
             dispatcher,
             desk,
@@ -1008,22 +998,14 @@ impl ControlPlane {
         &self, caller: &CallerScope, pool: &Pool, db: Db,
         quarantine_digest: Option<[u8; 32]>, budget: &DispatchBudget,
     ) -> Result<DropScope> {
-        let scope = match self.desk.read_until(caller, LifecycleReadRequest {
+        match self.desk.read_until(caller, LifecycleReadRequest {
             pool: pool.clone(), read: LifecycleRead::Head { db },
-        }, budget).await {
-            Ok(LifecycleReadAnswer::Head(Some(view))) => DropScope::ordered(db, &view, quarantine_digest)?,
+        }, budget).await? {
+            LifecycleReadAnswer::Head(Some(view)) => DropScope::ordered(db, &view, quarantine_digest),
             // An unborn database has nothing to end. The timer of its birth spends the id.
-            Ok(LifecycleReadAnswer::Head(None)) => return Err(rtdb_cell_registers::records::under_way(db)),
-            Ok(other) => return Err(unexpected_read(&other)),
-            // A pending restore hides the head from a read, and only an act ends it. No quarantined head carries one,
-            // and the act compares this scope with the head it finds under its turn.
-            Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => {
-                if quarantine_digest.is_some() { return Err(DropScope::no_quarantine(db)); }
-                DropScope::Ordinary
-            }
-            Err(error) => return Err(error),
-        };
-        Ok(scope)
+            LifecycleReadAnswer::Head(None) => Err(rtdb_cell_registers::records::under_way(db)),
+            other => Err(unexpected_read(&other)),
+        }
     }
 
     async fn admin_drop_fork_time(&self, caller: &CallerScope, pool: &Pool, budget: &DispatchBudget) -> Result<i64> {
@@ -1134,14 +1116,13 @@ impl ControlPlane {
     #[allow(clippy::too_many_arguments)]
     async fn admin_declare_loss(
         &self, operator: &AdminCall, caller: &CallerScope, name: String,
-        keepers: Vec<String>, replaced: Vec<String>,
-        terminated: Vec<String>, statement: String, confirmed: bool,
+        keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool,
         retry_key: [u8; 32],
         budget: &DispatchBudget,
     ) -> Result<Reply> {
         let declaration = LossDeclaration {
             name: DatabaseName::parse(&name)?,
-            evidence: LossEvidence::from_operator(keepers, replaced, terminated, statement, confirmed)?,
+            evidence: LossEvidence::from_operator(keepers, terminated, statement, confirmed)?,
         };
         self.require_operator(operator).await?;
         let locate = self.bound(&name);
@@ -1188,8 +1169,8 @@ impl ControlPlane {
 
     async fn execute_admin_route_or_policy(&self, operator: &AdminCall, caller: &CallerScope, request: Request, budget: &DispatchBudget) -> Result<Reply> {
         match request {
-            Request::DeclareLoss { name, keepers, replaced, terminated, statement, confirmed, retry_key } => {
-                self.admin_declare_loss(operator, caller, name, keepers, replaced, terminated, statement, confirmed, retry_key, budget).await
+            Request::DeclareLoss { name, keepers, terminated, statement, confirmed, retry_key } => {
+                self.admin_declare_loss(operator, caller, name, keepers, terminated, statement, confirmed, retry_key, budget).await
             }
             Request::Route { name, pool } => {
                 self.require_operator(operator).await?;
@@ -1212,13 +1193,14 @@ impl ControlPlane {
         let (digest, incident) = match view.standing {
             Standing::Live { quarantine: Some(mark), .. } => {
                 let evidence = records.read_quarantine_evidence(&self.control.cell, db, &mark.evidence_digest).await;
-                let incident = evidence.and_then(|evidence| recorded_incident(db, evidence, mark.verified_through));
-                if let Err(error) = &incident {
+                if let Err(error) = &evidence {
                     tracing::warn!(target: "rtdb::incident", %db, code = %error.code.name, "The evidence of a quarantine could not be read");
                 }
-                (Some(mark.evidence_digest), incident.ok())
+                (Some(mark.evidence_digest), evidence.ok().map(|evidence| QuarantineIncident {
+                    writer_epoch: evidence.writer_epoch, fault: evidence.fault, verified_through: mark.verified_through,
+                }))
             }
-            _ => (None, records.quarantine(&self.control.cell, db).await?),
+            _ => (None, None),
         };
         Ok(Reply::Quarantine { db, head_version: view.version, writer_epoch: view.writer_epoch, digest, incident })
     }
@@ -1370,19 +1352,6 @@ fn require_founder_id(founder: Db) -> Result<()> {
     Ok(())
 }
 
-/// The incident that `evidence` records, with what an operator verified of it so far.
-fn recorded_incident(
-    db: Db, evidence: rtdb_cell_registers::records::QuarantineEvidenceRecord, verified_through: Option<u64>,
-) -> Result<QuarantineRecord> {
-    let status = match verified_through {
-        Some(through) => QuarantineStatus::Verified(QuarantineBound {
-            through, seal: evidence.held.clone().ok_or_else(|| rtdb_cell_registers::standing::quarantined(db))?,
-        }),
-        None => QuarantineStatus::Pending,
-    };
-    Ok(QuarantineRecord { genesis: evidence.genesis, held: evidence.held, sent: evidence.sent, status })
-}
-
 fn unexpected_outcome(outcome: &LifecycleOutcome) -> Anomaly {
     Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, format!("The pool answered {outcome:?}; retry"))
 }
@@ -1488,10 +1457,9 @@ impl ControlHandler {
         let requester = crate::disposal::DisposalRequester { pool: &pool, node: &node };
         let now = rtdb_cell_registers::timing::wall_millis(self.plane.wall.as_ref());
         let registers = self.plane.registers();
-        let heads = crate::disposal::HeadRegisters::new(self.plane.control.cell.clone(), Arc::clone(&self.plane.heads), registers.control_records());
         let membership = self.plane.membership();
         crate::disposal::RegisterDisposer(registers)
-            .fire_register_disposal(&self.plane.control.cell, &requester, membership.as_ref(), &heads, now, &key)
+            .fire_register_disposal(&self.plane.control.cell, &requester, membership.as_ref(), now, &key)
             .await
     }
 

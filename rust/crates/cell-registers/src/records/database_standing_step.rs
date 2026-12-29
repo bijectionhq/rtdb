@@ -160,31 +160,6 @@ pub(super) fn retention<T>(next: Option<T>, reserved: bool, moving: bool) -> Ret
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Finish<T> { Other, Adopt(T), Release, Seat(T), Stands }
-
-/// Only adoption of the recorded move can bypass ordinary seating.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        Finish::Other => matches_id == Some(false),
-        Finish::Adopt(writer) => matches_id == Some(true) && adopted == Some(writer),
-        Finish::Release => matches_id == Some(true) && adopted is None,
-        Finish::Seat(writer) => matches_id is None && adopted == Some(writer),
-        Finish::Stands => matches_id is None && adopted is None,
-    },
-))]
-pub(super) fn finish<T>(matches_id: Option<bool>, adopted: Option<T>) -> Finish<T> {
-    match (matches_id, adopted) {
-        (Some(false), _) => Finish::Other,
-        (Some(true), Some(writer)) => Finish::Adopt(writer),
-        (Some(true), None) => Finish::Release,
-        (None, Some(writer)) => Finish::Seat(writer),
-        (None, None) => Finish::Stands,
-    }
-}
-
 /// An unrecorded move may be retired, but a recorded move fences every other id.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (recorded is None || recorded == Some(refused)),

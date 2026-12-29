@@ -158,7 +158,7 @@ impl Seats {
     /// The caller checks actual batching from the two returned exact openings.
     pub async fn simulated_instants(
         &self, scope: &ServingScope, id: &[u8],
-    ) -> Result<[(Submit, rtdb_tx_contract::receipt::Receipt, rtdb_log::sealed_frame::SealedFrame); 2]> {
+    ) -> Result<[(Submit, rtdb_tx_contract::receipt::Receipt, rtdb_log::CommittedPacket); 2]> {
         let seat = self.physical_seat(scope).await?;
         let define = Mutation::Define(TableDef {
             table: history_table(), valid_mode: ValidMode::Instant, indexes: Vec::new(),

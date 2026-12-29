@@ -4,7 +4,7 @@ mod maintenance_step;
 
 use std::time::Duration;
 
-use {logkeeper_proto::{Head, Versioned}, rtdb_storage_encoding::coord::Lsn};
+use rtdb_storage_encoding::coord::Lsn;
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_fold_persisted::HeadState;
 use rtdb_catalog::Decision;
@@ -46,9 +46,8 @@ impl DatabaseMaintenance<'_> {
         self.0.writes.history_floor().await
     }
 
-    pub async fn park_cold(&self) -> Result<Versioned<Head>> {
-        let parked = self.0.park_cold(None).await?;
-        self.0.writes.seal_parked(parked).await
+    pub async fn park_cold(&self) -> Result<()> {
+        self.0.park_cold().await.map(drop)
     }
 
     pub async fn restore_to(&self, time: Timestamp) -> Result<Restored> {

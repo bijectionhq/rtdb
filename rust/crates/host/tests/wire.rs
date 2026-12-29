@@ -3847,19 +3847,15 @@ async fn run_profile(running: &Running, args: &[&str], timeout: Duration) {
     let mut output = tokio::io::BufReader::new(client.stdout.take().unwrap()).lines();
     let reports = async {
         let mut round = commit_metrics::Fields::default();
-        let mut start = None;
         while let Some(line) = output.next_line().await.unwrap() {
             if let Some(metrics) = cases {
                 let reply = match line.as_str() {
                     "begin-case" => {
-                        assert!(start.replace(running.wal_sample()).is_none());
                         metrics.take();
                         Some(serde_json::Value::Null)
                     }
                     "end-case" => {
-                        let mut case = metrics.take();
-                        let previous = start.take().expect("profile case started");
-                        case.wal(running.wal_sample().since(&previous).expect("keeper restarted during measurement"));
+                        let case = metrics.take();
                         round.merge(&case);
                         Some(case.report())
                     }
@@ -3972,17 +3968,7 @@ async fn run_fixed_table(config: ServerConfig, args: &[&str], timeout: Duration)
     let running = Running::start_on(
         clock, cell, config, support::Front::Plain, AuthConfig::InsecureLocalRoot, |_| {}, 0,
     ).await;
-    let start = rtdb_effects::system::wall().now().as_micros();
-    let elapsed = tokio::time::Instant::now();
-    tokio::select! {
-        () = run_profile(&running, args, timeout) => {}
-        () = async {
-            loop {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                running.advance_keeper_clock(start + i64::try_from(elapsed.elapsed().as_micros()).unwrap());
-            }
-        } => unreachable!(),
-    }
+    run_profile(&running, args, timeout).await;
     running.stop().await;
 }
 
@@ -4069,8 +4055,7 @@ fn an_erase_that_runs_out_during_a_long_statement_ends_it_and_asks_for_a_new_tra
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(reads.begun.load(std::sync::atomic::Ordering::SeqCst), 1, "the statement is in the long read");
         assert_eq!(tags(&eraser.query("ERASE FROM notes WHERE _id = 1").await), b"CZ");
-        let erased_by = Timestamp(effects.wall().now().as_micros());
-        running.advance_keeper_clock(fixtures::lineage::erase_serve_cutoff(erased_by).0);
+        running.run_last_erase_out().await;
         tokio::time::sleep(rtdb_session::HeldJudgement::EVERY + Duration::from_secs(5)).await;
         let answer = client.through(b'Z').await;
         let (_, refusal) = answer.iter().find(|frame| frame.0 == b'E').expect("the statement is ended");
@@ -4099,8 +4084,7 @@ fn a_repeatable_read_that_an_erase_overtook_is_told_once_to_begin_a_new_transact
         }
         assert_eq!(tags(&commits.query("INSERT INTO notes (_id, title) VALUES (3, 'refused')").await), b"CZ");
         assert_eq!(tags(&eraser.query("ERASE FROM notes WHERE _id = 1").await), b"CZ");
-        let erased_by = Timestamp(effects.wall().now().as_micros());
-        running.advance_keeper_clock(fixtures::lineage::erase_serve_cutoff(erased_by).0);
+        running.run_last_erase_out().await;
 
         let refused = |answer: Vec<(u8, Vec<u8>)>, phase: &[u8]| {
             assert_eq!((tags(&answer), answer.last().unwrap().1.as_slice()), (b"EZ".to_vec(), phase));
@@ -4149,8 +4133,7 @@ fn an_erase_that_runs_out_while_a_client_sends_and_never_reads_ends_its_connecti
         let erases = async {
             tokio::time::sleep(Duration::from_secs(1)).await;
             assert_eq!(tags(&eraser.query("ERASE FROM notes WHERE _id = 1").await), b"CZ");
-            let erased_by = Timestamp(effects.wall().now().as_micros());
-            running.advance_keeper_clock(fixtures::lineage::erase_serve_cutoff(erased_by).0);
+            running.run_last_erase_out().await;
             assert_eq!(running.server.status().active_connections, 2, "nothing ended the client before");
             effects.monotonic().now()
         };

@@ -7,13 +7,6 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (busy == Some(true)),
-))]
-pub(crate) fn settle_hidden(busy: Option<bool>) -> bool {
-    match busy { Some(pending) => pending, None => false }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (written == Some(true)),
 ))]
 pub(crate) fn refusal_recorded(written: Option<bool>) -> bool {

@@ -167,21 +167,12 @@ pub(crate) fn log_start(reported: Option<u64>) -> u64 {
     }
 }
 
-/// Without a line and a sealed batch the database has only the history it began with.
+/// The first record of a log is at position one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        line || sealed ==> out == committed,
-        !line && !sealed ==> out is None,
+    ensures out <==> at > 0,
 ))]
-pub(crate) fn own_commit<T>(line: bool, sealed: bool, committed: Option<T>) -> Option<T> {
-    if line || sealed { committed } else { None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (holds && at <= commit),
-))]
-pub(crate) fn seal_shows(holds: bool, commit: u64, at: u64) -> bool {
-    holds && commit >= at
+pub(crate) fn holds_records(at: u64) -> bool {
+    at > 0
 }
 
 /// `same` compares the new scope with the one before, and holds none for the first scope.

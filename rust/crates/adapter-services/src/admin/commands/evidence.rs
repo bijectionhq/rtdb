@@ -1,34 +1,14 @@
-use rtdb_cell::{admin::{DisposedUnread, NamedErase, OwedErase, Reply, UnreadableProof, UnreadableRange}, lifecycle::desk::LostErases};
-use rtdb_cell_registers::records::{QuarantineBound, QuarantineRecord, QuarantineStatus};
+use rtdb_cell::{admin::{DisposedUnread, NamedErase, OwedErase, QuarantineIncident, Reply, UnreadableProof, UnreadableRange}, lifecycle::desk::LostErases};
 use uuid::Uuid;
 
 use super::{Answer, db, id, optional, p, uuid};
 
-fn incident(v: QuarantineRecord) -> p::Incident {
-    use p::incident::Status;
-    let bound = |v: QuarantineBound| p::QuarantineBound { through: v.through, seal: v.seal };
-    p::Incident {
-        genesis: v.genesis, held: v.held, sent: v.sent,
-        status: Some(match v.status {
-            QuarantineStatus::Pending => Status::Pending(p::Empty {}),
-            QuarantineStatus::Verified(v) => Status::Verified(bound(v)),
-            QuarantineStatus::Accepted { bound: v, successor } =>
-                Status::Accepted(p::Accepted { bound: Some(bound(v)), successor: successor.to_vec() }),
-        }),
-    }
+fn incident(v: QuarantineIncident) -> p::Incident {
+    p::Incident { writer_epoch: v.writer_epoch, fault: v.fault, verified_through: v.verified_through }
 }
 
-fn quarantine(v: p::Incident) -> Option<QuarantineRecord> {
-    use p::incident::Status;
-    let bound = |v: p::QuarantineBound| QuarantineBound { through: v.through, seal: v.seal };
-    Some(QuarantineRecord {
-        genesis: v.genesis, held: v.held, sent: v.sent,
-        status: match v.status? {
-            Status::Pending(_) => QuarantineStatus::Pending,
-            Status::Verified(v) => QuarantineStatus::Verified(bound(v)),
-            Status::Accepted(v) => QuarantineStatus::Accepted { bound: bound(v.bound?), successor: v.successor.try_into().ok()? },
-        },
-    })
+fn quarantine(v: p::Incident) -> QuarantineIncident {
+    QuarantineIncident { writer_epoch: v.writer_epoch, fault: v.fault, verified_through: v.verified_through }
 }
 
 impl Answer for p::QuarantineResult {
@@ -48,7 +28,7 @@ impl Answer for p::QuarantineResult {
             Outcome::Gone(_) => Reply::Gone,
             Outcome::Quarantine(v) => Reply::Quarantine {
                 db: db(v.database_id)?, head_version: v.head_version, writer_epoch: v.writer_epoch,
-                digest: optional(v.digest, |b| b.try_into().ok())?, incident: optional(v.incident, quarantine)?,
+                digest: optional(v.digest, |b| b.try_into().ok())?, incident: v.incident.map(quarantine),
             },
         })
     }

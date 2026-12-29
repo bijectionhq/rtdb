@@ -1,7 +1,6 @@
-//! Boundary cases shared by the lifecycle desk, the unbound timer and disposal.
+//! Boundary cases shared by the lifecycle desk and the unbound timer.
 
 use crate::admission_w50_step::{admissible, alone};
-use crate::disposal_w50_step::covered;
 use crate::operations_w50_step::winner;
 use crate::terminal_w50_step::{Action, HeadState, Observation, classify, selected};
 use crate::unbound_run::Act;
@@ -19,9 +18,9 @@ proof fn repeated_order_can_only_replay<T>(outcome: T)
 {
 }
 
-proof fn terminal_scope_and_incident(same: bool, duration: u64, limit: u64, incident: Option<bool>)
-    requires admissible(same, duration, limit), covered(incident),
-    ensures same, duration <= limit, incident is Some ==> incident == Some(true),
+proof fn terminal_scope_is_bounded(same: bool, duration: u64, limit: u64)
+    requires admissible(same, duration, limit),
+    ensures same, duration <= limit,
 {
 }
 

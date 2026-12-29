@@ -6,7 +6,6 @@ use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, Not
 pub const ADMIN_UNAVAILABLE: Code = Code::new("rtdb.multi/admin-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CREATED_DATABASE_ID: Code = Code::new("rtdb.multi/created-database-id", Kind::Fault(FaultKind::Internal));
 pub const CREATE_SCOPE: Code = Code::new("rtdb.multi/create-scope", Kind::Fault(FaultKind::Internal));
-pub const CUSTODY_SEAL: Code = Code::new("rtdb.multi/custody-seal", Kind::Fault(FaultKind::Internal));
 pub const DATABASE_ID: Code = Code::new("rtdb.multi/database-id", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DATABASE_FORBIDDEN: Code = public::OUT_OF_SCOPE.named("rtdb.multi/database-forbidden");
 pub const DATABASE_GONE: Code = Code::new("rtdb.multi/database-gone", Kind::NotFound(NotFoundKind::Database));

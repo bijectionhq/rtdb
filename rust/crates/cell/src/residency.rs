@@ -28,7 +28,8 @@ use crate::databases::catalog_name;
 use deadlines::Deadlines;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Overload, Result};
-use rtdb_writer::{EquivocationReport, SeatGrant};
+use rtdb_cell_registers::records::QuarantineEvidenceRecord;
+use rtdb_writer::SeatGrant;
 
 use crate::tenure::Tenure;
 use crate::seat::{Seat, SeatKind};
@@ -62,8 +63,8 @@ impl ResidencyOverload {
     }
 }
 
-/// What a seat opened its writer on: the feed key of the segment its seal installed, and whether fenced segments lie
-/// below it (a roll, a failover or a move), which its first flush covers.
+/// What a seat opened its writer on: the feed key of its generation, and whether records of earlier writers lie above the newest
+/// root (a failover or a move), which its first flush covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opened {
     pub feed_key: Vec<u8>,
@@ -75,8 +76,7 @@ pub struct Opened {
 #[derive(Clone)]
 pub struct Seated {
     /// The writer epoch of this seat's tenure. The node's writer key outlives a tenure: the same node can release a
-    /// database and win it again, so a head that names this node is this seat's only at this epoch. A self-seal keeps
-    /// it, and with it the placement of every session on the database.
+    /// database and win it again, so a head that names this node is this seat's only at this epoch.
     pub tenure: Tenure,
     pub grant: SeatGrant,
     pub seat: Arc<Seat>,
@@ -161,13 +161,13 @@ impl Tenancy {
         }
     }
 
-    /// Keeps the equivocation a closed writer reported until [`Self::settle_incident`]. The first report stands.
-    pub(crate) fn owe_incident(&self, report: EquivocationReport) {
-        self.holdings.lock().entry_mut(&self.db).incident.get_or_insert(report);
+    /// Keeps the fault over which a closed writer withdrew until [`Self::settle_incident`]. The first one stands.
+    pub(crate) fn owe_incident(&self, incident: QuarantineEvidenceRecord) {
+        self.holdings.lock().entry_mut(&self.db).incident.get_or_insert(incident);
     }
 
-    /// The equivocation this database's closed writer reported and nobody recorded yet.
-    pub(crate) fn owed_incident(&self) -> Option<EquivocationReport> {
+    /// The fault over which this database's closed writer withdrew and that nobody recorded yet.
+    pub(crate) fn owed_incident(&self) -> Option<QuarantineEvidenceRecord> {
         self.holdings.lock().entry(&self.db).incident.clone()
     }
 
@@ -196,8 +196,8 @@ struct Entry {
     turn: Arc<tokio::sync::Mutex<()>>,
     attachment: Option<ServingAttachment>,
     wakes: usize,
-    /// An equivocation the last writer reported, until an act records it. No writer is seated over it.
-    incident: Option<EquivocationReport>,
+    /// The fault over which the last writer withdrew, until an act records it. No writer is seated over it.
+    incident: Option<QuarantineEvidenceRecord>,
 }
 
 impl Entry {
@@ -231,10 +231,6 @@ pub(crate) struct ServingAttachment {
     /// When the last read of this seat's head that found it still here began.
     pub(crate) standing_read: Instant,
     pub(crate) jobs: JobPlan,
-}
-
-pub(crate) fn needs_reseal(seated: &Seated, attached: &ServingAttachment) -> bool {
-    attached.erase_only.is_none() && seated.seat.writer().status().needs_reseal
 }
 
 /// What `serving`'s writer seat holds: the writer's own seat lifecycle, which every residency verdict reads
@@ -374,7 +370,7 @@ impl Holdings {
         if *requests == 0 {
             attachment.idle_since = Some(now);
         }
-        let visit = *requests == 0 || needs_reseal(seated, attachment);
+        let visit = *requests == 0;
         self.requests -= 1;
         visit && self.schedule(id, now)
     }
@@ -427,15 +423,13 @@ impl Holdings {
         }).collect()
     }
 
-    /// The seats whose segment key this node may be unable to read, each with its writer epoch and that segment
-    /// (`rtdb_writer::WriterStatus::key_in_doubt`).
-    pub(crate) fn in_key_doubt(&self) -> Vec<(DatabaseId, u64, logkeeper_contract::SegmentId)> {
+    /// The serving seats, each with its writer epoch. A seat that is held for one erase ends with it.
+    pub(crate) fn serving_epochs(&self) -> Vec<(DatabaseId, u64)> {
         self.entries.iter().filter_map(|(&db, entry)| match (&entry.state, &entry.attachment) {
             (TenancyState::Held(seated), Some(attachment))
                 if residency_step::key_doubt_eligible(true, true, attachment.erase_only.is_some()) =>
             {
-                let segment = seated.seat.writer().status().key_in_doubt()?;
-                Some((DatabaseId::from(db.0), seated.writer_epoch(), segment))
+                Some((DatabaseId::from(db.0), seated.writer_epoch()))
             }
             _ => None,
         }).collect()
@@ -453,7 +447,6 @@ impl Holdings {
                     true,
                     true,
                     attachment.usage == Usage::Serving(0),
-                    needs_reseal(seated, attachment),
                     occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff,
                 ) {
                     return None;
@@ -593,7 +586,7 @@ impl Residency {
         self.holdings.lock().entries.iter().filter(|(_, entry)| entry.is_left(0)).map(|(&db, _)| db).collect()
     }
 
-    /// Whether `db` holds a seated writer with no attached serving region (transient wake or post-roll gap).
+    /// Whether `db` holds a seated writer with no attached serving region (a transient wake).
     pub fn has_unserved_seat(&self, db: Db) -> bool {
         self.holdings.lock().entries.get(&db).is_some_and(|entry| {
             residency_step::entry_is_unserved_seat(matches!(entry.state, TenancyState::Held(_)), entry.attachment.is_some())

@@ -89,7 +89,7 @@ impl RecoveryCustody for RegionalCustody {
 
 #[cfg(test)]
 mod tests {
-    use std::{num::NonZeroU64, sync::Arc};
+    use std::num::NonZeroU64;
 
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;

@@ -33,6 +33,11 @@ impl PendingMove {
         }
     }
 
+    /// Whether `asked` is the order that this move carries out. An order does not name the end of the log.
+    pub fn is_order_of(&self, asked: &Self) -> bool {
+        self.source == asked.source && self.destination == asked.destination && self.authority == asked.authority
+    }
+
     /// Whether `next` can be recorded over `held`. `false` where it stands.
     pub(super) fn begins(db: Db, held: Option<&Self>, next: &Self, ended: bool) -> Result<bool> {
         match step::begin(held.is_some(), held == Some(next), ended, next.source == next.destination) {
@@ -76,12 +81,11 @@ mod tests {
         }
         assert!(!takes_event(true, true) && takes_event(true, false) && takes_event(false, true));
         assert_eq!(writer_admission(true, WriterRequest::Open { resuming: false }), Admission::Moving);
-        assert_eq!(writer_admission(true, WriterRequest::FinishMove), Admission::Admit);
         assert_eq!(writer_admission(false, WriterRequest::Open { resuming: false }), Admission::Admit);
     }
 
     #[test]
-    fn a_resume_blocks_an_ordinary_opening_and_cannot_finish_a_move() {
+    fn a_resume_blocks_an_ordinary_opening_and_a_move_blocks_every_one() {
         assert_eq!(writer_admission(false, WriterRequest::Open { resuming: true }), Admission::Resuming);
         assert_eq!(writer_admission(true, WriterRequest::Open { resuming: true }), Admission::Resuming);
         assert_eq!(writer_admission(false, WriterRequest::CompleteResume), Admission::Admit);

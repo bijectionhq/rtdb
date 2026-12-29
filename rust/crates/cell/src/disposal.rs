@@ -1,25 +1,31 @@
+//! The disposal of the databases of a pool that ended by a drop, and of the ids that were retired before any birth.
+//!
+//! The standing says that a database ended, and by which order. The log says only that it takes no record any more. The storage
+//! goes first, then the registers of the pool, and the control process takes the registers of the cell last. The standing stays
+//! for good, so whoever asks late still reads the end.
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod disposal_w50_step;
 
-use rtdb_value::error::public;
 use std::{collections::BTreeMap, sync::Arc};
 
-use {logkeeper_contract::Checkpoint, logkeeper_proto::{Head, Cause, Versioned}};
-use rtdb_cell_registers::pool_logs::ScopedLog;
-use rtdb_log::{LastHead, log_error};
-use rtdb_reclaim_ledger::deadline::{Deadline, Verdict};
-use rtdb_log::{ended::{HeadEnd, LogEnded}, log_address, refusal::is_retired_unborn};
+use bijection_effects::WallClock;
+use rtdb_cell_registers::{
+    pool_logs::ScopedLog,
+    records::{DatabaseEnd, DropBasis, DropOrder, DropRecord, EndedAt, EndingOrder, StandingRecord},
+    standing::{Standing, TerminalDecision},
+};
+use rtdb_erasure::DisposalStep;
+use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
+use rtdb_log::{MutationError, RtdbLog, StorageRefusal};
+use rtdb_reclaim_ledger::{collection::DisposalEnd, deadline::{Deadline, Verdict}};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
-use {bijection_effects::WallClock, rtdb_value::{error::Result, timestamp::Timestamp}};
-use rtdb_cell_registers::records::{ControlRecords, DatabaseEnd, DropBasis, DropRecord, EndedAt};
-use rtdb_cell_registers::registers_step::{HeadProof, RegistersNext, registers_next};
-use rtdb_erasure::{DisposalStep, DropOrder};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::databases::WriterDatabases;
-use rtdb_log::ended::feed_end;
 use crate::maintenance::{due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, due_store::DueStore, executor::EndedDisposal};
+use crate::disposable::{Disposable, Over, retire_orphan_log};
 
 /// The disposal that a node runs over `databases` for the ended databases of `pool`.
 pub fn ended_disposal(
@@ -43,62 +49,14 @@ struct DisposalRunner {
 struct EndedPublisher(Arc<dyn WriterDatabases>);
 
 impl rtdb_erasure::OwedErases for EndedPublisher {
-    fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: LogEnded) -> futures::future::BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let head = log.head().await.map_err(log_error)?;
-            if !disposal_step::selected_end(matches!(&head.value, Head::Ended { .. }), head.value.recorded().0, ended.end().0) {
-                return Err(rtdb_value::error::Anomaly::from_code(
-                    rtdb_cell_registers::errors::REGISTER_DISPOSAL_PENDING, "The selected disposal head changed",
-                ));
-            }
-            self.0.opener().finish_ended_erasure(log.clone(), head).await
-        })
+    fn publish<'a>(&'a self, _: &'a Arc<dyn RtdbLog>, ended: EndedDatabase) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(self.0.opener().finish_ended_erasure(ended.db()))
     }
-}
-
-/// The order that the End itself selected.
-enum SelectedOrder {
-    /// A terminal decision's End names its drop in the terminal register, not in an envelope, so nothing ties a stored
-    /// order to it.
-    Unnamed,
-    Record(DropRecord),
-    /// Nobody ordered the end of a discarded fork.
-    Discard,
-}
-
-/// Only the record selected by this database's End can account for uncertified history.
-fn selected_version(stored: Option<&DropRecord>, selected: &SelectedOrder) -> Option<u64> {
-    let (same_record, ordered) = match selected {
-        SelectedOrder::Record(record) => (stored == Some(record), match record.basis {
-            DropBasis::Ordered { expected_version } => Some(expected_version),
-            DropBasis::Unbound => None,
-        }),
-        SelectedOrder::Unnamed | SelectedOrder::Discard => (false, None),
-    };
-    disposal_step::selected_revision(same_record, ordered)
-}
-
-/// Only the winning publication admits a fresh walk. A timer may race
-/// the post-seal write, including after a lost End reply.
-/// A discarded fork publishes no Drop record, so its selected End alone admits the walk.
-pub(crate) async fn published_held_tail(
-    records: &rtdb_cell_registers::records::ControlRecords, pool: &Pool,
-    selected: Option<&rtdb_cell_registers::records::DropRecord>, ended: LogEnded, log: &rtdb_log::DatabaseLog,
-    head: &Versioned<Head>, batch: &logkeeper_contract::BatchSeal,
-) -> Result<Option<LogEnded>> {
-    let publication_matches = match selected {
-        Some(record) => Some(records.dropped(pool, Db(ended.db())).await?.as_ref() == Some(record)),
-        None => None,
-    };
-    if !disposal_step::publication_allows_walk(publication_matches) {
-        return Ok(None);
-    }
-    ended.certify_held_tail(log, head, batch).await.map(Some)
 }
 
 #[async_trait::async_trait]
 impl EndedDisposal for DisposalRunner {
-    async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> { DisposalRunner::dispose_until(self, ended).await }
+    async fn dispose(&self, ending: &Disposable) -> Result<Option<Millis>> { DisposalRunner::dispose(self, ending).await }
 }
 
 impl DisposalRunner {
@@ -120,175 +78,71 @@ impl DisposalRunner {
 
     /// Advances disposal and then expiry of the drop record, as the `dispose` timer asks.
     /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
-    pub(crate) async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
-        let db = Db(ended.db());
-        let Some((ended, order, over_restore)) = self.select_disposal(ended).await? else {
-            self.page_unfinished_drop(db.0).await;
-            return Ok(Some(rtdb_cell_registers::timing::wall_millis(self.wall.as_ref()) + DISPOSAL_RETRY_MS));
-        };
-        let step = self.dispose_step(ended, &order, over_restore).await;
+    async fn dispose(&self, ending: &Disposable) -> Result<Option<Millis>> {
+        let step = self.dispose_storage(ending).await;
         if !matches!(step, Ok(None)) {
-            self.page_unfinished_drop(ended.db()).await;
+            self.page_unfinished_drop(ending).await;
             return step;
         }
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-        let opener = self.databases.opener();
-        if opener.disposed(ended.db()).await? {
+        if self.databases.opener().disposed(ending.db.0).await? {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
-        self.finish_disposal(ended, now).await
+        self.finish_disposal(ending, now).await
     }
 
-    async fn select_disposal(&self, mut ended: LogEnded) -> Result<Option<(LogEnded, SelectedOrder, bool)>> {
-        let db = Db(ended.db());
-        if ended.kind() == rtdb_log::ended::EndKind::Unborn {
-            return Ok(Some((ended, SelectedOrder::Unnamed, false)));
-        }
-        let log = self.log.database(db.0);
-        let head = log.head().await.map_err(log_error)?;
-        Self::require_disposal_head(&log, &head, ended)?;
-        let end = feed_end(&head)?;
-        let (order, over_restore, selected_incident) = if end == Some(HeadEnd::Dropped) {
-            let Some((checked, order, over_restore, selected)) = self.drop_selection(ended, &log, &head).await? else {
-                return Ok(None);
-            };
-            ended = checked;
-            (order, over_restore, selected)
-        } else {
-            log.require_end_envelope(&head).await.map_err(log_error)?;
-            (SelectedOrder::Unnamed, false, None)
-        };
-        if !self.incident_cleared(db, &head, selected_incident).await? { return Ok(None); }
-        self.disposal_fork(ended, end, &head).await.map(|ended| Some((ended, order, over_restore)))
-    }
-
-    fn require_disposal_head(log: &rtdb_log::DatabaseLog, head: &Versioned<Head>, ended: LogEnded) -> Result<()> {
-        rtdb_log::checked_head(log, &head.value)?;
-        if !disposal_step::dispose_head(
-            log.holds_pool(head), matches!(&head.value, Head::Ended { .. }), head.value.recorded() == ended.end(),
-        ) {
-            return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL, "The selected disposal head changed"));
-        }
-        Ok(())
-    }
-
-    async fn drop_selection(
-        &self, ended: LogEnded, log: &rtdb_log::DatabaseLog, head: &Versioned<Head>,
-    ) -> Result<Option<(LogEnded, SelectedOrder, bool, Option<[u8; 32]>)>> {
-        let mut selected_incident = None;
-        let bytes = log.terminal_evidence(head).await.map_err(log_error)?;
-        let (selected, held) = crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, head, &bytes)?;
-        let over_restore = crate::lifecycle::pool_heads::ended_over_restore(&bytes);
-        use crate::lifecycle::{acts::DropEvidence, desk::DropScope};
-        // The End of an empty disputed segment names its incident too, and holds no batch.
-        if let DropEvidence::Named { scope: DropScope::Quarantined { evidence_digest, .. }, .. } = &selected {
-            selected_incident = Some(*evidence_digest);
-        }
-        use disposal_step::Envelope;
-        let record = disposal_step::selected_record(match &selected {
-            DropEvidence::Named { record, .. } => Envelope::Named(record),
-            DropEvidence::Unbound { record } => Envelope::Unbound(record),
-        });
-        let order = record.map_or(SelectedOrder::Discard, |record| SelectedOrder::Record(record.clone()));
-        let checked = match held {
-            Some(batch) => self.open_disposal_tail(record, ended, log, head, &batch).await?,
-            None => Some(ended),
-        };
-        Ok(checked.map(|ended| (ended, order, over_restore, selected_incident)))
-    }
-
-    async fn open_disposal_tail(
-        &self, record: Option<&DropRecord>, ended: LogEnded, log: &rtdb_log::DatabaseLog, head: &Versioned<Head>,
-        batch: &logkeeper_contract::BatchSeal,
-    ) -> Result<Option<LogEnded>> {
-        let db = Db(ended.db());
-        let opener = self.databases.opener();
-        let store = opener.store();
-        let ledger = rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref());
-        // Final retirement precedes the sweep. After it lands the
-        // same segment may already have lost its key on retry.
-        let retired = ledger.has_final_retirement(db.0).await?;
-        let admitted = !retired && ledger.disposal_admitted(db.0).await?;
-        if disposal_step::open_held_tail(retired, admitted) {
-            match published_held_tail(
-                &self.registers.control_records(), &self.pool, record, ended, log, head, batch,
-            ).await {
-                Ok(checked) => return Ok(checked),
-                // An outage gives the same error as a lost segment. The disposal finishes without this segment only
-                // once `account_uncovered` proves it lost, and otherwise waits for the next pass.
-                Err(error) => tracing::warn!(%db, code = %error.code.name, "A dropped database's last segment did not open"),
+    /// `ending` as the collection takes it, over the log as it stands. The log of an unborn id goes here, because the collection
+    /// knows no log of such an id.
+    async fn checked(&self, ending: &Disposable) -> Result<EndedDatabase> {
+        let db = ending.db;
+        let log = &self.log.log;
+        let (state, how, last_masking) = match &ending.over {
+            Over::Unborn => {
+                retire_orphan_log(log.as_ref(), db).await?;
+                (None, DisposalEnd::Unborn, Lsn(0))
             }
-        }
-        Ok(Some(ended))
+            Over::Dropped { end, order } => {
+                let state = log.state(DatabaseId::from(db.0)).await.map_err(StorageRefusal::anomaly)?;
+                let unwritten = unwritten_fork(self.databases.opener().store().as_ref(), db, *end).await?;
+                let how = if unwritten { DisposalEnd::UnsealedFork { end: *end } } else { DisposalEnd::Dropped { end: *end } };
+                (state, how, Lsn(order.last_masking))
+            }
+        };
+        EndedDatabase::checked(db.0, state.as_ref(), how, last_masking, None).ok_or_else(|| {
+            Anomaly::from_code(rtdb_log::errors::NOT_ENDED, format!("The log of {db} is not closed at the end that its standing states"))
+        })
     }
 
-    async fn incident_cleared(&self, db: Db, head: &Versioned<Head>, selected_incident: Option<[u8; 32]>) -> Result<bool> {
-        if !disposal_step::inspect_incident(
-            matches!(&head.value, Head::Ended { .. }),
-            matches!(&head.value, Head::Ended { cut, .. } if Checkpoint::names_root(&cut.opaque_root_digest)),
-        ) {
-            return Ok(true);
-        }
-        let active = self.registers.control_records().quarantine(&self.cell, db).await?.filter(|q| q.active());
-        let same = active.map(|active| {
-            let incident = rtdb_cell_registers::records::QuarantineEvidenceRecord {
-                database: db, genesis: active.genesis, held: active.held, sent: active.sent,
-            };
-            selected_incident == Some(incident.digest())
-        });
-        Ok(disposal_w50_step::covers_incident(same))
-    }
-
-    async fn disposal_fork(&self, mut ended: LogEnded, end: Option<HeadEnd>, head: &Versioned<Head>) -> Result<LogEnded> {
-        let db = Db(ended.db());
-        if disposal_step::check_inheritance(ended.kind() == rtdb_log::ended::EndKind::Dropped, end == Some(HeadEnd::Dropped))
-            && unwritten_fork(self.databases.opener().store().as_ref(), db, ended.end().0).await?
-        {
-            ended = LogEnded::unsealed_fork(db.0, head)?;
-        }
-        Ok(ended)
-    }
-
-    async fn finish_disposal(&self, ended: LogEnded, now: Millis) -> Result<Option<Millis>> {
-        let db = Db(ended.db());
+    async fn finish_disposal(&self, ending: &Disposable, now: Millis) -> Result<Option<Millis>> {
+        let db = ending.db;
         let opener = self.databases.opener();
         self.keep_late_birth(db).await?;
         forget_disposed_registers(&self.registers, &self.cell, &self.pool, db).await?;
-        let time = Arc::clone(&self.log.log);
-        // An ended writer loses its keys and then its last request ends. What it stored in that time is in no head, and no later
+        let time = &self.log.log;
+        // An ended writer loses its keys and then its last request ends. What it stored in that time is in no root, and no later
         // pass lists this database, so its uploads, its staged payloads and its deadline copies are listed once more after that.
-        let receipt = rtdb_reclaim_ledger::collection::CollectionRecords::new(opener.store().as_ref()).disposal_settled(ended.db()).await?;
+        let receipt = rtdb_reclaim_ledger::collection::CollectionRecords::new(opener.store().as_ref()).disposal_settled(db.0).await?;
         if let Some(receipt) = receipt
-            && !self.databases.collection().clear_late_writes(&opener.domain_floor(), &time, ended.db(), &receipt).await?
+            && !self.databases.collection().clear_late_writes(&opener.domain_floor(), time, db.0, &receipt).await?
         {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
         let next = collect_drop_record(&self.registers, &self.pool, db, now, time.as_ref()).await?;
-        let unborn = ended.kind() == rtdb_log::ended::EndKind::Unborn;
+        let unborn = ending.over == Over::Unborn;
         let named = next.is_none() && unborn && self.registers.control_records().named(&self.cell, db).await?.is_some();
-        let held = false;
-        if disposal_step::arm_registers(next.is_none(), unborn, named, held) {
+        if disposal_step::arm_registers(next.is_none(), unborn, named) {
             let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::RegisterDisposal, db);
             self.registers.timers().arm(&marker, "disposal").await?;
         }
         Ok(next)
     }
 
-    /// Pages `db`'s unfinished disposal against the deadline its drop act recorded in this pool, or unconditionally where
-    /// that record cannot be read.
-    async fn page_unfinished_drop(&self, db: uuid::Uuid) {
-        let (opener, collection) = (self.databases.opener(), self.databases.collection());
-        let time = Arc::clone(&self.log.log);
-        match self.registers.control_records().dropped(&self.pool, Db(db)).await {
-            Ok(Some(record)) => {
-                collection.page_unfinished_drop(&opener.domain_floor(), &time, db, Some(Timestamp(record.unreadable_by_micros))).await;
-            }
-            Ok(None) => tracing::warn!(%db, "A disposal runs for a database whose drop records no deadline in this pool"),
-            Err(error) => {
-                tracing::warn!(%db, code = %error.code.name, "A drop's deadline is unread; the unfinished disposal pages");
-                collection.page_unfinished_drop(&opener.domain_floor(), &time, db, None).await;
-            }
-        }
+    /// Pages the unfinished disposal of a dropped database against the deadline of its order. An unborn id has no deadline.
+    async fn page_unfinished_drop(&self, ending: &Disposable) {
+        let Some(record) = ending.drop_record() else { return };
+        let deadline = Some(Timestamp(record.unreadable_by_micros));
+        self.databases.collection()
+            .page_unfinished_drop(&self.databases.opener().domain_floor(), &self.log.log, ending.db.0, deadline).await;
     }
 
     /// The deferred passes of `db` in a row before `step`, which counts too if it is deferred.
@@ -304,24 +158,18 @@ impl DisposalRunner {
         before
     }
 
-    async fn dispose_step(&self, ended: LogEnded, selected: &SelectedOrder, over_restore: bool) -> Result<Option<Millis>> {
-        let records = self.registers.control_records();
-        let stored = records.dropped(&self.pool, Db(ended.db())).await?;
-        let expected_version = selected_version(stored.as_ref(), selected);
+    /// The collection removes the log itself, once nothing needs its records any more.
+    async fn dispose_storage(&self, ending: &Disposable) -> Result<Option<Millis>> {
+        let ended = self.checked(ending).await?;
         let owed = EndedPublisher(Arc::clone(&self.databases));
-        let order = DropOrder { expected_version, over_restore, owed: &owed };
-        let step = self.databases.collection().dispose(&self.databases.opener().domain_floor(), &self.log, ended, order).await?;
+        // A restore is a frame of the log, so no End takes one with it that could still store its record.
+        let order = rtdb_erasure::DropOrder { expected_version: ending.ordered_version(), over_restore: false, owed: &owed };
+        let floor = self.databases.opener().domain_floor();
+        let step = self.databases.collection().dispose(&floor, &self.log.log, ended, order).await?;
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         // It has more to delete and waits for nothing, so it is no deferral.
         if disposal_step::resume_now(step == DisposalStep::Gone, rtdb_effects::act::stopped_short()) { return Ok(Some(now)); }
-        let next = disposal_retry(step, self.deferrals(ended.db(), step), now);
-        // A whole-database destroy can lift the hold before the expiry in the terminal register.
-        if let DisposalStep::Remaining { until } = step
-            && ended.retain_until() == Some(until)
-        {
-            return Ok(next.map(|at| disposal_step::retention_retry(at, now + DISPOSAL_RETRY_MS)));
-        }
-        Ok(next)
+        Ok(disposal_retry(step, self.deferrals(ending.db.0, step), now))
     }
 }
 
@@ -336,11 +184,9 @@ async fn unwritten_fork(store: &rtdb_unit_store::unit_store::UnitStore, db: Db, 
 
 /// The closed masking mark stays, so that no late publisher can open a new one.
 async fn forget_disposed_registers(registers: &DueStore, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
-    let shared = registers.directory().shared();
     registers.control_records().forget_parked_seal(cell, db).await?;
     registers.control_records().forget_restore_time_fence(cell, db).await?;
     registers.control_records().forget_quarantine(cell, db).await?;
-    rtdb_log::terminal_register::TerminalRegisters::new(shared).forget_seal(cell, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
         if disposal_step::clear_before_disposal(marker.db() == Some(db), marker.kind == DueKind::Dispose, marker.kind.outlives_disposal()) {
@@ -386,27 +232,23 @@ pub(crate) fn disposal_retry(step: DisposalStep, deferrals: u32, now: Millis) ->
         DisposalStep::Remaining { until } => Some(disposal_step::remaining_retry(until.0.div_euclid(1_000), now + 1_000)),
     }
 }
-
 #[cfg(test)]
 #[test]
-fn only_the_selected_drop_record_supplies_the_revision() {
+fn only_a_drop_or_a_retired_id_is_disposed_and_only_a_given_order_accounts_for_its_history() {
     let record = DropRecord {
         admitted_at_micros: Some(3), unreadable_by_micros: 10, origin: Default::default(), counters: Default::default(),
         basis: DropBasis::Ordered { expected_version: 4 },
     };
-    let end = SelectedOrder::Record(record.clone());
-    assert_eq!(selected_version(Some(&record), &end), Some(4));
-    assert_eq!(selected_version(None, &end), None);
-    assert_eq!(selected_version(Some(&record), &SelectedOrder::Discard), None);
-    assert_eq!(selected_version(Some(&record), &SelectedOrder::Unnamed), None);
-    let unbound = DropRecord { basis: DropBasis::Unbound, ..record.clone() };
-    assert_eq!(selected_version(Some(&unbound), &SelectedOrder::Record(unbound.clone())), None);
-    let different_deadline = DropRecord { unreadable_by_micros: 11, ..record.clone() };
-    assert_eq!(selected_version(Some(&different_deadline), &end), None);
-    let other = DropRecord { basis: DropBasis::Ordered { expected_version: 3 }, ..record };
-    assert_eq!(selected_version(Some(&other), &end), None);
+    let dropped = |record: &DropRecord| Disposable {
+        db: Db(uuid::Uuid::from_u128(1)),
+        over: Over::Dropped { end: 5, order: DropOrder { name: None, record: record.clone(), quarantine: None, last_masking: 5 } },
+    };
+    assert_eq!(dropped(&record).ordered_version(), Some(4));
+    assert_eq!(dropped(&DropRecord { basis: DropBasis::Unbound, ..record }).ordered_version(), None);
+    assert_eq!(Disposable { db: Db(uuid::Uuid::from_u128(1)), over: Over::Unborn }.ordered_version(), None);
 }
 
+#[cfg(test)]
 #[test]
 fn disposal_retry_uses_the_collection_outcome() {
     assert_eq!(disposal_retry(DisposalStep::Gone, 0, 1_000), None);
@@ -421,8 +263,7 @@ fn disposal_retry_uses_the_collection_outcome() {
 async fn completed_storage_disposal_retires_timers_and_marks() {
     use crate::maintenance::due_queue::DueMarker;
     use rtdb_erase_ledger::masking_mark::MaskingMarkRegisters;
-    use rtdb_cell_registers::records::{ParkedSeal, QuarantineRecord, QuarantineStatus};
-    use rtdb_log::terminal_register::TerminalRegisters;
+    use rtdb_cell_registers::{records::{ParkedSeal, QuarantineRecord, QuarantineStatus}, standing::KeptSeal};
 
     let registers = DueStore::in_memory();
     let cell = Cell::new("c");
@@ -433,16 +274,14 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     let token = uuid::Uuid::from_u128(3);
     let parks = registers.control_records();
     let marks = MaskingMarkRegisters::new(registers.directory().shared());
-    let objects = registers.directory().shared();
     for db in [db, other] {
-        parks.keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] })
+        parks.keep_parked_seal(&cell, db, &ParkedSeal { writer_epoch: 1, sealed: KeptSeal::decode(&[0, 0, 0, 0, 0, 0, 0, 7, 1]).unwrap() })
             .await.unwrap().applied().unwrap();
         marks.open_masking_mark(domain.as_str(), db).await.unwrap();
         marks.advance_masking_mark(domain.as_str(), db, 1, None, 1).await.unwrap();
-        objects.create(TerminalRegisters::terminal_seal_key(&cell, db).unwrap().as_str(), Vec::new()).await.unwrap();
-        for sent in [2, 3] {
+        for writer_epoch in [2, 3] {
             let evidence = rtdb_cell_registers::records::QuarantineEvidenceRecord {
-                database: db, genesis: vec![1], held: None, sent: vec![sent],
+                database: db, writer_epoch, fault: "rtdb/head-damaged".into(),
             };
             let key = parks.quarantine_evidence_key(&cell, db, &evidence.digest()).unwrap();
             parks.quarantine_evidence().create(&key, &evidence).await.unwrap().applied().unwrap();
@@ -466,12 +305,10 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     assert!(marks.masking_mark(domain.as_str(), other).await.unwrap().is_some());
     assert!(parks.quarantine(&cell, db).await.unwrap().is_none());
     assert!(parks.quarantine(&cell, other).await.unwrap().is_some());
-    for (db, retained) in [(db, false), (other, true)] {
+    for db in [db, other] {
         let prefix = rtdb_cell_records::records::ControlFamily::QuarantineEvidence.prefix(cell.as_str(), &[&db.to_string()]).unwrap();
         let incidents = parks.quarantine_evidence().list_page(&prefix, None, 3).await.unwrap();
         assert_eq!(incidents.into_items().len(), 2, "the evidence of an incident outlives its database");
-        let key = TerminalRegisters::terminal_seal_key(&cell, db).unwrap();
-        assert_eq!(objects.get_tagged(key.as_str()).await.unwrap().is_some(), retained);
     }
     let timers = registers.timers();
     assert_eq!(timers.markers_of(&pool, &db.to_string()).await.unwrap(), vec![dispose.clone()]);
@@ -481,84 +318,12 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
 
 const REGISTER_DISPOSAL_PAGE_SIZE: usize = 128;
 
-/// What a database's head proves to the control process before it disposes the database's registers.
-enum DropProof {
-    /// The head proves the drop, says how the database ended and identifies any selected terminal evidence. An id that was
-    /// fenced before its birth has no end and no head.
-    Proven { selected_predecessor: Option<u64>, end: Option<(DatabaseEnd, EndedAt)>, head: Option<Versioned<Head>> },
-    /// The head is a decided `End` whose terminal register and name binding an earlier disposal already forgot.
-    Disposed { head: Versioned<Head> },
-    /// The head is absent, live, or ended otherwise.
-    Unproven,
-}
-
-/// Committed head-slot value observed by the control process before disposing registers.
-#[derive(Clone, Debug)]
-pub(crate) enum ObservedHead {
-    /// A committed log head record, with the record of the drop that its End selected.
-    Head { head: Versioned<Head>, drop: Option<DropRecord> },
-    /// The slot holds the fence of an unborn retirement, so no birth can follow. The slot is one per storage domain, so the
-    /// fence of another pool of the domain bars the birth here as well. The disposal in the pool that reserved the birth has to
-    /// see it, because no other one forgets that birth's record.
-    RetiredUnborn,
-}
-
-/// Where the control process reads a database's committed head, which must prove the database's drop before the control
-/// process disposes the database's registers.
-#[async_trait::async_trait]
-pub(crate) trait DatabaseHeads: Send + Sync {
-    /// `db`'s committed head slot in `pool`; `None` when the pool holds no head or unborn fence for it.
-    async fn head(&self, pool: &Pool, db: Db) -> Result<Option<ObservedHead>>;
-}
-
-use rtdb_log::scoped_head::BesideHeads;
-
-/// [`DatabaseHeads`] read as the control role reads them: the heads from Logkeeper's registers, and the evidence that an End
-/// names from the registers of the cell.
-pub(crate) struct HeadRegisters {
-    cell: Cell,
-    heads: Arc<rtdb_log::scoped_head::HeadCensus>,
-    evidence: rtdb_log::scoped_head::ScopedHeadRegisters,
-    records: ControlRecords,
-}
-
-impl HeadRegisters {
-    pub(crate) fn new(cell: Cell, heads: Arc<rtdb_log::scoped_head::HeadCensus>, records: ControlRecords) -> Self {
-        let evidence = rtdb_log::scoped_head::ScopedHeadRegisters::new(Arc::new(BesideHeads(records.store().space().clone())));
-        Self { cell, heads, evidence, records }
-    }
-
-    /// The record of the drop that the End of `head` selected, and `None` for a discarded fork. The evidence stays as long as the
-    /// head that names it, so missing evidence is refused.
-    async fn selected_drop(&self, address: &rtdb_domain::placement::DbRef, head: &Versioned<Head>) -> Result<Option<DropRecord>> {
-        use crate::lifecycle::acts::DropEvidence;
-        let bytes = self.evidence.terminal_evidence(address, &head.annex).await.map_err(log_error)?;
-        use disposal_step::Envelope;
-        Ok(disposal_step::selected_record(match crate::lifecycle::pool_heads::decode_drop_envelope(address, head, &bytes)?.0 {
-            DropEvidence::Named { record, .. } => Envelope::Named(record),
-            DropEvidence::Unbound { record } => Envelope::Unbound(record),
-        }))
-    }
-}
-
-
-#[async_trait::async_trait]
-impl DatabaseHeads for HeadRegisters {
-    async fn head(&self, pool: &Pool, db: Db) -> Result<Option<ObservedHead>> {
-        let address = self.records.placed(&self.cell, pool, db).await?;
-        let head = match self.heads.read(&address).await {
-            Ok(observed) => observed.into_head(),
-            Err(refusal) => return disposal_step::refused_head(
-                matches!(refusal, Cause::NotFound), is_retired_unborn(&refusal), ObservedHead::RetiredUnborn, refusal,
-            ).map_err(log_error),
-        };
-        if head.owner != log_address::group_id(&address.pool) { return Ok(None); }
-        let drop = match feed_end(&head)? {
-            Some(HeadEnd::Dropped) => self.selected_drop(&address, &head).await?,
-            _ => None,
-        };
-        Ok(Some(ObservedHead::Head { head, drop }))
-    }
+/// What the standing of a database proves to the control process, before it disposes the registers of that database.
+enum RegistersOver {
+    /// It was dropped, and this is recorded of its end.
+    Dropped(EndedAt),
+    /// The id was retired before any birth, for the whole cell. No database ended.
+    Unborn,
 }
 
 /// The node that asks the control process to dispose an invitation's registers, as its peer certificate names it.
@@ -569,15 +334,6 @@ pub(crate) struct DisposalRequester<'a> {
 }
 
 pub(crate) struct RegisterDisposer<'a>(pub(crate) &'a DueStore);
-
-/// Only a terminal decision selects the predecessor's evidence.
-fn selected_terminal(head: &Versioned<Head>) -> Result<Option<u64>> {
-    if matches!(feed_end(head)?, Some(HeadEnd::Decided(_))) {
-        Ok(Some(rtdb_cell_registers::records::terminal_predecessor(head.version.0)?))
-    } else {
-        Ok(None)
-    }
-}
 
 impl RegisterDisposer<'_> {
     async fn claimed_database(
@@ -609,115 +365,68 @@ impl RegisterDisposer<'_> {
     /// so the requester re-routes and fires the item again under whatever key holds it now.
     ///
     /// The claim is the node's own write, so it proves only who asks, never that the database ended: the control process
-    /// disposes only a database whose head in the claim's pool proves its drop ([`Self::drop_proven`]), and only the
-    /// registers of that pool and of pools the database has left.
+    /// disposes only a database whose standing proves that ([`Self::proven_over`]), and only the registers of the claim's pool
+    /// and of pools the database has left.
     pub(crate) async fn fire_register_disposal(
-        &self, cell: &Cell, requester: &DisposalRequester<'_>, owners: &dyn PoolShardOwners, heads: &dyn DatabaseHeads,
-        now: Millis, key: &str,
+        &self, cell: &Cell, requester: &DisposalRequester<'_>, owners: &dyn PoolShardOwners, now: Millis, key: &str,
     ) -> Result<()> {
         let DisposalRequester { pool, node } = *requester;
         let db = self.claimed_database(pool, node, owners, now, key).await?;
         if self.0.control_records().dropped(pool, db).await?.is_some() {
-            return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_PENDING, "The database's drop record is still retained"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_PENDING, "The database's drop record is still retained"));
         }
-        match self.drop_proven(heads, cell, pool, db, now).await? {
-            DropProof::Proven { selected_predecessor, end, head } => {
-                let last = head.as_ref().map_or(LastHead::Unborn, LastHead::Ended);
-                self.dispose_registers(cell, pool, db, selected_predecessor, end, last).await
-            }
-            // An earlier request can have stopped at this last step.
-            DropProof::Disposed { head } => self.delete_evidence(cell, pool, db, LastHead::Ended(&head)).await,
-            DropProof::Unproven => Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL,
-                format!("{db}'s head in {pool} does not prove its drop; its registers are not disposed"))),
-        }
+        let over = self.proven_over(cell, pool, db, now).await?.ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL,
+                format!("The standing of {db} does not prove that it ended in {pool}; its registers are not disposed"))
+        })?;
+        self.dispose_registers(cell, pool, db, over).await
     }
 
-    /// Whether `db`'s head in `pool`, as `heads` reads it, proves the database ended by a drop
-    /// ([`LogEnded::read`]: a drop's `End`, or a terminal decision's `End` its terminal register records as dropped). A
-    /// decided `End` whose terminal register and name binding are already gone was disposed by an earlier request, whose
-    /// last steps forget them. The decided End still selects its evidence for retained receipts. `now` is when the end is
-    /// recorded.
-    async fn drop_proven(&self, heads: &dyn DatabaseHeads, cell: &Cell, pool: &Pool, db: Db, now: Millis) -> Result<DropProof> {
-        let ((proof, selected_predecessor, end), head) = match heads.head(pool, db).await? {
-            None => ((HeadProof::Absent, None, None), None),
-            Some(ObservedHead::RetiredUnborn) => ((HeadProof::Unborn, None, None), None),
-            Some(ObservedHead::Head { head, drop }) => (self.end_proven(cell, db, &head, drop.as_ref(), now).await?, Some(head)),
-        };
-        Ok(match (registers_next(proof), head) {
-            (RegistersNext::Dispose, head) => DropProof::Proven { selected_predecessor, end, head },
-            (RegistersNext::Disposed, Some(head)) => DropProof::Disposed { head },
-            (RegistersNext::Disposed, None) | (RegistersNext::Keep, _) => DropProof::Unproven,
-        })
+    /// How `db` is over in `pool`, and `None` for a database that lives, that another one carries on, or whose route names
+    /// another pool. The standing is never deleted, so a repeat finds the same end. `now` is when the end is recorded.
+    async fn proven_over(&self, cell: &Cell, pool: &Pool, db: Db, now: Millis) -> Result<Option<RegistersOver>> {
+        let records = self.0.control_records();
+        let Some(row) = records.read_standing(cell, db).await? else { return Ok(None) };
+        let Some(ending) = Disposable::of(db, &row.value)? else { return Ok(None) };
+        let Over::Dropped { end, order } = &ending.over else { return Ok(Some(RegistersOver::Unborn)) };
+        if records.read_route(cell, db).await?.is_some_and(|route| route.value.pool != *pool) { return Ok(None); }
+        Ok(Some(RegistersOver::Dropped(EndedAt::of(row.value.revision(), *end, Some(&order.record), now))))
     }
 
-    /// What this head proves of the end of `db`, the place of its terminal evidence, and the end as it is recorded.
-    async fn end_proven(
-        &self, cell: &Cell, db: Db, head: &Versioned<Head>, drop: Option<&DropRecord>, now: Millis,
-    ) -> Result<(HeadProof, Option<u64>, Option<(DatabaseEnd, EndedAt)>)> {
-        let selected_predecessor = selected_terminal(head)?;
-        match LogEnded::read(self.0.directory().shared(), cell, db.0, head).await {
-            Ok(_) => {
-                let end = crate::head_evidence::database_end(&self.0.control_records(), cell, db, head).await?.map(|end| {
-                    (end, EndedAt::of(head.version.0, head.value.recorded().0, drop, now))
-                });
-                Ok((HeadProof::Ended { told: end.is_some() }, selected_predecessor, end))
-            }
-            Err(error) if error.has_detail(public::NOT_ENDED) => {
-                let end = matches!(head.value, Head::Ended { .. });
-                let forgotten = self.forgotten(cell, db, end).await?;
-                Ok((HeadProof::Unended { end, forgotten }, selected_predecessor, None))
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    async fn forgotten(&self, cell: &Cell, db: Db, ended: bool) -> Result<bool> {
-        let terminal_gone = ended && rtdb_log::terminal_register::TerminalRegisters::new(self.0.directory().shared()).terminal(cell, db).await?.is_none();
-        let name_gone = terminal_gone && self.0.control_records().named(cell, db).await?.is_none();
-        Ok(disposal_step::already_forgotten(ended, terminal_gone, name_gone))
-    }
-
-    /// Disposes the registers of `db`, proven dropped in `pool`: its name, route, fork and timer registers in `pool` and in
+    /// Disposes the registers of `db`, which is over in `pool`: its name, route, fork and timer registers in `pool` and in
     /// every pool it has left, then its cell-scope binding. A pool that still names `db` as its own is never touched, and
     /// the cell-scope binding then stays. How `db` ended is recorded for good before the binding goes, so a crash between
     /// the two leaves the binding, and the repeat finds the same record. The record keeps who may hear the end, which is read
     /// before the attach of a fork ends.
     ///
-    /// A fence says that nothing is born under `db` in the storage domain of `pool`, and no more. A birth that a pool of another
-    /// domain reserved goes on there. Its record holds the audience of the database, so it stays for the timer of that pool.
-    /// A pool of the same domain that reserved it finds this fence, and its own disposal forgets the record.
+    /// The pool that reserved a birth has the registers of its name. So the record of a birth that another pool reserved stays
+    /// for the timer of that pool, whose own disposal finds the id retired too.
     ///
     /// The birth record is read once, and only that version of it is forgotten. A birth that is reserved meanwhile stays.
-    ///
-    /// The other evidence goes last. The object that the `last` head names stays with that head, so a repeat, and an order that
-    /// is asked again, read the drop from it at any time.
-    async fn dispose_registers(
-        &self, cell: &Cell, pool: &Pool, db: Db, selected_predecessor: Option<u64>,
-        end: Option<(DatabaseEnd, EndedAt)>, last: LastHead<'_>,
-    ) -> Result<()> {
+    async fn dispose_registers(&self, cell: &Cell, pool: &Pool, db: Db, over: RegistersOver) -> Result<()> {
         let records = self.0.control_records();
         let (birth, read_at) = records.named(cell, db).await?.map(|record| (record.value, record.tag)).unzip();
         let reserved = birth.as_ref().and_then(|birth| {
             birth.provisioned.as_ref().map(|reserved| &reserved.pool)
         });
-        if disposal_step::foreign_reservation(end.is_some(), reserved.is_some_and(|reserved| reserved != pool)) {
+        let ended = matches!(over, RegistersOver::Dropped(_));
+        if disposal_step::foreign_reservation(ended, reserved.is_some_and(|reserved| reserved != pool)) {
             return self.forget_disposed_dues(pool, db).await;
         }
         let admitted = records.ended_audience(cell, db).await?;
         self.dispose_bindings(cell, pool, db).await?;
-        self.record_disposed_end(cell, pool, db, &birth, end, admitted).await?;
-        self.forget_unselected_terminal_evidence(cell, db, selected_predecessor).await?;
+        self.record_disposed_end(cell, pool, db, &birth, over, admitted).await?;
+        self.forget_terminal_evidence(cell, db).await?;
         self.release_disposed_route(cell, pool, db).await?;
         if let Some(name) = birth.as_ref().and_then(|birth| birth.name.as_deref()) {
             records.forget_route_name(cell, name, db).await?;
         }
         self.forget_disposed_dues(pool, db).await?;
         if !records.forget_named_at(cell, db, read_at.as_ref()).await? {
-            return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_PENDING,
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_PENDING,
                 format!("{db}'s birth record changed while its registers were disposed of")));
         }
-        rtdb_log::terminal_register::TerminalRegisters::new(self.0.directory().shared()).forget_decision(cell, db).await?;
-        self.delete_evidence(cell, pool, db, last).await
+        Ok(())
     }
 
     async fn dispose_bindings(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
@@ -763,22 +472,22 @@ impl RegisterDisposer<'_> {
 
     async fn record_disposed_end(
         &self, cell: &Cell, pool: &Pool, db: Db, birth: &Option<rtdb_cell_registers::records::NamedRecord>,
-        end: Option<(DatabaseEnd, EndedAt)>, admitted: Option<rtdb_history::attachment::access::AttachmentAccess>,
+        over: RegistersOver, admitted: Option<rtdb_history::attachment::access::AttachmentAccess>,
     ) -> Result<()> {
+        use rtdb_cell_registers::records::{EndedAccess, EndedDatabase, UnbornBirth};
         let records = self.0.control_records();
-        // Only an unborn id proves that nothing lives under it without naming the end of a database.
-        if end.is_none() && let Some(birth) = &birth {
-            use rtdb_cell_registers::records::UnbornBirth;
-            let unborn = birth.provisioned.as_ref().and_then(|reserved| UnbornBirth::of(db, reserved));
-            if let Some(unborn) = unborn {
-                records.record_unborn(cell, db, &unborn).await?;
+        // An earlier request that took the birth record had recorded the end.
+        let Some(birth) = birth else { return Ok(()) };
+        match over {
+            RegistersOver::Dropped(at) => {
+                let access = EndedAccess::of(db, pool, &admitted.unwrap_or_default());
+                records.record_end(cell, db, &EndedDatabase::of(db, birth, DatabaseEnd::Dropped, at, access)).await
             }
+            RegistersOver::Unborn => match birth.provisioned.as_ref().and_then(|reserved| UnbornBirth::of(db, reserved)) {
+                Some(unborn) => records.record_unborn(cell, db, &unborn).await,
+                None => Ok(()),
+            },
         }
-        if let (Some(birth), Some((end, at))) = (birth, end) {
-            let access = rtdb_cell_registers::records::EndedAccess::of(db, pool, &admitted.unwrap_or_default());
-            records.record_end(cell, db, &rtdb_cell_registers::records::EndedDatabase::of(db, birth, end, at, access)).await?;
-        }
-        Ok(())
     }
 
     async fn release_disposed_route(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
@@ -795,25 +504,18 @@ impl RegisterDisposer<'_> {
         Ok(())
     }
 
-    /// Deletes every evidence object of `db` but the one that its `last` head names. A repeat goes on.
-    async fn delete_evidence(&self, cell: &Cell, pool: &Pool, db: Db, last: LastHead<'_>) -> Result<()> {
-        let records = self.0.control_records();
-        rtdb_log::delete_evidence(records.store().space(), &records.placed(cell, pool, db).await?, last).await
-    }
-
-    async fn forget_unselected_terminal_evidence(&self, cell: &Cell, db: Db, selected: Option<u64>) -> Result<()> {
+    /// Deletes the evidence of every terminal decision about `db`. None of them ended it, and the order that did is in its
+    /// standing.
+    async fn forget_terminal_evidence(&self, cell: &Cell, db: Db) -> Result<()> {
         let records = self.0.control_records();
         let prefix = rtdb_cell_records::records::ControlFamily::TerminalSealEvidence.prefix(cell.as_str(), &[&db.to_string()])?;
-        let selected = selected.map(|version| records.terminal_evidence_key(cell, db, version)).transpose()?;
         let evidence = records.terminal_evidence();
         let removable = rtdb_store::removable_family!(rtdb_cell_records::records::ControlFamily::TerminalSealEvidence.declaration());
         let mut after = None;
         loop {
             let page = evidence.list_page(&prefix, after.as_deref(), REGISTER_DISPOSAL_PAGE_SIZE).await?;
             for key in page.as_slice() {
-                if selected.as_ref().is_none_or(|selected| selected.as_str() != key) {
-                    records.store().delete(&removable.removable_key(key)?).await?;
-                }
+                records.store().delete(&removable.removable_key(key)?).await?;
             }
             let Some(last) = page.resume() else { return Ok(()) };
             after = Some(last.clone());
@@ -893,71 +595,34 @@ fn the_retired_cell_disposal_queue_key_refuses_timer_decoding() {
     assert!(DueMarker::parse(key).is_err());
 }
 
-/// Test heads in which every database's head is a drop's `End`.
+/// The record of a drop that nobody ordered.
 #[cfg(test)]
-pub(super) struct Dropped;
-
-#[cfg(test)]
-pub(super) fn drop_end() -> Head { closed_end(bytes::Bytes::new()) }
-
-#[cfg(test)]
-fn closed_end(memo: bytes::Bytes) -> Head {
-    use {logkeeper_proto::{DurablePoint, EndCause, SealedCut}, rtdb_storage_encoding::coord::Lsn};
-    Head::Ended {
-        cut: SealedCut { through: Lsn(5), ..SealedCut::empty(logkeeper_contract::NO_ROOT) },
-        cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo },
+fn expired() -> DropRecord {
+    DropRecord {
+        admitted_at_micros: Some(4), unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), basis: DropBasis::Unbound,
     }
+}
+
+/// Records that `db` was dropped at 5.
+#[cfg(test)]
+async fn drop_standing(records: &rtdb_cell_registers::records::ControlRecords, cell: &Cell, db: Db) {
+    records.create_standing(cell, db, &Standing::default()).await.unwrap().applied().unwrap();
+    let live = records.read_standing(cell, db).await.unwrap().unwrap();
+    let order = EndingOrder::Drop(DropOrder { name: None, record: expired(), quarantine: None, last_masking: 5 });
+    records.end_at(cell, &live, 5, order).await.unwrap().applied().unwrap();
 }
 
 /// Binds each pool to a storage domain, as a deployment does before a pool serves.
 #[cfg(test)]
-pub(super) async fn bind_pools(records: &ControlRecords, pools: &[&Pool]) {
+async fn bind_pools(records: &rtdb_cell_registers::records::ControlRecords, pools: &[&Pool]) {
     for pool in pools {
         records.bind_pool_domain(pool, &rtdb_identity_records::issuer_records::StorageBinding::in_memory("domain")).await.unwrap();
     }
 }
 
-#[cfg(test)]
-#[async_trait::async_trait]
-impl DatabaseHeads for Dropped {
-    async fn head(&self, pool: &Pool, _db: Db) -> Result<Option<ObservedHead>> {
-        Ok(Some(ObservedHead::Head {
-            head: test_head(pool, 2, drop_end()),
-            drop: Some(DropRecord {
-                admitted_at_micros: Some(4), unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), basis: DropBasis::Unbound,
-            }),
-        }))
-    }
-}
-
-/// Test heads that answer one head for every database.
-#[cfg(test)]
-struct Every(Option<Head>);
-
-#[cfg(test)]
-#[async_trait::async_trait]
-impl DatabaseHeads for Every {
-    async fn head(&self, pool: &Pool, _db: Db) -> Result<Option<ObservedHead>> {
-        Ok(self.0.clone().map(|head| ObservedHead::Head { head: test_head(pool, 2, head), drop: None }))
-    }
-}
-
-#[cfg(test)]
-fn test_head(pool: &Pool, version: u64, value: Head) -> Versioned<Head> {
-    use rtdb_log::head_annex::{Control, HeadAnnex};
-    let control = matches!(value, Head::Ended { .. })
-        .then(|| Control::Terminal { digest: rtdb_log::EvidenceDigest::stored([8; 32]) });
-    Versioned {
-        value,
-        version: logkeeper_contract::HeadVersion(version),
-        annex: HeadAnnex { control, ..HeadAnnex::default() }.encode().unwrap(),
-        owner: log_address::group_id(&rtdb_log::memory::named("c", pool.as_str()).pool),
-    }
-}
-
 /// Test owners in which every node ranks first for every shard.
 #[cfg(test)]
-pub(super) struct EveryOwner;
+struct EveryOwner;
 
 #[cfg(test)]
 impl PoolShardOwners for EveryOwner {
@@ -966,7 +631,7 @@ impl PoolShardOwners for EveryOwner {
 
 /// Claims `marker`'s armed invitation for `by`, as a firing shard owner does, and returns the claim's successor.
 #[cfg(test)]
-pub(super) async fn claimed(registers: &DueStore, marker: &DueMarker, by: &NodeId) -> crate::maintenance::due_queue::DueWork {
+async fn claimed(registers: &DueStore, marker: &DueMarker, by: &NodeId) -> crate::maintenance::due_queue::DueWork {
     let timers = registers.timers();
     let work = timers.due(&marker.pool, &marker.prefix(), marker.at, 16).await.unwrap().into_iter()
         .find(|work| work.marker == *marker).expect("the invitation is queued in its root shard");
@@ -992,6 +657,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     records.index_name(&cell, db, &pool, name).await.unwrap();
     records.claim_route(&cell, name, &pool, db, true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+    drop_standing(&records, &cell, db).await;
     records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     let timers = node.timers();
@@ -1004,10 +670,10 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     let key = claim.marker.key();
     let drop = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
     records.record_drop(&pool, db, &drop).await.unwrap();
-    assert!(RegisterDisposer(&node).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.is_err());
+    assert!(RegisterDisposer(&node).fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await.is_err());
     let elsewhere = Pool::new("other");
     let foreign = DisposalRequester { pool: &elsewhere, node: &node_id };
-    assert!(RegisterDisposer(&node).fire_register_disposal(&cell, &foreign, &EveryOwner, &Dropped, 0, &key).await.is_err());
+    assert!(RegisterDisposer(&node).fire_register_disposal(&cell, &foreign, &EveryOwner, 0, &key).await.is_err());
     assert!(records.name(&pool, name).await.unwrap().is_some());
     records.forget_drop(&pool, db).await.unwrap();
     let stamp = records.read_named_route(&cell, name).await.unwrap().unwrap().value.stamp();
@@ -1018,11 +684,11 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     let replacement = records.read_named_route(&cell, name).await.unwrap().unwrap().tag;
 
     let control = DueStore::new(space);
-    RegisterDisposer(&control).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.unwrap();
-    RegisterDisposer(&control).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.unwrap();
+    RegisterDisposer(&control).fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await.unwrap();
+    RegisterDisposer(&control).fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await.unwrap();
     assert!(timers.armed(&claim.marker).await.unwrap(), "disposal leaves the claim to the firing node to settle");
     timers.settle(&claim, 0).await.unwrap();
-    let settled = RegisterDisposer(&control).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await;
+    let settled = RegisterDisposer(&control).fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await;
     assert_eq!(settled.expect_err("an invitation no longer armed re-routes").code, rtdb_cell_registers::errors::REGISTER_DISPOSAL_NOT_OWNER);
     assert!(timers.armed(&other).await.unwrap());
     assert_eq!(records.read_named_route(&cell, name).await.unwrap().unwrap().tag, replacement);
@@ -1054,6 +720,7 @@ async fn register_disposal_refuses_a_node_that_does_not_hold_the_claim_from_a_sh
     records.index_name(&cell, db, &pool, name).await.unwrap();
     records.claim_route(&cell, name, &pool, db, true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+    drop_standing(&records, &cell, db).await;
     records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&disposal, "node").await.unwrap();
@@ -1064,23 +731,23 @@ async fn register_disposal_refuses_a_node_that_does_not_hold_the_claim_from_a_sh
         assert_eq!(result.expect_err("refused").code, rtdb_cell_registers::errors::REGISTER_DISPOSAL_NOT_OWNER);
     };
 
-    not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_owner, &EveryOwner, &Dropped, 0, &disposal.key()).await);
+    not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_owner, &EveryOwner, 0, &disposal.key()).await);
     let claim = claimed(&registers, &disposal, &owner).await;
     let key = claim.marker.key();
     let claimed_from = disposal.prefix();
     let owns = OwnerOf { node: owner.clone(), rank_key: claimed_from.rank_key(&pool) };
-    not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_stranger, &EveryOwner, &Dropped, 0, &key).await);
-    not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_stranger, &owns, &Dropped, 0, &key).await);
+    not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_stranger, &EveryOwner, 0, &key).await);
+    not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_stranger, &owns, 0, &key).await);
     let moved = OwnerOf { node: stranger.clone(), rank_key: claimed_from.rank_key(&pool) };
-    not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_owner, &moved, &Dropped, 0, &key).await);
+    not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_owner, &moved, 0, &key).await);
     let elsewhere = crate::maintenance::due_queue::DueBucket::roots().into_iter().find(|shard| *shard != claimed_from).unwrap();
     let other_shard = OwnerOf { node: owner.clone(), rank_key: elsewhere.rank_key(&pool) };
-    not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_owner, &other_shard, &Dropped, 0, &key).await);
+    not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_owner, &other_shard, 0, &key).await);
     assert!(records.named(&cell, db).await.unwrap().is_some(), "a refused request disposes nothing");
     assert!(records.name(&pool, name).await.unwrap().is_some());
     assert!(records.read_named_route(&cell, name).await.unwrap().is_some());
 
-    RegisterDisposer(&registers).fire_register_disposal(&cell, &as_owner, &owns, &Dropped, 0, &key).await.unwrap();
+    RegisterDisposer(&registers).fire_register_disposal(&cell, &as_owner, &owns, 0, &key).await.unwrap();
     assert!(records.named(&cell, db).await.unwrap().is_none());
     assert!(records.name(&pool, name).await.unwrap().is_none());
     assert!(records.read_named_route(&cell, name).await.unwrap().is_none());
@@ -1088,7 +755,7 @@ async fn register_disposal_refuses_a_node_that_does_not_hold_the_claim_from_a_sh
 
 #[cfg(test)]
 #[tokio::test]
-async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop() {
+async fn register_disposal_refuses_a_database_whose_standing_does_not_prove_its_drop() {
     use rtdb_cell_registers::records::{NameRecord, NamedRecord};
 
     let registers = DueStore::in_memory();
@@ -1107,34 +774,34 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
     let node = NodeId::new("n");
     let requester = DisposalRequester { pool: &pool, node: &node };
     let key = claimed(&registers, &disposal, &node).await.marker.key();
-    let moved = Head::Sealed {
-        cut: logkeeper_proto::SealedCut::empty(logkeeper_contract::NO_ROOT), proof: logkeeper_proto::DurablePoint::Empty,
-    };
-    for heads in [Every(None), Every(Some(moved))] {
-        let refused = RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &heads, 0, &key).await;
-        assert_eq!(refused.expect_err("a live or moved database is never disposed").code, rtdb_cell_registers::errors::REGISTER_DISPOSAL);
+    let refused = async || {
+        let refused = RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await;
+        assert_eq!(refused.expect_err("only a drop here gives the registers up").code, rtdb_cell_registers::errors::REGISTER_DISPOSAL);
         assert!(records.named(&cell, db).await.unwrap().is_some(), "a refused request disposes nothing");
         assert!(records.ended(&cell, db).await.unwrap().is_none(), "a refused request records no end");
         assert!(records.name(&pool, name).await.unwrap().is_some());
         assert!(records.read_named_route(&cell, name).await.unwrap().is_some());
-    }
+    };
+    refused().await;
+    records.create_standing(&cell, db, &Standing::default()).await.unwrap().applied().unwrap();
+    refused().await;
 
-    RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 80, &key).await.unwrap();
-    assert!(records.named(&cell, db).await.unwrap().is_none());
-    assert!(records.name(&pool, name).await.unwrap().is_none());
-    let ended = records.ended(&cell, db).await.unwrap().expect("the end outlives the birth record");
-    assert_eq!(ended.end, DatabaseEnd::Dropped);
-    assert_eq!(ended.at, Some(EndedAt {
-        head_version: 2, position: 5, unreadable_by_micros: Some(10), dropped_at_micros: Some(4), ordered: Some(false), recorded_at_millis: 80,
-    }));
-    assert!(ended.was_born_with(db, db.0.as_bytes()));
-    assert_eq!(ended.access.as_ref().map(|access| &access.pool), Some(&pool), "a grant has to cover the pool of the end");
-    let decision = rtdb_log::terminal_register::TerminalDecision::successor(
-        Db(uuid::Uuid::from_u128(2)), rtdb_storage_encoding::coord::TerminalCut { position: 5, time_micros: None }, [4; 32],
-    );
-    let decided = closed_end(decision.memo().unwrap().encode().into_bytes());
-    RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &Every(Some(decided)), 0, &key).await
-        .expect("a decided end whose terminal register and binding a disposal already forgot is disposed");
+    let live = records.read_standing(&cell, db).await.unwrap().unwrap();
+    let order = EndingOrder::Drop(DropOrder { name: None, record: expired(), quarantine: None, last_masking: 5 });
+    records.end_at(&cell, &live, 5, order).await.unwrap().applied().unwrap();
+    for now in [80, 81] {
+        RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, now, &key).await.expect("a repeat changes nothing");
+        assert!(records.named(&cell, db).await.unwrap().is_none());
+        assert!(records.name(&pool, name).await.unwrap().is_none());
+        let ended = records.ended(&cell, db).await.unwrap().expect("the end outlives the birth record");
+        assert_eq!(ended.end, DatabaseEnd::Dropped);
+        assert_eq!(ended.at, Some(EndedAt {
+            head_version: live.value.revision() + 1, position: 5, unreadable_by_micros: Some(10), dropped_at_micros: Some(4), ordered: Some(false),
+            recorded_at_millis: 80,
+        }));
+        assert!(ended.was_born_with(db, db.0.as_bytes()));
+        assert_eq!(ended.access.as_ref().map(|access| &access.pool), Some(&pool), "a grant has to cover the pool of the end");
+    }
 }
 
 #[cfg(test)]
@@ -1152,6 +819,7 @@ async fn register_disposal_keeps_every_register_of_a_pool_that_still_names_the_d
         records.index_name(&cell, db, location, name).await.unwrap();
         records.put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
     }
+    drop_standing(&records, &cell, db).await;
     records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let elsewhere = DueMarker::of_db(other.clone(), 0, DueKind::Collect, db);
     registers.timers().arm(&elsewhere, "node").await.unwrap();
@@ -1161,7 +829,7 @@ async fn register_disposal_keeps_every_register_of_a_pool_that_still_names_the_d
     let requester = DisposalRequester { pool: &pool, node: &node };
     let key = claimed(&registers, &disposal, &node).await.marker.key();
 
-    let refused = RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await;
+    let refused = RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await;
     assert_eq!(refused.expect_err("another pool still names the database").code, rtdb_cell_registers::errors::REGISTER_DISPOSAL);
     assert!(records.name(&pool, name).await.unwrap().is_none(), "the claim's own pool is disposed");
     assert_eq!(records.name(&other, name).await.unwrap().unwrap().value, NameRecord::bound(db));
@@ -1178,29 +846,21 @@ async fn register_disposal_gives_up_the_route_that_an_import_reserved() {
     let records = registers.control_records();
     bind_pools(&records, &[&pool]).await;
     records.reserve_import(&cell, &pool, db).await.unwrap();
+    drop_standing(&records, &cell, db).await;
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&disposal, "node").await.unwrap();
     let key = claimed(&registers, &disposal, &node).await.marker.key();
     let requester = DisposalRequester { pool: &pool, node: &node };
     records.drain_route_pool(&cell, &pool).await.unwrap();
     assert!(records.route_in_pool(&cell, &pool).await.unwrap().is_some());
-    RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.unwrap();
+    RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await.unwrap();
     assert!(records.route_in_pool(&cell, &pool).await.unwrap().is_none());
 }
 
 #[cfg(test)]
 #[tokio::test]
-async fn register_disposal_accepts_a_retired_unborn_head_slot() {
+async fn register_disposal_accepts_an_id_that_was_retired_unborn() {
     use rtdb_cell_registers::records::{NameRecord, NamedRecord, Provisioned, RetryId};
-
-    struct UnbornHead;
-
-    #[async_trait::async_trait]
-    impl DatabaseHeads for UnbornHead {
-        async fn head(&self, _pool: &Pool, _db: Db) -> Result<Option<ObservedHead>> {
-            Ok(Some(ObservedHead::RetiredUnborn))
-        }
-    }
 
     for reserved in [Pool::new("p"), Pool::new("q")] {
         let registers = DueStore::in_memory();
@@ -1213,6 +873,7 @@ async fn register_disposal_accepts_a_retired_unborn_head_slot() {
         records.index_name(&cell, db, &reserved, name).await.unwrap();
         records.claim_route(&cell, name, &reserved, db, true).await.unwrap();
         records.put_name(&reserved, name, None, &NameRecord::bound(db)).await.unwrap();
+        records.retire_unborn(&cell, db).await.unwrap().applied().unwrap();
         let owner = RetryId::new("alice", b"monday");
         records.create_named(&cell, db, &NamedRecord {
             provisioned: Some(Provisioned {
@@ -1227,7 +888,7 @@ async fn register_disposal_accepts_a_retired_unborn_head_slot() {
         let key = claimed(&registers, &disposal, &node).await.marker.key();
 
         RegisterDisposer(&registers)
-            .fire_register_disposal(&cell, &requester, &EveryOwner, &UnbornHead, 0, &key)
+            .fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key)
             .await
             .unwrap();
         if reserved != pool {

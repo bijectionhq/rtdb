@@ -37,14 +37,14 @@ type PoolTransfer = verbs_w50_step::Transfer<
 >;
 
 pub(super) fn quarantined_during(verb: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Writer equivocated during {verb}; database quarantined"))
+    Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("The writer met a fault in the log during {verb}; database quarantined"))
 }
 
 pub(super) fn ended(db: Db) -> Anomaly {
     Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))
 }
 
-/// What a caller hears of a database that `decision` ended. A drop, a seal and a split are final. A lost database goes on in its
+/// What a caller hears of a database that `decision` ended. A drop, a seal and an id retired unborn are final. A lost database goes on in its
 /// successor, which this answer does not name, so it decides nothing for the caller.
 pub(super) fn over(db: Db, decision: &TerminalDecision) -> Anomaly {
     refusal_error(db, verbs_step::refusal(terminal_kind(decision)))
@@ -53,6 +53,7 @@ pub(super) fn over(db: Db, decision: &TerminalDecision) -> Anomaly {
 fn terminal_kind(decision: &TerminalDecision) -> End {
     match decision {
         TerminalDecision::Lost { .. } => End::Lost,
+        TerminalDecision::Unborn => End::Unborn,
         TerminalDecision::Dropped { .. } => End::Dropped,
         TerminalDecision::Sealed { .. } => End::Sealed,
     }
@@ -109,7 +110,7 @@ impl LifecycleActs {
             LifecycleAct::Suspend { db, identity } => self.suspend(db, identity).await,
             LifecycleAct::Resume { db, suspension, expected_cut, order } => self.resume(db, &suspension, expected_cut, order).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
-            LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
+            LifecycleAct::ClearQuarantine { db, quarantine_digest, .. } => self.clear_quarantine(db, quarantine_digest).await,
             LifecycleAct::Create { .. } | LifecycleAct::Fork { .. } | LifecycleAct::Drop { .. }
             | LifecycleAct::Restore { .. } | LifecycleAct::DeclareLost { .. } | LifecycleAct::RetirePool { .. }
             | LifecycleAct::MovePool { .. } | LifecycleAct::Adopt { .. } | LifecycleAct::MarkMoved { .. }
@@ -204,7 +205,8 @@ impl LifecycleActs {
         self.release_sealed_tenancy(tenancy).await;
 
         self.write_post_seal_records(db, records).await?;
-        self.due_reporter.report(db.0, rtdb_history::attachment::due::ReportPosition::sealed(version, Lsn(lsn)), exact).await?;
+        let writer_epoch = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?.writer_epoch;
+        self.due_reporter.report(db.0, rtdb_history::attachment::due::ReportPosition::sealed(writer_epoch, version, Lsn(lsn)), exact).await?;
         self.heads.run_hygiene(db).await
     }
 }

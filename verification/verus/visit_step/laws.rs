@@ -21,9 +21,9 @@ pub(crate) fn a_head_is_read_within_the_longest_pause(owed: Owed, pauses: Pauses
     assert(next <= pauses.unread);
 }
 
-/// A seat whose chore is not done is neither parked at once nor visited without a pause.
-pub(crate) fn an_unfinished_chore_does_not_spin(owed: Owed, pauses: Pauses)
-    requires 0 < pauses.least, owed.again,
+/// A seat that is not due to park is never visited without a pause.
+pub(crate) fn a_seat_that_does_not_park_does_not_spin(owed: Owed, pauses: Pauses)
+    requires 0 < pauses.least, owed.park is None,
 {
     let next = next_visit(owed, pauses);
     assert(next >= pauses.least);

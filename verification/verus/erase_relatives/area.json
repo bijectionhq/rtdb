@@ -84,28 +84,7 @@
         }
       ]
     },
-    "a_relative_is_born_after_the_last_look": {
-      "defect": "A fork that opened its edge after the look is let through, although the parent ended.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork_admission.rs",
-          "find": "    out is Ended <==> (head matches ParentHead::Ended { moving, keeps_cut } && !moving && !keeps_cut),\n",
-          "replace": "    out is Ended ==> head is Ended,\n"
-        },
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork_admission.rs",
-          "find": "if moving || keeps_cut { ParentAnswer::Forkable } else { ParentAnswer::Ended }",
-          "replace": "ParentAnswer::Forkable"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/erase_relatives/laws.rs",
-          "function": "a_judgement_of_the_parent_keeps_it",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
+    "a_relative_is_born_after_the_last_look": {"defect": "A fork that opened its edge after the look is let through, although the parent ended.", "mutate": [{"file": "verification/verus/erase_relatives/laws.rs", "find": "        (w.began)(n),\n        passes ==> !w.ended,\n    ensures passes", "replace": "        (w.began)(n),\n    ensures passes"}], "expect": [{"file": "verification/verus/erase_relatives/laws.rs", "function": "a_judgement_of_the_parent_keeps_it", "category": "postcondition not satisfied"}]},
     "a_fork_under_way_is_not_seen": {
       "defect": "The look at a lost database passes over an edge whose child is not linked yet.",
       "mutate": [

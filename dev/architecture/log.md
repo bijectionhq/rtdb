@@ -717,37 +717,10 @@ An unknown outcome goes to the caller for recovery and keyed retry.
 The sending stand keeps each unknown claim's request identity (`Stand::retained_claims`).
 Recovery checks every claim against the live segment or the installed successor cut.
 A missing packet answer leaves recovery pending, and declared loss fences the seat.
-A node samples one append round per acknowledged nonempty Logkeeper send on a seat in its own pool, from just before `Writer::send` to when the caller observes the successful `Pending`, including ordered delivery.
-The passive `AppendCapacity` shares a fixed one-minute ring of one-second completion buckets across those seats and ignores zero-duration rounds, refusals and unobserved outcomes.
-Every Home seat the node holds in its own pool feeds that estimator and obeys the same adaptive in-flight byte budget beneath the configured `pipelineDepth` slot ceiling.
-The pool node's budget applies independently to each seat's in-flight occupancy and starts at 256 KiB (`MIN_INFLIGHT_BYTES`), with configured `pipelineDepth` (Logkeeper's default when unset) enforced strictly as a hard protocol slot ceiling rather than an adaptive slot throttle.
-An empty seat always admits one group regardless of encoded byte size so a large group never starves.
-An overlapping group is admitted only when the seat is not probing unloaded round time, claimed groups stay below `pipelineDepth`, and claimed encoded bytes stay below the current byte budget.
-The controller tracks the minimum observed positive round time as its unloaded baseline and refreshes a stale baseline after ten seconds without a new minimum by draining once to a single unloaded probe group (`probing_rtt`) before recomputing the byte budget from the fresh baseline.
-It tracks the peak delivered byte rate over the same ten-second window and sizes the per-seat in-flight byte budget from the resulting bandwidth-delay product, bounded between 256 KiB and `pipelineDepth` times the 4 MiB append limit.
-An acknowledged round that filled the seat's byte budget expands the budget to the greater of five quarters of the measured BDP and five quarters of the current budget, up to that ceiling, only while its round time stays at most three halves of that baseline.
-A round at least twice the baseline or an Unknown outcome halves the byte budget (to a minimum of 256 KiB), without raising the baseline to the queued sample.
-One change invalidates feedback from earlier sends for the controller, so a failed suffix cannot repeatedly reduce the budget or prematurely end a ProbeRTT drain.
-Already claimed rounds drain normally after a decrease or ProbeRTT entry.
-A batch that encounters the byte budget, ProbeRTT drain or hard slot ceiling defers the remaining appends until room opens.
-Per-seat concurrency derived from the current byte budget divided by the mean acknowledged group bytes in the current bucket and 59 preceding buckets (rounded up and clamped to one through `pipelineDepth`), divided by the mean round time in seconds and rounded down, estimates how many Logkeeper batches a single writer could acknowledge per second.
-The node has no estimate once the window contains no acknowledgements.
-`SegmentLog::send` splits a batch at the log's limits and reserves any deferred suffix with `SegmentPending::holds`.
-Logkeeper drives claimed appends independently of its reply handles.
-For a split batch, one caller-owned `FuturesOrdered` polls the claimed groups together and delivers their results in position order.
-A single successful claim with no suffix awaits its reply directly.
-Each physical reply releases its seat slot and feeds the capacity estimator as before.
-`SegmentPending::complete` retains the committed ranges and verified stamps of that batch until the ordered owner calls `CompletedAppend::observe`.
-Observation folds each group's evidence in position order, including a committed prefix before an error.
-Awaiting `SegmentPending` directly performs both steps.
-After delivering the oldest group, the pending batch can refill available slots with segment-bound frames while the rest of the prefix is still in flight.
-On Busy it delivers the oldest pending group and retries the same position, waiting for the capability only when it holds no sends.
-It drains in order before an unframed group's rolling `Seat::append`, a later refusal or final success.
-This gives a busy keeper more chances to group work without adding a timer or changing the sealed positions.
-The writer marks groups of staged submits explicitly, so the seat can count the submits in each acknowledged physical batch, including a split group's deferred batches.
-The same ring records submit-batch count and total submits, giving their arithmetic mean rounded down to thousandths of a submit per batch.
-The grouping observation is absent until one of those batches is sampled and expires when the newest sampled submit batch leaves the window, even while other append rounds keep the latency estimate fresh.
-A batch's failure is `AppendFailure::Definite` only when nothing of it was sent (an equivocation never is); unknown on any group, or a failure after a group committed, is unknown for the whole batch.
+`rtdb_log::Writer::append_on` hands one batch of a writer to Logkeeper and answers once its outcome is known: committed with the proof, refused, unknown with a claim, or in need of a roll.
+RTDB keeps no byte budget and no slot ceiling of its own beside it.
+An unknown batch is settled through its claim (`Writer::settle`).
+A batch that was decided under an earlier generation of the writer is not sent, and its caller decides it again after the roll.
 
 The host exports process counters under `rtdb.keeper.client.` tagged by cell, pool and node ID and logs cumulative values at debug level on keeper refresh.
 Use matching counter deltas for a measurement interval.

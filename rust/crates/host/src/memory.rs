@@ -2,24 +2,22 @@
 //! process of the cell takes its own [`Providers`].
 //!
 //! Sharing is passing the same `MemoryMedia`, so a process over private media while its peers share is not expressible
-//! through it. The effects given to [`MemoryMedia::new`] are the time source of the keeper set and the certificate
-//! authority. `MemoryMedia` takes no fault plan and names no decorator; `rtdb-deploy` never builds one.
+//! through it. The effects given to [`MemoryMedia::new`] are the time source of the log clients and the certificate
+//! authority. `MemoryMedia` takes no fault plan and names no decorator; `rtdb-deploy` never builds one. The faults of the
+//! log are those of its [`LogCluster`].
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use logkeeper_contract::NodeId as KeeperNodeId;
 use rtdb_blob::{RegisterSpace, StorageRoot, memory::MemoryBlobStore};
-use rtdb_domain::{names::CellName, placement::PoolId};
 use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Policy, Renewal};
 use rtdb_identity_records::{CONTROL_POOL, ClientDomain, NodeSubject, PoolAddress, PoolRole};
 use rtdb_identity::local::LocalAuthority;
-use rtdb_keys::{memory::LocalKeyService};
+use rtdb_keys::memory::LocalKeyService;
 use rtdb_identity::UrnSubjectCodec;
-use rtdb_log::memory::{KeeperPorts, KeeperSet};
 use rtdb_net::{MemoryNetwork, Network};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_value::error::{Anomaly, Result};
@@ -29,34 +27,23 @@ use crate::providers::{
     Certification, ControlProviders, FollowerProviders, DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects,
     Providers, StorageMedia, WorkerProviders,
 };
-use crate::resources::{KeyHomeMedia, NodeKeyHome};
+use crate::resources::KeyHomeMedia;
 use crate::spec::{ControlSections, LogLimits, NodeSections, ProcessSpec, Role};
 
 /// The cell every process over memory media belongs to.
 pub const MEMORY_CELL: &str = "memory";
 
+mod logs;
+pub use logs::{LogCluster, ProcessLogs};
+
 /// The storage domain of memory media.
 const MEMORY_DOMAIN: &str = "memory";
-
-/// The keepers of memory media, spread round-robin across [`ZONES`] zones.
-const KEEPERS: usize = 6;
-const ZONES: usize = 3;
 
 /// What a process over memory media takes as its log limits.
 const LIMITS: LogLimits = LogLimits { quota_bytes: 1 << 30, max_record_bytes: 1 << 20 };
 
 /// How long a certificate the memory authority issues stays valid; each process renews at a third of it.
 const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
-
-/// How memory media's keepers run, which also decides how its certificate authority draws its key.
-#[derive(Clone, Copy)]
-enum Keepers<'a> {
-    /// Logkeeper's production keeper store over temporary media; the authority draws from the OS.
-    OnDisk(&'a std::path::Path),
-    /// Virtual-clock keepers over `SimKeeperStore`; a fixed simulation CA signs each cluster slot.
-    #[cfg(feature = "sim")]
-    Simulated,
-}
 
 enum Authority {
     Local(Arc<LocalAuthority>),
@@ -114,12 +101,6 @@ mod simulation {
             Ok(Self { ca, next: AtomicU64::new(2) })
         }
 
-        pub(super) fn fork_snapshot(&self, effects: &Effects) -> Result<Self> {
-            let ca = self.ca.replay_at(effects.wall().clone(), 1 << 63);
-            let next = self.next.load(Ordering::Relaxed);
-            Ok(Self { ca, next: AtomicU64::new(next) })
-        }
-
         pub(super) async fn issue(&self, scope: PoolAddress, role: PoolRole, domain: &StorageDomain, now: SystemTime) -> Result<(NodeSubject, NodeIdentity)> {
             static SLOTS: parking_lot::Mutex<Vec<Arc<Slot>>> = parking_lot::Mutex::new(Vec::new());
             let serial = self.next.fetch_add(1, Ordering::Relaxed);
@@ -160,33 +141,19 @@ fn local_subject(node: rtdb_domain::names::NodeId, scope: PoolAddress, role: Poo
     subject.with_domain(rtdb_domain::names::DomainName::try_from(domain.as_str().to_owned())?)
 }
 
-/// One cell's shared memory media: the register space, the storage domain's object store, the in-process keeper set,
+/// One cell's shared memory media: the register space, the storage domain's object store, the in-process log cluster,
 /// the shared memory network, the certificate authority every node identity chains to, and the domain's key
 /// service and key home.
 pub struct MemoryMedia {
     effects: Effects,
     registers: RegisterSpace,
-    #[cfg(feature = "sim")]
-    registers_store: Arc<MemoryBlobStore>,
-    heads: Arc<dyn bijection_object_store::Bucket>,
     objects: Arc<MemoryBlobStore>,
-    keepers: KeeperSet,
-    ports: KeeperPorts,
+    logs: LogCluster,
     network: Arc<MemoryNetwork>,
     authority: Authority,
     keys: LocalKeyService,
     key_home: KeyHomeMedia,
     log_keys: MemoryLogKeys,
-    #[cfg(feature = "sim")]
-    kms_key: rtdb_keys::DataKey,
-    /// RTDB's own two key buckets.
-    #[cfg(feature = "sim")]
-    key_buckets: [Arc<dyn bijection_object_store::Bucket>; 2],
-    /// The log's two key buckets, which the keepers read.
-    #[cfg(feature = "sim")]
-    recovery: Arc<dyn bijection_object_store::Bucket>,
-    #[cfg(feature = "sim")]
-    primary: Arc<dyn bijection_object_store::Bucket>,
 }
 
 /// In-memory log key-home assembly over the log's two key buckets and KMS.
@@ -231,21 +198,15 @@ impl MemoryLogKeys {
     async fn pool_keks(&self) -> Result<Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks>> {
         Ok(Arc::new(rtdb_cell_custody::pool_kek::key_home::KeyHomePoolKeks(Arc::clone(self.keks().await?))))
     }
-
-    #[allow(dead_code)]
-    async fn node_home(&self) -> Result<NodeKeyHome> {
-        Ok(NodeKeyHome { repairs: self.keks().await?.repairs(), second: Arc::clone(&self.secondary) })
-    }
 }
 
-/// RTDB's key home over `own` and that of the log over `log`. No key lies in both, and one KMS key wraps for the two.
-fn key_homes(
-    own: &[Arc<dyn bijection_object_store::Bucket>; 2], log: [Arc<dyn bijection_object_store::Bucket>; 2], kms_key: &rtdb_keys::DataKey, effects: &Effects,
-) -> Result<(KeyHomeMedia, MemoryLogKeys)> {
+/// RTDB's key home and that of the log's pool keys, each over its own two buckets. One KMS key wraps for both.
+fn key_homes(effects: &Effects) -> Result<(KeyHomeMedia, MemoryLogKeys)> {
     let domain = StorageDomain::new(MEMORY_DOMAIN)?;
-    let kms = rtdb_keys::memory::memory_kms(kms_key, effects.entropy().clone());
+    let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::random_key(effects.entropy().as_ref())?, effects.entropy().clone());
     let unstated = rtdb_keys::keyrings::HomeMedium::Unstated;
-    let ([primary, secondary], [log_primary, log_secondary]) = (own.clone(), log);
+    let [primary, secondary, log_primary, log_secondary] =
+        ["primary", "secondary", "log-primary", "log-secondary"].map(rtdb_keys::memory::memory_bucket);
     Ok((
         KeyHomeMedia::new(domain.clone(), primary, secondary, unstated, kms.clone(), effects),
         MemoryLogKeys::new(domain, log_primary, log_secondary, kms, effects),
@@ -253,135 +214,39 @@ fn key_homes(
 }
 
 impl MemoryMedia {
-    /// Fresh media on `effects`, every keeper started at `Skew::NONE`.
-    pub fn new(scratch_parent: &std::path::Path, effects: Effects) -> Result<Self> {
-        Self::with_clock_bounds(scratch_parent, effects, rtdb_domain::lapse::ClockBounds::DEFAULT)
-    }
-
-    /// Fresh media on `effects` with explicit X-7 [`rtdb_domain::lapse::ClockBounds`] on the in-process keepers.
-    pub fn with_clock_bounds(scratch_parent: &std::path::Path, effects: Effects, clock_bounds: rtdb_domain::lapse::ClockBounds) -> Result<Self> {
-        Self::open_with_keepers(effects, clock_bounds, Keepers::OnDisk(scratch_parent))
+    /// Fresh media on `effects`. Its authority draws its key from their entropy.
+    pub fn new(effects: Effects) -> Result<Self> {
+        // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
+        let authority = LocalAuthority::serving(effects.entropy().as_ref(),
+            Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
+        )?;
+        Self::open(effects, Authority::Local(authority))
     }
 
     #[cfg(feature = "sim")]
-    /// Fresh media on `effects` backed by pure virtual-clock, zero-thread, single-task deterministic
-    /// in-process keepers (for paused-clock deterministic simulation).
-    pub fn simulated(effects: Effects, clock_bounds: rtdb_domain::lapse::ClockBounds) -> Result<Self> {
-        Self::open_with_keepers(effects, clock_bounds, Keepers::Simulated)
+    /// Fresh media on `effects` for the deterministic simulation that `runtime` runs. The keepers read the clock of `runtime`,
+    /// and a fixed simulation CA signs each cluster slot.
+    pub fn simulated(effects: Effects, runtime: &tokio::runtime::Handle) -> Result<Self> {
+        let _clock = runtime.enter();
+        let authority = Authority::Simulated(simulation::Cluster::new(&effects)?);
+        Self::open(effects, authority)
     }
 
-    fn open_with_keepers(effects: Effects, clock_bounds: rtdb_domain::lapse::ClockBounds, keepers: Keepers<'_>) -> Result<Self> {
-        let cell = CellName::try_from(MEMORY_CELL.to_owned())?;
-        let (set, ports) = match keepers {
-            Keepers::OnDisk(parent) => {
-                rtdb_log::memory::in_process_with_clock_bounds(parent, cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
-            }
-            #[cfg(feature = "sim")]
-            Keepers::Simulated => {
-                rtdb_log::memory::in_process_simulated(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
-            }
-        };
-        let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
-        // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
-        let authority = match keepers {
-            #[cfg(feature = "sim")]
-            Keepers::Simulated => Authority::Simulated(simulation::Cluster::new(&effects)?),
-            Keepers::OnDisk(_) => Authority::Local(LocalAuthority::serving(effects.entropy().as_ref(),
-                Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
-            )?),
-        };
-        let kms_key = rtdb_keys::random_key(effects.entropy().as_ref())?;
-        let recovery = rtdb_keys::memory::memory_bucket("log-secondary");
-        let primary = rtdb_keys::memory::memory_bucket("log-primary");
-        set.read_keys(rtdb_log::memory::key_copies(primary.clone(), recovery.clone()));
-        let key_buckets = [rtdb_keys::memory::memory_bucket("primary"), rtdb_keys::memory::memory_bucket("secondary")];
-        let (key_home, log_keys) = key_homes(&key_buckets, [primary.clone(), recovery.clone()], &kms_key, &effects)?;
-        let registers_store = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers"));
-        let (registers, _) = registers_store.open_with_retirement(Arc::clone(effects.monotonic()), Arc::clone(effects.entropy()), &StorageRoot::root())?;
+    fn open(effects: Effects, authority: Authority) -> Result<Self> {
+        let logs = LogCluster::new(MEMORY_CELL, MEMORY_DOMAIN, &effects)?;
+        let (key_home, log_keys) = key_homes(&effects)?;
+        let registers = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers"));
+        let (registers, _) = registers.open_with_retirement(Arc::clone(effects.monotonic()), Arc::clone(effects.entropy()), &StorageRoot::root())?;
         Ok(Self {
             keys: LocalKeyService::new(effects.entropy().clone()),
-            effects,
             registers: registers.registers,
-            #[cfg(feature = "sim")]
-            registers_store,
-            heads: rtdb_keys::memory::memory_bucket("logkeeper"),
             objects: MemoryBlobStore::new(MEMORY_CELL),
-            keepers: set,
-            ports,
-            network,
-            authority,
-            key_home,
-            log_keys,
-            #[cfg(feature = "sim")]
-            kms_key,
-            #[cfg(feature = "sim")]
-            key_buckets,
-            #[cfg(feature = "sim")]
-            recovery,
-            #[cfg(feature = "sim")]
-            primary,
-        })
-    }
-
-    #[cfg(feature = "sim")]
-    /// Forks a quiescent simulated cell's entire persistent and in-memory distributed state
-    /// (`SimKeeperStore`s + `SimDisk` durable/unflushed WAL tails, `MemoryBlobStore` sealed objects,
-    /// `RegisterSpace` cell registers, `KeyHome` buckets, `LocalKeyService` generations, and CA
-    /// identity serials) onto independent `effects` with zero replay from step 0.
-    pub(crate) fn fork_snapshot(&self, effects: Effects) -> Result<Self> {
-        use futures::FutureExt as _;
-        use bijection_object_store::{Bucket, Condition};
-
-        #[allow(clippy::expect_used, reason = "Only simulations and tests link it.")]
-        fn clone_key_bucket(src: &Arc<dyn Bucket>) -> Arc<dyn Bucket> {
-            let dst = rtdb_keys::memory::memory_bucket(src.name());
-            let entries = src.list("").now_or_never().expect("immediate list").expect("memory listing");
-            for (path, _) in entries {
-                let (bytes, _) = src.get(&path).now_or_never().expect("immediate read")
-                    .expect("memory read").expect("listed key in quiescent cell");
-                dst.put_if(&path, bytes, Condition::Absent).now_or_never().expect("immediate write").expect("fresh bucket");
-            }
-            dst
-        }
-
-        let (keepers, ports) = self.ports.fork_snapshot(&effects)?;
-        let registers_store = self.registers_store.fork_snapshot();
-        let (registers_opened, _) = registers_store.open_with_retirement(Arc::clone(effects.monotonic()), Arc::clone(effects.entropy()), &StorageRoot::root())?;
-        let objects = self.objects.fork_snapshot();
-        let heads = clone_key_bucket(&self.heads);
-        let primary = clone_key_bucket(&self.primary);
-        let recovery = clone_key_bucket(&self.recovery);
-        keepers.read_keys(rtdb_log::memory::key_copies(primary.clone(), recovery.clone()));
-        let key_buckets = self.key_buckets.each_ref().map(clone_key_bucket);
-        let (key_home, log_keys) = key_homes(&key_buckets, [primary.clone(), recovery.clone()], &self.kms_key, &effects)?;
-        let authority = match &self.authority {
-            Authority::Simulated(cluster) => Authority::Simulated(cluster.fork_snapshot(&effects)?),
-            Authority::Local(_) => {
-                return Err(Anomaly::from_code(
-                    crate::errors::MEMORY_MEDIA,
-                    "MemoryMedia::fork_snapshot requires simulated media",
-                ));
-            }
-        };
-        let keys = self.keys.fork_snapshot(effects.entropy().clone());
-        let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
-        Ok(Self {
+            logs,
+            network: Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic()))),
             effects,
-            registers: registers_opened.registers,
-            registers_store,
-            heads,
-            objects,
-            keepers,
-            ports,
-            network,
             authority,
-            keys,
             key_home,
             log_keys,
-            kms_key: self.kms_key.clone(),
-            key_buckets,
-            recovery,
-            primary,
         })
     }
 
@@ -443,9 +308,9 @@ impl MemoryMedia {
         })
     }
 
-    /// The keeper set's lifecycle handle; it yields no port.
-    pub fn keepers(&self) -> &KeeperSet {
-        &self.keepers
+    /// The cell's log cluster, for its faults. It yields no client.
+    pub fn logs(&self) -> &LogCluster {
+        &self.logs
     }
 
     /// The shared in-memory network switchboard of this cell.
@@ -457,11 +322,6 @@ impl MemoryMedia {
     /// clients, naming `p.memory.localhost`.
     pub fn client_root(&self) -> &CertificateDer<'static> {
         self.authority.ca().root()
-    }
-
-    /// The verifier that checks writer and keeper evidence sealed over this memory keeper set.
-    pub fn evidence_verifier(&self) -> Arc<dyn logkeeper_contract::EvidenceVerifier> {
-        self.ports.verifier()
     }
 
     /// Client TLS configuration trusting [`Self::client_root`] over HTTP/2, validating certificates on this media's
@@ -514,15 +374,16 @@ impl MemoryMedia {
         rtdb_identity_records::issuer_records::StorageBinding::in_memory(self.key_home.domain().as_str())
     }
 
-    async fn registered_log_pool(&self, name: &str) -> Result<PoolId> {
+    /// Binds the pool `name` to the storage domain, which places its logs.
+    async fn bind_pool(&self, name: &str) -> Result<()> {
         let pool = rtdb_cell_registers::pool_name::data_pool(name)?;
         let records = rtdb_cell_registers::records::ControlRecords::new(self.registers.clone());
         records.bind_pool_domain(&pool, &self.binding()).await?;
-        records.log_pool(&pool).await
+        Ok(())
     }
 
     /// The port handles of one node of `pool`: a fresh node identity issued and renewed by the memory authority, the
-    /// shared registers, a keeper boundary presenting that identity's key, and the shared storage domain, whose key
+    /// shared registers, log clients under that identity's key, and the shared storage domain, whose key
     /// service the node opens with its own retirement.
     pub async fn providers(&self, pool: &str) -> Result<Providers> {
         self.node_providers(pool, PoolRole::Member).await
@@ -536,9 +397,8 @@ impl MemoryMedia {
 
     async fn node_providers(&self, pool: &str, role: PoolRole) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(pool, role).await?;
-        let keeper_pool = self.registered_log_pool(pool).await?;
-        let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()),
-            keeper_pool);
+        self.bind_pool(pool).await?;
+        let logs = Arc::new(self.logs.process(&identity, &self.effects)?);
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, retirement) = self.objects.open_with_retirement(Arc::clone(self.effects.monotonic()), Arc::clone(self.effects.entropy()), &root)?;
@@ -571,9 +431,8 @@ impl MemoryMedia {
             identity,
             certification,
             registers: self.registers.clone(),
-            heads: self.heads.clone(),
-            log,
-            keeper_verifier: self.ports.verifier(),
+            logs,
+            log_identities: self.logs.identities(),
             pool_keks,
             domain,
             region_recovery: None,
@@ -585,7 +444,7 @@ impl MemoryMedia {
     /// shared storage domain with a shared key service (no retirement).
     pub async fn worker_providers(&self, pool: &str) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(pool, PoolRole::Member).await?;
-        self.registered_log_pool(pool).await?;
+        self.bind_pool(pool).await?;
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, _retirement) = self.objects.open_with_retirement(Arc::clone(self.effects.monotonic()), Arc::clone(self.effects.entropy()), &root)?;
@@ -609,13 +468,12 @@ impl MemoryMedia {
     }
 
     /// The port handles of one read follower of `pool`: a fresh identity certified as a follower, the shared registers,
-    /// a keeper boundary presenting that identity's key, and the shared storage domain with a shared key service (no
+    /// log clients under that identity's key, and the shared storage domain with a shared key service (no
     /// retirement).
     pub async fn follower_providers(&self, pool: &str) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(pool, PoolRole::Follower).await?;
-        let keeper_pool = self.registered_log_pool(pool).await?;
-        let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()),
-            keeper_pool);
+        self.bind_pool(pool).await?;
+        let logs = Arc::new(self.logs.process(&identity, &self.effects)?);
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, _retirement) = self.objects.open_with_retirement(Arc::clone(self.effects.monotonic()), Arc::clone(self.effects.entropy()), &root)?;
@@ -634,9 +492,7 @@ impl MemoryMedia {
             identity,
             certification,
             registers: self.registers.clone(),
-            heads: self.heads.clone(),
-            log,
-            keeper_verifier: self.ports.verifier(),
+            logs,
             storage,
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -663,7 +519,6 @@ impl MemoryMedia {
             identity,
             certification,
             registers: self.registers.clone(),
-            heads: rtdb_log::scoped_head::HeadCensus::new(self.heads.clone()),
             region_recovery: None,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
         }))

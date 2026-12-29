@@ -1,16 +1,23 @@
-use crate::floor_evidence::FloorEvidence;
-use rtdb_cell_registers::records::RouteGeneration;
-use rtdb_seal_history::{ChainEnd, HistoryError, HistoryStart, RestoreChainPage, SealHistory};
-use rtdb_unit_store::unit_store::UnitStore;
-use std::sync::Arc;
+//! The kept history of a database as a client pages through it: its committed packets, and its restores from the newest back.
+//!
+//! Every answer rests on packets of the archive, because the log gives its records without a proof. So a page ends where the
+//! archive ends, and a record that is committed and not archived yet is unsealable until it is.
 
-use {logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId, chain_base}, logkeeper_proto::SegmentGenesis};
-use rtdb_reclaim_ledger::seal_archive::Archive;
-use rtdb_log::{DatabaseLog, log_address::names, log_error, segment_continuity::SegmentContinuation};
-use rtdb_storage_encoding::coord::Version;
-use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
-use rtdb_fold_persisted::history::evidence::{archived_frame, live_frame};
-use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::WriterSeal};
+use futures::TryStreamExt as _;
+use rtdb_cell_registers::{
+    pool_logs::ScopedLog,
+    records::{ControlRecords, Departure, RouteGeneration},
+};
+use rtdb_domain::placement::DbRef;
+use rtdb_log::{CommittedPacket, StorageRefusal};
+use rtdb_reclaim_ledger::receipt_seals::{self, KeptRestore};
+use rtdb_seal_history::{ChainEnd, HistoryError, RestoreChainPage};
+use rtdb_storage_encoding::{coord::{DatabaseId, Lsn, Version}, restore_interval::{RestoreMark, UndoneSpan}};
+use rtdb_store::register::{Cell, Db, Pool};
+
+use crate::floor_evidence::{FloorEvidence, birth_packet, raised_floor, restorable_floor};
+use crate::head_evidence;
+use crate::observed::Observed;
 
 pub use crate::stored_seal_history::StoredSealHistory;
 
@@ -19,60 +26,145 @@ mod page_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore_walk;
 
-use page_step::{Begin, LiveBatch, Probe, RestoreSource, Source, advance, begin, ends, probe, probe_genesis, probe_page, retained_batch};
+use page_step::{Begin, RestoreSource, begin, ends};
 use restore_walk::{Next, RestoreWalk};
 
-enum PageAnchor {
-    After(WriterSeal),
-    Genesis(SegmentGenesis),
-}
+type Result<T> = std::result::Result<T, HistoryError<RouteGeneration>>;
 
 impl StoredSealHistory {
-    pub(crate) async fn kept_frame(&self, log: &DatabaseLog, at: Lsn) -> rtdb_value::error::Result<Option<SealedFrame>> {
-        let held = archived_frame(self.store.as_ref(), &self.domain, log.database(), at, log.verifier.now().replication()).await?;
-        Ok(page_step::named_frame(held.map(|frame| {
-            let named = names(&frame.witness.genesis.log_ref, &log.db);
-            (frame, named)
-        })))
+    /// The archived packet that holds the record of `db` at `at`. `None` says that it is not archived, and not that nothing was
+    /// committed there.
+    pub async fn packet_at(&self, log: &ScopedLog, db: Db, at: Lsn) -> rtdb_value::error::Result<Option<CommittedPacket>> {
+        self.archive(log, db).cut(at).await
     }
 
-    pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
-        Ok(self.kept_any_birth(log).await?.and_then(|birth| {
-            let forked = birth.is_forked();
-            page_step::fork_birth(birth, forked)
-        }))
+    /// The restore whose record is at `at`.
+    async fn restore_at(&self, log: &ScopedLog, db: Db, at: Lsn) -> Result<KeptRestore> {
+        receipt_seals::restore_opening(&self.store, &self.domain, db.0, at, log.log.as_ref()).await?.ok_or(HistoryError::Unsealable)
     }
 
-    async fn restore_head(
-        log: &DatabaseLog, registers: &rtdb_cell_registers::registers::Registers,
-        here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
-    ) -> Result<rtdb_log::scoped_head::HeadObservation, HistoryError<RouteGeneration>> {
-        use logkeeper_proto::Head;
-        let observed = log.observe_head().await.map_err(log_error)?;
-        log.check_head(&observed.head.value).map_err(log_error)?;
-        let ended = match &observed.head.value {
-            Head::Ended { cut, .. } => Some(cut.through.0),
-            Head::Open { .. } | Head::Sealed { .. } => None,
-        };
-        match page_step::restore_source(log.holds_pool(&observed.head), ended) {
-            RestoreSource::Local => return Ok(observed),
-            RestoreSource::Retired(end) => return Err(HistoryError::Retired(end)),
-            RestoreSource::Departure => {}
+    /// The restore whose record made `version`.
+    async fn restore_of(&self, log: &ScopedLog, db: Db, version: Version) -> Result<KeptRestore> {
+        receipt_seals::restore_marker(&self.store, &self.domain, db.0, version, log.log.as_ref()).await?.ok_or(HistoryError::Unsealable)
+    }
+}
+
+/// One database in one pool, whose kept history is read.
+pub struct SealHistoryRead {
+    records: ControlRecords,
+    cell: Cell,
+    pool: Pool,
+    log: ScopedLog,
+    db: Db,
+}
+
+impl SealHistoryRead {
+    pub(crate) fn new(records: ControlRecords, cell: Cell, pool: Pool, log: ScopedLog, db: Db) -> Self {
+        Self { records, cell, pool, log, db }
+    }
+
+    pub fn address(&self) -> DbRef { self.log.scope.db(self.db.0) }
+
+    /// At most `max` whole packets that follow the record at `after`, in order and without a gap. `Lsn(0)` is before the birth.
+    /// The packet that holds `through` ends the page, also where it goes on beyond it.
+    pub async fn page(&self, history: &StoredSealHistory, after: Lsn, through: Lsn, max: usize) -> Result<Vec<CommittedPacket>> {
+        if !page_step::anchor(after.0, through.0) { return Err(HistoryError::Discontinuous); }
+        self.check_kept(history, after, through).await?;
+        let packets = history.archive(&self.log, self.db).packets_after(after, through, max).await?;
+        // The floor may have passed the page while the archive was read.
+        self.check_kept(history, after, through).await?;
+        if packets.is_empty() && page_step::expects_packets(after.0, through.0, max) { return Err(HistoryError::Unsealable); }
+        let mut at = after;
+        for packet in &packets {
+            if !page_step::follows(at.0, packet.first().0) { return Err(HistoryError::Discontinuous); }
+            at = packet.last();
         }
-        let (cell, pool) = here;
-        let db = rtdb_store::register::Db(log.database());
-        Err(match registers.control_records().departure(cell, pool, db, || crate::head_evidence::route_holder(&observed.head)).await.map_err(HistoryError::Read)? {
-            rtdb_cell_registers::records::Departure::Moved(route) => {
-                HistoryError::Moved { pool: route.pool, route_generation: route.generation }
-            }
-            rtdb_cell_registers::records::Departure::Gone => HistoryError::Retired(observed.head.value.recorded().0),
+        Ok(packets)
+    }
+
+    /// The database as the pool has it. Another pool answers for one that left.
+    async fn observe(&self) -> Result<Observed> {
+        let observed = head_evidence::observe(&self.records, &self.cell, &self.log, self.db).await?;
+        observed.record.value.require_not_moving()?;
+        if !observed.left() { return Ok(observed); }
+        Err(match self.records.departure(&self.cell, &self.pool, self.db, observed.life()).await? {
+            Departure::Moved(route) => HistoryError::Moved { pool: route.pool, route_generation: route.generation },
+            Departure::Gone => HistoryError::Retired(0),
         })
     }
 
+    /// Refuses a page that begins below the floor or has an end that a restore undid.
+    async fn check_kept(&self, history: &StoredSealHistory, after: Lsn, through: Lsn) -> Result<()> {
+        let observed = self.observe().await?;
+        if let Some((floor, _)) = raised_floor(&self.log, &observed, Some(history)).await?
+            && let Some(end) = page_step::retired_at(after.0, floor.0)
+        {
+            return Err(HistoryError::Retired(end));
+        }
+        let Some(last) = observed.record.value.last_restore().committed else { return Ok(()) };
+        let last = history.restore_at(&self.log, self.db, Lsn(last.frame)).await?;
+        let asked = ends(after.0, through.0);
+        for boundary in asked.first.into_iter().chain(asked.last).map(Lsn) {
+            let version = self.version_at(history, boundary).await?;
+            if let Some(mark) = self.undone(history, last.clone(), version).await? { return Err(HistoryError::Undone(mark)); }
+        }
+        Ok(())
+    }
+
+    /// The version of the record at `at`. It decides only which answer is refused, so the word of the log is enough where the
+    /// archive does not have the record yet.
+    async fn version_at(&self, history: &StoredSealHistory, at: Lsn) -> Result<Version> {
+        if let Some(packet) = history.packet_at(&self.log, self.db, at).await? {
+            return packet.frame(at).map(|frame| frame.cut.version()).ok_or(HistoryError::Discontinuous);
+        }
+        let mut frames = self.log.log.read(DatabaseId::from(self.db.0), at, at).map_err(StorageRefusal::anomaly)?;
+        let (_, frame) = frames.try_next().await.map_err(StorageRefusal::anomaly)?.ok_or(HistoryError::Unsealable)?;
+        Ok(frame.cut.version())
+    }
+
+    /// The newest restore that undid `version`, looked for from `restore` back. The markers fall along the chain, so none before
+    /// the first one at or below `version` can cover it.
+    async fn undone(&self, history: &StoredSealHistory, mut restore: KeptRestore, version: Version) -> Result<Option<RestoreMark>> {
+        loop {
+            let fields = &restore.opening.fields;
+            if fields.marker_version <= version { return Ok(None); }
+            if (UndoneSpan { cap: fields.cap_position.0, marker: fields.marker_version.0 }).contains(version.0) {
+                return Ok(Some(fields.link().mark()));
+            }
+            let Some(previous) = fields.previous_marker else { return Ok(None) };
+            restore = history.restore_of(&self.log, self.db, previous).await?;
+        }
+    }
+
+    /// At most `max` restores of a live database, from the newest one back, or from the one that made `from_marker`.
+    /// `writer_epoch` is the epoch that a caller bound its read to.
+    pub async fn restore_chain(
+        &self, history: &StoredSealHistory, writer_epoch: Option<u64>, from_marker: Option<u64>, max: usize,
+    ) -> Result<RestoreChainPage<KeptRestore, FloorEvidence>> {
+        let observed = self.observe().await?;
+        let ended = match &observed.standing {
+            rtdb_cell_registers::standing::Standing::Ended(decision) => Some(crate::observed::end_position(decision)),
+            rtdb_cell_registers::standing::Standing::Live { .. } => None,
+        };
+        if let RestoreSource::Retired(end) = page_step::restore_source(ended) { return Err(HistoryError::Retired(end)); }
+        if let Some(epoch) = writer_epoch { head_evidence::require_scope(&self.log, &observed, epoch)?; }
+        let last = match observed.record.value.last_restore().committed {
+            Some(last) => Some(history.restore_at(&self.log, self.db, Lsn(last.frame)).await?),
+            None => None,
+        };
+        let floor = observed.record.value.retained().floor.position;
+        let start = match begin(from_marker, floor, last.as_ref().map(|last| last.marker_version().0)) {
+            Begin::At(marker) => Version(marker),
+            Begin::NothingRestored => return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Birth }),
+            Begin::NoMarker => return Err(HistoryError::Discontinuous),
+            Begin::Unknown => return Err(HistoryError::Unsealable),
+        };
+        self.walk_restores(history, &observed, last.as_ref(), RestoreWalk::from(start, floor, max)).await
+    }
+
     async fn walk_restores(
-        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
-        last: Option<&SealedRestore>, mut walk: RestoreWalk,
-    ) -> Result<RestoreChainPage<SealedRestore, FloorEvidence>, HistoryError<RouteGeneration>> {
+        &self, history: &StoredSealHistory, observed: &Observed, last: Option<&KeptRestore>, mut walk: RestoreWalk,
+    ) -> Result<RestoreChainPage<KeptRestore, FloorEvidence>> {
         let mut entries = Vec::new();
         let end = loop {
             let marker = match walk.next() {
@@ -80,13 +172,13 @@ impl StoredSealHistory {
                 Next::More(marker) => break ChainEnd::More(marker),
                 Next::Birth => break ChainEnd::Birth,
                 Next::Floor => {
-                    break ChainEnd::Floor(crate::floor_evidence::restorable_floor(log, observed, Some(self)).await?);
+                    let birth = birth_packet(&self.log, observed, Some(history)).await?;
+                    break ChainEnd::Floor(restorable_floor(&self.log, observed, birth.as_ref(), Some(history)).await?);
                 }
             };
-            let held = last.map(|entry| (entry.marker_version().0, entry));
-            let entry = match page_step::head_restore(marker.0, held) {
+            let entry = match page_step::head_restore(marker.0, last.map(|entry| (entry.marker_version().0, entry))) {
                 Some(entry) => entry.clone(),
-                None => self.predecessor(log, marker).await?,
+                None => self.predecessor(history, marker).await?,
             };
             walk = walk.take(&entry.opening.fields).ok_or(HistoryError::Discontinuous)?;
             entries.push(entry);
@@ -94,260 +186,8 @@ impl StoredSealHistory {
         Ok(RestoreChainPage { entries, end })
     }
 
-    async fn read_page(
-        archive: &Archive<'_>, log: &DatabaseLog, start: &HistoryStart<WriterSeal>, mut at: Lsn, through: Lsn, max: usize,
-    ) -> Result<Vec<SealedFrames>, HistoryError<RouteGeneration>> {
-        if !page_step::anchor(at.0, through.0) { return Err(HistoryError::Discontinuous); }
-        let mut prior = match start {
-            HistoryStart::After(after) => {
-                Self::check_anchor(archive, log, after).await?;
-                PageAnchor::After(after.clone())
-            }
-            HistoryStart::Genesis { segment, chain, position } => {
-                PageAnchor::Genesis(Self::check_genesis(archive, log, *segment, *chain, *position).await?)
-            }
-        };
-        let mut result = Vec::new();
-        while let Some(count) = page_step::remaining(at.0, through.0, result.len(), max) {
-            let next = Self::page_seals(archive, log, at, through, count).await?;
-            for seal in next {
-                let signed = batch(seal.witness())?;
-                let linked = links(log, &prior, &seal.witness().genesis, signed)?;
-                let (end, complete) = advance(at.0, through.0, linked, signed.previous_last.0, signed.last.0)
-                    .ok_or(HistoryError::Discontinuous)?;
-                at = Lsn(end);
-                prior = PageAnchor::After(seal.witness().clone());
-                result.push(seal);
-                if complete { return Ok(result); }
-            }
-        }
-        Ok(result)
-    }
-
-    async fn page_seals(
-        archive: &Archive<'_>, log: &DatabaseLog, at: Lsn, through: Lsn, count: usize,
-    ) -> Result<Vec<SealedFrames>, HistoryError<RouteGeneration>> {
-        let mut source = Source::Archive;
-        loop {
-            let seals = match source {
-                Source::Archive | Source::Recheck => archive.seals_after(at, through, count).await?,
-                Source::Live => Self::live_seals(log, at, count).await?,
-            };
-            match probe_page(source, seals) {
-                Probe::Found(page) => return Ok(page),
-                Probe::Read(next) => source = next,
-                Probe::Missing => return Err(HistoryError::Unsealable),
-            }
-        }
-    }
-
-    async fn check_genesis(
-        archive: &Archive<'_>, log: &DatabaseLog, segment: SegmentId, chain: Digest32, position: Lsn,
-    ) -> Result<SegmentGenesis, HistoryError<RouteGeneration>> {
-        let (first, limit) = page_step::genesis_limit(position.0).ok_or(HistoryError::Discontinuous)?;
-        let first = Lsn(first);
-        let mut source = Source::Archive;
-        loop {
-            let held = match source {
-                Source::Archive | Source::Recheck => archive.seals_after(position, first, limit).await?
-                    .pop().map(|entry| entry.into_parts().0.genesis),
-                Source::Live => log.segment_holding(first).await.map_err(log_error)?.into_segment_or_loss()?
-                    .map(|(live, _)| live.genesis),
-            };
-            let checked = held.map(|genesis| {
-                let usable = page_step::usable_genesis(names(&genesis.log_ref, &log.db), genesis.well_formed());
-                let opens = usable && page_step::opens_at(genesis.base.0, first.0, genesis.id() == segment, chain_base(segment) == chain);
-                (genesis, opens)
-            });
-            match probe_genesis(source, checked) {
-                Probe::Found(genesis) => return Ok(genesis),
-                Probe::Read(next) => source = next,
-                Probe::Missing => return Err(HistoryError::Discontinuous),
-            }
-        }
-    }
-
-    async fn check_anchor(archive: &Archive<'_>, log: &DatabaseLog, after: &WriterSeal) -> Result<(), HistoryError<RouteGeneration>> {
-        let signed = batch(after)?;
-        let at = signed.last;
-        if !page_step::usable_genesis(names(&after.genesis.log_ref, &log.db), after.genesis.well_formed()) {
-            return Err(HistoryError::Discontinuous);
-        }
-        let mut source = Source::Archive;
-        let held = loop {
-            let witness = match source {
-                Source::Archive | Source::Recheck => archive.cut(at).await?.map(|cut| cut.witness),
-                Source::Live => log.seal_holding(at).await.map_err(log_error)?.into_option_or_loss()?
-                    .map(|(genesis, seal)| WriterSeal { genesis, seal: Some(seal) }),
-            };
-            match probe(source, witness) {
-                Probe::Found(held) => break held,
-                Probe::Read(next) => source = next,
-                Probe::Missing => return Err(HistoryError::Unsealable),
-            }
-        };
-        if !page_step::held_anchor(held.genesis == after.genesis, signed.reseals(batch(&held)?)) {
-            return Err(HistoryError::Discontinuous);
-        }
-        Ok(())
-    }
-
-    async fn live_seals(log: &DatabaseLog, after: Lsn, max: usize) -> Result<Vec<SealedFrames>, HistoryError<RouteGeneration>> {
-        let next = Lsn(page_step::next_position(after.0).ok_or(HistoryError::Unsealable)?);
-        let Some((segment, segment_end)) = log.segment_holding(next).await.map_err(log_error)?.into_segment_or_loss()? else {
-            return Ok(Vec::new());
-        };
-        let seals = match log.segments().seals_after(&segment, after, segment.genesis.last_allowed, max).await {
-            Ok(seals) => seals,
-            Err(refusal) => match log.classify_segment_read_refusal::<Vec<BatchSeal>>(&segment, next, segment_end, refusal)
-                .await
-                .map_err(log_error)?
-                .into_option_or_loss()?
-            {
-                Some(seals) => seals,
-                None => return Ok(Vec::new()),
-            },
-        };
-        let mut result = Vec::with_capacity(seals.len());
-        for seal in seals {
-            let at = Lsn(page_step::next_position(seal.previous_last.0).ok_or(HistoryError::Discontinuous)?);
-            let retained = log.retained_frame_batch(&segment, at, segment_end).await?.into_option_or_loss()?;
-            match retained_batch(retained.map(|frames| {
-                let witness = frames.witness().seal.map(|held| held.reseals(&seal));
-                (frames, witness)
-            })) {
-                LiveBatch::Take(frames) => result.push(frames),
-                LiveBatch::Stop => break,
-                LiveBatch::Broken => return Err(HistoryError::Discontinuous),
-            }
-        }
-        Ok(result)
-    }
-
-    async fn check_head(&self, log: &DatabaseLog, start: &HistoryStart<WriterSeal>, at: Lsn, through: Lsn) -> Result<(), HistoryError<RouteGeneration>> {
-        let observed = log.observe_head().await.map_err(log_error)?;
-        let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
-        if let Some(version) = page_step::floor_version(floor.position) {
-            let boundary = crate::floor_evidence::exact_floor_frame(
-                &rtdb_writer::runtime::VerifiedFloorFrames, log, &observed, Some(self), Version(version),
-            ).await?;
-            if let Some(end) = page_step::retired_at(at.0, boundary.position().0) {
-                return Err(HistoryError::Retired(end));
-            }
-        }
-        if observed.last_restore(&log.db)?.is_none() {
-            return Ok(());
-        }
-        let genesis = match *start {
-            HistoryStart::Genesis { segment, chain, .. } => Some((segment, chain)),
-            HistoryStart::After(_) => None,
-        };
-        self.check_restore_boundaries(log, &observed, genesis, at, through).await
-    }
-
-    async fn check_restore_boundaries(
-        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
-        genesis: Option<(SegmentId, Digest32)>, at: Lsn, through: Lsn,
-    ) -> Result<(), HistoryError<RouteGeneration>> {
-        let asked = ends(genesis.is_some(), at.0, through.0);
-        for boundary in asked.first.into_iter().chain(asked.last).map(Lsn) {
-            let frame = self.read_boundary(log, observed, boundary).await?;
-            if !page_step::archived_frame(frame.position()?.0, boundary.0, names(&frame.witness.genesis.log_ref, &log.db)) {
-                return Err(HistoryError::Discontinuous);
-            }
-            if let Some((segment, chain)) = page_step::opening_at(asked.first, boundary.0, genesis) {
-                let opened = &frame.witness.genesis;
-                if !page_step::opens_at(opened.base.0, boundary.0, opened.id() == segment, chain_base(segment) == chain) {
-                    return Err(HistoryError::Discontinuous);
-                }
-            }
-            let version = frame.checked_home_version(log.database().into(), boundary, log.facts())?;
-            if let Some(mark) = observed.undone_restore(&log.db, version)? {
-                return Err(HistoryError::Undone(mark));
-            }
-        }
-        Ok(())
-    }
-
-    async fn read_boundary(
-        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, boundary: Lsn,
-    ) -> Result<SealedFrame, HistoryError<RouteGeneration>> {
-        match live_frame(log, observed, boundary).await? {
-            Some(frame) => Ok(frame),
-            None => self.kept_frame(log, boundary).await?.ok_or(HistoryError::Unsealable),
-        }
-    }
-}
-
-fn batch(witness: &WriterSeal) -> Result<&BatchSeal, HistoryError<RouteGeneration>> {
-    let held = witness.seal.as_ref().map(|seal| (seal, seal.previous_last.0, seal.last.0));
-    let seal = page_step::batch_candidate(held).ok_or(HistoryError::Discontinuous)?;
-    VerifiedSeal::verify(&witness.genesis, seal).map_err(|_| HistoryError::Discontinuous)?;
-    Ok(seal)
-}
-
-fn links(log: &DatabaseLog, prior: &PageAnchor, genesis: &SegmentGenesis, seal: &BatchSeal) -> Result<bool, HistoryError<RouteGeneration>> {
-    let prior = match prior {
-        PageAnchor::After(prior) => prior,
-        PageAnchor::Genesis(opened) => return Ok(page_step::opens(
-            opened == genesis, seal.previous == chain_base(genesis.id()),
-        )),
-    };
-    if !page_step::same_history(names(&genesis.log_ref, &log.db), genesis.well_formed()) {
-        return Ok(false);
-    }
-    let before = batch(prior)?;
-    if genesis == &prior.genesis { return Ok(seal.links_onto(before)); }
-    if !page_step::starts_at(before.last.0, genesis.predecessor_end().0, seal.previous_last.0, seal.previous == chain_base(genesis.id())) {
-        return Ok(false);
-    }
-    Ok(genesis.continuation_of(&prior.genesis, Some(before), Some(log.verifier.as_ref())).is_ok())
-}
-
-#[async_trait::async_trait]
-impl SealHistory for StoredSealHistory {
-    type Log = DatabaseLog;
-    type Registers = rtdb_cell_registers::registers::Registers;
-    type Generation = RouteGeneration;
-    type Seal = WriterSeal;
-    type Frames = SealedFrames;
-    type Restore = SealedRestore;
-    type Boundary = FloorEvidence;
-
-    async fn page(
-        &self, log: &DatabaseLog, start: HistoryStart<WriterSeal>, through: Lsn, max: usize,
-    ) -> Result<Vec<SealedFrames>, HistoryError<RouteGeneration>> {
-        let database = log.database();
-        let archive = Archive::new(self.store.as_ref(), &self.domain, database, log.verifier.now().replication());
-        let at = match &start {
-            HistoryStart::After(after) => batch(after)?.last,
-            HistoryStart::Genesis { position, .. } => *position,
-        };
-        self.check_head(log, &start, at, through).await?;
-        let page = Self::read_page(&archive, log, &start, at, through, max).await;
-        self.check_head(log, &start, at, through).await?;
-        page
-    }
-
-    async fn restore_chain(
-        &self, log: &DatabaseLog, registers: &rtdb_cell_registers::registers::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
-        from_marker: Option<u64>, max: usize,
-    ) -> Result<RestoreChainPage<SealedRestore, FloorEvidence>, HistoryError<RouteGeneration>> {
-        let observed = Self::restore_head(log, registers, here).await?;
-        let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
-        let last = observed.last_restore(&log.db)?;
-        let start = match begin(from_marker, floor.position, last.as_ref().map(|last| last.marker_version().0)) {
-            Begin::At(marker) => Version(marker),
-            Begin::NothingRestored => return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Birth }),
-            Begin::NoMarker => return Err(HistoryError::Discontinuous),
-            Begin::Unknown => return Err(HistoryError::Unsealable),
-        };
-        let walk = RestoreWalk::from(start, floor.position, max);
-        self.walk_restores(log, &observed, last.as_ref(), walk).await
-    }
-
-    async fn predecessor(&self, log: &DatabaseLog, version: Version) -> Result<SealedRestore, HistoryError<RouteGeneration>> {
-        rtdb_reclaim_ledger::receipt_seals::restore_marker(self.store.as_ref(), &self.domain, &log.db, version, log.facts()).await?
-            .ok_or(HistoryError::Unsealable)
+    /// The restore that made `version`, which a later restore names as the one before it.
+    pub async fn predecessor(&self, history: &StoredSealHistory, version: Version) -> Result<KeptRestore> {
+        history.restore_of(&self.log, self.db, version).await
     }
 }

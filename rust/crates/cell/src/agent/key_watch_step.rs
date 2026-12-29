@@ -1,4 +1,4 @@
-//! Seat identity, retention of key failures, operator alarms and bounds on each look.
+//! Retention of key failures, operator alarms and bounds on each look.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -8,10 +8,6 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn same_writer(epoch: u64, segment: u128, other: u64, id: u128) -> bool {
-    epoch == other && segment == id
-}
-
 pub open spec fn recent(age: Option<u128>, window: u128) -> bool {
     match age { Some(ns) => ns < window, None => false }
 }
@@ -19,20 +15,6 @@ pub open spec fn recent(age: Option<u128>, window: u128) -> bool {
 pub open spec fn remembered(moves: usize, active: bool) -> bool {
     moves > 0 || active
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (segment == other),
-))]
-pub(crate) fn same_segment(segment: u128, other: u128) -> bool {
-    segment == other
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> same_writer(epoch, segment, other, id),
-))]
-pub(crate) fn same_seat(epoch: u64, segment: u128, other: u64, id: u128) -> bool {
-    epoch == other && same_segment(segment, id)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -98,3 +80,7 @@ pub(crate) fn repeated_move(moves: usize) -> bool {
 pub(crate) fn test_count(due: usize, limit: usize) -> usize {
     if due < limit { due } else { limit }
 }
+/// Whether the seats of this node are in doubt, from the test of the keys that all of them use.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !keys_work))]
+pub(super) fn seats_in_doubt(keys_work: bool) -> bool { !keys_work }
+

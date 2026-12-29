@@ -108,7 +108,7 @@ pub(super) fn page_end_at_birth(born: Option<u64>, after: u64, within_commit: bo
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> 1 <= position <= head))]
 pub(super) fn can_be_recorded(position: u64, head: u64) -> bool { position != 0 && position <= head }
 
-/// Whether a signed tip through `held` answers for the version `covers`, so that no new one has to be signed. Its signature
+/// Whether the packet of a tip through `held` answers for the version `covers`, so that the writer shows no new one. Its proof
 /// stays true whatever the writer commits later, and after the node lost the database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (held matches Some(through) && covers <= through)))]
 pub(super) fn tip_answers(held: Option<u64>, covers: u64) -> bool {

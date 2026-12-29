@@ -3,12 +3,14 @@
 use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
-use rtdb_log::physical::{Next, SealEnvelope, Sealed};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, Seed}};
 use rtdb_fold_persisted::durable_roots::{self, ColdImage};
 use rtdb_index_witness::witness::WitnessEvidence;
-use rtdb_log::{CellLimits, DatabaseLog, memory::KeeperCell};
+use rtdb_log::RtdbLog;
+use rtdb_cell::{maintenance::due_store::DueStore, standings::CellStandings, test_support::{cell_logs::CellLogs, keepers::CellKeepers}};
+use rtdb_cell_registers::{records::{Opening, Recorded, SeatedWriter}, standing::Standing};
+use rtdb_store::register::{CasOutcome, Db, NodeId};
 use rtdb_changes::{
     changes::{ChangeAction, Replaced, RowChange, Selected},
     interest::{ChangeProjection, Selection},
@@ -23,7 +25,7 @@ use rtdb_submit::submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, S
 use rtdb_schema::model::{ColumnDef, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value};
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_storage_encoding::coord::{TimedCut, Version}, rtdb_value::{timestamp::Timestamp, error::Result}, rtdb_domain::{table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal}, scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
-use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, WriterHandle};
+use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, SeatGrant, WriterHandle};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -34,6 +36,10 @@ use rtdb_database::{DatabaseHandle, serving::{CommittedReadOutcome, HostedDataba
 const ID: Uuid = Uuid::from_bytes([7; 16]);
 const KEY_PREFIX: &[u8] = b"one";
 const MEMORY: usize = 128 << 20;
+/// The time before the first tick, in microseconds. The clock of a keeper that reads near the epoch gives no time.
+const BEGINS: i64 = 3_600_000_000;
+/// How far the keepers start below [`BEGINS`], which is more than their time is uncertain by.
+const KEEPERS_BEHIND: i64 = 60_000_000;
 
 struct NoCollection(rtdb_erasure::ByReachability);
 
@@ -59,21 +65,20 @@ impl rtdb_fold_persisted::domain_reclaim::DomainReclaim for NoCollection {
     }
 
     async fn collect(
-        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &DatabaseLog,
-        _: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
+        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &Arc<dyn RtdbLog>, _: Uuid,
     ) -> Result<()> { Ok(()) }
 
-    async fn run_erasures(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &std::sync::Arc<dyn rtdb_log::RtdbLog>, _: Uuid) -> Result<()> { Ok(()) }
+    async fn run_erasures(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &Arc<dyn RtdbLog>, _: Uuid) -> Result<()> { Ok(()) }
 
     async fn owe_root(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
 
     async fn page_kept_suspension(
-        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &std::sync::Arc<dyn rtdb_log::RtdbLog>, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
+        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &Arc<dyn RtdbLog>, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
     ) {}
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
     async fn dispose_ended(
-        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &Arc<dyn RtdbLog>, _: rtdb_fold_persisted::domain_reclaim::EndedDatabase,
     ) -> Result<rtdb_fold_persisted::domain_reclaim::DisposalProgress> {
         Ok(rtdb_fold_persisted::domain_reclaim::DisposalProgress::Pending)
     }
@@ -125,7 +130,8 @@ struct Watched<W> {
 struct InMemoryHostedHarness<R> {
     hosted: HostedDatabase,
     writer: Arc<WriterHandle>,
-    keepers: KeeperCell,
+    keepers: CellKeepers,
+    log: Arc<dyn RtdbLog>,
     wall: Arc<AtomicI64>,
     embedded: R,
     serial: u8,
@@ -134,7 +140,7 @@ struct InMemoryHostedHarness<R> {
 impl<R> InMemoryHostedHarness<R> {
     async fn open(embedded: R, effects: Effects) -> Self {
         let memory = MemoryBudget::new(MEMORY);
-        let wall = Arc::new(AtomicI64::new(1));
+        let wall = Arc::new(AtomicI64::new(BEGINS));
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,
             monotonic: effects.monotonic().clone(),
@@ -154,22 +160,17 @@ impl<R> InMemoryHostedHarness<R> {
         };
         let units = rtdb_unit_store::memory::units();
         let domain = rtdb_domain::storage_domain::StorageDomain::new("domain").unwrap();
-        let log_home = logkeeper_segment_keys::SegmentKeyHome::open(
-            domain.as_str(), rtdb_keys::memory::memory_bucket("primary"), rtdb_keys::memory::memory_bucket("secondary"),
-            rtdb_keys::custody::MIRRORED_LOG, rtdb_keys::keyrings::key_runtime(&effects),
-        ).await.unwrap();
-        let master = rtdb_keys::random_key(effects.entropy().as_ref()).unwrap();
-        let kms = rtdb_keys::memory::memory_kms(&master, effects.entropy().clone());
-        let keepers = KeeperCell::simulated(
-            CellLimits::TEST_DEFAULT.quiet(), Arc::new(logkeeper_segment_keys::SegmentKeys::new(log_home, kms)),
-            effects.monotonic().clone(), effects.entropy().clone(),
-        ).unwrap();
-        keepers.set_time(1);
+        let (scope, cell, db) = (CellLogs::scope(), CellLogs::cell(), Db(ID));
+        let keepers = CellKeepers::new(&scope, BEGINS - KEEPERS_BEHIND, effects.clone());
+        let log = keepers.log(1, &scope);
+        let records = DueStore::in_memory().control_records();
         let marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             rtdb_store::register::RegisterStore::in_memory(), domain.as_str().to_owned(), units.keys().clock().clone(),
         );
         let storage = DatabaseOpener::new(OpenerParts {
-            replication: rtdb_log::physical::Replication::Standard,
+            log: log.clone(),
+            place: CellLogs::place(),
+            standings: Arc::new(CellStandings::new(cell.clone(), records.clone())),
             interpreters: OpenerInterpreters::aligned(),
             domain, units, settings,
             keys: Arc::new(rtdb_keys::memory::LocalKeyService::new(effects.entropy().clone())),
@@ -178,22 +179,34 @@ impl<R> InMemoryHostedHarness<R> {
             reclaim: Arc::new(NoCollection(rtdb_erasure::ByReachability::without_retirement())),
             ports: PoolPorts { masking_marks: Some(marks), ..PoolPorts::isolated() },
         }).unwrap();
-        let log = DatabaseLog::open(
-            Arc::new(keepers.handle(1)), keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), ID,
-        );
         let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         durable_roots::put_birth_root(storage.store(), ID, &cold, None).await.unwrap();
-        let current = log.create(cold.root.clone()).await.unwrap();
-        let root = storage.parent_roots().image_of_head(&log.db, &current).await.unwrap().unwrap();
-        let seal = SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None });
-        let Sealed::Hot { head, writer } = log.heads().seal(seal).await.unwrap() else { panic!("expected writer seat") };
-        let won = rtdb_writer::recovery::Won {
-            log, writer, version: head.version, root, tail: Vec::new(),
-        };
-        let writer = Arc::new(storage.writer_database(ID).await.unwrap());
-        writer.open_writer(won).await.unwrap();
+        log.birth(ID.into(), cold.digest()).await.unwrap();
+        let CasOutcome::Applied(_) = records.create_standing(&cell, db, &Standing::default()).await.unwrap() else { panic!("a new database") };
+        let prior = records.read_standing(&cell, db).await.unwrap().unwrap();
+        let hold = log.open_writer(ID.into()).await.unwrap();
+        let found = log.tip(ID.into()).await.unwrap();
+        let mut core = storage.writer_core(ID).await.unwrap();
+        let opened = core.seat_lifecycle().open_writer_with_grant(hold, SeatGrant::default()).await.unwrap();
+        let seat = SeatedWriter::new(NodeId::new("n1"), [1; 32], opened.generation.epoch(), found);
+        let seated = records.seat_writer(&cell, &prior, &Opening { seat, birth: opened.birth }).await.unwrap();
+        assert!(matches!(seated, Recorded::Stands | Recorded::Written(CasOutcome::Applied(_))));
+        let writer = Arc::new(WriterHandle::new(core));
         let hosted = HostedDatabase::new(DatabaseHandle::open(writer.clone()), memory);
-        Self { hosted, writer, keepers, wall, embedded, serial: 0 }
+        Self { hosted, writer, keepers, log, wall, embedded, serial: 0 }
+    }
+
+    /// The time of the last tick.
+    fn now(&self) -> Timestamp { Timestamp(BEGINS + i64::from(self.serial) * 1_000_000) }
+
+    /// Moves the time on by a second. What the keepers witness ends a millisecond later, so an erase sent now has its stamp.
+    async fn tick(&mut self) -> Timestamp {
+        self.serial += 1;
+        let now = self.now();
+        let ahead = self.log.time_window().await.unwrap().upper().0 - self.keepers.now();
+        self.keepers.set_time(now.0 + 1_000 - ahead);
+        self.wall.store(now.0, Ordering::SeqCst);
+        now
     }
 }
 
@@ -242,19 +255,11 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         }
     }
 
-    fn tick(&mut self) -> Timestamp {
-        self.serial += 1;
-        let time = i64::from(self.serial) * 1_000_000;
-        self.keepers.set_time(time);
-        self.wall.store(time, Ordering::SeqCst);
-        Timestamp(time)
-    }
-
     /// Decides one submission of one caller on both engines, which must answer alike.
     async fn decide(
         &mut self, visibility: &DecisionScope, ops: Vec<Mutation>, guards: Vec<Guard>, embedded: Vec<Guard>,
     ) -> Evidence {
-        let Timestamp(time) = self.tick();
+        let now = self.tick().await;
         let seat = self.hosted.handle().adapter_writer().await.unwrap();
         let mut key = [self.serial; 16];
         key[0] = 1;
@@ -269,7 +274,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
             Ok((receipt, _)) => (receipt.adapter.unwrap(), receipt.system_time),
             // The wire gives this error and the refusal one reason.
             Err(error) if error.has_detail(public::PROTECTED_ROW_UNREADABLE) =>
-                (Evidence::Unrecorded(Refusal::ProtectedRowUnreadable), Timestamp(time)),
+                (Evidence::Unrecorded(Refusal::ProtectedRowUnreadable), now),
             Err(error) => panic!("submit {} {error:?}", self.serial),
         };
         let captured = self.hosted.applied_head().await.unwrap().unmasked();
@@ -283,7 +288,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
             let control = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&captured, self.hosted.files(), Some(position)).await.unwrap();
             self.embedded.control(control);
         }
-        let judged_at = if matches!(actual, Evidence::Unrecorded(_) | Evidence::Validated { .. }) { Timestamp(time) } else { decided_at };
+        let judged_at = if matches!(actual, Evidence::Unrecorded(_) | Evidence::Validated { .. }) { now } else { decided_at };
         let expected = self.embedded.submit(&Submit { guards: embedded, ..request }, visibility, judged_at);
         // The hosted digest commits to the encoded log frame, the embedded digest to the judged batch.
         let decision = |mut evidence: Evidence| {
@@ -323,7 +328,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
 
     /// The commit that ended a watched answer, which both engines must name alike.
     async fn ended(&self, scope: &ScopeFilter, watched: &Watched<R::Watch>) -> Option<u64> {
-        let [hosted, embedded] = self.verdicts(scope, watched, Timestamp(i64::from(self.serial) * 1_000_000)).await;
+        let [hosted, embedded] = self.verdicts(scope, watched, self.now()).await;
         assert_eq!(hosted.err(), embedded.err());
         hosted.err()
     }
@@ -470,7 +475,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
 
     /// Gives the embedded engine the control entries that the hosted log holds through `through`.
     fn mirror_controls(&mut self, through: u64) {
-        let now = Timestamp(i64::from(self.serial) * 1_000_000);
+        let now = self.now();
         for position in self.embedded.cut().basis.position() + 1..=through {
             let system_time = now.max(self.embedded.cut().system_time);
             self.embedded.control(TimedCut { basis: rtdb_storage_encoding::coord::Cut::new(*ID.as_bytes(), position), system_time });
@@ -481,7 +486,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     async fn restore(&mut self, cap: u64) -> u64 {
         let captured = self.hosted.applied_head().await.unwrap().unmasked();
         let to = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&captured, self.hosted.files(), Some(cap)).await.unwrap().system_time;
-        let now = self.tick();
+        let now = self.tick().await;
         self.writer.restore_to(to).await.unwrap();
         let at = self.writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
         self.mirror_controls(at - 1);
@@ -1375,8 +1380,8 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
 
 
 
-const END: i64 = 4_500_000;
-const LATER: i64 = 60_000_000;
+const END: i64 = BEGINS + 4_500_000;
+const LATER: i64 = BEGINS + 60_000_000;
 
 /// The database stands at `head`. The first row of `query` expires at [`END`] and the next at [`LATER`]. A reader told of the
 /// first expiry gets the same cut again. Only a read of the rows live at that instant is not told of it a second time.
@@ -1476,7 +1481,7 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
     });
 }
 
-/// Row 2 expires at 4.5 s and row 3 at 60 s, and no commit follows the one at 2 s until the last.
+/// Row 2 expires at [`END`] and row 3 at [`LATER`], and no commit follows the second until the last.
 pub fn a_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
     use rtdb_schema::model::{F32, IndexDef, IndexKind};
 
@@ -1524,8 +1529,8 @@ pub fn a_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
     });
 }
 
-/// One document expires at 3 s and no commit follows the one at 2 s. The published statistics still count it, so a reader at
-/// 3 s must sum the live postings instead, as the embedded engine always does.
+/// One document expires a second after the second commit, which no other follows. The published statistics still count it, so a reader at
+/// its expiry must sum the live postings instead, as the embedded engine always does.
 pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
@@ -1535,7 +1540,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
             column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new(),
         } }];
         let key = rtdb_typed_index::index_projection::section_key(&def, "body", 0).unwrap();
-        let expiry = Timestamp(3_000_000);
+        let expiry = Timestamp(BEGINS + 3_000_000);
         let document = |id, body: &str, expires: Option<i64>| {
             let Mutation::Put { table, mut row } = put(id, 0, None) else { unreachable!() };
             row.columns = BTreeMap::from([("body".into(), Term::Value(Value::Utf8(body.into())))]);
@@ -1583,7 +1588,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
     use rtdb_series::instant::{Edit, Op};
     use rtdb_schema::model::ValidMode;
 
-    run((), async |pair| {
+    run((), async |mut pair| {
         let key = InstantSeriesKey::new(table().table_ref(), KEY_PREFIX.to_vec(), vec![7]);
         let def = TableDef {
             table: table(), valid_mode: ValidMode::Instant, indexes: vec![], primary_key: vec!["_id".into()], partition_by: None, expires: false,
@@ -1605,9 +1610,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             vec![edit(Op::Point(30))],
             vec![edit(Op::Span { from: 10, to: Some(20) })],
         ].into_iter().enumerate() {
-            let time = (i as i64 + 1) * 1_000_000;
-            pair.keepers.set_time(time);
-            pair.wall.store(time, Ordering::SeqCst);
+            pair.tick().await;
             let seat = pair.hosted.handle().adapter_writer().await.unwrap();
             let request = Submit {
                 database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual([i as u8 + 1; 16]).unwrap(),

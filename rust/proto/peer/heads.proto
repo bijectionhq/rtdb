@@ -272,34 +272,27 @@ message RestorableFloor {
 // Hot: one segment, one writer.
 
 message AwakeHead {
-  reserved 2;
-  reserved "path";
-
-  // The observed segment's inline genesis. The batch seal is empty.
-  rtdb.v1.tables.SealEvidence sealed = 1;
+  reserved 1, 2;
+  reserved "sealed", "path";
 }
 
 // Cold: parked, and no keeper holds anything for it. The root object that
 // opaque_root_digest names stands for the whole history through through.
 
 message ParkedHead {
-  reserved 3 to 5;
-  reserved "root", "basis", "last_masking";
+  reserved 2 to 5, 9, 10;
+  reserved "root", "basis", "last_masking", "proof";
 
   // A log position, the one of HeadEvidence.cut.
   uint64 through = 1;
-  reserved 2;
   // 32 bytes: the digest of the reference to the database's root object at through.
   // The server answers it from the head, and does not read the object.
   bytes opaque_root_digest = 8;
-  // The retained history through this cut, bound to the root.
-  reserved 9;
-  rtdb.v1.tables.HistoryProof proof = 10;
   oneof evidence {
     // The retained inline genesis and Exact batch seal at the checkpoint cut.
     rtdb.v1.tables.SealEvidence exact = 6;
     // The checkpoint's certified fenced end, with the signing keepers' certificate chains.
-    // Its checkpoint is the one that proof holds. It binds scope.writer_epoch and cut, and confers no batch coverage.
+    // Its checkpoint is the one that FenceBacked.proof holds. It binds scope.writer_epoch and cut, and confers no batch coverage.
     FenceBacked fence_backed = 7;
   }
 }

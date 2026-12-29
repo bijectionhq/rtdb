@@ -1,11 +1,10 @@
 {
-  "summary": "Pure decisions for the answer to a look at a birth, a page that a feed does not take, the sections of an IAM root, the binding of a submission, the proof of a parked head, birth roots, the bounds of a data page, new names under a leaf and the duties that a collection finds.",
+  "summary": "Pure decisions for the answer to a look at a birth, a page that a feed does not take, the sections of an IAM root, the binding of a submission, birth roots, the bounds of a data page, new names under a leaf and the duties that a collection finds.",
   "caller_sources": [
     "rust/crates/deploy/src/operator.rs",
     "rust/crates/client/src/feed.rs",
     "rust/crates/iam/src/lib.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
-    "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
     "rust/crates/erasure/src/passes/collection/root_objects.rs",
     "rust/crates/format/src/keyed_page.rs",
     "rust/crates/trust/src/session.rs",
@@ -30,9 +29,6 @@
     "proof::keyed_page_w41_step::sole": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
     "proof::keyed_page_w41_step::page_bytes": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
     "proof::name::binds": "rust/crates/trust/src/session/name.rs",
-    "proof::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::derive_step::owed": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
     "proof::derive_step::sooner": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
     "proof::disposal_step::disposal_time": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",

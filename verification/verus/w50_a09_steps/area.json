@@ -1,13 +1,6 @@
 {
-  "summary": "Writer activation and resume respect predecessor fences, landed seals determine release and reporting, lifecycle dispatch preserves authority, and source erasure respects image intervals.",
-  "caller_sources": [
-    "rust/crates/cell/src/handoff.rs",
-    "rust/crates/cell/src/lifecycle/acts.rs",
-    "rust/crates/cell/src/lifecycle/acts/reads.rs",
-    "rust/crates/cell/src/lifecycle/acts/suspension.rs",
-    "rust/crates/cell/src/lifecycle/acts/verbs.rs",
-    "rust/crates/text-epochs/src/epochs/sources.rs"
-  ],
+  "summary": "A writer that takes the seat after a Resume opened above every retired epoch, landed seals determine release and reporting, lifecycle dispatch preserves authority, and source erasure respects image intervals.",
+  "caller_sources": ["rust/crates/cell/src/lifecycle/acts.rs", "rust/crates/cell/src/lifecycle/acts/suspension.rs", "rust/crates/cell/src/lifecycle/acts/verbs.rs", "rust/crates/text-epochs/src/epochs/sources.rs", "rust/crates/cell/src/lifecycle/seats.rs", "rust/crates/cell/src/lifecycle/seats/wake.rs"],
   "flags": [
     "--edition",
     "2024",
@@ -16,18 +9,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::handoff_w50_step::successor": "rust/crates/cell/src/handoff_w50_step.rs",
     "proof::acts_w50_step::effects": "rust/crates/cell/src/lifecycle/acts_w50_step.rs",
-    "proof::reads_w50_step::head": "rust/crates/cell/src/lifecycle/acts/reads_w50_step.rs",
     "proof::suspension_w50_step::retire_through": "rust/crates/cell/src/lifecycle/acts/suspension_w50_step.rs",
     "proof::verbs_w50_step::transfer": "rust/crates/cell/src/lifecycle/acts/verbs_w50_step.rs",
     "proof::sources_step::subtraction_through": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::laws::successor_clears_all_retired_epochs": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::a_retired_epoch_cannot_reopen": "verification/verus/w50_a09_steps/laws.rs",
-    "proof::laws::suspension_releases_and_is_read_after_settlement": "verification/verus/w50_a09_steps/laws.rs",
+    "proof::laws::a_suspension_releases_its_seat": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::adoption_keeps_the_destination_seat": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::consecutive_images_partition_the_prefix": "verification/verus/w50_a09_steps/laws.rs",
-    "proof::laws::no_image_starts_after_the_erase_prefix": "verification/verus/w50_a09_steps/laws.rs"
+    "proof::laws::no_image_starts_after_the_erase_prefix": "verification/verus/w50_a09_steps/laws.rs",
+    "proof::seats_step::standing_floor_epoch": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+    "proof::tenure::SealedTenure::select": "rust/crates/cell/src/tenure.rs"
   },
   "controls": {
     "w50-a09-final-image": {
@@ -47,23 +40,6 @@
         }
       ]
     },
-    "w50-a09-successor": {
-      "defect": "Accepts a successor at the predecessor epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/handoff_w50_step.rs",
-          "find": "epoch < won",
-          "replace": "epoch <= won"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/handoff_w50_step.rs",
-          "function": "successor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w50-a09-effects": {
       "defect": "Keeps the seat after a drop.",
       "mutate": [
@@ -77,23 +53,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts_w50_step.rs",
           "function": "effects",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w50-a09-head": {
-      "defect": "Reads the suspension without settling a hidden restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads_w50_step.rs",
-          "find": "else if suspension { Head::SettleSuspension }",
-          "replace": "else if suspension { Head::Current }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads_w50_step.rs",
-          "function": "head",
           "category": "postcondition not satisfied"
         }
       ]
@@ -128,6 +87,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/verbs_w50_step.rs",
           "function": "transfer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a09-retired-epoch-reopens": {
+      "defect": "The writer of the last retired epoch takes the seat again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+          "find": "        retired_through + 1\n",
+          "replace": "        retired_through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+          "function": "standing_floor_epoch",
           "category": "postcondition not satisfied"
         }
       ]

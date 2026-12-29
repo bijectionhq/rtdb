@@ -1,5 +1,5 @@
 {
-  "summary": "A live feed advances beyond its start. An archive may answer an empty range and accepts registry digests only for indexed non-owner reads. A pool cursor requires evidence and a redeemed count requires recording.",
+  "summary": "A live feed advances beyond its start. An archive may answer an empty range and accepts registry digests only for indexed non-owner reads. A redeemed count requires recording.",
   "caller_sources": [
     "rust/crates/adapter-services/src/protocol/decode/data.rs",
     "rust/crates/adapter-services/src/protocol/decode/cell.rs"
@@ -10,7 +10,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::laws::seal_only_cursor": "verification/verus/order_form/laws.rs",
     "proof::laws::archive_digest": "verification/verus/order_form/laws.rs",
     "proof::laws::resume_inside_commit": "verification/verus/order_form/laws.rs",
     "proof::laws::equal_endpoints": "verification/verus/order_form/laws.rs",
@@ -18,29 +17,9 @@
     "proof::order_step::archive_fault": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
     "proof::laws::an_owner_archive_names_no_epoch": "verification/verus/order_form/laws.rs",
     "proof::order_step::redemption_fault": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
-    "proof::order_step::is_inline_seal": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
-    "proof::order_step::cursor_fault": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
-    "proof::laws::no_count_is_redeemed_unrecorded": "verification/verus/order_form/laws.rs",
-    "proof::laws::a_head_excuses_no_broken_seal": "verification/verus/order_form/laws.rs"
+    "proof::laws::no_count_is_redeemed_unrecorded": "verification/verus/order_form/laws.rs"
   },
   "controls": {
-    "violate_seal_only_cursor": {
-      "defect": "Discard the seal when the cursor lacks a head.",
-      "mutate": [
-        {
-          "file": "verification/verus/order_form/laws.rs",
-          "find": "cursor_fault(false, Some(sent), whole)",
-          "replace": "cursor_fault(false, None, whole)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/order_form/laws.rs",
-          "function": "seal_only_cursor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "violate_archive_digest": {
       "defect": "Allow a registry digest alongside an owner selection.",
       "mutate": [
@@ -207,40 +186,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
           "function": "redemption_fault",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_seal_without_its_genesis": {
-      "defect": "A seal without its genesis passes for one that stands by itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
-          "find": "    sent.genesis > 0 && sent.segment == 16 && sent.seal == whole\n}\n\n/// Why the cursor of one database",
-          "replace": "    sent.segment == 16 && sent.seal == whole\n}\n\n/// Why the cursor of one database"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
-          "function": "is_inline_seal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_cursor_without_evidence": {
-      "defect": "A cursor that shows neither a head nor a seal is followed.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
-          "find": "None => if head { None } else { Some(CursorFault::NoEvidence) },",
-          "replace": "None => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
-          "function": "cursor_fault",
           "category": "postcondition not satisfied"
         }
       ]

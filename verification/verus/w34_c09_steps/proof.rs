@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs"]
-mod pool_heads_w34_step;
 #[path = "../../../rust/crates/cell/src/agent/residency_w34_step.rs"]
 mod residency_w34_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs"]

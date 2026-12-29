@@ -78,7 +78,7 @@ async fn database_suspension_retries_hold_the_first_writer_even_before_settlemen
     #[async_trait]
     impl ActDispatcher for ChangedWriter {
         async fn read(&self, _: &Pool, read: LifecycleRead, _: &DispatchBudget) -> Result<LifecycleReadAnswer> {
-            assert!(matches!(read, LifecycleRead::Basis { .. }));
+            assert!(matches!(read, LifecycleRead::Head { .. }));
             let writer_epoch = 3 + self.reads.fetch_add(1, Ordering::SeqCst) as u64;
             Ok(LifecycleReadAnswer::Head(Some(HeadView {
                 version: writer_epoch, position: Lsn(0), time_micros: None, writer_epoch, standing: Default::default(),
@@ -958,15 +958,15 @@ fn the_request_fingerprint_binds_every_field_that_changes_the_act() {
 }
 
 #[test]
-fn a_quarantine_acceptance_fingerprint_binds_the_held_seal_it_accepts() {
-    let accept = |seal: &[u8]| LifecycleRequest::ClearQuarantine {
+fn a_quarantine_acceptance_fingerprint_binds_the_incident_it_accepts() {
+    let accept = |quarantine_digest| LifecycleRequest::ClearQuarantine {
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         db: Db(Uuid::from_u128(1)),
-        seal: seal.to_vec(),
+        quarantine_digest,
     };
-    assert_ne!(accept(b"held-a").fingerprint().unwrap(), accept(b"held-b").fingerprint().unwrap());
-    assert_eq!(accept(b"held-a").fingerprint().unwrap(), accept(b"held-a").fingerprint().unwrap());
+    assert_ne!(accept([1; 32]).fingerprint().unwrap(), accept([2; 32]).fingerprint().unwrap());
+    assert_eq!(accept([1; 32]).fingerprint().unwrap(), accept([1; 32]).fingerprint().unwrap());
 }
 
 struct ReadDispatcher(parking_lot::Mutex<Vec<(Pool, LifecycleRead)>>);
@@ -1051,7 +1051,6 @@ fn loss_key(nonce: u8) -> [u8; 32] {
 fn complete_evidence() -> LossEvidence {
     LossEvidence {
         keepers: vec![1, 2],
-        replaced: Vec::new(),
         terminated: vec!["i-1".into(), "i-2".into()],
         statement: "terminated by the operator".into(),
         confirmed: true,
@@ -1067,7 +1066,6 @@ fn a_loss_digest_binds_every_part_of_the_statement() {
         LossDeclaration { name: DatabaseName::parse("other").unwrap(), ..base.clone() },
         declared_loss(LossEvidence { statement: "another statement".into(), ..evidence.clone() }),
         declared_loss(LossEvidence { keepers: vec![1, 3], ..evidence.clone() }),
-        declared_loss(LossEvidence { replaced: vec![4, 5, 6], ..evidence.clone() }),
         declared_loss(LossEvidence { terminated: vec!["i-1i-2".into()], ..evidence.clone() }),
         declared_loss(LossEvidence { confirmed: false, ..evidence }),
     ];
@@ -1099,7 +1097,7 @@ impl ActDispatcher for LosingPool {
         })
     }
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
-        assert!(matches!(read, LifecycleRead::Basis { .. }));
+        assert!(matches!(read, LifecycleRead::Head { .. }));
         Ok(LifecycleReadAnswer::Head(Some(self.head.lock().clone())))
     }
     async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
@@ -1396,10 +1394,17 @@ fn an_operators_drop_names_the_quarantine_that_stands_and_a_repetition_names_wha
 }
 
 #[test]
-fn a_view_of_a_suspension_carries_exactly_the_seal_that_its_standing_names() {
+fn a_view_of_a_suspension_carries_exactly_the_packet_that_its_standing_names() {
     use rtdb_cell_registers::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
 
-    let seal = |byte| KeptSeal { seal: vec![byte; 40], frame: vec![byte; 8] };
+    let seal = |byte: u8| {
+        let frame = rtdb_log::Frame {
+            cut: rtdb_storage_encoding::coord::Cut::new([1; 16], 10), epoch: rtdb_storage_encoding::coord::WriterEpoch(2),
+            body: bytes::Bytes::from_static(b"body"),
+        };
+        let proof = rtdb_log::CommitProof { kind: rtdb_log::ProofKind::Append, bytes: vec![byte; 40].into() };
+        CommittedPacket::new(Lsn(10), vec![frame], proof).unwrap()
+    };
     let suspended = |named| {
         let identity = SuspensionId {
             database_id: Uuid::from_u128(1), writer_epoch: 2, retry_key: vec![1; 16], began_by: SuspensionParty::caller("owner"),
@@ -1410,8 +1415,8 @@ fn a_view_of_a_suspension_carries_exactly_the_seal_that_its_standing_names() {
         Standing::default().suspend_at(identity, cut, named).unwrap()
     };
     let view = |standing| HeadView { version: 4, position: Lsn(10), time_micros: None, writer_epoch: 2, standing };
-    let named = view(suspended(Some(seal(1).digest().unwrap())));
-    let refused = |view: &HeadView, given: Option<KeptSeal>| {
+    let named = view(suspended(Some(receipt_of(&seal(1)).unwrap().digest())));
+    let refused = |view: &HeadView, given: Option<CommittedPacket>| {
         let refused = SealedView::of(view.clone(), given.clone()).unwrap_err();
         assert_eq!(refused.code, rtdb_cell_registers::errors::READ_ANSWER);
         // The receiver of an answer refuses the same as the node that built it.

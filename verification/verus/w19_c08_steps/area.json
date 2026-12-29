@@ -59,7 +59,6 @@
     "proof::refused_open_step::says_of": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::may_pass": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::is_told": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
-    "proof::refused_open_step::after_roll": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::tells_loss": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::stays_told": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::minutes": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
@@ -992,23 +991,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
           "function": "is_told",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c08_refused_open_after_roll": {
-      "defect": "Tells of a roll that kept its writer.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
-          "find": "    } else if refused && !held {",
-          "replace": "    } else if refused {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
-          "function": "after_roll",
           "category": "postcondition not satisfied"
         }
       ]

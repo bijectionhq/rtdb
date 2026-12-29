@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::standing::{KeptSeal, SuspensionCut, SuspensionId};
+use crate::standing::{EvidenceDigest, KeptSeal, SuspensionCut, SuspensionId};
 use crate::pool_class::PoolClass;
 use crate::timing::ReadBefore;
 
@@ -163,7 +163,7 @@ mod pending_move;
 pub use pending_move::PendingMove;
 mod retained_history;
 pub use retained_history::{CollectionCandidate, RecordedFloor, RetainedHistory};
-use rtdb_store::register::ScopeRef;
+pub use rtdb_store::register::ScopeRef;
 
 
 
@@ -488,12 +488,28 @@ pub struct ServingScope {
     pub cell: Cell,
 }
 
-/// Evidence retained at a database's newest parked head epoch (`ControlFamily::ParkedSeal`).
+/// The receipt of the packet at which the writer of `writer_epoch` parked a database.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParkedSeal {
     pub writer_epoch: u64,
     pub sealed: KeptSeal,
+}
+
+/// The receipts that a cell keeps of the parks of one database (`ControlFamily::ParkedSeal`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParkedSeals {
+    pub newest: ParkedSeal,
+    /// The receipt of the suspension fence that the standing names, where a later park followed it. An erase parks under a
+    /// suspension, and the Resume still needs the fence.
+    pub fence: Option<KeptSeal>,
+}
+
+impl ParkedSeals {
+    pub fn named(self, name: EvidenceDigest) -> Option<KeptSeal> {
+        [Some(self.newest.sealed), self.fence].into_iter().flatten().find(|sealed| sealed.digest() == name)
+    }
 }
 
 fn is_zero_u64(v: &u64) -> bool { *v == 0 }
@@ -852,7 +868,7 @@ impl ControlRecords {
     pub fn receipt_watermarks(&self) -> Register<i64> { self.store.family(ControlFamily::ReceiptWatermark.declaration()) }
     fn pool_domains(&self) -> Register<PoolDomainRecord> { self.store.family(PoolDomainRecord::FAMILY) }
     pub fn restore_time_fences(&self) -> RemovableRegister<RestoreTimeFenceRecord> { self.store.removable(removable_family!(ControlFamily::RestoreTimeFence.declaration())) }
-    pub fn parked_seals(&self) -> RemovableRegister<ParkedSeal> { self.store.removable(removable_family!(ControlFamily::ParkedSeal.declaration())) }
+    pub fn parked_seals(&self) -> RemovableRegister<ParkedSeals> { self.store.removable(removable_family!(ControlFamily::ParkedSeal.declaration())) }
     pub fn name_indexes(&self) -> RemovableRegister<()> { self.store.removable(removable_family!(ControlFamily::NameIndex.declaration())) }
     pub fn parked_seal_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
         ControlFamily::ParkedSeal.key(cell.as_str(), &[&db.to_string()])
@@ -860,20 +876,34 @@ impl ControlRecords {
 
     /// The seal kept at `db`'s newest park, if any.
     pub async fn parked_seal(&self, cell: &Cell, db: Db) -> Result<Option<ParkedSeal>> {
-        Ok(self.parked_seals().read(&self.parked_seal_key(cell, db)?).await?.map(|kept| kept.value))
+        Ok(self.parked_seals().read(&self.parked_seal_key(cell, db)?).await?.map(|kept| kept.value.newest))
     }
 
-    /// Keeps `seal` for `db`, replacing an earlier epoch's park seal; a racing/newer write conflicts.
+    /// The kept receipt of `db` whose digest is `name`: that of the newest park, or of the fence that the standing names.
+    pub async fn named_seal(&self, cell: &Cell, db: Db, name: EvidenceDigest) -> Result<Option<KeptSeal>> {
+        Ok(self.parked_seals().read(&self.parked_seal_key(cell, db)?).await?.and_then(|kept| kept.value.named(name)))
+    }
+
+    /// Keeps `seal` for `db`, replacing an earlier epoch's park seal; a racing/newer write conflicts. The receipt of the fence
+    /// that the standing names stays beside it. The standing is read after the register, so a fence that it does not name yet has
+    /// its receipt in a later write of the register, and this one conflicts.
     pub async fn keep_parked_seal(&self, cell: &Cell, db: Db, seal: &ParkedSeal) -> Result<CasOutcome> {
         let key = self.parked_seal_key(cell, db)?;
         let reg = self.parked_seals();
         let observed = reg.observe(&key).await?;
-        let held = observed.value().map(|kept| kept.writer_epoch);
-        let same = observed.value().is_some_and(|kept| kept == seal);
+        let held = observed.value().map(|kept| kept.newest.writer_epoch);
+        let same = observed.value().is_some_and(|kept| kept.newest == *seal);
         match parking(held, same, seal.writer_epoch) {
             Ruling::Keep => Ok(observed.into_held().map_or(CasOutcome::Conflict, |kept| CasOutcome::Applied(kept.tag))),
             Ruling::Refuse(NewerPark) => Ok(CasOutcome::Conflict),
-            Ruling::Write(_) => reg.replace_observed(&observed, seal).await,
+            Ruling::Write(_) => {
+                let named = match self.read_standing(cell, db).await? {
+                    Some(record) => record.value.standing()?.fence_sealed(),
+                    None => None,
+                };
+                let fence = named.and_then(|name| observed.value().cloned()?.named(name));
+                reg.replace_observed(&observed, &ParkedSeals { newest: seal.clone(), fence }).await
+            }
         }
     }
 

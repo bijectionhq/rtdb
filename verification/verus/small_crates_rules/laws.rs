@@ -47,10 +47,10 @@ fn crypto_guards_separate_algorithms_and_bound_payloads(len: usize, max_payload:
     assert(!missing_detached);
 }
 
-/// A dropped database is told as ended while its log is still open, a closed log never ends one that lives, backoff shifts
-/// remain bounded by 16, and every non-empty backward time-scan window stays within 32 records.
-fn pool_feed_classification_and_scan_windows_stay_bounded(
-    refusals: u32, floor: u64, through: u64,
+/// A dropped database is told as ended while its log is still open, a closed log never ends one that lives, and backoff shifts
+/// remain bounded by 16.
+fn pool_feed_classification_and_backoff_stay_bounded(
+    refusals: u32, through: u64,
 ) {
     let dropped = feed_step::classify_head_step(
         feed_step::HeadShape::Hot, feed_step::StandingTag::Ended(through),
@@ -59,21 +59,12 @@ fn pool_feed_classification_and_scan_windows_stay_bounded(
         feed_step::HeadShape::Closed, feed_step::StandingTag::<u64>::Serving,
     );
     let shift = feed_step::backoff_shift(refusals);
-    let window = feed_step::time_at_window(floor, through);
     let parked = feed_step::classify_head_step(
         feed_step::HeadShape::Cold(through), feed_step::StandingTag::<u64>::Serving,
     );
     assert(dropped == Some(feed_step::ClassifiedChange::Ended(through)) && unended_mismatch is None);
     assert(parked == Some(feed_step::ClassifiedChange::Cold(through)));
     assert(shift <= 16);
-    match window {
-        Some((from, count)) => {
-            assert(floor < from && from <= through && 1 <= count && count <= 32);
-        }
-        None => {
-            assert(through <= floor);
-        }
-    }
 }
 
 } // verus!

@@ -7,21 +7,19 @@ use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_catalog::Limits;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
-use rtdb_log::CellLimits;
 use {
     rtdb_domain::storage_domain::StorageDomain,
     rtdb_keys::keyrings::L_KEY, rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}},
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};
-use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
+use rtdb_writer::{ColdParked, DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, SeatGrant, WriterHandle};
 use uuid::Uuid;
-use {rtdb_budget::memory::MemoryBudget};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_cell_registers::records::ControlRecords;
+use rtdb_store::register::RegisterStore;
 
 use super::cell_logs::CellLogs;
-
-/// The cell's limits every head register names, without which funded writes, timed Store appends and key rotations
-/// refuse.
-const LIMITS: CellLimits = CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
+use crate::standings::CellStandings;
 
 /// Passive: one cell's databases, logged on in-process keepers ([`CellLogs`]) and stored in one storage domain opened
 /// at a [`MemoryBlobStore`] leaf through [`UnitStore::open_provider`], with the lease clock its keyrings and masking
@@ -35,39 +33,34 @@ pub struct HostedCell {
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
     /// Where the domain keeps its masking marks.
-    marks: rtdb_store::register::RegisterStore,
+    marks: RegisterStore,
 }
 
 /// Marks an erase of `db` at `at` that its ledger in `domain` does not hold, as if the entry had been lost.
-pub async fn lose_erase_entry(registers: &rtdb_store::register::RegisterStore, domain: &str, db: Uuid, at: u64) {
-    let marks = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(&registers);
+pub async fn lose_erase_entry(registers: &RegisterStore, domain: &str, db: Uuid, at: u64) {
+    let marks = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(registers);
     marks.open_masking_mark(domain, rtdb_store::register::Db(db)).await.unwrap();
     marks.advance_masking_mark(domain, rtdb_store::register::Db(db), at, None, 1).await.unwrap();
 }
 
 impl HostedCell {
-    /// A cell whose keepers start at `[0, 1]`, its writers stamping transactions with `clock`.
+    /// A cell whose writers stamp transactions with `clock`.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
         Self::open(clock, None, None)
     }
 
-    /// A cell on simulated keepers, every part of which counts the time of `effects`.
+    /// A cell every node of which counts the time of `effects`. Its keepers count that of the runtime.
     pub fn simulated(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, effects: &rtdb_effects::Effects) -> Self {
         Self::open(clock, None, Some(effects))
     }
 
-    /// A cell whose collection keeps its reclaim registers and fork staging in `registers`.
-    pub fn with_scoped_heads(mut self) -> Self {
-        self.logs = self.logs.with_scoped_heads();
-        self
-    }
-
-    pub fn reclaiming_in(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: rtdb_store::register::RegisterStore) -> Self {
+    /// A cell that keeps its records in `registers`, and its collection the reclaim registers and fork staging.
+    pub fn reclaiming_in(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: RegisterStore) -> Self {
         Self::open(clock, Some(registers), None)
     }
 
     fn open(
-        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Option<rtdb_store::register::RegisterStore>,
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Option<RegisterStore>,
         simulated: Option<&rtdb_effects::Effects>,
     ) -> Self {
         let effects = simulated.cloned().unwrap_or_else(rtdb_effects::system::effects);
@@ -104,26 +97,33 @@ impl HostedCell {
         let (keys, key_retirement) = LocalKeyService::new(Arc::clone(effects.entropy())).with_retirement();
         let domain = StorageDomain::new("test").unwrap();
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let records = ControlRecords::on(registers.clone().unwrap_or_else(RegisterStore::in_memory));
+        let standings = Arc::new(CellStandings::new(CellLogs::cell(), records.clone()));
         let collection = Arc::new(rtdb_erasure::DomainCollection::new(
             ByReachability::new(key_retirement),
             rtdb_erasure::CollectionParts {
+                cell: CellLogs::cell(),
                 domain: domain.clone(),
                 units: units.clone(),
                 keys: keys.clone(),
                 options: rtdb_erasure::ErasureOptions::new(settings.pass_resources(), Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
-                registers: registers.unwrap_or_else(|| rtdb_store::register::RegisterStore::new(spaces.registers)),
+                registers: registers.unwrap_or_else(|| RegisterStore::new(spaces.registers)),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
                 objects: ObjectRetirement::new(Arc::new(retirement)),
+                standings: standings.clone(),
             },
         ).unwrap());
-        let marks = rtdb_store::register::RegisterStore::in_memory();
+        let marks = RegisterStore::in_memory();
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             marks.clone(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );
+        let keepers = CellLogs::keepers(&effects);
         let opener = DatabaseOpener::new(OpenerParts {
-            replication: logkeeper_contract::Replication::Standard,
+            log: CellLogs::observer_of(&keepers),
+            place: CellLogs::place(),
+            standings,
             interpreters: rtdb_writer::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),
@@ -142,11 +142,7 @@ impl HostedCell {
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
         ));
         let store = Arc::clone(opener.store());
-        let logs = match simulated {
-            Some(effects) => CellLogs::simulated(opener, jobs, store, effects),
-            None => CellLogs::new(opener, jobs, store),
-        }.with_limits(LIMITS);
-        logs.set_keeper_interval(0, 1);
+        let logs = CellLogs::new(opener, jobs, store, records, keepers);
         Self { memory, buffers: logs.storage().buffers(), logs, collection, lease, marks }
     }
 
@@ -192,10 +188,11 @@ impl HostedCell {
         self.logs.storage().store()
     }
 
-    /// Sets the keepers' clocks so their witnessed interval is `[lower, upper]`, neither bound before the one last set.
-    pub fn set_keeper_interval(&self, lower: i64, upper: i64) {
-        self.logs.set_keeper_interval(lower, upper);
-    }
+    /// The records of the cell, with the standing of every database.
+    pub fn records(&self) -> ControlRecords { self.logs.records().clone() }
+
+    /// Moves the clock of every keeper on to `micros`. It goes on from there.
+    pub fn set_time(&self, micros: i64) { self.logs.set_time(micros); }
 
     pub fn observer_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
         self.logs.observer_log()
@@ -207,33 +204,29 @@ impl HostedCell {
         Collector::over(&storage, self.logs.observer_log())
     }
 
-    /// The cell's databases' heads and segments, for their keepers' clocks and for a node that calls them through a
-    /// wrapper.
+    /// The logs and standings of the cell's databases.
     pub fn logs(&self) -> &CellLogs {
         &self.logs
     }
 
-    /// Creates `db_id` born `Sealed` on the empty root.
+    /// Creates `db_id` parked on the empty root.
     pub async fn create(&self, db_id: Uuid) {
         self.logs.create(db_id).await.unwrap();
     }
 
-    /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.
-    pub async fn writer(&self, db_id: Uuid, node: u8) -> WriterHandle {
-        self.try_writer(db_id, node).await.unwrap()
-    }
+    /// Node `node`'s writer of `db_id` ([`CellLogs::writer`]).
+    pub async fn writer(&self, db_id: Uuid, node: u8) -> WriterHandle { self.try_writer(db_id, node).await.unwrap() }
 
-    pub async fn writer_with_grant(&self, db_id: Uuid, node: u8, grant: rtdb_writer::SeatGrant) -> WriterHandle {
+    pub async fn writer_with_grant(&self, db_id: Uuid, node: u8, grant: SeatGrant) -> WriterHandle {
         self.logs.writer_with_grant(db_id, node, grant).await.unwrap()
     }
 
-    /// [`Self::writer`], refusing when the seal or the open does.
-    pub async fn try_writer(&self, db_id: Uuid, node: u8) -> Result<WriterHandle> {
-        self.logs.writer(db_id, node).await
-    }
+    /// [`Self::writer`], for a test of an open that is refused.
+    pub async fn try_writer(&self, db_id: Uuid, node: u8) -> Result<WriterHandle> { self.logs.writer(db_id, node).await }
 
-    /// A reader of `db_id` that never seals.
-    pub async fn reader(&self, db_id: Uuid) -> WriterHandle {
-        self.logs.reader(db_id).await.unwrap()
-    }
+    /// Parks `db_id` under its writer `writer`.
+    pub async fn park(&self, db_id: Uuid, writer: &WriterHandle) -> ColdParked { self.logs.park(db_id, writer).await.unwrap() }
+
+    /// A reader of `db_id` that never appends ([`CellLogs::reader`]).
+    pub async fn reader(&self, db_id: Uuid) -> WriterHandle { self.logs.reader(db_id).await.unwrap() }
 }

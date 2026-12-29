@@ -2,9 +2,8 @@
 //!
 //! - The key is the pool signer's. The nodes of the source pool hold it, and they sign the certificate and the
 //!   [`TenureStatement`] with it. No key of Logkeeper leaves the source Cell, and no reader needs its authorities.
-//! - A node states a tenure only from a checkpoint that its own trust anchors verified ([`TenureStatement::verified`]).
-//!   The statement names the generation of the hold and the positions from the first of its segment through the
-//!   checkpoint, and claims nothing of a later one.
+//! - A node states a tenure only from a packet that its own log verified as committed ([`TenureStatement::committed`]).
+//!   The statement names the epoch that wrote the packet and the positions of the packet, and claims nothing of others.
 //! - Before it signs a certificate, the source records the statement in the recovery witness under the cut
 //!   ([`PoolTenures::record`]). The witness is the MRSC table that both regions read strongly consistent, so the
 //!   statement survives the loss of the serving region.
@@ -20,14 +19,14 @@
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, EvidenceVerifier};
-use logkeeper_proto::Generation;
 use rtdb_crypto::{
     PublicKey, Signer,
     cbor::{Reader, Writer},
     signed::{Signable, Signed, SigningDomain},
 };
+use rtdb_log::{CommittedPacket, RtdbLog, StorageRefusal};
 use rtdb_value::error::{Anomaly, Result};
+use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use super::{RecoveryWitness, authority::WriterTenures, record_step};
@@ -36,50 +35,44 @@ use rtdb_keys::errors::KEY_HOME;
 use crate::family_head::recovery::{Tenure, fault};
 use rtdb_recovery_proof::Bucket;
 
-const STATEMENT_FIELDS: u64 = 7;
+const STATEMENT_FIELDS: u64 = 6;
 
-/// One writer's hold of a database's log, as far as the source saw it committed.
+/// One packet that a writer of a database committed, as the source verified it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TenureStatement {
     domain: String,
     database: Uuid,
     epoch: NonZeroU64,
-    /// `logkeeper_proto::Generation::bytes`, which nobody but Logkeeper reads.
-    generation: [u8; 24],
-    base: u64,
+    first: u64,
     through: u64,
-    /// The chain of the log at `through`, which commits to every record of the hold up to it.
-    commitment: [u8; 32],
+    /// The SHA-256 of the encoded packet, which has its records and their proof.
+    packet: [u8; 32],
 }
 
 impl TenureStatement {
-    /// The tenure that `checkpoint` shows for `generation`. It is refused unless the checkpoint verifies under `verifier`,
-    /// the trust anchors of this node's own Cell, as a committed one that the same hold wrote.
-    ///
-    /// `epoch` is the writer epoch at which the caller's seat holds `generation`. Nothing in the checkpoint tells it.
-    pub fn verified(
-        checkpoint: &Checkpoint, generation: &Generation, epoch: NonZeroU64, verifier: &dyn EvidenceVerifier,
-    ) -> Result<Self> {
-        checkpoint.verify_evidence(verifier)
-            .map_err(|_| fault("The checkpoint of a writer tenure does not verify under this Cell's trust anchors"))?;
-        let CheckpointEvidence::Committed { genesis, .. } = &checkpoint.evidence else {
-            return Err(fault("A writer tenure is stated from a checkpoint that its own writer committed"));
-        };
-        if !generation.is_of(genesis.id()) {
-            return Err(fault("The checkpoint of a writer tenure is of another hold"));
-        }
+    /// The tenure that `packet` shows in `domain`, once `log` verified that exactly its frames were committed at their positions.
+    pub fn committed(domain: &str, packet: &CommittedPacket, log: &dyn RtdbLog) -> Result<Self> {
+        packet.verify(log).map_err(StorageRefusal::anomaly)?;
+        Self::of_verified(domain, packet)
+    }
+
+    /// Every frame of a verified packet has the epoch of the first.
+    pub(super) fn of_verified(domain: &str, packet: &CommittedPacket) -> Result<Self> {
+        let epoch = packet.frames().first().and_then(|frame| NonZeroU64::new(frame.epoch.0))
+            .ok_or_else(|| fault("The packet of a writer tenure names no writer"))?;
         Ok(Self {
-            domain: genesis.log_ref.owner.scope.as_str().to_owned(),
-            database: Uuid::from_u128(genesis.log_ref.log.0),
+            domain: domain.to_owned(),
+            database: packet.database().uuid(),
             epoch,
-            generation: generation.bytes(),
-            base: genesis.base.0,
-            through: checkpoint.through.0,
-            commitment: checkpoint.chain,
+            first: packet.first().0,
+            through: packet.last().0,
+            packet: Sha256::digest(packet.encode().map_err(StorageRefusal::anomaly)?).into(),
         })
     }
 
-    fn holds(&self, position: u64) -> bool { (self.base..=self.through).contains(&position) }
+    pub fn epoch(&self) -> NonZeroU64 { self.epoch }
+
+    fn holds(&self, position: u64) -> bool { (self.first..=self.through).contains(&position) }
 
     /// Refuses a statement that is not about `through` of `epoch` of `database` in `domain`.
     fn check(&self, domain: &str, database: Uuid, epoch: NonZeroU64, through: u64) -> Result<()> {
@@ -103,10 +96,9 @@ impl Signable for TenureStatement {
             .str(&self.domain)
             .bytes(self.database.as_bytes())
             .u64(self.epoch.get())
-            .bytes(&self.generation)
-            .u64(self.base)
+            .u64(self.first)
             .u64(self.through)
-            .bytes(&self.commitment);
+            .bytes(&self.packet);
         out.finish()
     }
 
@@ -119,12 +111,11 @@ impl Signable for TenureStatement {
             domain: input.str()?.to_owned(),
             database: Uuid::from_bytes(input.bytes()?.try_into().ok()?),
             epoch: NonZeroU64::new(input.u64()?)?,
-            generation: input.bytes()?.try_into().ok()?,
-            base: input.u64()?,
+            first: input.u64()?,
             through: input.u64()?,
-            commitment: input.bytes()?.try_into().ok()?,
+            packet: input.bytes()?.try_into().ok()?,
         };
-        record_step::statement_step(input.finished(), statement.base, statement.through, statement)
+        record_step::statement_step(input.finished(), statement.first, statement.through, statement)
     }
 }
 
@@ -206,7 +197,7 @@ impl WriterTenures for PoolTenures {
             match &mut proven {
                 // Every statement here holds the cut, so what they agree on holds it too.
                 Some(tenure) => {
-                    tenure.start = tenure.start.max(statement.base);
+                    tenure.start = tenure.start.max(statement.first);
                     tenure.end = tenure.end.min(end);
                     tenure.signers.push(key.clone());
                 }
@@ -214,7 +205,7 @@ impl WriterTenures for PoolTenures {
                     domain: StorageDomain::new(bucket.domain.as_str())?,
                     database: bucket.database,
                     epoch,
-                    start: statement.base,
+                    start: statement.first,
                     end,
                     signers: vec![key.clone()],
                 }),

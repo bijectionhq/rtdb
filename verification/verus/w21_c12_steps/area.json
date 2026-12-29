@@ -68,7 +68,6 @@
     "proof::erasure_step::count_debt": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::above_erase": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::carries_units": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "proof::restoration_step::settle_hidden": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
     "proof::restoration_step::refusal_recorded": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
     "proof::union_step::leaf_fits": "rust/crates/geometry/src/union_step.rs",
     "proof::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
@@ -718,23 +717,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
           "function": "carries_units",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_restoration_settle_hidden": {
-      "defect": "Takes the turn even when standing was readable.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "find": "    match busy { Some(pending) => pending, None => false }\n",
-          "replace": "    match busy { Some(pending) => pending, None => true }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "function": "settle_hidden",
           "category": "postcondition not satisfied"
         }
       ]

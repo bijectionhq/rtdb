@@ -43,7 +43,6 @@
     "proof::terminal_step::head_matches": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "proof::terminal_step::witnessed": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "proof::terminal_step::parked_revision": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
-    "proof::terminal_step::head_at": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "proof::terminal_step::fits_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "proof::terminal_step::exact_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "proof::terminal_step::counter_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
@@ -465,23 +464,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
           "function": "parked_revision",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c19_terminal_head_at": {
-      "defect": "Reads counters even after the head moved.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
-          "find": "    if head_matches(seen, expected) { Some(head) } else { None }\n",
-          "replace": "    Some(head)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
-          "function": "head_at",
           "category": "postcondition not satisfied"
         }
       ]

@@ -10,22 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-services/src/verbs/directory/directory_step.rs"
-      ],
-      "require": {
-        "a proved fork floor uses the predecessor for imported histories and cannot exceed its cut": "fn fork_floor_fits\\(imported: bool, predecessor: u64, start: u64, at: u64, proved: bool\\) -> bool \\{\\s*let boundary = if imported \\{ predecessor \\} else \\{ start \\};\\s*proved && boundary <= at\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/floor_evidence.rs"
-      ],
-      "require": {
-        "an open inherited floor follows predecessor evidence to the signed first frame and propagates loss": "let Predecessor::Empty \\{ opaque_root_digest \\} = first\\.genesis\\.predecessor else \\{ return Err\\(floor_unavailable\\(\\)\\) \\};\\s+if let Some\\(batch\\) = log\\.retained_frame_batch\\(first, first\\.genesis\\.base, None\\)\\.await\\?\\.into_option_or_loss\\(\\)\\? \\{\\s+return Ok\\(born_floor\\(SealedBirth::from_batch\\(batch\\)\\?\\)\\);\\s+\\}\\s+let birth = SealedCut \\{ through: Lsn\\(0\\), chain: EMPTY_CHAIN, opaque_root_digest \\};\\s+unwritten_floor\\(log, &birth, Some\\(first\\.id\\), history\\)\\.await\\s+\\}\\s+fn born_floor\\(birth: SealedBirth\\) -> FloorEvidence \\{\\s+if birth\\.is_forked\\(\\) \\{ FloorEvidence::Fork\\(birth\\) \\} else \\{ FloorEvidence::Genesis\\(Some\\(birth\\.witness\\.genesis\\.id\\(\\)\\)\\) \\}\\s+\\}[\\s\\S]*?let mut segment = value\\.segment\\(\\);\\s+while let Some\\(current\\) = segment \\{\\s+if matches!\\(current\\.genesis\\.predecessor, Predecessor::Empty \\{ \\.\\. \\}\\) \\{ return first_floor\\(log, &current, history\\)\\.await; \\}\\s+segment = log\\.predecessor_evidence\\(&current\\)\\.await\\.map_err\\(log_error\\)\\?\\s+\\.into_segment_or_loss\\(\\)\\?\\s+\\.map\\(\\|\\(older, _\\)\\| older\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/floor_evidence.rs"
       ],
       "require": {
@@ -140,8 +124,7 @@
         "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
-        "waking a cold head passes its declared loss birth into seat acquisition": "roots\\.image_of_head\\(&log\\.db,\\s*&current\\.head\\),[\\s\\S]*?let\\s*\\(parked,\\s*unkept\\)\\s*=\\s*match\\s*parked\\s*\\{\\s*Ok\\(parked\\)\\s*=>\\s*\\(parked,\\s*None\\),\\s*Err\\(unread\\)\\s*=>\\s*\\(None,\\s*Some\\(unread\\)\\),\\s*\\};[\\s\\S]*?\\bunkept,\\s*\\};\\s*Told::Head\\(ReadHead\\s*\\{\\s*current,\\s*parked\\s*\\},\\s*found\\)[\\s\\S]*?self\\.look\\(db,\\s*&log,\\s*&current\\.head,\\s*parked\\)\\.await\\?,\\s*\\};\\s*Told::Looked\\(Below\\s*\\{\\s*current,\\s*looked\\s*\\}\\)[\\s\\S]*?Act::Seal\\s*\\{\\s*look:\\s*Below\\s*\\{\\s*current,\\s*looked\\s*\\},\\s*over\\s*\\}\\s*=>\\s*\\{[\\s\\S]*?let\\s*continues\\s*=\\s*continued_loss\\(looked\\.parked\\.as_ref\\(\\)\\)\\?;\\s*match\\s*self\\.seal_hot\\(db,\\s*over,\\s*&current\\.head,\\s*&looked\\.way,\\s*continues\\)\\.await\\?",
-        "hot seal delegates directly to Seat::seal_hot": "if\\s+over\\.pinned\\(\\)\\s*\\{\\s*log\\.seal_hot_at\\(expected\\)\\.await\\s*\\}\\s*else\\s*\\{\\s*rtdb_log::seat::Seat::seal_hot\\(log,\\s+decided,\\s+continues\\)\\.await\\?"
+        "waking a cold head passes its declared loss birth into seat acquisition": "roots\\.image_of_head\\(&log\\.db,\\s*&current\\.head\\),[\\s\\S]*?let\\s*\\(parked,\\s*unkept\\)\\s*=\\s*match\\s*parked\\s*\\{\\s*Ok\\(parked\\)\\s*=>\\s*\\(parked,\\s*None\\),\\s*Err\\(unread\\)\\s*=>\\s*\\(None,\\s*Some\\(unread\\)\\),\\s*\\};[\\s\\S]*?\\bunkept,\\s*\\};\\s*Told::Head\\(ReadHead\\s*\\{\\s*current,\\s*parked\\s*\\},\\s*found\\)[\\s\\S]*?self\\.look\\(db,\\s*&log,\\s*&current\\.head,\\s*parked\\)\\.await\\?,\\s*\\};\\s*Told::Looked\\(Below\\s*\\{\\s*current,\\s*looked\\s*\\}\\)[\\s\\S]*?Act::Seal\\s*\\{\\s*look:\\s*Below\\s*\\{\\s*current,\\s*looked\\s*\\},\\s*over\\s*\\}\\s*=>\\s*\\{[\\s\\S]*?let\\s*continues\\s*=\\s*continued_loss\\(looked\\.parked\\.as_ref\\(\\)\\)\\?;\\s*match\\s*self\\.seal_hot\\(db,\\s*over,\\s*&current\\.head,\\s*&looked\\.way,\\s*continues\\)\\.await\\?"
       }
     },
     {

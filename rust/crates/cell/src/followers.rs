@@ -4,14 +4,13 @@
 //! replica folds the database's log as it grows ([`crate::replica`]). `Followers` holds at most `capacity` of them,
 //! opened on first read and kept while they are read; the least recently read is dropped first, which ends its replica.
 //! One open runs per database at a time, and every concurrent reader of it waits on that open. A replica that ended
-//! (its writer's segment was fenced by a successor, its database was parked when it opened, its log could not be read for
-//! long, or it latched a log regression) is dropped at once, read or not: it holds the database's decoded rows, and it
-//! applies no erasure any more. The next read follows the database afresh from its current head.
+//! (its database was parked when it opened, its log could not be read for long, or it latched a log regression) is dropped
+//! at once, read or not: it holds the database's decoded rows, and it applies no erasure any more. The next read
+//! follows the database afresh from its current head.
 
 use std::{collections::BTreeMap, sync::{Arc, Weak}};
 
 use parking_lot::Mutex;
-use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_budget::lru::Lru;
 use rtdb_database::{
     DatabaseHandle, ScopeFilter,
@@ -20,13 +19,15 @@ use rtdb_database::{
         ReplicaHandle, ReplicaPushFeed,
     },
 };
-use rtdb_log::{PoolLog, log_error};
-use rtdb_cell_registers::standing::Standing;
-use rtdb_store::register::{Db, Pool};
+use rtdb_cell_registers::{pool_logs::ScopedLog, records::ControlRecords};
+use rtdb_served::claims::ClaimKeeper;
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
 use tokio::sync::{OnceCell, Semaphore};
+
+use crate::observed::{LogPlace, Observed};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod followers_step;
@@ -162,19 +163,21 @@ impl<T: Clone> Cache<T> {
     }
 }
 
-/// The scope check of a followed reader of a database the reading process does not write: the pool the caller's
-/// capability names, the head the database's own log reads now, the `Standing` its annex commits, and the writer epoch
-/// it names. It reads only the database's log, never a seat, so a node and a follower check alike.
+/// The scope check of a followed reader of a database the reading process does not write: the pool the caller's capability
+/// names, what the standing and the log say of the database now, and the writer epoch it names. It asks the records of the
+/// cell and the log of the pool, never a seat, so a node and a follower check alike.
 pub(crate) struct StandingScope {
-    pub(crate) pool: rtdb_store::register::Pool,
-    pub(crate) log: rtdb_log::DatabaseLog,
+    pub(crate) pool: Pool,
+    pub(crate) log: ScopedLog,
+    pub(crate) records: ControlRecords,
+    pub(crate) db: Db,
 }
 
 #[async_trait::async_trait]
 impl rtdb_database::ScopeFilter for StandingScope {
     async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
         self.require_pool(pool)?;
-        self.checked_head(writer_epoch).await.map(drop)
+        self.checked(writer_epoch).await.map(drop)
     }
 }
 
@@ -186,109 +189,80 @@ impl StandingScope {
         Ok(())
     }
 
-    pub(crate) async fn checked_head(&self, writer_epoch: u64) -> Result<logkeeper_proto::Versioned<logkeeper_proto::Head>> {
-        let (observed, standing) = self.live_head().await?;
-        standing.require_reader_scope(&self.log.db, observed.writer_epoch, writer_epoch)?;
-        Ok(observed.into_head())
+    /// The database, while `writer_epoch` is the epoch that serves it.
+    pub(crate) async fn checked(&self, writer_epoch: u64) -> Result<Observed> {
+        let observed = self.live().await?;
+        crate::head_evidence::require_scope(&self.log, &observed, writer_epoch)?;
+        Ok(observed)
     }
 
-    /// The head of a database that a suspension stands over. No epoch is asked for, because the epoch of a suspended database
-    /// serves nobody.
-    pub(crate) async fn suspended_head(&self) -> Result<logkeeper_proto::Versioned<logkeeper_proto::Head>> {
-        let (observed, standing) = self.live_head().await?;
-        standing.require_unquarantined(Db(self.log.db.db))?;
-        if !standing.is_suspended() {
+    /// The database that a suspension stands over. No epoch is asked for, because the epoch of a suspended database serves
+    /// nobody.
+    pub(crate) async fn suspended(&self) -> Result<Observed> {
+        let observed = self.live().await?;
+        observed.standing.require_unquarantined(self.db)?;
+        if !observed.standing.is_suspended() {
             return Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The suspension was lifted during the read"));
         }
-        Ok(observed.into_head())
+        Ok(observed)
     }
 
-    async fn live_head(&self) -> Result<(rtdb_log::scoped_head::HeadObservation, Standing)> {
-        let observed = self.log.observe_head().await.map_err(unobserved)?;
-        rtdb_log::checked_head(&self.log, &observed.head.value)?;
-        if !self.log.holds_pool(&observed.head) {
-            return Err(rtdb_log::log_error(logkeeper_proto::Cause::NotInScope));
+    async fn live(&self) -> Result<Observed> {
+        let observed = Observed::read(&self.records, &self.cell(), &self.log, self.db).await?
+            .ok_or_else(|| Anomaly::gone("The database does not exist"))?;
+        self.require_live(&observed).await?;
+        Ok(observed)
+    }
+
+    fn cell(&self) -> Cell { Cell::new(self.log.scope.cell.as_str()) }
+
+    /// Refuses a database that ended, that is moving, or that the log of this pool does not have.
+    async fn require_live(&self, observed: &Observed) -> Result<()> {
+        if observed.standing.is_ended() { return Err(Anomaly::gone("The database has ended")); }
+        observed.record.value.require_not_moving()?;
+        match &observed.log {
+            LogPlace::Writing(_) | LogPlace::Parked { .. } => Ok(()),
+            LogPlace::Over { .. } => Err(crate::head_evidence::end_unsettled(self.db)),
+            LogPlace::Returning => Err(crate::observed::coming_back(self.db)),
+            LogPlace::Absent =>
+                Err(self.records.departure(&self.cell(), &self.pool, self.db, observed.life()).await?.refusal()),
         }
-        require_live(&observed.head)?;
-        // read_live checks the move fence on this exact head before decoding the annex.
-        let standing = crate::head_evidence::live_standing(&self.log, &observed.head).await?;
-        Ok((observed, standing))
     }
 }
 
-/// Why a database has no head to observe.
-fn unobserved(refusal: logkeeper_proto::Cause) -> Anomaly {
-    match refusal {
-        logkeeper_proto::Cause::NotFound => Anomaly::gone("The database does not exist"),
-        refusal => rtdb_log::log_error(refusal),
-    }
-}
-
-/// Refuses a head that ended.
-fn require_live(head: &logkeeper_proto::Versioned<logkeeper_proto::Head>) -> Result<()> {
-    if rtdb_log::ended::feed_end(head)?.is_some() {
-        return Err(Anomaly::gone("The database has ended"));
-    }
-    Ok(())
-}
-
-/// A read-only seat of a pool database opened at one checked head-register version: its pool, scope and standing are
-/// checked on the version the seat opens at (`CutView` CV6), and the log-backed scope check rechecks later reads.
+/// A read-only seat of a pool database opened at one observation: its pool, scope and standing are checked on the observation
+/// the seat opens at (`CutView` CV6), and the scope check rechecks later reads.
 pub(crate) struct CheckedReader {
     pub(crate) seat: rtdb_writer::WriterHandle,
     pub(crate) scope: Arc<StandingScope>,
-    pub(crate) head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+    pub(crate) observed: Observed,
 }
 
-/// Opens a read-only seat at the database's live head register, or at the live version `observed` when the caller
-/// already read it, after the one scope check (CV6): the follower's open and a cut view's `HeadSelector::Latest` and
+/// Opens a read-only seat at what the cell and the log say of the database now, or at `observed` when the caller already read
+/// it, after the one scope check (CV6): the follower's open and a cut view's `HeadSelector::Latest` and
 /// `HeadSelector::Observed` share it.
-///
-/// A segment that is replaced meanwhile, as every roll does, refuses the open. Without `observed` the register is then read
-/// again, [`HEAD_READS`] times in all, and the last refusal says that nobody was found to write the database. An `observed`
-/// head refuses at once, because its caller goes on with that version.
-pub(crate) async fn checked_reader(
-    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId, observed: Option<logkeeper_proto::Versioned<logkeeper_proto::Head>>,
-) -> Result<CheckedReader> {
-    let db = Db(db_id.uuid());
-    let read = log.database(db.0);
-    if let Some(head) = observed {
-        return checked_at(pool, log, opener, db, head).await;
-    }
-    for _ in 0..HEAD_READS {
-        let head = read.head().await.map_err(log_error)?;
-        match checked_at(pool, log, opener, db, head).await {
-            Err(error) if error.code == rtdb_log::errors::HEAD_MOVED => {}
-            opened => return opened,
+pub(crate) async fn checked_reader(scope: StandingScope, opener: &DatabaseOpener, observed: Option<Observed>) -> Result<CheckedReader> {
+    let observed = match observed {
+        Some(observed) => {
+            scope.require_live(&observed).await?;
+            observed
         }
-    }
-    Err(rtdb_log::errors::no_writer())
-}
-
-/// How often an open of the latest head reads the register, where each head it read was replaced before it was open.
-const HEAD_READS: usize = 4;
-
-async fn checked_at(
-    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db: Db, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
-) -> Result<CheckedReader> {
-    let read = log.database(db.0);
-    if !read.holds_pool(&head) { return Err(log_error(logkeeper_proto::Cause::NotInScope)); }
-    rtdb_log::checked_head(&read, &head.value)?;
-    crate::head_evidence::live_standing(&read, &head).await?.require_unquarantined(db)?;
+        None => scope.live().await?,
+    };
+    observed.standing.require_unquarantined(scope.db)?;
     let buffers = opener.buffers();
-    let seat = opener.reader_at_head(read, head.clone(), buffers.object_store().as_ref()).await?;
-    let scope = Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) });
-    Ok(CheckedReader { seat, scope, head })
+    let seat = opener.reader_at_head(scope.log.clone(), observed.clone(), buffers.object_store().as_ref()).await?;
+    Ok(CheckedReader { seat, scope: Arc::new(scope), observed })
 }
 
-/// Opens a pool follower at the database's checked head, with the log-backed scope check for subsequent reads. Only
-/// [`crate::pool_reads::PoolReads`] opens one, for the repeated bounded reads it keeps it for; a one-off read opens a
-/// cut view instead ([`crate::cut_views::CutViews::open_cut_view`]).
+/// Opens a pool follower at the checked database, with the scope check for subsequent reads, and answers the writer epoch that
+/// it opened under. `claims` keeps every position that it shows. Only [`crate::pool_reads::PoolReads`] opens one, for the repeated bounded reads it keeps it for; a one-off
+/// read opens a cut view instead ([`crate::cut_views::CutViews::open_cut_view`]).
 pub(crate) async fn open_pool_follower(
-    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId,
-) -> Result<(DatabaseHandle, logkeeper_contract::HeadVersion)> {
-    let CheckedReader { seat, scope, head } = checked_reader(pool, log, opener, db_id, None).await?;
-    Ok((DatabaseHandle::follow_pool(Arc::new(seat), scope).await?, head.version))
+    scope: StandingScope, opener: &DatabaseOpener, claims: ClaimKeeper,
+) -> Result<(DatabaseHandle, u64)> {
+    let CheckedReader { seat, scope, observed } = checked_reader(scope, opener, None).await?;
+    Ok((DatabaseHandle::follow_pool(Arc::new(seat), scope, claims).await?, observed.writer_epoch()))
 }
 
 /// Only tests use this hub: no process sends a notification, and a follower learns of new frames from its poll.
@@ -297,7 +271,7 @@ pub(crate) async fn open_pool_follower(
 /// notifications to local follower replicas.
 ///
 /// Publishing is strictly synchronous and O(1): slow or disconnected subscribers never stall the writer, instead
-/// receiving `PushRecv::Lagged` and falling back cleanly to Logkeeper catch-up.
+/// receiving `PushRecv::Lagged` and falling back cleanly to a read of the log.
 #[derive(Clone, Debug)]
 pub struct FollowerPushHub {
     capacity: usize,
@@ -325,15 +299,16 @@ impl FollowerPushHub {
         feeds.entry(db_id).or_insert_with(|| ReplicaPushFeed::new(self.capacity)).subscribe()
     }
 
-    /// Publishes a quorum-authenticated committed batch notification without ever blocking or awaiting subscribers.
+    /// Publishes a committed batch notification without ever blocking or awaiting subscribers.
     pub fn publish(&self, notification: PushBatchNotification) -> PublishOutcome {
+        let db_id = notification.database();
         let mut feeds = self.feeds.lock();
-        let Some(feed) = feeds.get(&notification.database_id) else {
+        let Some(feed) = feeds.get(&db_id) else {
             return PublishOutcome::NoSubscribers;
         };
-        let outcome = feed.publish(notification.clone());
+        let outcome = feed.publish(notification);
         if outcome == PublishOutcome::NoSubscribers {
-            feeds.remove(&notification.database_id);
+            feeds.remove(&db_id);
         }
         outcome
     }
@@ -353,18 +328,19 @@ impl FollowerPushHub {
 }
 
 /// Only tests open one ([`open_push_replica`]).
-/// A push-tailing followed replica opened at a checked head, paired with its log-backed scope authority.
+/// A push-tailing followed replica opened at a checked database, paired with its scope authority.
 pub struct PushFollowedReplica {
     _owner: Arc<()>,
     _writes: Arc<rtdb_writer::WriterHandle>,
     replica: ReplicaHandle,
-    scope: StandingScope,
-    head_version: logkeeper_contract::HeadVersion,
+    scope: Arc<StandingScope>,
+    observed: Observed,
 }
 
 impl PushFollowedReplica {
     pub fn replica(&self) -> &ReplicaHandle { &self.replica }
-    pub fn head_version(&self) -> logkeeper_contract::HeadVersion { self.head_version }
+    /// What the replica opened at.
+    pub fn observed(&self) -> &Observed { &self.observed }
     pub fn applied(&self) -> AppliedHead { self.replica.applied() }
     pub fn head(&self) -> Result<rtdb_fold_persisted::head::HeadState> { self.replica.head() }
 
@@ -387,31 +363,24 @@ impl PushFollowedReplica {
 }
 
 /// Only tests call this.
-/// Opens a push-tailing pool follower at the database's checked head, waking immediately on verified
-/// [`PushBatchNotification`]s from `push` and falling back cleanly to Logkeeper on `Lagged` or channel close.
+/// Opens a push-tailing pool follower at the checked database, waking immediately on the [`PushBatchNotification`]s from
+/// `push` and falling back cleanly to the log on `Lagged` or channel close.
 pub async fn open_push_replica(
     pool: &Pool,
-    log: &PoolLog,
+    log: &ScopedLog,
+    records: &ControlRecords,
     opener: &DatabaseOpener,
     db_id: DatabaseId,
+    claims: ClaimKeeper,
     push: PushSubscription,
 ) -> Result<PushFollowedReplica> {
-    let db = Db(db_id.uuid());
-    let read = log.database(db.0);
-    let head = read.head().await.map_err(log_error)?;
-    if !read.holds_pool(&head) {
-        return Err(log_error(logkeeper_proto::Cause::NotInScope));
-    }
-    rtdb_log::checked_head(&read, &head.value)?;
-    crate::head_evidence::live_standing(&read, &head).await?.require_unquarantined(db)?;
-    let head_version = head.version;
-    let buffers = opener.buffers();
-    let writes = Arc::new(opener.reader_at_head(read, head, buffers.object_store().as_ref()).await?);
+    let scope = StandingScope { pool: pool.clone(), log: log.clone(), records: records.clone(), db: Db(db_id.uuid()) };
+    let CheckedReader { seat, scope, observed } = checked_reader(scope, opener, None).await?;
+    let writes = Arc::new(seat);
     let owner = Arc::new(());
     let seed = writes.assign_follower(&owner).await?;
-    let replica = ReplicaHandle::spawn_with_push(seed, writes.monotonic(), push).await?;
-    let scope = StandingScope { pool: pool.clone(), log: log.database(db.0) };
-    Ok(PushFollowedReplica { _owner: owner, _writes: writes, replica, scope, head_version })
+    let replica = ReplicaHandle::spawn_with_push(seed, claims, writes.monotonic(), push).await?;
+    Ok(PushFollowedReplica { _owner: owner, _writes: writes, replica, scope, observed })
 }
 
 #[cfg(test)]
@@ -420,7 +389,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::test_support::hosted_cell::HostedCell;
+    use crate::test_support::{claims, hosted_cell::HostedCell};
 
     #[tokio::test]
     async fn a_followed_database_is_opened_once_and_shared_by_its_readers() {
@@ -433,7 +402,7 @@ mod tests {
         let (opens, cell) = (&opens, &cell);
         let open = move || async move {
             opens.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            DatabaseHandle::follow(std::sync::Arc::new(cell.reader(id).await)).await
+            DatabaseHandle::follow(std::sync::Arc::new(cell.reader(id).await), claims::kept()).await
         };
         let first = followers.follow(DatabaseId::from(id), open).await.unwrap();
         let second = followers.follow(DatabaseId::from(id), open).await.unwrap();
@@ -451,7 +420,7 @@ mod tests {
         let gate = Semaphore::new(0);
         let open = || async {
             gate.acquire().await.unwrap().forget();
-            DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await
+            DatabaseHandle::follow(Arc::new(cell.reader(id).await), claims::kept()).await
         };
         let mut first = Box::pin(followers.follow(DatabaseId::from(id), open));
         let mut second = Box::pin(followers.follow(DatabaseId::from(id), || async { panic!("duplicate open") }));
@@ -474,12 +443,11 @@ mod tests {
         cell.create(id).await;
         let writer = cell.writer(id, 1).await;
         let followers = Followers::new(4);
-        let handle = followers.follow(DatabaseId::from(id), || async { DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await }).await.unwrap();
+        let handle = followers.follow(DatabaseId::from(id), || async { DatabaseHandle::follow(Arc::new(cell.reader(id).await), claims::kept()).await }).await.unwrap();
         let (weak, end) = (Arc::downgrade(&handle), handle.follower_end());
         drop(handle);
         assert!(weak.upgrade().is_some(), "a followed database is kept for its next reader");
-        let parked = writer.park_cold().await.unwrap();
-        writer.seal_parked(parked).await.unwrap();
+        cell.park(id, &writer).await;
         drop(writer);
         end.await;
         for _ in 0..1_000 {
@@ -499,7 +467,7 @@ mod tests {
         let _second_writer = cell.writer(two, 1).await;
         let followers = Followers::new(1);
         let cell = &cell;
-        let open = |id: Uuid| move || async move { DatabaseHandle::follow(std::sync::Arc::new(cell.reader(id).await)).await };
+        let open = |id: Uuid| move || async move { DatabaseHandle::follow(std::sync::Arc::new(cell.reader(id).await), claims::kept()).await };
         let first = followers.follow(DatabaseId::from(one), open(one)).await.unwrap();
         followers.follow(DatabaseId::from(two), open(two)).await.unwrap();
         let reopened = followers.follow(DatabaseId::from(one), open(one)).await.unwrap();
@@ -534,10 +502,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn push_tailing_replica_wakes_immediately_on_verified_notification_and_ignores_unverified() {
+    async fn push_tailing_replica_wakes_immediately_on_a_notification_and_ignores_one_of_another_database() {
         use std::time::{Duration, Instant};
-        use rtdb_database::replica::QuorumProofRef;
-        use rtdb_storage_encoding::coord::{Cut, WriterEpoch};
+        use rtdb_storage_encoding::coord::Cut;
         use rtdb_storage_encoding::id::TableRef;
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -547,32 +514,26 @@ mod tests {
         let writer = cell.writer(id, 1).await;
         writer.transact(put_table(1, "initial")).await.unwrap();
 
-        let head = cell.logs().observer(id).head().await.unwrap();
-        let segment_id = head.value.segment().expect("Hot head names a segment").id;
-        let writer_epoch = WriterEpoch(head.version.0);
-
         let hub = FollowerPushHub::new(16);
         let pool = Pool::new(crate::test_support::cell_logs::CellLogs::scope().pool.to_string());
         let log = cell.logs().observer_pool();
-        let follower = open_push_replica(&pool, &log, cell.storage(), db_id, hub.subscribe(db_id)).await.unwrap();
+        let follower = open_push_replica(&pool, &log, &cell.records(), cell.storage(), db_id, claims::kept(), hub.subscribe(db_id)).await.unwrap();
         assert_eq!(hub.subscriber_count(db_id), 1);
 
         // Wait briefly so the follower settles into its caught-up wait_after backoff window.
         let initial_cut = follower.head().unwrap().cut().basis.position();
         assert!(rtdb_adapter_feeds::read_capture::CapturedHead::from(follower.head().unwrap()).contains_table(&TableRef::new("public", "initial")));
 
-        // An unverified / mismatched push for another database never advances this follower.
+        // A push for another database never advances this follower.
         let wrong_db = DatabaseId::from(Uuid::from_u128(0x999));
-        let wrong_proof = QuorumProofRef::verified(segment_id, writer_epoch, [0xaa; 32], 3).unwrap();
-        let wrong_notif = PushBatchNotification::new(wrong_db, rtdb_storage_encoding::coord::Lsn(99), Cut::new(wrong_db.0, 99), wrong_proof).unwrap();
+        let wrong_notif = PushBatchNotification::fixture(Cut::new(wrong_db.0, 99), rtdb_storage_encoding::coord::Lsn(99));
         assert_eq!(hub.publish(wrong_notif), PublishOutcome::NoSubscribers);
         assert_eq!(follower.head().unwrap().cut().basis.position(), initial_cut);
 
-        // Commit a real batch on the primary writer, then push a quorum-authenticated notification.
+        // Commit a real batch on the primary writer, then push its notification.
         let committed = writer.transact(put_table(2, "pushed_live")).await.unwrap();
         let committed_lsn = cell.logs().committed(id).await.unwrap();
-        let proof = QuorumProofRef::verified(segment_id, writer_epoch, [0x42; 32], 3).unwrap();
-        let notif = PushBatchNotification::new(db_id, committed_lsn, committed.basis, proof).unwrap();
+        let notif = PushBatchNotification::fixture(committed.basis, committed_lsn);
 
         let started = Instant::now();
         assert_eq!(hub.publish(notif), PublishOutcome::Delivered(1));
@@ -584,15 +545,13 @@ mod tests {
         assert!(admitted.cut().basis.position() >= committed.basis.position());
         assert!(
             wake_latency < Duration::from_millis(200),
-            "push-triggered Logkeeper catch-up should wake without waiting for poll timers, took {wake_latency:?}"
+            "push-triggered catch-up should wake without waiting for poll timers, took {wake_latency:?}"
         );
     }
 
     #[tokio::test]
-    async fn push_tailing_replica_falls_back_to_logkeeper_on_lagged_notifications_without_blocking_publisher() {
+    async fn push_tailing_replica_falls_back_to_the_log_on_lagged_notifications_without_blocking_publisher() {
         use std::time::Duration;
-        use rtdb_database::replica::QuorumProofRef;
-        use rtdb_storage_encoding::coord::WriterEpoch;
         use rtdb_storage_encoding::id::TableRef;
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -601,10 +560,6 @@ mod tests {
         cell.create(id).await;
         let writer = cell.writer(id, 1).await;
         writer.transact(put_table(1, "seed")).await.unwrap();
-
-        let head = cell.logs().observer(id).head().await.unwrap();
-        let segment_id = head.value.segment().expect("Hot head names a segment").id;
-        let writer_epoch = WriterEpoch(head.version.0);
 
         // Tiny bounded ring (capacity 2) + an extra stalled subscriber that never reads.
         let hub = FollowerPushHub::new(2);
@@ -617,8 +572,7 @@ mod tests {
         for step in 2..=7u8 {
             let cut = writer.transact(put_table(step, &format!("lag_{step}"))).await.unwrap();
             let lsn = cell.logs().committed(id).await.unwrap();
-            let proof = QuorumProofRef::verified(segment_id, writer_epoch, [step; 32], 3).unwrap();
-            let notif = PushBatchNotification::new(db_id, lsn, cut.basis, proof).unwrap();
+            let notif = PushBatchNotification::fixture(cut.basis, lsn);
             assert_eq!(hub.publish(notif), PublishOutcome::Delivered(2));
             last_cut = Some(cut.basis);
         }
@@ -626,14 +580,13 @@ mod tests {
 
         let pool = Pool::new(crate::test_support::cell_logs::CellLogs::scope().pool.to_string());
         let log = cell.logs().observer_pool();
-        let follower = open_push_replica(&pool, &log, cell.storage(), db_id, follower_sub).await.unwrap();
+        let follower = open_push_replica(&pool, &log, &cell.records(), cell.storage(), db_id, claims::kept(), follower_sub).await.unwrap();
 
         // Commit one more batch and burst past capacity again while follower is running.
         let final_cut = writer.transact(put_table(8, "after_lag")).await.unwrap();
         let final_lsn = cell.logs().committed(id).await.unwrap();
-        for bump in 0..5u8 {
-            let proof = QuorumProofRef::verified(segment_id, writer_epoch, [0x80 + bump; 32], 3).unwrap();
-            let notif = PushBatchNotification::new(db_id, final_lsn, final_cut.basis, proof).unwrap();
+        for _ in 0..5 {
+            let notif = PushBatchNotification::fixture(final_cut.basis, final_lsn);
             assert_eq!(hub.publish(notif), PublishOutcome::Delivered(2));
         }
 
@@ -667,12 +620,12 @@ mod tests {
             },
             async |(cell, followers)| followers.follow(DatabaseId::from(id), || async {
                 tokio::task::yield_now().await;
-                DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await
+                DatabaseHandle::follow(Arc::new(cell.reader(id).await), claims::kept()).await
             }).await.map(drop),
             async |(cell, followers), _| {
                 assert_eq!(followers.permits.available_permits(), 1);
                 followers.follow(DatabaseId::from(id), || async {
-                    DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await
+                    DatabaseHandle::follow(Arc::new(cell.reader(id).await), claims::kept()).await
                 }).await.unwrap();
             },
         ).await;

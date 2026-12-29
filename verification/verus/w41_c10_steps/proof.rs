@@ -10,8 +10,6 @@ mod decide_w41_step;
 mod state_w41_step;
 #[path = "../../../rust/crates/tx/src/transact/state/rebind_step.rs"]
 mod rebind_step;
-#[path = "../../../rust/crates/cell/src/lifecycle/seats/movement_w41_step.rs"]
-mod movement_w41_step;
 #[path = "../../../rust/crates/client-api/src/decision/decision_w41_step.rs"]
 mod decision_w41_step;
 #[path = "../../../rust/crates/bounds/src/client_write_w41_step.rs"]

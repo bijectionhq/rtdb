@@ -97,16 +97,15 @@ pub fn occupied_after_wake_drop(still_occupied: bool, current_occupied: usize) -
 /// Whether a held serving entry is eligible as an LRU idle eviction victim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> (is_held && has_attachment && is_serving_zero && !needs_reseal && !handed_off),
+        out <==> (is_held && has_attachment && is_serving_zero && !handed_off),
 ))]
 pub fn idle_victim_eligible(
     is_held: bool,
     has_attachment: bool,
     is_serving_zero: bool,
-    needs_reseal: bool,
     handed_off: bool,
 ) -> bool {
-    is_held && has_attachment && is_serving_zero && !needs_reseal && !handed_off
+    is_held && has_attachment && is_serving_zero && !handed_off
 }
 
 /// Whether a held serving entry is eligible for adaptive idle-park deadline tightening.

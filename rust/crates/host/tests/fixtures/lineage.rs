@@ -1,15 +1,13 @@
 //! Lineage fixtures for tests above the cell: births, forks and erase bounds, built without the test naming the fold's
 //! root images, fork cuts or erasure policy.
 
-use std::sync::Arc;
-
 use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight, LineageErasures};
 use rtdb_fold_persisted::{
     head::HeadState,
     meta::DEFAULT_HISTORY_WINDOW,
     persisted::history::ForkFrom,
-    durable_roots::{ColdImage, ForkCut, put_birth_root},
+    durable_roots::ForkCut,
 };
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::WriterHandle;
@@ -29,12 +27,7 @@ pub async fn adopt_native_fork(cell: &HostedCell, parent: &WriterHandle, child: 
     let from = position.map_or(ForkFrom::Head, ForkFrom::Position);
     let origin = parent.cold_fork_point(child, from).await.unwrap();
     let birth = parent.shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    adopt(cell, child, &birth).await;
-}
-
-async fn adopt(cell: &HostedCell, child: Uuid, birth: &ColdImage) {
-    put_birth_root(cell.storage().store().as_ref(), child, birth, None).await.unwrap();
-    cell.logs().database_log(Arc::new(cell.logs().handle(1)), child).create(birth.root.clone()).await.unwrap();
+    cell.logs().bear(child, &birth).await.unwrap();
 }
 
 /// The recorded in-flight deadline of an erase at `erased_at`, under the default in-flight bound.

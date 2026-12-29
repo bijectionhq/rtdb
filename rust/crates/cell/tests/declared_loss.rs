@@ -11,12 +11,9 @@ use rtdb_fold_persisted::obligations::{Disposition, DueReporter};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
     BirthPlan, Born, HeadAuthority, LifecycleActs, RestoreFrontier, SealOp, SealOutcome,
-    WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::HeadView;
-use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::RestorePoints;
-use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
 use rtdb_cell::seat::SeatKind;
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_registers::records::{
@@ -27,7 +24,7 @@ use rtdb_cell::residency::Residency;
 use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 use bijection_effects::Monotonic;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_storage_encoding::coord::{TerminalCut, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 const NOT_FOUND: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/not-found", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
@@ -58,7 +55,7 @@ struct QuietHeads {
     standings: parking_lot::Mutex<std::collections::BTreeMap<Db, (u64, u64, Standing)>>,
     /// The order each loss seal carried.
     orders: parking_lot::Mutex<std::collections::BTreeMap<Db, rtdb_cell::lifecycle::acts::LossOrder>>,
-    /// Whether the evidence fails to show the hot segment lost.
+    /// Whether the evidence fails to show the log lost.
     unproven: std::sync::atomic::AtomicBool,
     /// The births so far, and the lost database whose End the second birth waits for and then finds.
     births: std::sync::atomic::AtomicUsize,
@@ -87,12 +84,12 @@ impl HeadAuthority for QuietHeads {
             .cloned()
             .ok_or_else(|| Anomaly::from_code(NOT_FOUND, "missing"))
     }
+    async fn record_incident(&self, _: &QuarantineEvidenceRecord) -> Result<()> { unreachable!() }
     async fn settle_standing_restore(&self, _: Db) -> Result<()> { Ok(()) }
-    async fn give_up_lost_restore(&self, _: Db, _: &LossEvidence) -> Result<bool> { Ok(false) }
     async fn give_up_refused_restore(&self, _: Db, _: [u8; 32]) -> Result<bool> { Ok(false) }
-    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
+    async fn restore_frontier(&self, db: Db, expected: u64) -> Result<RestoreFrontier> {
         let (generation, lsn, _) = self.read_standing(db).await?;
-        assert_eq!(generation, expected.0);
+        assert_eq!(generation, expected);
         Ok(RestoreFrontier { version: Version(lsn), last_commit: Version(lsn), writer_epoch: WriterEpoch(0) })
     }
 
@@ -103,20 +100,20 @@ impl HeadAuthority for QuietHeads {
         }))
     }
     async fn selected_drop(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> { unreachable!() }
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_registers::standing::SuspensionCut, _: Option<rtdb_log::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
-    async fn kept_seal(&self, _: Db, _: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_registers::standing::SuspensionCut, _: Option<rtdb_cell_registers::standing::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn kept_packet(&self, _: Db, _: Option<rtdb_cell_registers::standing::EvidenceDigest>, _: Lsn) -> Result<Option<rtdb_log::CommittedPacket>> { Ok(None) }
     async fn selected_loss(&self, db: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> {
         Ok(self.orders.lock().get(&db).expect("the End selects its order").clone())
     }
     async fn admit_loss(&self, db: Db, version: u64, _: Db, _: &LossEvidence) -> Result<()> {
         assert_eq!(self.read_standing(db).await?.0, version);
         match self.unproven.load(std::sync::atomic::Ordering::SeqCst) {
-            true => Err(Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, "the evidence names another segment's keepers")),
+            true => Err(Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, "the evidence does not show the log lost")),
             false => Ok(()),
         }
     }
     async fn apply_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, rtdb_cell::lifecycle::acts::Unsealed> {
-        // Logkeeper waits out the lost writer's head lease before the End.
+        // The End of a loss takes its time here.
         if matches!(op, SealOp::DeclareLost { .. }) {
             self.monotonic.sleep(Duration::from_millis(QUIET_MS)).await;
         }
@@ -147,7 +144,6 @@ impl HeadAuthority for QuietHeads {
         self.standings.lock().insert(db, (1, 10, Standing::default()));
         Ok(Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None })
     }
-    async fn verify_fork_log_cut(&self, _: Db, _: rtdb_storage_encoding::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
 
     async fn fork_birth(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     async fn fork_time(&self, _minimum: rtdb_cell_registers::timing::ValidatedClockBounds) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {
@@ -159,30 +155,34 @@ impl HeadAuthority for QuietHeads {
         )
     }
     async fn resolve_restore_time(&self, _: Db, _: i64) -> Result<(u64, TerminalCut)> { unreachable!() }
-    async fn verify_quarantine_bound(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8]) -> Result<u64> { Ok(0) }
-    async fn install_quarantine_successor(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8], version: u64) -> Result<u64> {
-        Ok(version)
-    }
+    async fn verify_quarantine_bound(&self, _: Db, _: &QuarantineEvidenceRecord) -> Result<u64> { Ok(0) }
     async fn prepare_terminal_seal(&self, _: Db, expected_version: u64, _: &TerminalSealEvidenceRecord) -> Result<u64> { Ok(expected_version) }
     async fn recorded_restore(&self, _: Db, _: [u8; 32]) -> Result<Option<RestoreReceipt>> { Ok(None) }
     async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_registers::records::MoveAuthority) -> Result<u64> { Ok(0) }
     async fn retire_moved_dues(&self, _: &rtdb_cell_registers::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
     async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
-    async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _: Db) {}
+    async fn release_withdrawn(&self, _: Db) -> bool { false }
     async fn fence_for_move(&self, _: Db, _: rtdb_cell::lifecycle::acts::MoveFenceTarget) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
-    async fn base_under_lost_restore(&self, _: Db, _: bool, _: Option<&str>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
     async fn fork_id_spent(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn is_fenced_unborn(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn signed_source(&self, _: Db) -> Result<Option<Option<Db>>> { Ok(None) }
     async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::DatabaseEnd>> { Ok(None) }
     async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>> { Ok(None) }
     async fn forks_no_more(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
-    async fn names_fork(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
-    async fn basis_view(&self, db: Db) -> Result<Option<rtdb_cell::lifecycle::desk::HeadView>> { self.head_view(db).await }
+    async fn require_unused_media(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::empty()) }
+    async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { unreachable!() }
+    async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
+    async fn lost_erases(&self, _: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { Ok(Default::default()) }
+    async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
+        Ok(self.standings.lock().get(&db).cloned().map(|(version, position, standing)| HeadView {
+            version, position: Lsn(position), time_micros: None, writer_epoch: 1, standing,
+        }))
+    }
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_registers::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
+    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_registers::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_log::CommittedPacket>> { Ok(None) }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<rtdb_cell::lifecycle::acts::AbandonedUnborn> { Ok(rtdb_cell::lifecycle::acts::AbandonedUnborn::Occupied) }
     async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell::maintenance::due_queue::ArmedTimer>> { Ok(None) }
     async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
@@ -209,7 +209,6 @@ fn deterministic<T>(f: impl FnOnce(rtdb_effects::Effects) -> std::pin::Pin<Box<d
 fn evidence() -> LossEvidence {
     LossEvidence {
         keepers: vec![1, 2],
-        replaced: Vec::new(),
         terminated: vec!["i-0abc".into(), "i-0def".into()],
         statement: "both instances terminated in the console".into(),
         confirmed: true,
@@ -240,7 +239,7 @@ async fn publish_source(heads: &QuietHeads, acts: &LifecycleActs, records: &Cont
 }
 
 #[test]
-fn a_declared_loss_waits_out_the_segment_head_lease() {
+fn a_declared_loss_is_answered_once_its_end_stands() {
     deterministic(|effects| {
         Box::pin(async move {
             let (heads, acts, records) = harness(&effects);
@@ -271,7 +270,7 @@ fn a_declared_loss_waits_out_the_segment_head_lease() {
     });
 }
 
-/// The evidence is judged before the successor's birth and the wait of the seal, so one that names the wrong keepers costs
+/// The evidence is judged before the successor's birth and the wait of the seal, so one that proves nothing costs
 /// nothing and leaves nothing to clean up.
 #[test]
 fn an_unproven_loss_is_refused_before_it_waits_or_births() {
@@ -361,7 +360,7 @@ fn a_loss_recorded_for_an_earlier_head_is_refused_before_it_waits_or_births() {
 }
 
 #[test]
-fn a_wake_takes_its_turn_after_the_seal_that_waits_out_the_lease() {
+fn a_wake_takes_its_turn_after_the_seal_of_a_loss() {
     deterministic(|effects| {
         Box::pin(async move {
             let (heads, acts, records) = harness(&effects);

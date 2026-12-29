@@ -17,17 +17,8 @@ pub(crate) enum TransportFailure<T> {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum EvidenceFailure {
-    Incomplete,
-    Forward,
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Applied {
     Consumed,
-    AwaitingPredecessor,
     PageFull,
 }
 
@@ -41,85 +32,14 @@ pub(super) fn retry_limit(index: usize, limit: usize) -> Option<usize> {
     Some(index)
 }
 
-/// A full page still probes for clipping with a zero limit. Only silence stops the probes.
+/// A change under the head that is held can still tell a commit. An older head tells nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out is None) <==> (silent == 0),
-        out matches Some(left) ==> if used <= capacity { used + left == capacity } else { left == 0 },
+    ensures out == match held { None => true, Some(before) => before <= version },
 ))]
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !silent ==> out == budget,
-        silent && remaining > 0 ==> out + 1 == remaining,
-        silent && remaining == 0 ==> out == 0,
-))]
-pub(super) fn silence_left(remaining: usize, silent: bool, budget: usize) -> usize {
-    if !silent { return budget; }
-    if remaining == 0 { 0 } else { remaining - 1 }
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum TerminalFrame<G, B> {
-    Orphan,
-    Absent,
-    Covering(G),
-    Exact(G, B),
-}
-
-/// A held batch without the genesis needed to check it cannot be published.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match (last, held) {
-        (None, None) => TerminalFrame::Absent,
-        (None, Some(_)) => TerminalFrame::Orphan,
-        (Some(g), None) => TerminalFrame::Covering(g),
-        (Some(g), Some(b)) => TerminalFrame::Exact(g, b),
-    },
-))]
-pub(crate) fn terminal_form<G, B>(last: Option<G>, held: Option<B>) -> TerminalFrame<G, B> {
-    match last {
-        None => if held.is_some() { TerminalFrame::Orphan } else { TerminalFrame::Absent },
-        Some(genesis) => match held {
-            Some(batch) => TerminalFrame::Exact(genesis, batch),
-            None => TerminalFrame::Covering(genesis),
-        },
-    }
-}
-
-/// A present terminal segment carries a batch exactly when the tag says Exact.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if exact == (batch is Some) { Some((genesis, batch)) } else { None },
-))]
-pub(crate) fn open_terminal<G, B>(exact: bool, genesis: G, batch: Option<B>) -> Option<(G, Option<B>)> {
-    if exact != batch.is_some() { return None; }
-    Some((genesis, batch))
-}
-
-/// A committed checkpoint or one at another cut does not supply fence evidence.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (sealed && through == at && same_chain),
-))]
-pub(crate) fn checkpoint_at(sealed: bool, through: u64, at: u64, same_chain: bool) -> bool {
-    through == at && same_chain && sealed
-}
-
-/// The cut and serving scope independently name the cursor database.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (cell && pool && scope_id && cut_id && epoch > 0 && epoch <= version),
-))]
-// lean-link: watch_opening = RTDB.Read.WatchOpening.cursorScope
-pub(crate) fn cursor_scope(cell: bool, pool: bool, scope_id: bool, cut_id: bool, epoch: u64, version: u64) -> bool {
-    cell && pool && scope_id && cut_id && epoch != 0 && epoch <= version
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match prior { None => true, Some(v) => v < next },
-))]
-// lean-link: watch_opening = RTDB.Read.WatchOpening.headAdvances
-pub(crate) fn head_advances(prior: Option<u64>, next: u64) -> bool {
-    match prior {
+pub(super) fn head_stands(held: Option<u64>, version: u64) -> bool {
+    match held {
         None => true,
-        Some(version) => next > version,
+        Some(before) => before <= version,
     }
 }
 
@@ -131,55 +51,15 @@ pub(super) fn needs_audience(held: Option<bool>, listed: bool) -> bool {
     !listed && !matches!(held, Some(true))
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum HeadCut {
-    Keep,
-    Replace(Option<i64>),
-}
-
-/// Only a declared loss can move the committed cursor back. A prior time belongs to its exact position.
+/// Only a declared loss can move the committed cursor back.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match prior {
-        None => HeadCut::Replace(time),
-        Some((old, stamp)) =>
-            if old > at && !lost { HeadCut::Keep }
-            else if old == at && time is None { HeadCut::Replace(stamp) }
-            else { HeadCut::Replace(time) },
-    },
+    ensures out == match prior { None => true, Some(old) => old < at || (lost && old != at) },
 ))]
-pub(super) fn head_cut(prior: Option<(u64, Option<i64>)>, at: u64, time: Option<i64>, lost: bool) -> HeadCut {
-    if let Some((old, stamp)) = prior {
-        if !lost && at < old { return HeadCut::Keep; }
-        if at == old && time.is_none() { return HeadCut::Replace(stamp); }
+pub(super) fn takes_cut(prior: Option<u64>, at: u64, lost: bool) -> bool {
+    match prior {
+        None => true,
+        Some(old) => old < at || (lost && at < old),
     }
-    HeadCut::Replace(time)
-}
-
-/// An idle writer's repeated seal can advance only on a fresh quorum observation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == {
-        let candidate = match quorum {
-            Some(point) => point,
-            None => if commit < last { commit } else { last },
-        };
-        let newer = match prior { None => true, Some(old) => old < candidate };
-        if (advance || quorum is Some) && base <= candidate && newer { Some(candidate) } else { None }
-    },
-))]
-pub(super) fn seal_cut(
-    advance: bool, quorum: Option<u64>, commit: u64, last: u64, base: u64, prior: Option<u64>,
-) -> Option<u64> {
-    let at = match quorum {
-        Some(position) => position,
-        None if advance => if commit > last { last } else { commit },
-        None => return None,
-    };
-    if at < base { return None; }
-    if let Some(old) = prior {
-        if at <= old { return None; }
-    }
-    Some(at)
 }
 
 /// An undelivered prior advance takes precedence even over a missing observation.
@@ -188,25 +68,6 @@ pub(super) fn seal_cut(
 ))]
 pub(super) fn observe_head<T, E>(overdue: bool, change: Option<T>, incomplete: E) -> Result<Option<T>, E> {
     if overdue { Err(incomplete) } else { Ok(change) }
-}
-
-/// The remainder of the held segment is needed only for a predecessor gap.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if applied is AwaitingPredecessor { held } else { None },
-))]
-pub(super) fn predecessor<T>(applied: Applied, held: Option<T>) -> Option<T> {
-    match applied {
-        Applied::AwaitingPredecessor => held,
-        Applied::Consumed | Applied::PageFull => None,
-    }
-}
-
-/// A full page leaves the predecessor undelivered, just as a further gap does.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (rest is Consumed),
-))]
-pub(super) fn retry_head(rest: Applied) -> bool {
-    matches!(rest, Applied::Consumed)
 }
 
 #[cfg(verus_keep_ghost)]
@@ -220,7 +81,7 @@ pub(crate) open spec fn failure<T>(first: Option<T>) -> TransportFailure<T> {
 }
 }
 
-/// A cursor never lowers the starting cut, and a seal never lowers the recorded end.
+/// A cursor never lowers the starting cut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match observed {
         Some(position) => if floor < position { position } else { floor },
@@ -285,20 +146,6 @@ pub(crate) fn lifecycle<T>(forked: bool, ordinary: T, fork: T) -> T {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out is Incomplete) <==> (corrupt || equivocated),
-))]
-pub(crate) fn seal_failure(corrupt: bool, equivocated: bool) -> EvidenceFailure {
-    if corrupt || equivocated { EvidenceFailure::Incomplete } else { EvidenceFailure::Forward }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out is Forward) <==> other_replication,
-))]
-pub(crate) fn genesis_failure(other_replication: bool) -> EvidenceFailure {
-    if other_replication { EvidenceFailure::Forward } else { EvidenceFailure::Incomplete }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (same_cell && covered),
 ))]
 pub(crate) fn resume_allowed(same_cell: bool, covered: bool) -> bool {
@@ -310,28 +157,6 @@ pub(crate) fn resume_allowed(same_cell: bool, covered: bool) -> bool {
 ))]
 pub(crate) fn ranges_present(count: usize) -> bool {
     count > 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out is Some) <==> bytes@.len() == 16,
-        out matches Some(id) ==> (forall|j: int| 0 <= j < 16 ==> #[trigger] id@[j] == bytes@[j]),
-))]
-pub(crate) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
-    if bytes.len() != 16 { return None; }
-    let mut id = [0u8; 16];
-    let mut i = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            bytes@.len() == 16,
-            i <= 16,
-            forall|j: int| 0 <= j < i ==> #[trigger] id@[j] == bytes@[j],
-        decreases 16 - i,
-    ))]
-    while i < 16 {
-        id[i] = bytes[i];
-        i += 1;
-    }
-    Some(id)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -347,23 +172,20 @@ mod tests {
     }
 
     #[test]
-    fn only_a_loss_lowers_the_cut_and_a_stamp_never_moves_with_it() {
-        use HeadCut::*;
-        let held = Some((7, Some(41)));
-        assert_eq!(head_cut(held, 6, None, false), Keep);
-        assert_eq!(head_cut(held, 6, None, true), Replace(None));
-        assert_eq!(head_cut(held, 7, None, false), Replace(Some(41)));
-        assert_eq!(head_cut(held, 7, Some(42), true), Replace(Some(42)));
-        assert_eq!(head_cut(held, 8, None, false), Replace(None));
+    fn only_a_loss_lowers_the_cut() {
+        assert!(takes_cut(None, 0, false));
+        assert!(takes_cut(Some(7), 8, false));
+        assert!(!takes_cut(Some(7), 6, false));
+        assert!(takes_cut(Some(7), 6, true));
+        for lost in [false, true] { assert!(!takes_cut(Some(7), 7, lost)); }
     }
 
     #[test]
-    fn a_duplicate_seal_needs_a_quorum_and_only_a_newer_cut_can_raise_the_cursor() {
-        assert_eq!(seal_cut(false, None, 9, 8, 7, None), None);
-        assert_eq!(seal_cut(false, Some(7), 6, 8, 7, None), Some(7));
-        assert_eq!(seal_cut(true, None, 9, 8, 7, Some(7)), Some(8));
-        assert_eq!(seal_cut(true, None, 6, 8, 7, None), None);
-        assert_eq!(seal_cut(true, Some(8), 9, 9, 7, Some(8)), None);
+    fn only_an_older_head_is_passed_over() {
+        assert!(head_stands(None, 0));
+        assert!(head_stands(Some(3), 3));
+        assert!(head_stands(Some(3), 4));
+        assert!(!head_stands(Some(3), 2));
     }
 
     #[test]
@@ -375,63 +197,15 @@ mod tests {
     }
 
     #[test]
-    fn a_full_page_checks_for_clipping_but_consecutive_silence_stops_the_walk() {
-        assert_eq!(due_limit(2, 128, 128), Some(0));
-        assert_eq!(due_limit(2, 127, 128), Some(1));
-        let last = silence_left(2, true, 2);
-        assert_eq!(silence_left(last, false, 2), 2);
-        assert_eq!(due_limit(silence_left(last, true, 2), 0, 128), None);
-        assert_eq!(silence_left(0, true, 2), 0);
-    }
-
-    #[test]
-    fn cursor_scope_and_version_bound_the_next_head() {
-        assert!(cursor_scope(true, true, true, true, 1, 1));
-        assert!(!cursor_scope(true, true, true, true, 0, 1));
-        assert!(!cursor_scope(true, true, true, true, 2, 1));
-        for missing in 0..4 {
-            assert!(!cursor_scope(missing != 0, missing != 1, missing != 2, missing != 3, 1, 1));
-        }
-        assert!(head_advances(None, 0));
-        assert!(head_advances(Some(0), 1));
-        assert!(!head_advances(Some(1), 0));
-        assert!(!head_advances(Some(u64::MAX), u64::MAX));
-    }
-
-    #[test]
-    fn terminal_frames_preserve_the_batch_and_refuse_both_tag_mismatches() {
-        use TerminalFrame::*;
-        assert_eq!(terminal_form(None::<u8>, None::<u8>), Absent);
-        assert_eq!(terminal_form(None::<u8>, Some(5)), Orphan);
-        assert_eq!(terminal_form(Some(3), None::<u8>), Covering(3));
-        assert_eq!(terminal_form(Some(3), Some(5)), Exact(3, 5));
-        assert_eq!(open_terminal(true, 3, Some(5)), Some((3, Some(5))));
-        assert_eq!(open_terminal(false, 3, None::<u8>), Some((3, None)));
-        assert_eq!(open_terminal(false, 3, Some(5)), None);
-        assert_eq!(open_terminal(true, 3, None::<u8>), None);
-        assert!(checkpoint_at(true, 0, 0, true));
-        assert!(!checkpoint_at(false, 0, 0, true));
-        assert!(!checkpoint_at(true, 0, 1, true));
-        assert!(!checkpoint_at(true, 0, 0, false));
-    }
-
-    #[test]
-    fn a_gap_must_be_filled_before_the_new_head_can_be_retried() {
-        use Applied::*;
+    fn an_overdue_advance_is_told_before_a_new_head() {
         for change in [None, Some(41)] {
             assert_eq!(observe_head(true, change, 9), Err(9));
             assert_eq!(observe_head(false, change, 9), Ok(change));
-            assert_eq!(predecessor(AwaitingPredecessor, change), change);
-            assert_eq!(predecessor(Consumed, change), None);
-            assert_eq!(predecessor(PageFull, change), None);
         }
-        assert!(retry_head(Consumed));
-        assert!(!retry_head(PageFull));
-        assert!(!retry_head(AwaitingPredecessor));
     }
 
     #[test]
-    fn cursors_and_seals_only_advance_the_point() {
+    fn a_cursor_only_advances_the_point() {
         assert_eq!(head_progress(7, None), 7);
         assert_eq!(head_progress(7, Some(0)), 7);
         assert_eq!(head_progress(7, Some(7)), 7);

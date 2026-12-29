@@ -23,8 +23,6 @@
     "proof::compiled_step::comparison": "rust/crates/query-operators/src/compiled_step.rs",
     "proof::compiled_step::has_parameters": "rust/crates/query-operators/src/compiled_step.rs",
     "proof::compiled_step::single_conjunct": "rust/crates/query-operators/src/compiled_step.rs",
-    "proof::key_watch_step::same_segment": "rust/crates/cell/src/agent/key_watch_step.rs",
-    "proof::key_watch_step::same_seat": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::key_watch_step::failure_for": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::key_watch_step::streak_input": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::key_watch_step::within_window": "rust/crates/cell/src/agent/key_watch_step.rs",
@@ -60,14 +58,14 @@
     "proof::list_step::prior_rows": "rust/crates/query-operators/src/list_step.rs",
     "proof::list_step::after_page": "rust/crates/query-operators/src/list_step.rs",
     "proof::laws::comparable_inputs_agree_on_emptiness": "verification/verus/w23_c14_steps/laws.rs",
-    "proof::laws::a_roll_ends_the_failure": "verification/verus/w23_c14_steps/laws.rs",
     "proof::laws::expired_activity_leaves_only_moves": "verification/verus/w23_c14_steps/laws.rs",
     "proof::laws::a_continued_rule_is_live": "verification/verus/w23_c14_steps/laws.rs",
     "proof::laws::carrying_an_epoch_twice_keeps_the_first_basis": "verification/verus/w23_c14_steps/laws.rs",
     "proof::laws::every_payload_read_belongs_to_the_page": "verification/verus/w23_c14_steps/laws.rs",
     "proof::laws::a_widened_integer_still_has_its_value": "verification/verus/w23_c14_steps/laws.rs",
     "proof::laws::the_next_page_resumes_only_relation_ordinals": "verification/verus/w23_c14_steps/laws.rs",
-    "proof::laws::metadata_room_covers_the_field": "verification/verus/w23_c14_steps/laws.rs"
+    "proof::laws::metadata_room_covers_the_field": "verification/verus/w23_c14_steps/laws.rs",
+    "proof::key_watch_step::seats_in_doubt": "rust/crates/cell/src/agent/key_watch_step.rs"
   },
   "controls": {
     "w23_c14_compiled_cached_or_build": {
@@ -202,40 +200,6 @@
         {
           "file": "rust/crates/query-operators/src/compiled_step.rs",
           "function": "single_conjunct",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c14_key_watch_same_segment": {
-      "defect": "Confuses consecutive segments.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
-          "find": "    segment == other\n",
-          "replace": "    segment != other\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
-          "function": "same_segment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c14_key_watch_same_seat": {
-      "defect": "Carries a failure across writer epochs.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
-          "find": "    epoch == other && same_segment(segment, id)\n",
-          "replace": "    same_segment(segment, id)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
-          "function": "same_seat",
           "category": "postcondition not satisfied"
         }
       ]
@@ -814,6 +778,23 @@
         {
           "file": "rust/crates/query-operators/src/list_step.rs",
           "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c14_seats_in_doubt": {
+      "defect": "A node whose keys work holds its seats in doubt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
+          "find": "pub(super) fn seats_in_doubt(keys_work: bool) -> bool { !keys_work }",
+          "replace": "pub(super) fn seats_in_doubt(keys_work: bool) -> bool { keys_work }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
+          "function": "seats_in_doubt",
           "category": "postcondition not satisfied"
         }
       ]

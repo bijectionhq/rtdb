@@ -5,20 +5,10 @@ namespace RTDB.Link.fork_disposal
 
 open RTDB.Cell.ForkList
 
-theorem link_selected_end (ended : Bool) (recorded selected : Nat) :
-    selected_end ended recorded selected ↔ selectedEnd ended recorded selected := by
-  simp [selected_end, selectedEnd]
-
-theorem link_selected_revision_spec (sameRecord : Bool) (ordered : Option Nat) :
-    selected_revision_spec sameRecord ordered = selectedRevision sameRecord ordered := by
-  cases sameRecord <;> simp [selected_revision_spec, selectedRevision]
-
 theorem link_unwritten_fork (forked : Bool) (last : Nat) :
     unwritten_fork forked last ↔ atInheritance forked last := by
   simp [unwritten_fork, atInheritance]
 
-#print axioms link_selected_end
-#print axioms link_selected_revision_spec
 #print axioms link_unwritten_fork
 
 theorem link_foreign_reservation (ended reserved_elsewhere : Bool) :
@@ -39,40 +29,11 @@ theorem link_clear_before_disposal (same_database disposal_timer survives : Bool
 
 #print axioms link_clear_before_disposal
 
-theorem link_open_held_tail (retired admitted : Bool) :
-    open_held_tail retired admitted ↔ openHeldTail retired admitted := by
-  simp [open_held_tail, openHeldTail]
-
-#print axioms link_open_held_tail
-
-theorem link_check_inheritance (dropped dropped_head : Bool) :
-    check_inheritance dropped dropped_head ↔ checkInheritance dropped dropped_head := by
-  simp [check_inheritance, checkInheritance]
-
-#print axioms link_check_inheritance
-
-theorem link_arm_registers (collected unborn named discarding : Bool) :
-    arm_registers collected unborn named discarding ↔ armRegisters collected unborn named discarding := by
+/-- The discard of a fork keeps no state beside the birth, so no discard is under way where the registers are armed. -/
+theorem link_arm_registers (collected unborn named : Bool) :
+    arm_registers collected unborn named ↔ armRegisters collected unborn named false := by
   simp [arm_registers, armRegisters, and_assoc]
 
 #print axioms link_arm_registers
-
-theorem link_keep_birth (discarding discarded : Bool) :
-    keep_birth discarding discarded ↔ keepBirth discarding discarded := by
-  simp [keep_birth, keepBirth]
-
-#print axioms link_keep_birth
-
-theorem link_dispose_head (ours ended same_position : Bool) :
-    dispose_head ours ended same_position ↔ disposeHead ours ended same_position := by
-  simp [dispose_head, disposeHead, and_assoc]
-
-#print axioms link_dispose_head
-
-theorem link_inspect_incident (ended rooted : Bool) :
-    inspect_incident ended rooted ↔ inspectIncident ended rooted := by
-  simp [inspect_incident, inspectIncident]
-
-#print axioms link_inspect_incident
 
 end RTDB.Link.fork_disposal

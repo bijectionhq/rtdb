@@ -1,5 +1,5 @@
 //! How a followed replica goes on: what a pushed notice makes it read, what the end of a turn means, and how long it
-//! waits for a missing mask. A push only wakes the replica. What it applies comes from the log. Verus area `replica_turn`.
+//! waits for a missing mask or before it looks at a quiet log again. A push only wakes the replica. What it applies comes from the log. Verus area `replica_turn`.
 
 #![allow(unexpected_cfgs)]
 
@@ -11,43 +11,28 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Notice {
-    /// Nothing: the notice is of another database, or no quorum stands behind it.
+    /// Nothing: the notice is of another database.
     Ignored,
     /// Nothing: the replica applied the batch.
     Applied,
-    /// To read the log's head: the batch is in another segment, so the replica's own may be fenced.
-    Moved,
-    /// To read its segment through the batch.
+    /// To read the log through the batch.
     Fetch,
 }
 
-/// `trusted`: the notice names this database and a quorum. `same_segment`: whether its segment is the one that the replica
-/// follows, or none if it follows no segment. Positions of two segments do not compare, so only a notice of the replica's own
-/// segment can be applied already.
+/// `ours`: the notice names the database that the replica follows. A log has one line of positions, whoever wrote them.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Ignored <==> !trusted,
-    out is Moved <==> trusted && same_segment == Some(false),
-    out is Applied ==> lsn <= applied && same_segment != Some(false),
-    out is Fetch ==> trusted && applied < lsn && same_segment != Some(false),
+    out is Ignored <==> !ours,
+    out is Applied <==> ours && lsn <= applied,
+    out is Fetch <==> ours && applied < lsn,
 ))]
-pub(super) fn notice(trusted: bool, same_segment: Option<bool>, lsn: u64, applied: u64) -> Notice {
-    if !trusted {
-        return Notice::Ignored;
+pub(super) fn notice(ours: bool, lsn: u64, applied: u64) -> Notice {
+    if !ours {
+        Notice::Ignored
+    } else if lsn <= applied {
+        Notice::Applied
+    } else {
+        Notice::Fetch
     }
-    match same_segment {
-        Some(false) => Notice::Moved,
-        Some(true) | None => if lsn <= applied { Notice::Applied } else { Notice::Fetch },
-    }
-}
-
-/// How a read of the log failed.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum ReadFailure {
-    /// A successor writer fenced the segment.
-    Fenced,
-    Other,
 }
 
 /// How the replica goes on after a read of the log.
@@ -56,7 +41,7 @@ pub(super) enum ReadFailure {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum TurnEnd {
     Follows,
-    /// It follows no further, because the writer commits elsewhere now.
+    /// It follows no further, because nobody writes the log.
     Ends,
     /// It found its log regressed, and keeps that fault.
     Faulted,
@@ -64,22 +49,27 @@ pub(super) enum TurnEnd {
     ReadsAgain,
 }
 
-/// `regressed`: the replica latched a fault of its log. A replica whose segment was fenced never follows on, also if it is
-/// faulted: its holder then opens the database afresh.
+/// `written`: the log did not say that it has no writer. `failed`: the read failed. `regressed`: the replica latched a fault
+/// of its log. A replica of a log that nobody writes never follows on, also if it is faulted: its holder then opens the
+/// database afresh.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Follows <==> failed is None,
-    out is Ends <==> failed == Some(ReadFailure::Fenced),
-    out is Faulted <==> failed == Some(ReadFailure::Other) && regressed,
+    out is Ends <==> !written,
+    out is Follows <==> written && !failed,
+    out is Faulted <==> written && failed && regressed,
 ))]
-pub(super) fn turn_end(failed: Option<ReadFailure>, regressed: bool) -> TurnEnd {
-    match failed {
-        None => TurnEnd::Follows,
-        Some(ReadFailure::Fenced) => TurnEnd::Ends,
-        Some(ReadFailure::Other) => if regressed { TurnEnd::Faulted } else { TurnEnd::ReadsAgain },
+pub(super) fn turn_end(written: bool, failed: bool, regressed: bool) -> TurnEnd {
+    if !written {
+        TurnEnd::Ends
+    } else if !failed {
+        TurnEnd::Follows
+    } else if regressed {
+        TurnEnd::Faulted
+    } else {
+        TurnEnd::ReadsAgain
     }
 }
 
-/// The pause in milliseconds before the next look for a mask that is still missing, after a pause of `before`. It doubles
+/// The pause in milliseconds before the next look for what was not there at the last one, after a pause of `before`. It doubles
 /// from `first` up to `most`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires 0 < first <= most,
@@ -101,19 +91,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_notice_of_another_segment_is_never_applied_already() {
-        assert_eq!(notice(true, Some(true), 6, 5), Notice::Fetch);
-        assert_eq!(notice(true, Some(true), 5, 5), Notice::Applied);
-        assert_eq!(notice(true, Some(false), 1, 5), Notice::Moved);
-        assert_eq!(notice(false, Some(false), 6, 5), Notice::Ignored);
+    fn a_notice_asks_for_a_read_only_past_the_applied_position() {
+        assert_eq!(notice(true, 6, 5), Notice::Fetch);
+        assert_eq!(notice(true, 5, 5), Notice::Applied);
+        assert_eq!(notice(false, 6, 5), Notice::Ignored);
     }
 
     #[test]
-    fn a_fenced_replica_ends_and_any_other_failure_does_not_end_it() {
-        assert_eq!(turn_end(Some(ReadFailure::Fenced), true), TurnEnd::Ends);
-        assert_eq!(turn_end(Some(ReadFailure::Other), true), TurnEnd::Faulted);
-        assert_eq!(turn_end(Some(ReadFailure::Other), false), TurnEnd::ReadsAgain);
-        assert_eq!(turn_end(None, false), TurnEnd::Follows);
+    fn only_a_log_that_nobody_writes_ends_a_replica() {
+        for (failed, regressed) in [(false, false), (true, false), (true, true)] {
+            assert_eq!(turn_end(false, failed, regressed), TurnEnd::Ends);
+        }
+        assert_eq!(turn_end(true, true, true), TurnEnd::Faulted);
+        assert_eq!(turn_end(true, true, false), TurnEnd::ReadsAgain);
+        assert_eq!(turn_end(true, false, false), TurnEnd::Follows);
     }
 
     #[test]

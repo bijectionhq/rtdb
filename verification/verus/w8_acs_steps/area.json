@@ -25,7 +25,6 @@
     "proof::adapter_step::complete_aggregate_witness_admitted": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::speculative_cursor_refused": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::post_confirm_witness_missing": "rust/crates/adapter-services/src/data/adapter_step.rs",
-    "proof::adapter_step::cut_proof": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::placed_summary": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::seal_selection": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::missing_carrier": "rust/crates/adapter-services/src/data/adapter_step.rs",
@@ -61,16 +60,8 @@
     "proof::data_step::read_is_strict_scan": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::query_has_staged_edits": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::clamp_read_wait_millis": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-    "proof::pool_heads_step::named_retirement_key": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::terminal_retention_consistent": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-    "proof::pool_heads_step::sealed_terminal_needs_evidence": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-    "proof::pool_heads_step::drop_envelope_header_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-    "proof::pool_heads_step::parked_drop_envelope_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-    "proof::pool_heads_step::hot_drop_empty_tail_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-    "proof::pool_heads_step::disputed_batch_candidate_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-    "proof::pool_heads_step::loss_envelope_tail_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::standing_reread_confirms_commit": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-    "proof::pool_heads_step::resume_complete_predecessor_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::resume_withdraw_predecessor_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::incident_quarantine_unseated_resume": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::quarantine_retry_continues": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -87,9 +78,7 @@
     "proof::laws::verbs_strict_scan_certificate_and_stop": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::decode_data_bounds_fail_closed": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::pool_heads_terminal_retention_and_header": "verification/verus/w8_acs_steps/laws.rs",
-    "proof::laws::routes_pool_closure_and_position_bound": "verification/verus/w8_acs_steps/laws.rs",
-    "proof::pool_heads_step::predecessor_gone": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-    "proof::pool_heads_step::fenced_batch": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
+    "proof::laws::routes_pool_closure_and_position_bound": "verification/verus/w8_acs_steps/laws.rs"
   },
   "controls": {
     "adapter_erasure_status_defect": {
@@ -101,23 +90,6 @@
       "defect": "A history hold silently resets its requested cut to zero.",
       "mutate": [{"file": "rust/crates/adapter-services/src/data/adapter_step.rs", "find": "Some((cut, expiry, class)),", "replace": "Some((0, expiry, class)),"}],
       "expect": [{"file": "rust/crates/adapter-services/src/data/adapter_step.rs", "function": "pin_hold", "category": "postcondition not satisfied"}]
-    },
-    "nonzero_frame_omits_seal": {
-      "defect": "The first nonzero cut is treated as genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
-          "find": "CutProof::Frame { seal: answered != 0 }",
-          "replace": "CutProof::Frame { seal: answered > 1 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
-          "function": "cut_proof",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "speculative_summary": {
       "defect": "A speculative selection becomes committed summary evidence.",
@@ -731,23 +703,6 @@
         }
       ]
     },
-    "w8_pool_heads_retirement_discards_single_byte": {
-      "defect": "Retirement drops a one-byte key as if omitted.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "    if bytes.is_empty() { None } else { Some(bytes) }",
-          "replace": "    if bytes.len() <= 1 { None } else { Some(bytes) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "named_retirement_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w8_pool_heads_retention_allows_missing_deadline": {
       "defect": "Terminal retention check accepts retain_for > 0 without deadline.",
       "mutate": [
@@ -765,108 +720,6 @@
         }
       ]
     },
-    "w8_pool_heads_sealed_skips_split": {
-      "defect": "Sealed terminal evidence check skips Split endings.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "    is_terminal_with_memo || is_split\n}",
-          "replace": "    is_terminal_with_memo\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "sealed_terminal_needs_evidence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w8_pool_heads_drop_header_ignores_pool": {
-      "defect": "Drop envelope header check ignores pool match.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "    memo_empty && pool_matches\n}",
-          "replace": "    memo_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "drop_envelope_header_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w8_pool_heads_parked_drop_ignores_quarantine_version": {
-      "defect": "Parked drop check skips quarantine version match.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "    selected_none && db_matches && version_follows && cut_matches && quarantine_version_ok\n}",
-          "replace": "    selected_none && db_matches && version_follows && cut_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "parked_drop_envelope_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w8_pool_heads_hot_drop_empty_ignores_end": {
-      "defect": "HotDrop empty tail ignores end == predecessor_end.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "    selected_none && db_matches && end_eq_predecessor\n}",
-          "replace": "    selected_none && db_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "hot_drop_empty_tail_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w8_pool_heads_disputed_batch_ignores_signed": {
-      "defect": "Disputed batch candidate skips segment signature check.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "    previous_lt_last && signed_for_segment && differs_from_latest\n}",
-          "replace": "    previous_lt_last && differs_from_latest\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "disputed_batch_candidate_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w8_pool_heads_loss_tail_ignores_complete": {
-      "defect": "Loss envelope validation ignores evidence completeness.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "    pool_matches && evidence_complete\n}",
-          "replace": "    pool_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "loss_envelope_tail_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w8_pool_heads_standing_reread_allows_same_version": {
       "defect": "Standing reread confirms commit at unchanged version.",
       "mutate": [
@@ -880,23 +733,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
           "function": "standing_reread_confirms_commit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w8_pool_heads_resume_complete_allows_cold": {
-      "defect": "Resume completion allows non-Hot head.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "    epoch_matches && is_hot\n}",
-          "replace": "    epoch_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "resume_complete_predecessor_valid",
           "category": "postcondition not satisfied"
         }
       ]
@@ -931,23 +767,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
           "function": "incident_quarantine_unseated_resume",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fenced_batch_ignores_chain": {
-      "defect": "The expected end of another chain satisfies the fence.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "    last == end && same_chain\n}",
-          "replace": "    last == end\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "fenced_batch",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1237,57 +1056,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
           "function": "resume_open",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fenced_batch_ignores_end": {
-      "defect": "`fenced_batch` no longer asks for `last == end`.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "last == end && same_chain\n}",
-          "replace": "same_chain\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "fenced_batch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "loss_header_without_database": {
-      "defect": "`loss_header` no longer asks for `database`.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "database && follows && predecessor == cut && successor\n}",
-          "replace": "follows && predecessor == cut && successor\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "loss_header",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "missing_predecessor_requires_retirement": {
-      "defect": "A missing predecessor counts as gone only after retirement.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "missing || retired",
-          "replace": "missing && retired"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "predecessor_gone",
           "category": "postcondition not satisfied"
         }
       ]

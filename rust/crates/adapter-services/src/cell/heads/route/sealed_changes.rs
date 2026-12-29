@@ -126,7 +126,7 @@ impl BoundHeads {
         let home = archive.home();
         let floor = archive.floor();
         if range_step::is_below_floor(request.after, floor.position) {
-            return Err(below_archive_floor(home, request.database, request.after, floor));
+            return Err(below_archive_floor(home, request.database, request.after, (floor.position, floor.time_micros)));
         }
         home.check_not_undone(request.after).map_err(|error| refusal(&error))?;
         let table = owner.table.table_ref();
@@ -209,10 +209,10 @@ pub(super) async fn render_owner_page<A: Sync>(
 
 /// The refusal of a cursor below the floor of an archive. Only a reader of every row is admitted to one (`require_every_row`).
 pub(super) fn below_archive_floor(
-    home: &CapturedHead, database: DatabaseId, after: u64, floor: rtdb_log::restorable_floor::RestorableFloor,
+    home: &CapturedHead, database: DatabaseId, after: u64, (floor, floor_time): (u64, Option<i64>),
 ) -> Reason {
-    let (end, restores) = end_below_floor(home, after, floor.position);
-    cursor_expired(to_wire(database), end, floor.time_micros.map(Timestamp), restores)
+    let (end, restores) = end_below_floor(home, after, floor);
+    cursor_expired(to_wire(database), end, floor_time.map(Timestamp), restores)
 }
 
 fn wire_cut(cut: TimedCut) -> proto::Cut {

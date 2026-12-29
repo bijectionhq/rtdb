@@ -302,7 +302,7 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let clock = Clock::at(150);
     let source = enrolled(&table, &clock).await;
-    let park = ParkBinding { database: Uuid::from_u128(1), segment: 22, root: [4; 32], through: 10 };
+    let park = ParkBinding { database: Uuid::from_u128(1), root: [4; 32], through: 10 };
     let cut = DatabaseCut {
         certificate_locator: "recovery/source/park/one/certificate".into(),
         covered_time: Timestamp(90),
@@ -313,7 +313,7 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
     source.record_parked(CELL, &park, ShippedDatabaseCut::under(cut.clone(), first)).await.unwrap();
     let observed = source.parked_cut(CELL, &park).await.unwrap().unwrap();
     assert_eq!(observed, cut);
-    assert!(source.parked_cut(CELL, &ParkBinding { segment: 23, ..park }).await.unwrap().is_none());
+    assert!(source.parked_cut(CELL, &ParkBinding { through: 11, ..park }).await.unwrap().is_none());
 
     let barrier = |id| CellBarrier {
         cell: CELL.into(),
@@ -348,7 +348,7 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
 async fn a_parked_image_is_reused_only_under_the_family_head_that_it_names() {
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let source = enrolled(&table, &Clock::at(150)).await;
-    let park = ParkBinding { database: Uuid::from_u128(1), segment: 22, root: [4; 32], through: 10 };
+    let park = ParkBinding { database: Uuid::from_u128(1), root: [4; 32], through: 10 };
     let [first, second] = [1, 2].map(|revision| HeadIdentity { revision, digest: [u8::try_from(revision).unwrap(); 32] });
     source.compare_and_advance(&family(), None, first).await.unwrap();
     source.record_parked(CELL, &park, ShippedDatabaseCut::under(cut(1, 10), first)).await.unwrap();
@@ -719,18 +719,15 @@ async fn a_loss_renews_its_reader_grant_only_later_and_also_after_the_fence() {
 }
 
 mod tenures {
-    use {logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, ClusterId, FenceCertificate, HeadVersion, KeeperId, LOG_FORMAT, LogId,
-    LogRef, Lsn, Member, NO_ROOT, NodeId, ScopeId, Signer as SegmentSigner, Zone, chain_base,
-}, logkeeper_proto::{Generation, Predecessor, SegmentGenesis, SegmentRef}};
-    use logkeeper_testkit::{TestIdentities, bind_writer, group_in, older_header, unbound_writer};
+    use bytes::Bytes;
     use rtdb_crypto::{Signer as _, SigningKey, signed::{Signable as _, Signed}};
+    use rtdb_log::{CommitProof, CommittedPacket, Frame, ProofKind};
+    use rtdb_storage_encoding::coord::{Cut, Lsn, WriterEpoch};
 
     use super::*;
     use crate::family_head::recovery::witness::{authority::WriterTenures, tenure::{PoolSignerKeys, PoolTenures, TenureStatement}};
 
     const EPOCH: NonZeroU64 = NonZeroU64::new(4).unwrap();
-    const SEGMENT_KEY: [u8; 32] = [5; 32];
 
     fn pool_key(seed: u8) -> SigningKey { SigningKey::from_ed25519_seed(&[seed; 32]) }
 
@@ -738,90 +735,23 @@ mod tenures {
         PoolSignerKeys::new(present.public_key().clone(), former.iter().map(|key| key.public_key().clone()))
     }
 
-    fn member(k: u128) -> Member {
-        Member {
-            keeper: KeeperId(k), zone: Zone::new(["a", "b", "c"][(k - 1) as usize]).unwrap(),
-            store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(k)),
-        }
+    /// The packet of `database` from position 11 through `through`, that a writer of `epoch` committed.
+    fn packet(database: u128, epoch: u64, through: u64) -> CommittedPacket {
+        let frames = (11..=through).map(|at| Frame {
+            cut: Cut::new(*Uuid::from_u128(database).as_bytes(), at), epoch: WriterEpoch(epoch), body: Bytes::from_static(b"record"),
+        }).collect();
+        CommittedPacket::new(Lsn(11), frames, CommitProof { kind: ProofKind::Append, bytes: Bytes::from_static(b"proof") }).unwrap()
     }
-
-    /// A segment of `bucket(database)`'s database from position 11.
-    fn segment(database: u128) -> SegmentRef {
-        let log_ref = LogRef {
-            cluster: ClusterId::new(CELL).unwrap(),
-            owner: group_in(ScopeId::new("domain").unwrap(), "pool"),
-            log: LogId(database),
-        };
-        let members: Vec<Member> = (1..=3).map(member).collect();
-        SegmentRef::new(bind_writer(SegmentGenesis {
-            format: LOG_FORMAT,
-            admission: 0, quiet_ms: 0,
-            log_ref: log_ref.clone(),
-            writer: [1; 32],
-            writer_node: NodeId(2),
-            writer_binding: unbound_writer(),
-            segment_key: SegmentSigner::from_seed(&SEGMENT_KEY).public_key(),
-            base: Lsn(11),
-            predecessor: Predecessor::Checkpoint(Box::new(Checkpoint {
-                log_ref: log_ref.clone(),
-                through: Lsn(10),
-                chain: [3; 32],
-                opaque_root_digest: [7; 32],
-                evidence: CheckpointEvidence::Sealed {
-                    genesis: older_header(log_ref, 1, members.clone()),
-                    fence_certificate: FenceCertificate { replies: Vec::new() },
-                    tip: None,
-                },
-            })),
-            members,
-            nonce: 42,
-            last_allowed: Lsn(100),
-        }))
-    }
-
-    /// The writer's checkpoint at the end of the first batch of `segment`, whose seal says that `commit` is committed.
-    fn checkpoint(segment: &SegmentRef, through: u64, commit: u64) -> Checkpoint {
-        let chain = [9; 32];
-        Checkpoint {
-            log_ref: segment.genesis.log_ref.clone(),
-            through: Lsn(through),
-            chain,
-            opaque_root_digest: NO_ROOT,
-            evidence: CheckpointEvidence::Committed {
-                genesis: segment.genesis.header(),
-                batch_seal: BatchSeal::sign_batch(
-                    &SegmentSigner::from_seed(&SEGMENT_KEY), segment.id, Lsn(through), Lsn(10), chain_base(segment.id), chain, [6; 32],
-                    Lsn(commit),
-                ),
-            },
-        }
-    }
-
-    fn generation(segment: &SegmentRef) -> Generation { Generation::at(HeadVersion(EPOCH.get()), segment.id) }
 
     fn stated(database: u128, through: u64) -> TenureStatement {
-        let segment = segment(database);
-        TenureStatement::verified(&checkpoint(&segment, through, through), &generation(&segment), EPOCH, &TestIdentities::new()).unwrap()
+        TenureStatement::of_verified("domain", &packet(database, EPOCH.get(), through)).unwrap()
     }
 
     #[test]
-    fn a_tenure_is_stated_only_from_a_verified_committed_checkpoint_of_the_same_hold() {
-        let ids = TestIdentities::new();
-        let (ours, other) = (segment(1), segment(2));
-        let state = |checkpoint: &Checkpoint, generation: &Generation| TenureStatement::verified(checkpoint, generation, EPOCH, &ids);
-        let committed = checkpoint(&ours, 20, 20);
-        assert!(state(&committed, &generation(&ours)).is_ok());
-        assert!(state(&committed, &generation(&other)).is_err());
-        assert!(state(&checkpoint(&ours, 20, 19), &generation(&ours)).is_err(), "the batch is signed and not committed");
-        let forged = Checkpoint { chain: [8; 32], ..committed.clone() };
-        assert!(state(&forged, &generation(&ours)).is_err());
-        let sealed = Checkpoint {
-            evidence: CheckpointEvidence::Sealed {
-                genesis: ours.genesis.header(), fence_certificate: FenceCertificate { replies: Vec::new() }, tip: None,
-            },
-            ..committed
-        };
-        assert!(state(&sealed, &generation(&ours)).is_err());
+    fn a_tenure_has_the_epoch_of_its_packet_and_epoch_zero_states_none() {
+        assert_eq!(stated(1, 20).epoch(), EPOCH);
+        assert_ne!(stated(1, 20), TenureStatement::of_verified("domain", &packet(1, 5, 20)).unwrap());
+        assert!(TenureStatement::of_verified("domain", &packet(1, 0, 20)).is_err());
     }
 
     #[test]

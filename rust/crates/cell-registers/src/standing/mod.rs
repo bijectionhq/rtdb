@@ -53,7 +53,7 @@ use carried_step::{Carried, carries};
 use lawful_step::{Place, Stand, annex_keeps, may_follow};
 use next_step::{Change, Fence, Marking, Parking, Resumption};
 use parked_step::{EraseStep, Erasures, ParkedHead, ResumeStep, erase_step, resume_step};
-use rtdb_log::{CommitProof, LogCursor, ProofKind, RtdbLog, VerifiedAppend};
+use rtdb_log::{CommitProof, CommittedPacket, LogCursor, ProofKind, RtdbLog, VerifiedAppend};
 use sha2::{Digest, Sha256};
 
 const STANDING_TAG: &[u8] = b"rtdb/standing/v1\0";
@@ -219,6 +219,8 @@ pub struct KeptSeal {
 
 impl KeptSeal {
     pub fn of(cut: &VerifiedAppend) -> Self { Self { first: cut.at(), proof: cut.proof().clone() } }
+
+    pub fn of_packet(packet: &CommittedPacket) -> Self { Self { first: packet.first(), proof: packet.proof().clone() } }
 
     /// Where the packet begins. Only [`rtdb_log::CommittedPacket::verify`] proves it, together with the frames.
     pub fn first(&self) -> Lsn { self.first }

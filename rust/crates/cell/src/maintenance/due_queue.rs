@@ -174,14 +174,14 @@ const _: () = {
         assert!(DueKind::ALL[index] as usize == index);
         index += 1;
     }
-    assert!(DueKind::Restore as usize + 1 == DueKind::ALL.len());
+    assert!(DueKind::ScopeJob as usize + 1 == DueKind::ALL.len());
 };
 
 impl DueKind {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 15] = [
         Self::Awake, Self::Unbound, Self::ForkEdge, Self::LateBirth, Self::Dispose, Self::Erasure,
         Self::Collect, Self::Maintenance, Self::IndexActivation, Self::PinExpiry, Self::RegisterDisposal,
-        Self::RowExpiry, Self::FinishErase, Self::AfterErase, Self::ScopeJob, Self::Restore,
+        Self::RowExpiry, Self::FinishErase, Self::AfterErase, Self::ScopeJob,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -201,7 +201,6 @@ impl DueKind {
             Self::FinishErase => "finish_erase",
             Self::AfterErase => "after_erase",
             Self::ScopeJob => "scope_job",
-            Self::Restore => "restore",
         }
     }
 
@@ -984,7 +983,7 @@ impl DueRegisters<'_> {
             && !index.value.get(&item).is_some_and(|entry| entry.generation == work.generation)
             && cas_env(self.store, Expected::held(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_none()
         {
-            return Err(rtdb_log::log_error(rtdb_log::physical::Cause::Busy));
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_log::errors::REFUSED_BUSY, "Another runner changed the timer; retry"));
         }
         self.publish(pool, shard, key, at).await
     }
@@ -1086,6 +1085,7 @@ impl DueRegisters<'_> {
             .and_then(|entry| entry.body.name))
     }
 
+    #[cfg(test)]
     pub async fn marker_deadline(&self, marker: &DueMarker) -> Result<Millis> {
         Ok(self.entry(marker).await?.map_or(marker.at, |entry| entry.body.deadline))
     }

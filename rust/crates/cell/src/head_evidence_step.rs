@@ -1,4 +1,4 @@
-//! What the End of a head is to a reader, and where the evidence that the head lacks is looked for.
+//! What the name of a routed database says of it, and what its disposal recorded.
 //!
 //! `verification/verus/w18_c07_steps` mounts this file.
 
@@ -8,73 +8,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The form of the observed revision, without its log payload.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Revision {
-    Open,
-    Sealed,
-    Ended,
-}
-
-/// Sealing parks a database without ending its standing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (revision is Open || revision is Sealed),
-        !out <==> revision is Ended,
-))]
-pub(crate) fn has_live_standing(revision: Revision) -> bool {
-    match revision {
-        Revision::Open | Revision::Sealed => true,
-        Revision::Ended => false,
-    }
-}
-
-/// How the End was read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum How {
-    Silent,
-    Dropped,
-    /// Other databases carry the data on.
-    Carried,
-    Lost,
-    Unexplained,
-}
-
-/// Where the birth of a database is looked for next.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum BirthLook {
-    /// It was found.
-    Found,
-    /// The head would have stated it.
-    Nowhere,
-    Seals,
-    Log,
-}
-
 /// What the name of a routed database says of it.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Standing {
+pub(crate) enum NameStanding {
     Serves,
     /// The route does not name the pool yet, and the caller asks again.
     Moving,
     Gone,
-}
-
-/// Whether the head has an End that a reader can be told of.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> how is Silent))]
-pub(crate) fn tells_end(how: How) -> bool {
-    match how {
-        How::Silent => false,
-        How::Dropped | How::Carried | How::Lost | How::Unexplained => true,
-    }
 }
 
 /// Whether disposal recorded a drop. `drop` is none where it recorded no end, and else says that the end is a drop.
@@ -86,32 +28,6 @@ pub(crate) fn is_recorded_drop(drop: Option<bool>) -> bool {
     }
 }
 
-/// Where the birth is looked for once the head was read. A scoped head states its birth, so what it lacks is nowhere else.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Found <==> stated,
-        out is Nowhere <==> !stated && scoped,
-        out is Seals <==> !stated && !scoped && seals,
-        out is Log <==> !stated && !scoped && !seals,
-))]
-pub(crate) fn after_head(stated: bool, scoped: bool, seals: bool) -> BirthLook {
-    if stated {
-        BirthLook::Found
-    } else if scoped {
-        BirthLook::Nowhere
-    } else if seals {
-        BirthLook::Seals
-    } else {
-        BirthLook::Log
-    }
-}
-
-/// The log is read where the seals do not hold the birth, so their silence never says that there is none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Found <==> found, out is Log <==> !found))]
-pub(crate) fn after_seals(found: bool) -> BirthLook {
-    if found { BirthLook::Found } else { BirthLook::Log }
-}
-
 /// `own` is none where the name serves no database, and else says that it serves this one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -119,12 +35,12 @@ pub(crate) fn after_seals(found: bool) -> BirthLook {
         out is Serves <==> !moving && own == Some(true),
         out is Gone <==> !moving && own != Some(true),
 ))]
-pub(crate) fn name_standing(moving: bool, own: Option<bool>) -> Standing {
+pub(crate) fn name_standing(moving: bool, own: Option<bool>) -> NameStanding {
     if moving {
-        return Standing::Moving;
+        return NameStanding::Moving;
     }
     match own {
-        Some(true) => Standing::Serves,
-        Some(false) | None => Standing::Gone,
+        Some(true) => NameStanding::Serves,
+        Some(false) | None => NameStanding::Gone,
     }
 }

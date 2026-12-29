@@ -1,5 +1,5 @@
 {
-  "summary": "What a wake and the writer tick do with a writer. A wake answers with another node's writer unless it holds evidence for that writer, a refused seal is never answered by a redirect to the node itself, the waits for silence end, and a withdrawn writer is dropped and never rolled. That the evidence is the seat's own is area `seat_ownership`; how the loop of a wake counts its waits is read from the source.",
+  "summary": "What a wake does with a writer. A wake answers with another node's writer unless it holds evidence for that writer, a refused seal is never answered by a redirect to the node itself, and a takeover drops a withdrawn writer. That the evidence is the seat's own is area `seat_ownership`; how often a wake reads the head is area `wake_run`.",
   "caller_sources": [
     "rust/crates/cell/src/decide.rs",
     "rust/crates/cell/src/lifecycle/acts/wake.rs",
@@ -12,11 +12,9 @@
     "proof::wake_step::wake_step": "rust/crates/cell/src/lifecycle/wake_step.rs",
     "proof::wake_step::refused_step": "rust/crates/cell/src/lifecycle/wake_step.rs",
     "proof::wake_step::keeps_writer": "rust/crates/cell/src/lifecycle/wake_step.rs",
-    "proof::wake_step::reseal": "rust/crates/cell/src/lifecycle/wake_step.rs",
     "proof::laws::a_foreign_writer_is_not_sealed_over_without_evidence": "verification/verus/wake_step/laws.rs",
     "proof::laws::a_wake_never_redirects_to_its_own_node": "verification/verus/wake_step/laws.rs",
-    "proof::laws::the_waits_end": "verification/verus/wake_step/laws.rs",
-    "proof::laws::a_withdrawn_writer_is_never_rolled": "verification/verus/wake_step/laws.rs"
+    "proof::laws::a_withdrawn_writer_is_not_kept": "verification/verus/wake_step/laws.rs"
   },
   "controls": {
     "a_wake_takes_a_foreign_writer": {
@@ -36,36 +34,19 @@
         }
       ]
     },
-    "a_duplicate_is_waited_on_forever": {
-      "defect": "A wake waits for silence as often as the keepers say.",
+    "a_refused_seal_redirects_to_its_own_node": {
+      "defect": "A wake whose seal was refused sends the request back to the node that asks.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
-          "find": "} else if hinted && waited < limit {",
-          "replace": "} else if hinted {"
+          "find": "        HeadAt::Here | HeadAt::Ended | HeadAt::OtherPool | HeadAt::Parked => RefusedStep::Again,",
+          "replace": "        HeadAt::Here => RefusedStep::Redirect,\n        HeadAt::Ended | HeadAt::OtherPool | HeadAt::Parked => RefusedStep::Again,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
           "function": "refused_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_withdrawn_writer_is_rolled": {
-      "defect": "The writer tick rolls a writer that its seat no longer holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
-          "find": "(true, true) => Reseal::Drop,",
-          "replace": "(true, true) => Reseal::Reseal,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
-          "function": "reseal",
           "category": "postcondition not satisfied"
         }
       ]

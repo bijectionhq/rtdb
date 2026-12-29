@@ -27,31 +27,31 @@ pub fn due_now_stays(later: Option<i64>) {
     assert(kept && first(None, later) is None && first(later, None) is None);
 }
 
-/// A cover written after the seal of its version leaves the sealed report alone or joins it, and never replaces it.
-pub fn a_cover_never_replaces_a_report(held_version: u64, held_sealed: Option<u64>, version: u64) {
-    let out = report_step(held_version, held_sealed, version, None);
+/// A cover written after the seal of its rank leaves the sealed report alone or joins it, and never replaces it.
+pub fn a_cover_never_replaces_a_report(held_rank: u128, held_sealed: Option<u64>, rank: u128) {
+    let out = report_step(held_rank, held_sealed, rank, None);
     assert(out != ReportStep::Replace);
 }
 
-/// The seal of a later version replaces whatever is stored.
-pub fn a_later_seal_replaces(held_version: u64, held_sealed: Option<u64>, version: u64, lsn: u64)
-    requires held_version < version,
+/// The seal of a higher rank replaces whatever is stored.
+pub fn a_later_seal_replaces(held_rank: u128, held_sealed: Option<u64>, rank: u128, lsn: u64)
+    requires held_rank < rank,
 {
-    let out = report_step(held_version, held_sealed, version, Some(lsn));
+    let out = report_step(held_rank, held_sealed, rank, Some(lsn));
     assert(out == ReportStep::Replace);
 }
 
 /// A sealed report that arrives twice changes nothing.
-pub fn a_repeated_seal_changes_nothing(version: u64, lsn: u64) {
-    let out = report_step(version, Some(lsn), version, Some(lsn));
+pub fn a_repeated_seal_changes_nothing(rank: u128, lsn: u64) {
+    let out = report_step(rank, Some(lsn), rank, Some(lsn));
     assert(out == ReportStep::Keep);
 }
 
 /// The tenure that survives a cover adds its duties to it.
-pub fn a_lower_seal_joins_a_stored_cover(held_version: u64, version: u64, lsn: u64)
-    requires version < held_version,
+pub fn a_lower_seal_joins_a_stored_cover(held_rank: u128, rank: u128, lsn: u64)
+    requires rank < held_rank,
 {
-    let out = report_step(held_version, None, version, Some(lsn));
+    let out = report_step(held_rank, None, rank, Some(lsn));
     assert(out == ReportStep::Join);
 }
 

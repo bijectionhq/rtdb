@@ -4,8 +4,6 @@
 mod wide_step;
 #[path = "../../../rust/crates/format-keys/src/vector_index_spec_step.rs"]
 mod vector_index_spec_step;
-#[path = "../../../rust/crates/cell/src/lifecycle/move_fence_step.rs"]
-mod move_fence_step;
 #[path = "../../../rust/crates/reclaim-ledger/src/held_answers_step.rs"]
 mod held_answers_step;
 #[path = "../../../rust/crates/adapter-services/src/admin/maintenance_step.rs"]

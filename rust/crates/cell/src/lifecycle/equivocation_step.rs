@@ -1,4 +1,4 @@
-//! What one try to record an equivocation asks of the recorder, beside what the try before it left.
+//! What one try to record an incident asks of the recorder, beside what the try before it left.
 //!
 //! `verification/verus/w28_c18_steps` mounts this file.
 
@@ -11,7 +11,7 @@ use vstd::prelude::*;
 /// `E` is the error of a try, and `P` the pause that follows it.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Judged<E, P> {
-    /// The register holds the evidence and the head its mark.
+    /// The register holds the evidence and the standing its mark.
     Recorded,
     /// The budget ended before an answer. `last` is the error of the try before, if there was one.
     Spent { last: Option<E> },

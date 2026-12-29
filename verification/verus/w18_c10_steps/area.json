@@ -18,17 +18,12 @@
   "required_functions": {
     "proof::directory_step::exact_cut": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::head_numbers_stand": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::awake_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::parked_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::owner_advances": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::frontier_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::replacement_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::exact_start": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::opening_reaches": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::restore_matches": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::segment_named": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::genesis_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::fork_floor_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::created_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::forked_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::refusal_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
@@ -87,7 +82,6 @@
     "proof::allocation_step::runs_stand": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
     "proof::laws::accepted_owner_pages_advance": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::birth_claims_exclude_one_origin": "verification/verus/w18_c10_steps/laws.rs",
-    "proof::laws::a_digest_requires_a_positive_position": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::incarnations_open_in_order": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::words_of_one_length_end_a_window_once": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::a_phrase_needs_no_more_places_than_it_has": "verification/verus/w18_c10_steps/laws.rs",
@@ -101,23 +95,6 @@
     "proof::directory_step::birth_scope": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs"
   },
   "controls": {
-    "a_digest_requires_a_positive_position_broken": {
-      "defect": "A head with a digest is judged as if the digest were missing.",
-      "mutate": [
-        {
-          "file": "verification/verus/w18_c10_steps/laws.rs",
-          "find": "head_numbers_stand(epoch, version, at, Some(32))",
-          "replace": "head_numbers_stand(epoch, version, at, None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w18_c10_steps/laws.rs",
-          "function": "a_digest_requires_a_positive_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "owner_repeats_end": {
       "defect": "An owner returns a page ending at its exclusive start.",
       "mutate": [
@@ -186,30 +163,13 @@
         }
       ]
     },
-    "zero_exact_frame": {
-      "defect": "The empty position is admitted as a frame.",
+    "future_opening": {
+      "defect": "An opening beyond the head is taken.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "Some(start) if exact && start != 0 => Some(start)",
-          "replace": "Some(start) if exact => Some(start)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "exact_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "foreign_future_opening": {
-      "defect": "An unrelated log justifies a position beyond the head.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "    position <= at || same_segment",
-          "replace": "    true"
+          "find": "    position <= at\n}",
+          "replace": "    true\n}"
         }
       ],
       "expect": [
@@ -237,64 +197,13 @@
         }
       ]
     },
-    "partial_genesis_id": {
-      "defect": "A truncated segment id is treated as absent.",
+    "fork_passes_for_a_creation": {
+      "defect": "A floor that stands on a fork birth passes for one of a created database.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "else { id == 0 && chain == 0",
-          "replace": "else { chain == 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "segment_named",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "genesis_has_frame": {
-      "defect": "A genesis floor carries an Exact frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "named && !timed && !framed && start",
-          "replace": "named && !timed && start"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "genesis_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "imported_logical_floor": {
-      "defect": "A fork with an imported root uses its logical start as the physical boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "if imported { predecessor } else { start }",
-          "replace": "if imported { start } else { predecessor }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "fork_floor_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "creation_skips_genesis": {
-      "defect": "A nonempty segment id names a different genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "FloorOrigin::Genesis(bytes, same) => same || bytes == 0",
-          "replace": "FloorOrigin::Genesis(bytes, same) => true"
+          "find": "        FloorOrigin::Fork(_) => false,\n    }\n}",
+          "replace": "        FloorOrigin::Fork(_) => true,\n    }\n}"
         }
       ],
       "expect": [
@@ -306,12 +215,12 @@
       ]
     },
     "future_creation_epoch": {
-      "defect": "A creation claims a writer epoch after the head version.",
+      "defect": "A creation claims an epoch after the one that serves.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "if epoch > version { return false; }",
-          "replace": "if epoch < version { return false; }"
+          "find": "FloorOrigin::Independent | FloorOrigin::Genesis => born <= epoch,",
+          "replace": "FloorOrigin::Independent | FloorOrigin::Genesis => born >= epoch,"
         }
       ],
       "expect": [
@@ -356,13 +265,13 @@
         }
       ]
     },
-    "stale_parked_chain": {
-      "defect": "A parked chain stops before the head.",
+    "stale_parked_root": {
+      "defect": "A parked root stops before the head.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "    chain == 32 && through == at",
-          "replace": "    chain == 32 && through <= at"
+          "find": "    root == 32 && through == at",
+          "replace": "    root == 32 && through <= at"
         }
       ],
       "expect": [
@@ -373,30 +282,13 @@
         }
       ]
     },
-    "foreign_awake_genesis": {
-      "defect": "An awake head opens a different database.",
+    "head_without_a_version": {
+      "defect": "A head without a version is taken.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "    !sealed && predecessor == at && same_database",
-          "replace": "    !sealed && predecessor == at"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "awake_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "future_writer_epoch": {
-      "defect": "A writer epoch outruns the observed head version.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "epoch != 0 && epoch <= version && whole",
-          "replace": "epoch != 0 && whole"
+          "find": "    version != 0\n}",
+          "replace": "    true\n}"
         }
       ],
       "expect": [

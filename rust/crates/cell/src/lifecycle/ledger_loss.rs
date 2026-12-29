@@ -5,7 +5,7 @@
 mod ledger_loss_step;
 use ledger_loss_step as step;
 
-use logkeeper_proto::Head;
+use rtdb_cell_registers::standing::HeadLife;
 use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
 use rtdb_fold_persisted::durable_roots;
 use rtdb_unit_store::lineage::{self, Ancestry, Descent};
@@ -27,48 +27,48 @@ impl<'a> LedgerReads<'a> {
         Self { store: opener.store().as_ref(), domain: opener.domain_name(), marks: opener.masking_marks() }
     }
 
-    /// The refusal of every writer that opens `db` from `head`, if a ledger that such a writer reads lacks an entry that its
+    /// The refusal of every writer that opens `db`, if a ledger that such a writer reads lacks an entry that its
     /// mark counts. It opens no entry and replays no log. `None` is no promise that a writer opens. An error says that the
     /// ledgers could not be judged, and never that an entry is lost.
-    pub async fn lost_entry(self, db: Db, head: &Head) -> Result<Option<Anomaly>> {
+    pub async fn lost_entry(self, db: Db, life: HeadLife) -> Result<Option<Anomaly>> {
         let Some(marks) = self.marks else { return Ok(None) };
         // Asked first, so that a loss is told also where the birth records cannot be read.
         let local = erase_ledger::lost_entry(self.store, self.domain, marks, db.0).await?;
         if !step::search_ancestors(local.is_some()) { return Ok(local); }
-        for ledger in self.inherited(db, head).await? {
+        for ledger in self.inherited(db, life).await? {
             let refusal = erase_ledger::lost_entry(self.store, self.domain, marks, ledger).await?;
             if step::stop_at_ledger(refusal.is_some()) { return Ok(refusal); }
         }
         Ok(None)
     }
 
-    /// The refusal of every writer that opens `db` from `head`, if a ledger that such a writer reads lists an entry that cannot
+    /// The refusal of every writer that opens `db`, if a ledger that such a writer reads lists an entry that cannot
     /// be read under a mark at no position. [`FailedRead::of`](rtdb_erase_ledger::failed_read::FailedRead::of) says of it
     /// whether a later read can still end it.
-    pub async fn unread_entry(self, db: Db, head: &Head) -> Result<Option<Anomaly>> {
+    pub async fn unread_entry(self, db: Db, life: HeadLife) -> Result<Option<Anomaly>> {
         let Some(marks) = self.marks else { return Ok(None) };
         let local = erase_ledger::unread_entry(self.store, self.domain, marks, db.0).await?;
         if !step::search_ancestors(local.is_some()) { return Ok(local); }
-        for ledger in self.inherited(db, head).await? {
+        for ledger in self.inherited(db, life).await? {
             let refusal = erase_ledger::unread_entry(self.store, self.domain, marks, ledger).await?;
             if step::stop_at_ledger(refusal.is_some()) { return Ok(refusal); }
         }
         Ok(None)
     }
 
-    /// Why no writer opens `db` from `head` now, for good or not. A seal to `Open` over it would leave a head that nobody can park.
-    pub async fn refusal(self, db: Db, head: &Head) -> Result<Option<Anomaly>> {
-        match self.lost_entry(db, head).await? {
-            None => self.unread_entry(db, head).await,
+    /// Why no writer opens `db` now, for good or not. A writer opened over it would leave a log that nobody can park.
+    pub async fn refusal(self, db: Db, life: HeadLife) -> Result<Option<Anomaly>> {
+        match self.lost_entry(db, life).await? {
+            None => self.unread_entry(db, life).await,
             lost => Ok(lost),
         }
     }
 
-    /// The other ledgers that a writer opened from `head` reads. The root says how many ancestors its fold has, and the birth
+    /// The other ledgers that a writer opens reads. The root says how many ancestors its fold has, and the birth
     /// records name them. A filtered fork records its parent and reads none of its ledger, and its root is no fork deep. A
     /// root that is no fork deep and succeeds a loss is left to the writer, which reads the ledger of the lost database.
-    async fn inherited(self, db: Db, head: &Head) -> Result<Vec<Uuid>> {
-        let mut remaining = self.fork_depth(db, head).await?;
+    async fn inherited(self, db: Db, life: HeadLife) -> Result<Vec<Uuid>> {
+        let mut remaining = self.fork_depth(db, life).await?;
         let mut ancestors = Vec::new();
         let mut ancestry = Ancestry::of(self.store, db.0);
         while let Some(next) = step::parent_budget(remaining) {
@@ -82,15 +82,15 @@ impl<'a> LedgerReads<'a> {
         Ok(chain)
     }
 
-    async fn fork_depth(self, db: Db, head: &Head) -> Result<u32> {
-        let (root, damage) = match head {
-            Head::Open { .. } | Head::Sealed { .. } => {
+    async fn fork_depth(self, db: Db, life: HeadLife) -> Result<u32> {
+        let (root, damage) = match life {
+            HeadLife::Live => {
                 let origin = lineage::lineage(self.store, db.0).await?.born_of;
                 if !step::needs_replay_root(origin.is_some()) { return Ok(0); }
                 // Every root of a database is as many forks deep, so an older one answers too.
                 durable_roots::newest_replay_base(self.store, db.0, None).await?.or_older()
             }
-            Head::Ended { .. } => return Ok(0),
+            HeadLife::Ended => return Ok(0),
         };
         step::replay_depth(root.map(|image| image.depth()), damage)
     }

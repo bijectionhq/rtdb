@@ -17,13 +17,13 @@ pub fn writer_continuation_restored_valid(has_restored: bool, restored_at: u64) 
     !has_restored || restored_at > 0
 }
 
-/// Whether a seal-history genesis anchor position does not exceed `through_pos`.
+/// Whether the position that a seal history goes on from does not exceed the cut it is asked through.
 #[cfg_attr(verus_keep_ghost, verus_spec(valid =>
     ensures
-        valid == (genesis_pos <= through_pos),
+        valid == (after <= through),
 ))]
-pub fn seal_history_genesis_within(genesis_pos: u64, through_pos: u64) -> bool {
-    genesis_pos <= through_pos
+pub fn seal_history_within(after: u64, through: u64) -> bool {
+    after <= through
 }
 
 /// Whether `RestoreChainRequest.from_marker` is absent or nonzero.
@@ -51,15 +51,6 @@ pub fn pool_watch_follow_within(count: usize, max_followed: usize) -> bool {
 ))]
 pub fn confirm_scopes_nonempty(count: usize) -> bool {
     count > 0
-}
-
-/// Whether a serving scope reference names an installed writer epoch (`> 0`).
-#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
-    ensures
-        valid == (writer_epoch > 0),
-))]
-pub fn scope_writer_epoch_valid(writer_epoch: u64) -> bool {
-    writer_epoch > 0
 }
 
 /// Clamps a route-changes wait duration in milliseconds to `max_wait_millis`.

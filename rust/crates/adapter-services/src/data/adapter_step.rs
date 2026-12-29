@@ -46,29 +46,6 @@ pub fn count_redemption_invalid_witness(
     redeems_count && (cut_retired || cut_undone)
 }
 
-/// A strict scan brings its own evidence. Other exact reads use birth evidence first,
-/// then the frame, which requires an exact seal at every nonzero position.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum CutProof {
-    Omit,
-    Birth,
-    Frame { seal: bool },
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Omit <==> !exact,
-    out is Birth <==> exact && birth,
-    out is Frame <==> exact && !birth,
-    out matches CutProof::Frame { seal } ==> seal == (answered > 0),
-))]
-pub fn cut_proof(exact: bool, birth: bool, answered: u64) -> CutProof {
-    if !exact { return CutProof::Omit; }
-    if birth { return CutProof::Birth; }
-    CutProof::Frame { seal: answered != 0 }
-}
-
 /// A named count or aggregate on another owner needs committed selection evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (!local && !speculative && (counted || aggregate) && named),

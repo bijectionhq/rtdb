@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for whole digits, vector declarations, pool move controls, held answer names, maintenance orders and forwarded change feeds.",
+  "summary": "Pure decisions for whole digits, vector declarations, held answer names, maintenance orders and forwarded change feeds.",
   "caller_sources": [
     "rust/crates/adapter-services/src/admin/commands.rs",
     "rust/crates/storage-encoding/src/exact_sum/wide.rs",
     "rust/crates/format-keys/src/vector_index_spec.rs",
-    "rust/crates/cell/src/lifecycle/move_fence.rs",
     "rust/crates/reclaim-ledger/src/held_answers.rs",
     "rust/crates/adapter-services/src/admin/maintenance.rs",
     "rust/crates/adapter-services/src/admin/database.rs",
@@ -31,14 +30,6 @@
     "proof::vector_index_spec_step::magnitude": "rust/crates/format-keys/src/vector_index_spec_step.rs",
     "proof::vector_index_spec_step::raised": "rust/crates/format-keys/src/vector_index_spec_step.rs",
     "proof::vector_index_spec_step::has_direction": "rust/crates/format-keys/src/vector_index_spec_step.rs",
-    "proof::move_fence_step::id_bytes": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-    "proof::move_fence_step::names_move": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-    "proof::move_fence_step::same_time": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-    "proof::move_fence_step::same_cut": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-    "proof::move_fence_step::may_move": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-    "proof::move_fence_step::may_amend": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-    "proof::move_fence_step::same_choice": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-    "proof::move_fence_step::same_order": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
     "proof::held_answers_step::cut_end": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
     "proof::held_answers_step::ends_any": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
     "proof::maintenance_step::transfer": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
@@ -53,8 +44,6 @@
     "proof::laws::finite_scale_keeps_a_component_witness": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::only_zeros_have_no_scale": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::the_written_method_is_read": "verification/verus/w24_c08_steps/laws.rs",
-    "proof::laws::a_control_stands_under_one_id": "verification/verus/w24_c08_steps/laws.rs",
-    "proof::laws::a_control_is_cut_at_one_time": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::a_name_has_one_cut": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::feed_finishes_without_a_command_error": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::only_a_flush_reports_one": "verification/verus/w24_c08_steps/laws.rs"
@@ -263,142 +252,6 @@
         {
           "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "function": "has_direction",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c08_move_fence_id_bytes": {
-      "defect": "Writes zeros in place of the digest.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "find": "    id\n}\n",
-          "replace": "    [0u8; 16]\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "function": "id_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c08_move_fence_names_move": {
-      "defect": "Takes a control whose source is its destination.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "find": "    stored == selected && database == logged && !one_pool\n}\n\n/// Whether two cuts",
-          "replace": "    stored == selected && database == logged\n}\n\n/// Whether two cuts"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "function": "names_move",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c08_move_fence_same_time": {
-      "defect": "Takes a cut without a time for one with any time.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "find": "(Some(_), None) | (None, Some(_)) => false",
-          "replace": "(Some(_), None) | (None, Some(_)) => true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "function": "same_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c08_move_fence_same_cut": {
-      "defect": "Takes a control with another last frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "find": "position == recorded && same_time(time, observed) && same_frame",
-          "replace": "position == recorded && same_time(time, observed)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "function": "same_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c08_move_fence_may_move": {
-      "defect": "Moves a database that has ended.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "find": "    cold && !ended\n}",
-          "replace": "    cold\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "function": "may_move",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c08_move_fence_may_amend": {
-      "defect": "An amended control is taken for a move that its destination did not adopt.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "find": "    !amended || adopted\n}",
-          "replace": "    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "function": "may_amend",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c08_move_fence_same_choice": {
-      "defect": "Ignores the head that the move was selected from.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "find": "same_order && database == other_database && version == other_version && same_cut\n}",
-          "replace": "same_order && database == other_database && same_cut\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "function": "same_choice",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c08_move_fence_same_order": {
-      "defect": "Ignores the authority of an order.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "find": "    source && destination && authority\n}",
-          "replace": "    source && destination\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "function": "same_order",
           "category": "postcondition not satisfied"
         }
       ]

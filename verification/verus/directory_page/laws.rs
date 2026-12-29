@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::page_step::{beyond_terminal, history_goes_on, history_opens, room, sealed_cut};
+use crate::page_step::{beyond_terminal, history_goes_on, room, sealed_cut};
 use crate::page_step::{HistoryQuestion, restored_cuts, unsealable_anchor};
 use crate::page_step::{may_advance_home, same_reader};
 
@@ -58,12 +58,12 @@ pub(crate) fn an_item_that_waits_opens_the_next_page(held: usize, grown: usize, 
     assert(next is Takes);
 }
 
-/// The history that a page leaves open is one that its last seal opens again.
-pub(crate) fn a_page_ends_where_the_next_opens(last: u64, through: u64) {
-    if history_goes_on(Some(last), through) {
-        let opens = history_opens(Some(last), through, true);
-        assert(opens);
-    }
+/// A page that ends at the cut leaves nothing open, and one that ends before it does.
+pub(crate) fn only_a_page_at_the_cut_ends_the_history(last: u64, through: u64)
+    requires last <= through,
+{
+    let more = history_goes_on(last, through);
+    assert(!more <==> last == through);
 }
 
 }

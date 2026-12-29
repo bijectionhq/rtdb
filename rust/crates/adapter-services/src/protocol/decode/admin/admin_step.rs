@@ -13,9 +13,3 @@ use vstd::prelude::*;
 pub(super) fn makes_another(parent: u128, child: u128) -> bool {
     parent != child
 }
-
-/// A recognized scope alone does not admit a noncanonical encoding.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> canonical && valid_epoch))]
-pub(super) fn suspension_token(canonical: bool, valid_epoch: bool) -> bool {
-    canonical && valid_epoch
-}

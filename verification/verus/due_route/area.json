@@ -1,5 +1,5 @@
 {
-  "summary": "Which shard and which pool take a due while routes change. takes_by_route refuses a route that a merge closed, closes_route closes it once, and goes_to_the_head says when a due follows the head of its database.",
+  "summary": "Which shard and which pool take a due while routes change. takes_by_route refuses a route that a merge closed, and closes_route closes it once.",
   "caller_sources": [
     "rust/crates/cell/src/maintenance/due_queue.rs",
     "rust/crates/cell/src/maintenance/due_runner.rs"
@@ -10,10 +10,8 @@
   "required_functions": {
     "proof::route_step::takes_by_route": "rust/crates/cell/src/maintenance/route_step.rs",
     "proof::route_step::closes_route": "rust/crates/cell/src/maintenance/route_step.rs",
-    "proof::route_step::goes_to_the_head": "rust/crates/cell/src/maintenance/route_step.rs",
     "proof::laws::a_closed_route_takes_nothing": "verification/verus/due_route/laws.rs",
-    "proof::laws::a_later_split_opens_the_shard_again": "verification/verus/due_route/laws.rs",
-    "proof::laws::a_due_without_a_route_does_not_wait_for_ever": "verification/verus/due_route/laws.rs"
+    "proof::laws::a_later_split_opens_the_shard_again": "verification/verus/due_route/laws.rs"
   },
   "controls": {
     "a_closed_route_takes_a_due": {
@@ -63,23 +61,6 @@
         {
           "file": "rust/crates/cell/src/maintenance/route_step.rs",
           "function": "closes_route",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_due_overtakes_the_route": {
-      "defect": "A due goes to the pool of the head although the route names another one, and is handed back.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/maintenance/route_step.rs",
-          "find": "Some(named) => named,",
-          "replace": "Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/maintenance/route_step.rs",
-          "function": "goes_to_the_head",
           "category": "postcondition not satisfied"
         }
       ]

@@ -25,8 +25,6 @@ pub(crate) enum SeatUse {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Pauses {
-    /// Before a visit that repeats an unfinished chore.
-    pub(crate) again: i64,
     /// Before any visit that is not a park.
     pub(crate) least: i64,
     /// How long a seat's head may stay unread where nothing else visits the seat.
@@ -38,10 +36,6 @@ pub(crate) struct Pauses {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Owed {
-    /// When the writer's segment is due to roll.
-    pub(crate) roll: Option<i64>,
-    /// The visit left a chore undone. The seat does not park before it is done.
-    pub(crate) again: bool,
     pub(crate) park: Option<i64>,
     /// When the head is due to be read again, and when it was read last.
     pub(crate) standing_due: i64,
@@ -130,22 +124,14 @@ pub(crate) fn park_at(used: SeatUse, erase_only: bool, idle_for: i64) -> Option<
     requires pauses.least >= 0,
     ensures
         out >= 0,
-        // Nothing owed waits longer than the least pause beyond its time.
-        owed.roll matches Some(roll) ==> out <= roll || out <= pauses.least,
-        owed.again ==> out <= pauses.again || out <= pauses.least,
-        !owed.again ==> (owed.park matches Some(park) ==> out <= park || out == 0),
+        owed.park matches Some(park) ==> out <= park || out == 0,
         pauses.unread >= 0 ==> out <= owed.standing_due || out <= owed.standing_read + pauses.unread || out <= pauses.least,
         // Only a park may follow at once.
-        owed.again || owed.park is None ==> out >= pauses.least,
+        owed.park is None ==> out >= pauses.least,
 ))]
 pub(crate) fn next_visit(owed: Owed, pauses: Pauses) -> i64 {
     let mut next = later(later(owed.standing_due, after(owed.standing_read, pauses.unread)), pauses.least);
-    if let Some(roll) = owed.roll {
-        next = earlier(next, later(roll, pauses.least));
-    }
-    if owed.again {
-        next = earlier(next, later(pauses.again, pauses.least));
-    } else if let Some(park) = owed.park {
+    if let Some(park) = owed.park {
         next = earlier(next, park);
     }
     later(next, 0)
@@ -155,8 +141,8 @@ pub(crate) fn next_visit(owed: Owed, pauses: Pauses) -> i64 {
 mod tests {
     use super::*;
 
-    const PAUSES: Pauses = Pauses { again: 20, least: 5, unread: 60 };
-    const QUIET: Owed = Owed { roll: None, again: false, park: None, standing_due: 10, standing_read: 0 };
+    const PAUSES: Pauses = Pauses { least: 5, unread: 60 };
+    const QUIET: Owed = Owed { park: None, standing_due: 10, standing_read: 0 };
 
     #[test]
     fn a_seat_parks_once_it_was_idle_long_enough() {
@@ -183,10 +169,7 @@ mod tests {
     #[test]
     fn the_first_thing_owed_sets_the_next_visit() {
         assert_eq!(next_visit(QUIET, PAUSES), 60, "an unvisited seat still reads its head");
-        assert_eq!(next_visit(Owed { roll: Some(40), ..QUIET }, PAUSES), 40);
-        assert_eq!(next_visit(Owed { roll: Some(-3), ..QUIET }, PAUSES), 5, "an overdue roll waits for the least pause");
-        assert_eq!(next_visit(Owed { park: Some(30), roll: Some(40), ..QUIET }, PAUSES), 30);
-        assert_eq!(next_visit(Owed { park: Some(-1), ..QUIET }, PAUSES), 0, "an overdue park does not");
-        assert_eq!(next_visit(Owed { park: Some(-1), again: true, ..QUIET }, PAUSES), 20, "a seat with a chore left does not park");
+        assert_eq!(next_visit(Owed { park: Some(30), ..QUIET }, PAUSES), 30);
+        assert_eq!(next_visit(Owed { park: Some(-1), ..QUIET }, PAUSES), 0, "an overdue park does not wait");
     }
 }

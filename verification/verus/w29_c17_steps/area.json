@@ -1,5 +1,5 @@
 {
-  "summary": "Fork cuts, typed page bounds and seeks.",
+  "summary": "Typed page bounds and seeks.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
     "rust/crates/query/src/sections/read.rs"
@@ -16,14 +16,6 @@
     "proof::read_w29_step::text_score": "rust/crates/query/src/sections/read/read_w29_step.rs",
     "proof::read_w29_step::cosine_bound": "rust/crates/query/src/sections/read/read_w29_step.rs",
     "proof::read_w29_step::counts_addition": "rust/crates/query/src/sections/read/read_w29_step.rs",
-    "proof::fork_w29_step::discard_cut_time": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-    "proof::fork_w29_step::cut_time_agrees": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-    "proof::fork_w29_step::signed_birth_matches": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-    "proof::fork_w29_step::cut_is_empty": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-    "proof::fork_w29_step::staging_deadline_ms": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-    "proof::fork_w29_step::window_is_kept": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-    "proof::fork_w29_step::seal_proves_cut": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-    "proof::fork_w29_step::filter_names_cut": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
     "proof::read_w29_step::page_lookahead": "rust/crates/query/src/sections/read/read_w29_step.rs",
     "proof::read_w29_step::reads_epochs": "rust/crates/query/src/sections/read/read_w29_step.rs",
     "proof::read_w29_step::cell_is_required": "rust/crates/query/src/sections/read/read_w29_step.rs",
@@ -32,8 +24,6 @@
     "proof::read_w29_step::window_is_contradictory": "rust/crates/query/src/sections/read/read_w29_step.rs",
     "proof::read_w29_step::seek_total": "rust/crates/query/src/sections/read/read_w29_step.rs",
     "proof::read_w29_step::stops_measuring": "rust/crates/query/src/sections/read/read_w29_step.rs",
-    "proof::laws::a_cut_has_one_time": "verification/verus/w29_c17_steps/laws.rs",
-    "proof::laws::a_later_attempt_expires_no_earlier": "verification/verus/w29_c17_steps/laws.rs",
     "proof::laws::a_window_counts_in_any_order": "verification/verus/w29_c17_steps/laws.rs",
     "proof::laws::a_page_sees_past_its_limit": "verification/verus/w29_c17_steps/laws.rs"
   },
@@ -102,142 +92,6 @@
         {
           "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "counts_addition",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_fork_discard_cut_time": {
-      "defect": "Forgets the recorded time of a cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "find": "(None, None) => recorded,",
-          "replace": "(None, None) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "function": "discard_cut_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_fork_cut_time_agrees": {
-      "defect": "Lets any two known times of a cut agree.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "find": "(Some(kept), Some(asked)) => kept == asked,",
-          "replace": "(Some(_kept), Some(_asked)) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "function": "cut_time_agrees",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_fork_signed_birth_matches": {
-      "defect": "Takes a signed birth at another time.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "find": "    same_database && same_feed && same_parent && same_version && same_time\n",
-          "replace": "    same_database && same_feed && same_parent && same_version\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "function": "signed_birth_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_fork_cut_is_empty": {
-      "defect": "Takes the first commit for an empty database.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "find": "    version == 0\n",
-          "replace": "    version <= 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "function": "cut_is_empty",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_fork_staging_deadline_ms": {
-      "defect": "Expires an attempt at the start of the clock when its deadline is past the end.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "find": "{ i64::MAX } else",
-          "replace": "{ i64::MIN } else"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "function": "staging_deadline_ms",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_fork_window_is_kept": {
-      "defect": "Accepts an image that keeps another window.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "find": "Some(same) => same,",
-          "replace": "Some(_same) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "function": "window_is_kept",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_fork_seal_proves_cut": {
-      "defect": "Lets a writer that sealed nothing prove a cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "function": "seal_proves_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_fork_filter_names_cut": {
-      "defect": "Takes a filter made for another child.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "find": "    same_position && same_child && same_time",
-          "replace": "    same_position && same_time"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-          "function": "filter_names_cut",
           "category": "postcondition not satisfied"
         }
       ]

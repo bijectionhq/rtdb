@@ -14,11 +14,9 @@ use fields_step as step;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 
-use rtdb_storage_encoding::coord::Lsn;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_cell_registers::records::Db;
 use prost::Message;
-use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
-use rtdb_log::writer_seal::WriterSeal;
 use tonic::Status;
 
 use crate::protocol::{
@@ -97,43 +95,20 @@ pub fn outcome_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(), Stat
     Ok(())
 }
 
-/// Seal evidence a backend returns for a cut at `covers`: a genesis that digests to its segment id, and an exact seal of
-/// the batch holding the cut (`previous_last < covers <= last`), or a covering seal of a batch end at or above it, or,
-/// while the segment holds no batch, a segment that begins above it.
-pub fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), Status> {
-    match sealed {
-        Some(sealed) => seal_covers(sealed, covers),
-        None => Ok(()),
-    }
-}
-
-fn seal_covers(sealed: &proto::SealEvidence, covers: u64) -> Result<(), Status> {
-    let invalid = || internal("adapter seal evidence is malformed or does not cover its cut");
-    let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed).map_err(|_| invalid())?;
-    let exact = sealed.kind() == proto::SealKind::Exact;
-    let valid = match seal {
-        Some(seal) if VerifiedSeal::verify(&genesis, &seal).is_err() => false,
-        Some(seal) if exact => seal.holds(rtdb_storage_encoding::coord::Lsn(covers)),
-        Some(seal) => seal.last.0 >= covers,
-        None => !exact && genesis.predecessor_end().0 >= covers,
-    };
-    match valid {
-        true => Ok(()),
-        false => Err(invalid()),
-    }
-}
-
-/// The seal evidence of a stated cut. With the frame's opening, the frame is this database's and holds exactly the stated
-/// version: a database restored from another region numbers its versions from the cut it began at, so its seals, which name
-/// log positions, say nothing of a version by themselves.
+/// The seal evidence of a stated cut: the frame is this database's and makes exactly the stated version. A seal names positions
+/// of the log and never a version, so one without its frame proves no cut.
 pub fn sealed_at(
     evidence: Option<&proto::SealEvidence>, frame: Option<&proto::FrameEvidence>, cut: &proto::Cut,
 ) -> Result<(), Status> {
-    let at = cut.told().map_err(|_| internal("adapter seal evidence is malformed or does not hold its cut"))?.position;
-    let (Some(evidence), Some(frame)) = (evidence, frame) else { return sealed(evidence, at) };
+    let invalid = || internal("adapter seal evidence is malformed or does not hold its cut");
+    let at = cut.told().map_err(|_| invalid())?.position;
+    let (evidence, frame) = match (evidence, frame) {
+        (None, None) => return Ok(()),
+        (Some(evidence), Some(frame)) => (evidence, frame),
+        (Some(_), None) | (None, Some(_)) => return Err(invalid()),
+    };
     let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
-    seal_evidence::exact_version_frame(&cut.database_id, rtdb_storage_encoding::coord::Version(at), evidence, frame, facts)
-        .map(|_| ()).map_err(|_| internal("adapter seal evidence is malformed or does not hold its cut"))
+    seal_evidence::exact_version_frame(&cut.database_id, Version(at), evidence, frame, facts).map(|_| ()).map_err(|_| invalid())
 }
 
 /// The seal kind a reply carries is the one its verb promises. An exact seal is never absent, never covering, and always
@@ -260,7 +235,7 @@ pub fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> 
     crate::protocol::seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| {
         birth.child().0.as_slice() == cut.database_id.as_ref()
             && step::born_at(
-                birth.point().map(|point| (point.cut.basis.version.0, point.time_micros())), cut.position, cut.time_micros,
+                birth.point().map(|point| (point.cut.basis.version().0, point.time_micros())), cut.position, cut.time_micros,
             )
     })
 }
@@ -322,23 +297,6 @@ pub(crate) fn pool_watch_position(
     }
     rtdb_pool_feed::FeedPosition::decode(&position.feed_position).map(Some)
         .map_err(|_| invalid_request_status("invalid adapter pool feed position"))
-}
-
-pub(crate) fn exact_writer_seal(sealed: &proto::SealEvidence) -> Result<WriterSeal, Status> {
-    let (writer, verified) = verified_exact_seal(sealed)?;
-    if !verified.committed() {
-        return Err(internal("adapter fork seal does not certify a committed batch"));
-    }
-    Ok(writer)
-}
-
-pub fn verified_exact_seal(sealed: &proto::SealEvidence) -> Result<(WriterSeal, VerifiedSeal), Status> {
-    seal_kind(Some(sealed), proto::SealKind::Exact)?;
-    let invalid = || internal("adapter receipt seal is not an exact seal of its cut");
-    let (genesis, seal) = seal_evidence::decode(sealed).map_err(|_| invalid())?;
-    let seal = seal.ok_or_else(invalid)?;
-    let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
-    Ok((WriterSeal { genesis, seal: Some(seal) }, verified))
 }
 
 pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<Db, Status> {

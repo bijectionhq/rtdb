@@ -14,7 +14,7 @@ use super::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refused_open_step;
 
-use refused_open_step::{AfterRoll, Says};
+use refused_open_step::Says;
 
 /// Databases that no writer opens, whose loss cannot be declared, whose root gives no fork, or whose End names a damaged record. Counted once when it begins,
 /// and again after each [`TOLD_AGAIN_AFTER`] in which somebody tries.
@@ -147,20 +147,6 @@ impl RefusedOpens {
         refusals.tell(db, Asked::Itself, refused, lasted, now)
     }
 
-    /// The incident of a roll that was refused after it took the writer down, as of a refused open. A writer that is still
-    /// `held` serves on, and a fresh one ends the trouble.
-    fn rolling(&self, db: Db, rolled: &Result<Rolled>, held: bool, now: Tick) -> Option<Incident> {
-        let refused = rolled.as_ref().err();
-        match refused_open_step::after_roll(matches!(rolled, Ok(Rolled::Reseated(_))), refused.is_some(), held) {
-            AfterRoll::Opened => {
-                self.opened(db);
-                None
-            }
-            AfterRoll::Refused => self.opening(db, refused?, now),
-            AfterRoll::Quiet => None,
-        }
-    }
-
     /// The incident of a declared loss that was `refused`. Most of its refusals answer the operator who ordered it, so only
     /// those of [`METRICS`] that last are told.
     fn declaring(&self, db: Db, refused: &Anomaly, now: Tick) -> Option<Incident> {
@@ -226,11 +212,6 @@ impl Seats {
         self.tell(self.refused_opens.opening(db, refused, self.own.monotonic().now()));
     }
 
-    /// Tells an operator of a roll that left `db` without a writer.
-    pub(super) fn report_rolled(&self, db: Db, rolled: &Result<Rolled>) {
-        self.tell(self.refused_opens.rolling(db, rolled, self.held(db).is_some(), self.own.monotonic().now()));
-    }
-
     /// Tells an operator when a gap, a damaged head or another build or policy refuses to declare `db` lost or to end it.
     pub(in crate::lifecycle) fn report_refused_loss(&self, db: Db, refused: &Anomaly) {
         self.tell(self.refused_opens.declaring(db, refused, self.own.monotonic().now()));
@@ -260,19 +241,6 @@ mod tests {
     fn refused(code: Code) -> Anomaly { Anomaly::from_code(code, "refused") }
 
     fn start() -> (RefusedOpens, Tick) { (RefusedOpens::default(), Tick::from_std(std::time::Instant::now())) }
-
-    #[test]
-    fn a_roll_that_leaves_no_writer_is_told_at_once_and_one_that_kept_its_writer_is_not() {
-        let (opens, now) = start();
-        let refused = || Err(refused(rtdb_writer::errors::GENESIS_MISSING));
-        assert!(opens.rolling(DB, &refused(), true, now).is_none(), "the writer serves on");
-        assert!(opens.rolling(DB, &Ok(Rolled::Released), false, now).is_none(), "another writer took over");
-        let told = opens.rolling(DB, &refused(), false, now).expect("nobody has to wake the database first");
-        assert_eq!((told.kind, told.database), (OPEN_REFUSED_TOTAL, Some(DB.0.to_string())));
-        assert!(opens.rolling(DB, &refused(), false, now).is_none(), "told once");
-        assert!(opens.rolling(DB, &Ok(Rolled::Reseated(no_reopening()())), true, now).is_none());
-        assert!(opens.rolling(DB, &refused(), false, now).is_some(), "a fresh writer ended the first trouble");
-    }
 
     #[test]
     fn a_gap_is_told_once_and_again_while_it_lasts() {
@@ -364,7 +332,6 @@ mod tests {
     fn a_passing_refusal_of_a_roll_is_told_by_the_tries_of_its_due_alone() {
         let (opens, now) = start();
         let silent = refused(rtdb_log::errors::LOG_UNAVAILABLE);
-        assert!(opens.rolling(DB, &Err(silent.clone()), false, now).is_none(), "it may pass");
         assert!(opens.opening(DB, &silent, now.saturating_add(MINUTE * 2)).is_none());
         assert!(opens.opening(DB, &silent, now.saturating_add(PASSES_WITHIN)).is_some(), "the time counts from the roll");
     }

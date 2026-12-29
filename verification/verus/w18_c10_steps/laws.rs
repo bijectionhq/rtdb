@@ -13,16 +13,10 @@ fn accepted_owner_pages_advance(place: directory_step::PagePlace, proved: bool) 
 }
 
 /// Only a floor making no birth claim is compatible with both origins.
-fn birth_claims_exclude_one_origin(origin: directory_step::FloorOrigin, epoch: u64, version: u64) {
-    let created = directory_step::created_fits(epoch, version, origin);
+fn birth_claims_exclude_one_origin(origin: directory_step::FloorOrigin, born: u64, epoch: u64) {
+    let created = directory_step::created_fits(born, epoch, origin);
     let forked = directory_step::forked_fits(origin);
-    assert((created && forked) <==> (origin is Independent && epoch <= version));
-}
-
-fn a_digest_requires_a_positive_position(epoch: u64, version: u64, at: u64) -> (valid: bool)
-    ensures valid <==> (0 < epoch && epoch <= version && at > 0),
-{
-    directory_step::head_numbers_stand(epoch, version, at, Some(32))
+    assert((created && forked) <==> (origin is Independent && born <= epoch));
 }
 
 /// Down the list of retired incarnations each one opened before the one above it.

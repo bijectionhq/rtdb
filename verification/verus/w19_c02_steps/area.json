@@ -20,14 +20,11 @@
   "required_functions": {
     "proof::directory_step::replacement_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::refusal_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::awake_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::parked_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::head_numbers_stand": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::created_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::forked_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::opening_reaches": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::segment_named": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::genesis_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::admission_step::inventory_fits": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::admission_step::version_at": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::admission_step::step_back": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
@@ -74,7 +71,6 @@
     "proof::laws::a_lower_cut_reaches_the_same_target": "verification/verus/w19_c02_steps/laws.rs",
     "proof::laws::a_floor_holds_every_earlier_collection": "verification/verus/w19_c02_steps/laws.rs",
     "proof::laws::a_proof_stays_in_view": "verification/verus/w19_c02_steps/laws.rs",
-    "proof::laws::another_log_shows_only_what_reaches_its_cut": "verification/verus/w19_c02_steps/laws.rs",
     "proof::laws::strings_and_bitmasks_have_their_own_child": "verification/verus/w19_c02_steps/laws.rs",
     "proof::laws::rounding_keeps_the_order_of_spans": "verification/verus/w19_c02_steps/laws.rs",
     "proof::laws::witnesses_have_one_order": "verification/verus/w19_c02_steps/laws.rs",
@@ -302,13 +298,13 @@
         }
       ]
     },
-    "foreign_future_opening": {
-      "defect": "An unrelated log justifies a position beyond the head.",
+    "future_opening": {
+      "defect": "An opening beyond the head is taken.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "    position <= at || same_segment",
-          "replace": "    true"
+          "find": "    position <= at\n}",
+          "replace": "    true\n}"
         }
       ],
       "expect": [
@@ -319,47 +315,13 @@
         }
       ]
     },
-    "partial_genesis_id": {
-      "defect": "A truncated segment id is treated as absent.",
+    "fork_passes_for_a_creation": {
+      "defect": "A floor that stands on a fork birth passes for one of a created database.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "else { id == 0 && chain == 0",
-          "replace": "else { chain == 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "segment_named",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "genesis_has_frame": {
-      "defect": "A genesis floor carries an Exact frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "named && !timed && !framed && start",
-          "replace": "named && !timed && start"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "genesis_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "creation_skips_genesis": {
-      "defect": "A nonempty segment id names a different genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "FloorOrigin::Genesis(bytes, same) => same || bytes == 0",
-          "replace": "FloorOrigin::Genesis(bytes, same) => true"
+          "find": "        FloorOrigin::Fork(_) => false,\n    }\n}",
+          "replace": "        FloorOrigin::Fork(_) => true,\n    }\n}"
         }
       ],
       "expect": [
@@ -371,12 +333,12 @@
       ]
     },
     "future_creation_epoch": {
-      "defect": "A creation claims a writer epoch after the head version.",
+      "defect": "A creation claims an epoch after the one that serves.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "if epoch > version { return false; }",
-          "replace": "if epoch < version { return false; }"
+          "find": "FloorOrigin::Independent | FloorOrigin::Genesis => born <= epoch,",
+          "replace": "FloorOrigin::Independent | FloorOrigin::Genesis => born >= epoch,"
         }
       ],
       "expect": [
@@ -421,13 +383,13 @@
         }
       ]
     },
-    "stale_parked_chain": {
-      "defect": "A parked chain stops before the head.",
+    "stale_parked_root": {
+      "defect": "A parked root stops before the head.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "    chain == 32 && through == at",
-          "replace": "    chain == 32 && through <= at"
+          "find": "    root == 32 && through == at",
+          "replace": "    root == 32 && through <= at"
         }
       ],
       "expect": [
@@ -438,30 +400,13 @@
         }
       ]
     },
-    "foreign_awake_genesis": {
-      "defect": "An awake head opens a different database.",
+    "head_without_a_version": {
+      "defect": "A head without a version is taken.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "    !sealed && predecessor == at && same_database",
-          "replace": "    !sealed && predecessor == at"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "awake_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "future_writer_epoch": {
-      "defect": "A writer epoch outruns the observed head version.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "epoch != 0 && epoch <= version && whole",
-          "replace": "epoch != 0 && whole"
+          "find": "    version != 0\n}",
+          "replace": "    true\n}"
         }
       ],
       "expect": [

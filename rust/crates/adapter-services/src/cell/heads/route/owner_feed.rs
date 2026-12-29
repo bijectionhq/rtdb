@@ -146,7 +146,7 @@ impl OwnerSnapshot {
             .await.map_err(sealed_error())?;
         let floor = archive.floor();
         if after < floor.position {
-            return Err(below_archive_floor(archive.home(), authority.database(), after, floor));
+            return Err(below_archive_floor(archive.home(), authority.database(), after, (floor.position, floor.time_micros)));
         }
         let seat = archive.live_owner(&scope.cells).await.map_err(archive_refusal)?;
         authority.require_local_owner(&seat, local_pool)?;
@@ -441,6 +441,10 @@ mod tests {
 
     use super::*;
 
+    fn placed(pool: &str) -> rtdb_domain::placement::PoolId {
+        rtdb_domain::placement::PoolId::new("domain".to_owned().try_into().unwrap(), pool.to_owned().try_into().unwrap())
+    }
+
     const KEY: [u8; 32] = [7; 32];
 
     fn pool(name: &str) -> PoolName { name.to_owned().try_into().unwrap() }
@@ -495,12 +499,12 @@ mod tests {
         let owner_db = uuid::Uuid::from_u128(2);
         let mut seat = LiveOwner {
             ordinal: 0, database: owner_db,
-            pool: rtdb_log::memory::named("cell", "third").pool, installed_head: Some(5),
+            pool: placed("third"), installed_head: Some(5),
         };
         assert_eq!(authority.require_local_owner(&seat, "owner"), Err(Reason::Moved(proto::Moved {
             pool: "third".into(), route_generation: 3,
         })));
-        seat.pool = rtdb_log::memory::named("cell", "owner").pool;
+        seat.pool = placed("owner");
         authority.require_local_owner(&seat, "owner").unwrap();
         seat.installed_head = None;
         assert!(matches!(authority.require_local_owner(&seat, "owner"), Err(Reason::Unavailable(_))));

@@ -16,12 +16,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::reads_step::is_after": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-    "proof::reads_step::looked_at": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-    "proof::reads_step::listed": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-    "proof::reads_step::last_listed": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
     "proof::reads_step::end_can_be_forked": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-    "proof::reads_step::next_trace": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
     "proof::loss_step::holds_version": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
     "proof::loss_step::terms_stand": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
     "proof::ended_step::time_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
@@ -29,7 +24,6 @@
     "proof::ended_step::end_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
     "proof::ended_step::facts_agree": "rust/crates/cell/src/head_access/ended/ended_step.rs",
     "proof::ended_step::names_heir": "rust/crates/cell/src/head_access/ended/ended_step.rs",
-    "proof::ended_step::order_stands": "rust/crates/cell/src/head_access/ended/ended_step.rs",
     "proof::ended_step::after_look": "rust/crates/cell/src/head_access/ended/ended_step.rs",
     "proof::ended_step::is_admitted": "rust/crates/cell/src/head_access/ended/ended_step.rs",
     "proof::ended_step::may_look": "rust/crates/cell/src/head_access/ended/ended_step.rs",
@@ -47,7 +41,6 @@
     "proof::column_type::KeyWidth::eq": "rust/crates/storage-encoding/src/column_type.rs",
     "proof::column_type::EndWidth::eq": "rust/crates/storage-encoding/src/column_type.rs",
     "proof::column_type::ColumnKind::eq": "rust/crates/storage-encoding/src/column_type.rs",
-    "proof::laws::the_register_is_read_last": "verification/verus/w20_c01_steps/laws.rs",
     "proof::laws::a_record_agrees_with_its_own_head": "verification/verus/w20_c01_steps/laws.rs",
     "proof::laws::an_old_record_is_judged_by_its_place": "verification/verus/w20_c01_steps/laws.rs",
     "proof::laws::overdue_buckets_are_told_in_any_order": "verification/verus/w20_c01_steps/laws.rs",
@@ -59,74 +52,6 @@
     "proof::birth_head_step::is_unspent": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs"
   },
   "controls": {
-    "w20_c01_reads_is_after": {
-      "defect": "A page begins with the last fork of the page before.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "find": "        Some(after) => child > after,",
-          "replace": "        Some(after) => child >= after,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "function": "is_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c01_reads_looked_at": {
-      "defect": "No fork beyond the page is looked at, so every page looks like the last.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "find": "    if limit < usize::MAX { limit + 1 } else { limit }",
-          "replace": "    limit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "function": "looked_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c01_reads_listed": {
-      "defect": "The fork that was only looked at is listed.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "find": "    if found > limit { limit } else { found }",
-          "replace": "    found"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "function": "listed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c01_reads_last_listed": {
-      "defect": "A page that is exactly full promises another one.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "find": "    if found > limit && limit > 0 { Some(limit - 1) } else { None }",
-          "replace": "    if found >= limit && limit > 0 { Some(limit - 1) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "function": "last_listed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w20_c01_reads_end_can_be_forked": {
       "defect": "A sealed database cannot be forked.",
       "mutate": [
@@ -140,23 +65,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
           "function": "end_can_be_forked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c01_reads_next_trace": {
-      "defect": "The lineage register is never read.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "find": "                Trace::Disposition => Some(Trace::Register),",
-          "replace": "                Trace::Disposition => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "function": "next_trace",
           "category": "postcondition not satisfied"
         }
       ]
@@ -280,29 +188,12 @@
         }
       ]
     },
-    "w20_c01_ended_order_stands": {
-      "defect": "An order that no record has is told.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
-          "find": "    if ordered { shown } else { !shown }",
-          "replace": "    if ordered { shown } else { true }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
-          "function": "order_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w20_c01_ended_after_look": {
       "defect": "A head is looked for once more than allowed.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
-          "find": "    } else if left == 0 {\n        Look::Moved",
+          "find": "    } else if left == 0 {\n        Look::Nowhere",
           "replace": "    } else if left == 0 {\n        Look::Again(0)"
         }
       ],

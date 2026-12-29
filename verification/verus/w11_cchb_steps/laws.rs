@@ -67,7 +67,7 @@ fn memory_step_invariants_hold(
 
 /// Residency capacities stay at least one, slot occupancy counters adjust by exact
 /// unit deltas across swaps and wake permits, and idle/standing filters exclude
-/// erase-only, parking, and reseal-pending seats.
+/// erase-only, parking and handed-off seats.
 fn residency_step_invariants_hold(limit: usize, current_occupied: usize, requests: usize) {
     let cl_zero = residency_step::clamp_capacity_limit(0usize);
     let cl_lim = residency_step::clamp_capacity_limit(limit);
@@ -87,9 +87,8 @@ fn residency_step_invariants_hold(limit: usize, current_occupied: usize, request
         assert(up == current_occupied + 1usize && down == current_occupied - 1usize);
         assert(admit == current_occupied + 1usize && drop_occ == current_occupied - 1usize);
     }
-    let vic_reseal = residency_step::idle_victim_eligible(true, true, true, true, false);
-    let vic_handoff = residency_step::idle_victim_eligible(true, true, true, false, true);
-    let vic_ok = residency_step::idle_victim_eligible(true, true, true, false, false);
+    let vic_handoff = residency_step::idle_victim_eligible(true, true, true, true);
+    let vic_ok = residency_step::idle_victim_eligible(true, true, true, false);
     let dl_erase = residency_step::idle_deadline_eligible(true, true, true, true);
     let pull_none = residency_step::deadline_pulls_forward(false, false);
     let pull_later = residency_step::deadline_pulls_forward(true, false);
@@ -101,7 +100,7 @@ fn residency_step_invariants_hold(limit: usize, current_occupied: usize, request
     let unread_unatt = residency_step::unread_standing_stale(true, false, true);
     let req_park = residency_step::usage_request_count(false, requests);
     let req_serv = residency_step::usage_request_count(true, requests);
-    assert(!vic_reseal && !vic_handoff && vic_ok && !dl_erase && pull_none && !pull_later);
+    assert(!vic_handoff && vic_ok && !dl_erase && pull_none && !pull_later);
     assert(!read_park && read_rel && unserved && !served && !kd_erase && !unread_unatt);
     assert(req_park == 0usize && req_serv == requests);
 }
@@ -124,23 +123,14 @@ fn seats_step_invariants_hold(retired: u64) {
     let d_moved = seats_step::derive_disposition_action(seats_step::DeriveDispositionTag::Moved);
     let d_drop = seats_step::derive_disposition_action(seats_step::DeriveDispositionTag::Dropped);
     let d_serv = seats_step::derive_disposition_action(seats_step::DeriveDispositionTag::ServingOrParked);
-    let r_silent = seats_step::seat_refusal_class(seats_step::LogRefusalTag::NotSilent);
-    let r_fenced = seats_step::seat_refusal_class(seats_step::LogRefusalTag::NotWriterOrFenced);
     assert(!zero_cut && pos_cut && d_moved is Empty && d_drop is DisposeAtZero && d_serv is ReadState);
-    assert(r_silent is NotSilent && r_fenced is NotHeld);
     let serv_q = seats_step::serves_admitted(true, true);
-    let hot_q = seats_step::quarantined_hot_head(false, true);
     let hyg_keep = seats_step::hygiene_releases_seat(false, true, true, false);
     let hyg_q = seats_step::hygiene_releases_seat(false, true, true, true);
-    let park_empty = seats_step::sealed_at_park_admitted(true, true, 5u64, 5u64);
-    let park_ok = seats_step::sealed_at_park_admitted(true, true, 5u64, 6u64);
-    let fence_zero = seats_step::keep_parked_fence_applicable(true, true, 0u64, true, 10u64);
-    let fence_ok = seats_step::keep_parked_fence_applicable(true, true, 5u64, true, 10u64);
     let eo_serv = seats_step::erase_only_grant_has_scope(false, true);
     let wn_ok = seats_step::writer_wrote_nothing_status(false, true);
-    let loc_ext = seats_step::locate_head_in_pool(false);
-    assert(!serv_q && !hot_q && !hyg_keep && hyg_q && !park_empty && park_ok);
-    assert(!fence_zero && fence_ok && !eo_serv && !wn_ok && !loc_ext);
+    assert(!serv_q && !hyg_keep && hyg_q);
+    assert(!eo_serv && !wn_ok);
 }
 
 /// Host configuration guards enforce positive counts, at least one default
@@ -152,8 +142,6 @@ fn config_step_invariants_hold(parallelism: usize, nanos: i128) {
     let p_ok = config_step::positive_i64(42i64);
     let thr = config_step::default_compaction_threads_for(parallelism);
     assert(p_zero is None && p_neg is None && p_ok == Some(42u64) && thr >= 1usize);
-    let is_rd = config_step::analytical_mode_is_reader(config_step::AnalyticalModeTag::StatelessReader);
-    let is_rw = config_step::analytical_mode_is_reader(config_step::AnalyticalModeTag::ReadWrite);
     let uri_empty = config_step::analytical_endpoint_text_valid(true, true);
     let uri_query = config_step::analytical_endpoint_parts_valid(true, true, true, false, true, false);
     let otlp_hash = settings_step::otlp_uri_valid(true, true, true);
@@ -173,7 +161,7 @@ fn config_step_invariants_hold(parallelism: usize, nanos: i128) {
     let fl_null = config_step::flight_sql_presence(true, true);
     let fl_cfg = config_step::flight_sql_presence(true, false);
     let rat_bad = config_step::ratio_bounds_valid(true, false);
-    assert(is_rd && !is_rw && !uri_empty && !uri_query && !otlp_hash && !otlp_short && otlp_min);
+    assert(!uri_empty && !uri_query && !otlp_hash && !otlp_short && otlp_min);
     assert(!dur_zero && dur_ns && ca_ok && !ca_big && !st_zero && !comp_bad_t && comp_days);
     assert(sc_0 is None && sc_1 == Some(100_000_000u64) && sc_9 == Some(1u64));
     assert(fl_def is DefaultSettings && fl_null is Unmounted && fl_cfg is Configured && !rat_bad);
@@ -188,11 +176,10 @@ fn config_step_invariants_hold(parallelism: usize, nanos: i128) {
 fn standing_step_invariants_hold(ms: i64, service_retired: u64, comp_ver: u64, head_ver: u64) {
     let cl = standing_step::receipt_key_clamped_millis(ms);
     assert(cl >= 0i64);
-    let end_hd = standing_step::live_head_is_ended(true);
     let pl_end = standing_step::live_standing_place_valid(true, false);
     let pl_susp = standing_step::live_standing_place_valid(false, true);
     let pl_ok = standing_step::live_standing_place_valid(false, false);
-    assert(end_hd && pl_end is UnexpectedEnded && pl_susp is UnsealedSuspension && pl_ok is Admitted);
+    assert(pl_end is UnexpectedEnded && pl_susp is UnsealedSuspension && pl_ok is Admitted);
     if standing_step::completed_resume_belongs_to_head(true, comp_ver, head_ver) {
         assert(comp_ver <= head_ver);
     }
@@ -242,21 +229,16 @@ fn terminal_step_invariants_hold(epoch: u64, retired: u64) {
     let imp_ret = terminal_step::import_unborn_retired(true);
     let loss_no = terminal_step::loss_failure_is_unsealed(false, false, false);
     let unb_drop = terminal_step::drop_finished_is_unbound_drop(true, false);
-    let qe_bad = terminal_step::quarantine_evidence_matches(true, false);
     let held_no = terminal_step::end_unbound_held_by_import(false, true);
     assert(imp_unrec is Unrecorded && imp_unpub is Unpublished && imp_fence is RetireUnborn);
-    assert(imp_ret && !loss_no && !unb_drop && !qe_bad && !held_no);
+    assert(imp_ret && !loss_no && !unb_drop && !held_no);
 }
 
-/// A moving parent admits cuts reached by application or inheritance.
-/// Moving and ended parents use fixed heads, with reader mode determined by the end and its root.
+/// Deadlines are kept without overflow, a wall clock is never negative, and the end of the parent with its root selects the reader.
 fn fork_step_invariants_hold(
     wall_ms: i64,
     hi_ms: i64,
     bound_ms: i64,
-    applied_ver: u64,
-    inh_ver: Option<u64>,
-    requested: u64,
 ) {
     if bound_ms >= 0i64 {
         let dl = fork_step::cleanup_deadline_ms(wall_ms, hi_ms, bound_ms);
@@ -267,24 +249,10 @@ fn fork_step_invariants_hold(
             ==> exp as int == hi_ms as int + bound_ms as int);
     }
     let nn = fork_step::non_negative_wall_ms(wall_ms);
-    let fr = fork_step::move_fence_cut_frontier(applied_ver, inh_ver);
-    let admitted = fork_step::move_fence_cut_admitted(requested, fr);
-    assert(nn >= 0i64 && fr >= applied_ver);
-    match inh_ver {
-        Some(inherited) => {
-            assert(admitted <==> (requested <= applied_ver || requested <= inherited));
-        }
-        None => {
-            assert(admitted <==> requested <= applied_ver);
-        }
-    }
-    let fix_no = fork_step::fork_parent_uses_fixed_head(false, false);
-    let fix_mv = fork_step::fork_parent_uses_fixed_head(true, false);
-    let fix_end = fork_step::fork_parent_uses_fixed_head(false, true);
+    assert(nn >= 0i64);
     let rd_seal = fork_step::fork_reader_mode(true, true);
     let rd_mem = fork_step::fork_reader_mode(true, false);
     let rd_act = fork_step::fork_reader_mode(false, true);
-    assert(!fix_no && fix_mv && fix_end);
     assert(rd_seal is SealedEnd && rd_mem is EndedMember && rd_act is ActiveOrCold);
 }
 

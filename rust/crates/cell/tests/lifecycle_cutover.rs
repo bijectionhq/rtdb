@@ -16,16 +16,15 @@ use rtdb_fold_persisted::obligations::{Disposition, DueReporter};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
     AbandonedUnborn, BirthPlan, Born, HeadAuthority, LifecycleActs, LossSuccessorStatus, RestoreFrontier, SealOp,
-    SealOutcome, WriterSeat,
+    SealOutcome,
 };
 use rtdb_cell::lifecycle::desk::{
     ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk, LifecycleRead,
     LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, TerminalReplay,
 };
-use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestoreMark, RestorePoints};
-use rtdb_cell::lifecycle::seats::Rolled;
-use rtdb_cell_registers::name::DatabaseName;
+use rtdb_cell_registers::{name::DatabaseName, pool_logs::ScopedLog};
+use rtdb_domain::placement::{PoolId, Scope};
 use rtdb_cell_registers::standing::ReceiptKey;
 use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
@@ -41,6 +40,10 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_storage_encoding::id::TableRef;
 use uuid::Uuid;
 
+#[allow(dead_code)]
+#[path = "../src/test_support/keepers.rs"]
+mod keepers;
+
 #[derive(Default)]
 struct FakeHeads {
     drop_evidence: Mutex<BTreeMap<Db, rtdb_cell::lifecycle::acts::DropEvidence>>,
@@ -48,8 +51,6 @@ struct FakeHeads {
     heads: Mutex<std::collections::BTreeMap<Db, (u64, u64, u64, Standing)>>,
     hot_dbs: Mutex<BTreeSet<Db>>,
     moved_dbs: Mutex<BTreeSet<Db>>,
-    /// Databases whose head a restore hides, with whether the keepers that must settle it answer.
-    hidden_dbs: Mutex<BTreeMap<Db, bool>>,
     births: Mutex<std::collections::BTreeMap<Db, Vec<u8>>>,
     end_on_second_head_view: Mutex<Option<Db>>,
     restores: Mutex<std::collections::BTreeMap<(Db, [u8; 32]), RestoreReceipt>>,
@@ -83,12 +84,6 @@ impl FakeHeads {
         self.heads.lock().insert(db, (version, lsn, epoch, Standing::at_birth()));
     }
 
-    fn require_shown(&self, db: Db) -> Result<()> {
-        if self.hidden_dbs.lock().contains_key(&db) {
-            return Err(Anomaly::from_code(rtdb_log::errors::REFUSED_BUSY, "A restore hides the head"));
-        }
-        Ok(())
-    }
 }
 
 
@@ -110,32 +105,32 @@ impl DueReporter for FakeHeads {
 #[async_trait]
 impl HeadAuthority for FakeHeads {
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)> {
-        self.require_shown(db)?;
         Ok(self.heads.lock().get(&db).map_or((0, 0, Standing::default()), |(v, l, _, s)| (*v, *l, s.clone())))
     }
 
-    async fn settle_standing_restore(&self, db: Db) -> Result<()> {
-        let mut hidden = self.hidden_dbs.lock();
-        if hidden.get(&db) == Some(&false) {
-            return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The keepers of the restore do not answer"));
-        }
-        hidden.remove(&db);
+    async fn settle_standing_restore(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn record_incident(&self, incident: &QuarantineEvidenceRecord) -> Result<()> {
+        use rtdb_cell_registers::standing::{Quarantine, StandingEvent, StandingRefusal};
+
+        let mut heads = self.heads.lock();
+        let entry = heads.get_mut(&incident.database).expect("an incident names a database");
+        entry.3 = entry.3.step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: incident.digest(), verified_through: None }))
+            .map_err(StandingRefusal::into_anomaly)?;
+        entry.0 += 1;
         Ok(())
     }
-    async fn give_up_lost_restore(&self, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<bool> { Ok(false) }
     async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool> {
         self.given_up_restores.lock().insert((db, retry_digest));
         Ok(true)
     }
-    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
+    async fn restore_frontier(&self, db: Db, expected: u64) -> Result<RestoreFrontier> {
         let heads = self.heads.lock();
         let (generation, lsn, writer_epoch, _) = heads.get(&db).unwrap();
-        assert_eq!(*generation, expected.0);
+        assert_eq!(*generation, expected);
         Ok(RestoreFrontier { version: Version(*lsn), last_commit: Version(*lsn), writer_epoch: WriterEpoch(*writer_epoch) })
     }
 
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
-        self.require_shown(db)?;
         if self.moved_dbs.lock().contains(&db) {
             return Ok(Some((3, Place::Ended { moved: Some(Pool::new("p2")) })));
         }
@@ -144,7 +139,7 @@ impl HeadAuthority for FakeHeads {
             let place = match s {
                 Standing::Ended(_) => Place::Ended { moved: None },
                 Standing::Live { .. } if hot => Place::Here,
-                Standing::Live { .. } => Place::Parked { version: logkeeper_contract::HeadVersion(*v) },
+                Standing::Live { .. } => Place::Parked { version: *v },
             };
             (*v, place)
         }))
@@ -154,8 +149,8 @@ impl HeadAuthority for FakeHeads {
         self.drop_evidence.lock().get(&db).cloned().ok_or_else(Anomaly::ended)
     }
 
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_registers::standing::SuspensionCut, _: Option<rtdb_log::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
-    async fn kept_seal(&self, _: Db, _: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_registers::standing::SuspensionCut, _: Option<rtdb_cell_registers::standing::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn kept_packet(&self, _: Db, _: Option<rtdb_cell_registers::standing::EvidenceDigest>, _: Lsn) -> Result<Option<rtdb_log::CommittedPacket>> { Ok(None) }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn admit_loss(&self, _: Db, _: u64, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<()> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, rtdb_cell::lifecycle::acts::Unsealed> {
@@ -169,7 +164,7 @@ impl HeadAuthority for FakeHeads {
         match op {
             SealOp::Park { .. } => { entry.0 += 1; }
             SealOp::CommitStanding { next_standing, .. } | SealOp::BeginResume { next_standing, .. }
-            | SealOp::FinishResume { next_standing, .. } | SealOp::WithdrawResume { next_standing, .. } => {
+            | SealOp::WithdrawResume { next_standing, .. } => {
                 entry.0 += 1;
                 entry.3 = next_standing;
             }
@@ -184,14 +179,18 @@ impl HeadAuthority for FakeHeads {
                     .and_then(|standing| standing.step(rtdb_cell_registers::standing::StandingEvent::CompleteSuspend { identity, cut, fence_sealed: None }))
                     .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
             }
-            SealOp::Seat { next_standing, writer_epoch, .. } => {
-                entry.0 += 1;
-                entry.2 = writer_epoch;
-                entry.3 = next_standing;
+            op @ (SealOp::Seat { .. } | SealOp::FinishResume { .. }) => {
+                let (version, writer_epoch) = (entry.0 + 1, entry.2 + 1);
+                if matches!(op, SealOp::FinishResume { .. }) {
+                    entry.3 = entry.3.step(rtdb_cell_registers::standing::StandingEvent::CompleteResume {
+                        successor_epoch: writer_epoch, completion_version: version,
+                    }).map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
+                }
+                (entry.0, entry.2) = (version, writer_epoch);
                 self.hot_dbs.lock().insert(db);
                 self.wakes.lock().push(db);
             }
-            SealOp::Drop { evidence, .. } | SealOp::DropUnderRestore { evidence, .. } => {
+            SealOp::Drop { evidence, .. } => {
                 self.drop_evidence.lock().insert(db, evidence);
                 entry.0 += 1;
                 entry.3 = Standing::Ended(TerminalDecision::Dropped { end_position: entry.1 });
@@ -231,11 +230,6 @@ impl HeadAuthority for FakeHeads {
                     }),
                 };
                 self.restores.lock().insert((db, retry_digest), receipt);
-            }
-            SealOp::RecordQuarantine { mark } => {
-                entry.0 += 1;
-                entry.3 = entry.3.step(rtdb_cell_registers::standing::StandingEvent::RecordQuarantine(mark))
-                    .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
             }
             SealOp::PrepareMove { .. } => {
                 let (version, lsn, writer_epoch, _) = entry;
@@ -278,10 +272,6 @@ impl HeadAuthority for FakeHeads {
         Ok(self.closed_parents.lock().contains(&parent) && !self.births.lock().contains_key(&child))
     }
 
-    async fn names_fork(&self, _: Db, child: Db) -> Result<bool> {
-        Ok(self.births.lock().contains_key(&child) || self.occupied_children.lock().contains(&child) || self.retired_unborn.lock().contains(&child))
-    }
-
     async fn require_unused_media(&self, db: Db) -> Result<()> {
         if self.heads.lock().contains_key(&db) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "used"));
@@ -321,8 +311,6 @@ impl HeadAuthority for FakeHeads {
         Ok(view)
     }
 
-    async fn verify_fork_log_cut(&self, _: Db, _: rtdb_storage_encoding::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
-
     async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
         Ok(self.births.lock().get(&child).cloned())
     }
@@ -340,11 +328,8 @@ impl HeadAuthority for FakeHeads {
     async fn resolve_restore_time(&self, _db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
         Ok((1, TerminalCut { position: 1, time_micros: Some(as_of_micros) }))
     }
-    async fn verify_quarantine_bound(&self, _db: Db, _evidence: &QuarantineEvidenceRecord, _seal: &[u8]) -> Result<u64> {
+    async fn verify_quarantine_bound(&self, _db: Db, _incident: &QuarantineEvidenceRecord) -> Result<u64> {
         Ok(0)
-    }
-    async fn install_quarantine_successor(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8], version: u64) -> Result<u64> {
-        Ok(version)
     }
     async fn prepare_terminal_seal(&self, _db: Db, expected_version: u64, _evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
         Ok(expected_version)
@@ -386,15 +371,13 @@ impl HeadAuthority for FakeHeads {
     async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_registers::records::MoveAuthority) -> Result<u64> { Ok(0) }
     async fn retire_moved_dues(&self, _: &rtdb_cell_registers::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
     async fn run_hygiene(&self, _db: Db) -> Result<()> { Ok(()) }
-    async fn roll(&self, _db: Db, _reopening: rtdb_cell::lifecycle::seats::Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _db: Db) {}
+    async fn release_withdrawn(&self, _: Db) -> bool { false }
     async fn fence_for_move(&self, _db: Db, _: rtdb_cell::lifecycle::acts::MoveFenceTarget) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
-    async fn base_under_lost_restore(&self, _: Db, _: bool, _: Option<&str>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
     async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>> { Ok(None) }
-    async fn basis_view(&self, db: Db) -> Result<Option<rtdb_cell::lifecycle::desk::HeadView>> { self.head_view(db).await }
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_registers::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
+    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_registers::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_log::CommittedPacket>> { Ok(None) }
     async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell::maintenance::due_queue::ArmedTimer>> { Ok(None) }
     async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
     async fn clear_unbound_birth(&self, _: &rtdb_cell::maintenance::due_queue::ArmedTimer) -> Result<()> { Ok(()) }
@@ -726,8 +709,8 @@ impl rtdb_cell::maintenance::executor::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("collect:{db}"));
         Ok(rtdb_erasure::Collected { deleted: 0, pending: *self.collection_pending.lock(), revisit: None })
     }
-    async fn dispose(&self, ended: rtdb_log::ended::LogEnded) -> Result<Option<rtdb_store::register::Millis>> {
-        self.ops.lock().push(format!("dispose:{}", ended.db()));
+    async fn dispose(&self, ending: rtdb_cell::disposable::Disposable) -> Result<Option<rtdb_store::register::Millis>> {
+        self.ops.lock().push(format!("dispose:{}", ending.database()));
         Ok(None)
     }
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
@@ -943,16 +926,14 @@ async fn a_reviewed_live_archive_keeps_its_exact_due_without_a_writer() {
     assert!(heads.wakes.lock().is_empty());
 }
 
-fn test_pool_log() -> rtdb_log::PoolLog {
-    use logkeeper_contract::NodeId;
-    use logkeeper_testkit::MemoryLog;
-    use rtdb_log::log_address;
-
-    let world = MemoryLog::world(Duration::from_millis(100));
-    let scope = rtdb_log::memory::named("c1", "p1");
-    let verifier = world.lock().unwrap().identities();
-    let handle = MemoryLog::handle(&world, [1; 32], NodeId(1), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool));
-    rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(handle), world.lock().unwrap().segment_keys(), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope)
+fn test_pool_log() -> ScopedLog {
+    let effects = rtdb_effects::system::effects();
+    let scope = Scope {
+        cell: "c1".to_owned().try_into().unwrap(),
+        pool: PoolId::new("domain".to_owned().try_into().unwrap(), "p1".to_owned().try_into().unwrap()),
+    };
+    let log = keepers::CellKeepers::new(&scope, effects.wall().now().as_micros(), effects).log(1, &scope);
+    ScopedLog { scope, log }
 }
 
 struct EveryShard;
@@ -983,12 +964,6 @@ type DueHarness = (
 fn due_harness() -> DueHarness { due_harness_on(rtdb_cell::maintenance::due_store::DueStore::in_memory()) }
 
 fn due_harness_on(registers: rtdb_cell::maintenance::due_store::DueStore) -> DueHarness {
-    due_harness_recording(registers, Arc::default())
-}
-
-fn due_harness_recording(
-    registers: rtdb_cell::maintenance::due_store::DueStore, incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
-) -> DueHarness {
     let records = registers.control_records();
     let heads = Arc::new(FakeHeads::default());
     let acts = Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
@@ -1013,7 +988,7 @@ fn due_harness_recording(
         work: work.clone(),
         wall: rtdb_effects::system::wall(),
         disposal: Arc::new(NoControlProcess),
-        incidents,
+        incidents: Arc::<rtdb_observe::recording::IncidentRecorder>::default(),
     }));
     let runner = Arc::new(rtdb_cell::maintenance::due_runner::DueRunner::new(rtdb_cell::maintenance::due_runner::DueRunnerParts {
         budget: Default::default(),
@@ -1029,46 +1004,6 @@ fn due_harness_recording(
         claims: Arc::default(),
     }));
     (records, heads, acts, work, executor, runner)
-}
-
-/// The caller that began a restore is gone. The next due of the database finishes it, and a restore that cannot be finished
-/// yet fails the due, which then waits longer each time.
-#[tokio::test]
-async fn a_due_finishes_the_restore_that_hides_its_head() {
-    use rtdb_history::attachment::due::DuePurpose;
-    use rtdb_cell::maintenance::due_runner::{DueExecutor, FireOutcome, HeadFireState};
-
-    let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
-    let (_records, heads, _acts, _work, executor, runner) =
-        due_harness_recording(rtdb_cell::maintenance::due_store::DueStore::in_memory(), Arc::clone(&incidents));
-    let now = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
-    let [waited, left] = [609, 610].map(|id| Db(Uuid::from_u128(id)));
-    for db in [waited, left] { heads.insert_live(db, 2, 10, 1); }
-
-    heads.hidden_dbs.lock().insert(waited, false);
-    let refused = executor.head_state(waited).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_registers::errors::ACT_OUTCOME);
-    assert!(heads.hidden_dbs.lock().contains_key(&waited), "nothing is guessed while the keepers are silent");
-    assert!(executor.settle_restore(waited, now - 3_000_000).await.is_err());
-    assert!(incidents.take().is_empty(), "nobody is told within the first hour");
-    assert!(executor.settle_restore(waited, now - 3_600_000).await.is_err());
-    let told = incidents.take();
-    let [unfinished] = told.as_slice() else { panic!("one incident: {told:?}") };
-    assert_eq!(unfinished.kind, rtdb_cell::maintenance::executor::RESTORE_UNFINISHED_TOTAL);
-    assert_eq!(unfinished.database, Some(waited.to_string()));
-    assert!(unfinished.detail.contains(rtdb_cell_registers::errors::ACT_OUTCOME.name), "the last error is the cause: {}", unfinished.detail);
-    heads.hidden_dbs.lock().insert(waited, true);
-    assert_eq!(executor.settle_restore(waited, 0).await.unwrap(), FireOutcome::Done);
-    assert!(heads.hidden_dbs.lock().is_empty());
-    assert_eq!(executor.head_state(waited).await.unwrap(), HeadFireState::Cold);
-    assert_eq!(executor.settle_restore(waited, 0).await.unwrap(), FireOutcome::Done, "a leftover due does nothing");
-    assert!(incidents.take().is_empty(), "a due that finds nothing to finish tells nobody");
-    assert!(heads.wakes.lock().is_empty());
-
-    heads.hidden_dbs.lock().insert(left, true);
-    let expiry = DuePurpose::RowExpiry { at_micros: 0 };
-    assert_eq!(runner.fire_purpose(left, &expiry).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*heads.wakes.lock(), [left], "the expiry wakes the restored database");
 }
 
 /// The caller that selected a Resume is gone, and nobody asks for the database. Its next due finishes the Resume.
@@ -1089,7 +1024,7 @@ async fn a_due_finishes_the_resume_that_its_caller_left() {
                     key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
                     fingerprint: [2; 32], retry_key: vec![3; 16],
                 },
-                pool: Pool::new("p1"), fence: cut, cut, verified_through: 10, successor_epoch: 8,
+                pool: Pool::new("p1"), fence: cut, cut, verified_through: 10, successor_from: 2,
                 fence_sealed: None, sealed: None, due: DueSet::empty(),
             }),
         },
@@ -1100,10 +1035,11 @@ async fn a_due_finishes_the_resume_that_its_caller_left() {
 
     assert_eq!(executor.head_state(db).await.unwrap(), HeadFireState::Hot);
     let (version, _, epoch, standing) = heads.heads.lock()[&db].clone();
-    assert_eq!((version, epoch), (9, 8));
+    assert_eq!((version, epoch), (8, 2), "one write seats the writer at the epoch that the log gave and completes the Resume");
     assert!(matches!(standing, Standing::Live { service: Service::Serving { resumed: Some(_), .. }, .. }));
 }
 
+#[tokio::test]
 async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_never_spends_its_id() {
     use rtdb_history::attachment::due::DuePurpose;
     use rtdb_cell::maintenance::due_runner::FireOutcome;

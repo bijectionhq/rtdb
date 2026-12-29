@@ -1,9 +1,9 @@
 //! The acts that clear a quarantine, without their I/O.
 //!
-//! The head is written three times at most: the verified bound of the held batch, the successor that continues that batch, and
-//! the clearance. The clearance goes only over the head that was read again after its successor stood, so an incident or a
-//! second successor that came between is never cleared with it. A write that failed can still have landed. No other act
-//! follows it, and the next caller goes on from the head that stands.
+//! The log is taken from the quarantined writer and read back to its end first. The standing is written twice at most: the
+//! verified bound, and the clearance over the very revision that states the bound, so an incident that came between is never
+//! cleared with it. A write that failed can still have landed. No other act follows it, and the next caller goes on from the
+//! standing that it finds.
 //! `verification/verus/clear_run` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -12,17 +12,13 @@ use rtdb_effects::plan::{Next, Plan};
 #[cfg(all(verus_keep_ghost, cell_model))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
-/// One act of a clearance. `through` is the position up to which the held batch was verified.
+/// One act of a clearance. `through` is the position up to which the log was read back.
 #[derive(Clone, Copy)]
 pub enum Act {
-    /// Ask the keepers through which position they reseal the held batch.
+    /// Take the log from the quarantined writer and read it back to its end.
     Bound { at: u64 },
     /// Write the verified bound into the mark, over the head of version `over`.
     Verify { over: u64, through: u64 },
-    /// Install the exact successor of the held batch over the head of version `over`, or accept the one that stands.
-    Install { over: u64, through: u64 },
-    /// Read the head again.
-    Confirm { at: u64, through: u64 },
     /// Take the mark off the head of version `over`.
     Clear { over: u64, through: u64 },
     /// Ask for a writer and seat it.
@@ -31,12 +27,9 @@ pub enum Act {
 
 /// What came of an act. `F` says why one failed.
 pub enum Told<F> {
-    /// The held batch is good up to `through`. `recorded`: the head of the question already says so.
+    /// The log is good up to `through`, its end. `recorded`: the head of the question already says so.
     Bounded { through: u64, recorded: bool },
     Verified { version: u64 },
-    Installed { version: u64 },
-    /// The head is of `version`. `same`: its standing is the verified one of this incident.
-    Read { version: u64, same: bool },
     /// The mark is gone. A `suspended` database holds no writer, and its Resume seats one.
     Cleared { suspended: bool },
     Woken,
@@ -45,8 +38,6 @@ pub enum Told<F> {
 }
 
 pub enum Unfinished<F> {
-    /// The head changed after the successor stood.
-    Moved,
     /// The answer belongs to another act.
     Unsettled,
     Failed(F),
@@ -56,8 +47,6 @@ pub enum Unfinished<F> {
 pub enum Stage {
     Bounding { at: u64 },
     Verifying { through: u64 },
-    Installing { through: u64 },
-    Confirming { at: u64, through: u64 },
     Clearing,
     Waking,
 }
@@ -75,12 +64,10 @@ verus! {
 
 // The facts about the database and its one incident. They have no definition, so whatever is proved holds for every history.
 
-/// The keepers reseal the held batch of the incident through this position, or the head carries their certificate of it.
+/// The log was taken from the writer of the incident and read back without a fault through this position, its end.
 pub uninterp spec fn bounded(through: u64) -> bool;
 /// The head of `version` marks the incident as verified through `through`.
 pub uninterp spec fn recorded(version: u64, through: u64) -> bool;
-/// The head of `version` continues the held batch of the incident exactly.
-pub uninterp spec fn continued(version: u64) -> bool;
 /// The head took the clearance of the incident.
 pub uninterp spec fn cleared() -> bool;
 
@@ -90,8 +77,6 @@ pub open spec fn answered<F>(act: Act, told: Told<F>) -> bool {
         (Act::Bound { at }, Told::Bounded { through, recorded: standing }) =>
             bounded(through) && (standing ==> recorded(at, through)),
         (Act::Verify { through, .. }, Told::Verified { version }) => recorded(version, through),
-        (Act::Install { .. }, Told::Installed { version }) => continued(version),
-        (Act::Confirm { through, .. }, Told::Read { version, same }) => same ==> recorded(version, through),
         (Act::Clear { .. }, Told::Cleared { .. }) => cleared(),
         (Act::Wake, Told::Woken) => true,
         _ => false,
@@ -108,11 +93,7 @@ impl ClearRun {
         match (self.stage, act) {
             (Stage::Bounding { at: read }, Act::Bound { at }) => at == read,
             (Stage::Verifying { through: bound }, Act::Verify { through, .. }) => through == bound && bounded(through),
-            (Stage::Installing { through: bound }, Act::Install { over, through }) =>
-                through == bound && bounded(through) && recorded(over, through),
-            (Stage::Confirming { at: stood, through: bound }, Act::Confirm { at, through }) =>
-                at == stood && through == bound && bounded(through) && continued(at),
-            (Stage::Clearing, Act::Clear { over, through }) => bounded(through) && recorded(over, through) && continued(over),
+            (Stage::Clearing, Act::Clear { over, through }) => bounded(through) && recorded(over, through),
             (Stage::Waking, Act::Wake) => cleared(),
             _ => false,
         }
@@ -120,10 +101,8 @@ impl ClearRun {
 
     pub open spec fn rest(self) -> (nat, nat) {
         (0, match self.stage {
-            Stage::Bounding { .. } => 5,
-            Stage::Verifying { .. } => 4,
-            Stage::Installing { .. } => 3,
-            Stage::Confirming { .. } => 2,
+            Stage::Bounding { .. } => 3,
+            Stage::Verifying { .. } => 2,
             Stage::Clearing => 1,
             Stage::Waking => 0,
         })
@@ -169,19 +148,12 @@ impl ClearRun {
             told is Failed ==> stops(out),
             match (self.stage, told) {
                 (Stage::Bounding { at }, Told::Bounded { through, recorded }) => if recorded {
-                    out == next::<F>(Act::Install { over: at, through }, Stage::Installing { through })
+                    out == next::<F>(Act::Clear { over: at, through }, Stage::Clearing)
                 } else {
                     out == next::<F>(Act::Verify { over: at, through }, Stage::Verifying { through })
                 },
                 (Stage::Verifying { through }, Told::Verified { version }) =>
-                    out == next::<F>(Act::Install { over: version, through }, Stage::Installing { through }),
-                (Stage::Installing { through }, Told::Installed { version }) =>
-                    out == next::<F>(Act::Confirm { at: version, through }, Stage::Confirming { at: version, through }),
-                (Stage::Confirming { at, through }, Told::Read { version, same }) => if version == at && same {
-                    out == next::<F>(Act::Clear { over: at, through }, Stage::Clearing)
-                } else {
-                    stops(out)
-                },
+                    out == next::<F>(Act::Clear { over: version, through }, Stage::Clearing),
                 (Stage::Clearing, Told::Cleared { suspended }) => if suspended {
                     out == Next::<Act, ClearRun, Result<(), Unfinished<F>>>::Done(Ok(()))
                 } else {
@@ -195,18 +167,11 @@ impl ClearRun {
         match (self.stage, told) {
             // An earlier clearance that stopped had verified the bound.
             (Stage::Bounding { at }, Told::Bounded { through, recorded: true }) =>
-                Next::Ask(Act::Install { over: at, through }, ClearRun { stage: Stage::Installing { through } }),
+                Next::Ask(Act::Clear { over: at, through }, ClearRun { stage: Stage::Clearing }),
             (Stage::Bounding { at }, Told::Bounded { through, recorded: false }) =>
                 Next::Ask(Act::Verify { over: at, through }, ClearRun { stage: Stage::Verifying { through } }),
             (Stage::Verifying { through }, Told::Verified { version }) =>
-                Next::Ask(Act::Install { over: version, through }, ClearRun { stage: Stage::Installing { through } }),
-            (Stage::Installing { through }, Told::Installed { version }) =>
-                Next::Ask(Act::Confirm { at: version, through }, ClearRun { stage: Stage::Confirming { at: version, through } }),
-            (Stage::Confirming { at, through }, Told::Read { version, same }) => if version == at && same {
-                Next::Ask(Act::Clear { over: at, through }, ClearRun { stage: Stage::Clearing })
-            } else {
-                Next::Done(Err(Unfinished::Moved))
-            },
+                Next::Ask(Act::Clear { over: version, through }, ClearRun { stage: Stage::Clearing }),
             (Stage::Clearing, Told::Cleared { suspended }) => if suspended {
                 Next::Done(Ok(()))
             } else {

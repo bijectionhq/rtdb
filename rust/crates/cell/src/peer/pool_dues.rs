@@ -12,11 +12,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bijection_effects::{Monotonic, Tick, WallClock};
-use logkeeper_proto::Cause;
 use crate::maintenance::{asked_dues::{AskedDues, PoolDues}, asked_step::{self, Window}};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
 use rtdb_cell_registers::records::ControlRecords;
-use rtdb_log::PoolLog;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
@@ -26,8 +24,6 @@ use super::{Answer, CANDIDATES, Dialer, Request, refusal_step::Refused};
 pub struct PeerPoolDues {
     cell: Cell,
     pool: Pool,
-    /// The log of the node's own pool. It reads the head of any database of the cell.
-    own: PoolLog,
     records: ControlRecords,
     dialer: Dialer,
     origin: Tick,
@@ -40,9 +36,9 @@ fn millis_since(monotonic: &Arc<dyn Monotonic>, origin: Tick) -> u64 {
 }
 
 impl PeerPoolDues {
-    pub fn new(cell: Cell, pool: Pool, own: PoolLog, records: ControlRecords, dialer: Dialer) -> Self {
+    pub fn new(cell: Cell, pool: Pool, records: ControlRecords, dialer: Dialer) -> Self {
         let origin = dialer.monotonic().now();
-        Self { cell, pool, own, records, dialer, origin, refused: parking_lot::Mutex::default() }
+        Self { cell, pool, records, dialer, origin, refused: parking_lot::Mutex::default() }
     }
 
     /// Asks the ranked nodes of `pool` in turn. One that refused may lack what the next one has, so each is asked.
@@ -93,15 +89,7 @@ impl PoolDues for PeerPoolDues {
     fn own(&self) -> (&Cell, &Pool) { (&self.cell, &self.pool) }
 
     async fn holder(&self, database: Db) -> Result<Option<Pool>> {
-        let log = self.own.database(database.0);
-        match log.head().await {
-            Ok(head) => {
-                rtdb_log::checked_head(&log, &head.value)?;
-                crate::head_evidence::holder(&head).map(Some)
-            }
-            Err(Cause::NotFound) => Ok(None),
-            Err(error) => Err(rtdb_log::log_error(error)),
-        }
+        Ok(self.records.read_route(&self.cell, database).await?.map(|route| route.value.pool))
     }
 
     async fn ask(&self, pool: &Pool, asked: &AskedDues) -> Result<()> {

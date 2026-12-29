@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 
 use crate::order_step::{
-    archive_fault, cursor_fault, feed_fault, redemption_fault, ArchiveAsk, FeedAsk, SealBytes,
+    archive_fault, feed_fault, redemption_fault, ArchiveAsk, FeedAsk,
 };
 
 verus! {
@@ -47,21 +47,6 @@ pub(crate) fn archive_digest(indexed: bool, owner: bool, bytes: usize) -> (out: 
 pub(crate) fn no_count_is_redeemed_unrecorded(queries: usize, exact: bool) {
     let out = redemption_fault(true, queries, exact, false);
     assert(out is Some);
-}
-
-/// A head beside a broken seal does not excuse the seal.
-pub(crate) fn a_head_excuses_no_broken_seal(sent: SealBytes, whole: usize)
-    requires sent.genesis == 0,
-{
-    let out = cursor_fault(true, Some(sent), whole);
-    assert(out is Some);
-}
-
-/// A cursor without a head must supply a complete inline seal.
-pub(crate) fn seal_only_cursor(sent: SealBytes, whole: usize) -> (out: bool)
-    ensures out == (sent.genesis > 0 && sent.segment == 16 && sent.seal == whole),
-{
-    cursor_fault(false, Some(sent), whole).is_none()
 }
 
 }

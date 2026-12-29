@@ -4,7 +4,6 @@ use rtdb_value::error::public;
 use std::convert::Infallible;
 use std::time::Duration;
 use rtdb_effects::plan::drive;
-use rtdb_erase_ledger::failed_read::FailedRead;
 use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::{CasOutcome, Tagged};
@@ -14,7 +13,7 @@ use rtdb_value::timestamp::Timestamp;
 use super::*;
 use crate::decide::LossEvidence;
 use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
-use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim};
+use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim, receipt_of};
 use crate::lifecycle::region_recovery::import_end_step::{Stands, Watch, watch};
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_registers::records::{DropRecord, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
@@ -37,7 +36,7 @@ mod terminal_w31_step;
 
 /// The incident that a clearance ends, and the standing that marks it.
 struct Clearance {
-    evidence: rtdb_cell_registers::records::QuarantineEvidenceRecord,
+    incident: rtdb_cell_registers::records::QuarantineEvidenceRecord,
     current: Standing,
 }
 
@@ -78,8 +77,6 @@ struct DropDue {
     version: u64,
     lsn: u64,
     current: Standing,
-    /// The code of the try to finish the restore that hides the head, if that says that something is damaged or gone.
-    damaged: Option<String>,
     dropped: DueSet,
 }
 
@@ -87,8 +84,8 @@ type DropReply = drop_run::Told<DropBase, Box<DropDue>, Box<SealPlan<SealOp>>, L
 type LossReply = loss_run::Told<LossChecked, LossBorn, LifecycleOutcome, Anomaly>;
 type UnboundReply = unbound_run::Told<NamedRecord, AwaitingCaller, super::HeadView, Anomaly>;
 
-/// The head that a Drop reads, and [`DropDue::damaged`].
-type DropBase = (u64, u64, Standing, Option<String>);
+/// The head that a Drop reads.
+type DropBase = (u64, u64, Standing);
 
 /// What the birth and the seal of a declared loss take from its check.
 struct LossChecked {
@@ -148,7 +145,8 @@ fn terminal_unsettled(db: Db) -> Anomaly {
 fn terminal_outcome(db: Db, end_version: u64, decision: &TerminalDecision) -> Result<(u64, LifecycleOutcome)> {
     let tag = match decision {
         TerminalDecision::Sealed { .. } => terminal_step::TerminalDecisionTag::Sealed,
-        TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => terminal_step::TerminalDecisionTag::DroppedOrLost,
+        TerminalDecision::Unborn | TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } =>
+            terminal_step::TerminalDecisionTag::Unsealed,
     };
     match (terminal_step::terminal_outcome_kind(tag), decision) {
         (terminal_step::TerminalOutcomeKind::Sealed, TerminalDecision::Sealed { successor, end_position, .. }) => {
@@ -240,7 +238,7 @@ impl LifecycleActs {
     /// Carries out one act of the Drop of `db` that `order` asks for. An error says nothing of whether a write landed.
     async fn drop_act(
         &self, db: Db, tenancy: &Tenancy, order: &DropOrder<'_>,
-        act: drop_run::Act<DropBase, Box<DropDue>, Box<SealPlan<SealOp>>, Anomaly>,
+        act: drop_run::Act<DropBase, Box<DropDue>, Box<SealPlan<SealOp>>>,
     ) -> Result<DropReply> {
         use drop_run::{Act, Told};
         match act {
@@ -248,48 +246,18 @@ impl LifecycleActs {
                 self.settle_or_withdraw(db, tenancy, None).await?;
                 Ok(Told::Settled)
             }
-            Act::Prove { unfinished } => self.prove_drop_base(db, order, unfinished).await,
-            Act::Read => {
-                let (version, lsn, standing) = self.heads.read_standing(db).await?;
-                Ok(Told::Read((version, lsn, standing, None)))
-            }
-            Act::Derive { base, .. } => self.derive_drop(db, order, base).await,
+            Act::Read => Ok(Told::Read(self.heads.read_standing(db).await?)),
+            Act::Derive(base) => self.derive_drop(db, order, base).await,
             Act::Finish(due) => self.finish_selected_drop(db, tenancy, order, *due).await,
-            Act::Check { under_restore, due } => self.check_drop(db, order, under_restore, *due).await,
+            Act::Check(due) => self.check_drop(db, order, *due).await,
             Act::Seal(plan) => self.seal_drop(db, tenancy, order.name, *plan).await,
         }
-    }
-
-    // A failed read does not prove that nobody can finish the restore.
-    async fn prove_drop_base(&self, db: Db, order: &DropOrder<'_>, unfinished: Anomaly) -> Result<DropReply> {
-        use drop_run::Told;
-        let DropOrder { record, .. } = order;
-        let damaged = FailedRead::of(&unfinished).is_final().then(|| unfinished.code.name.to_owned());
-        let abandoned = record.counters.abandoned;
-        let base = self.heads.base_under_lost_restore(db, abandoned, damaged.as_deref()).await;
-        match base {
-            Ok(Some((version, lsn, standing))) => Ok(Told::Proved((version, lsn, standing, damaged))),
-            Ok(None) => Err(unfinished),
-            Err(refused) if terminal_w31_step::refuses_evidence(
-                refused.code == rtdb_cell_registers::errors::LOSS_EVIDENCE,
-                refused.code == rtdb_cell_registers::errors::LOSS_REFUTED,
-            ) => Err(refused),
-            Err(unproven) => Err(Self::unproven_drop(unfinished, unproven)),
-        }
-    }
-
-    fn unproven_drop(unfinished: Anomaly, unproven: Anomaly) -> Anomaly {
-        let mut refused = unfinished.with_context("unproven", unproven.code.name.into());
-        if let Some(why) = unproven.message {
-            refused.message = Some(format!("{}. {why}", refused.message.unwrap_or_default()));
-        }
-        refused
     }
 
     async fn derive_drop(&self, db: Db, order: &DropOrder<'_>, base: DropBase) -> Result<DropReply> {
         use drop_run::{Found, Told};
         use terminal_w31_step::DropFound;
-        let (version, lsn, current, damaged) = base;
+        let (version, lsn, current) = base;
         let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         let found = match terminal_w31_step::drop_found(
             matches!(&current, Standing::Ended(TerminalDecision::Dropped { .. })),
@@ -300,7 +268,7 @@ impl LifecycleActs {
             DropFound::Over => Found::Over,
             DropFound::Open { observed } => Found::Open { observed },
         };
-        Ok(Told::Derived { found, due: Box::new(DropDue { version, lsn, current, damaged, dropped }) })
+        Ok(Told::Derived { found, due: Box::new(DropDue { version, lsn, current, dropped }) })
     }
 
     async fn finish_selected_drop(&self, db: Db, tenancy: &Tenancy, order: &DropOrder<'_>, due: DropDue) -> Result<DropReply> {
@@ -327,10 +295,10 @@ impl LifecycleActs {
         Ok(Told::Finished(outcome))
     }
 
-    async fn check_drop(&self, db: Db, order: &DropOrder<'_>, under_restore: bool, due: DropDue) -> Result<DropReply> {
+    async fn check_drop(&self, db: Db, order: &DropOrder<'_>, due: DropDue) -> Result<DropReply> {
         use drop_run::Told;
         let DropOrder { name, record, scope } = order;
-        let DropDue { version, lsn, current, damaged, dropped } = due;
+        let DropDue { version, lsn, current, dropped } = due;
         let (record, scope) = (record.clone(), *scope);
         if let rtdb_cell_registers::records::DropBasis::Ordered { expected_version } = record.basis
             && !terminal_w29_step::selects_head(expected_version, version)
@@ -345,12 +313,8 @@ impl LifecycleActs {
         Ok(Told::Checked(Box::new(SealPlan::for_drop(
             &standing,
             dropped,
-            if under_restore {
-                SealOp::DropUnderRestore { expected_version: version, evidence, damaged }
-            } else {
-                SealOp::Drop { expected_version: version, standing: current, evidence }
-            },
-            next_u64(version, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?,
+            SealOp::Drop { expected_version: version, standing: current, evidence },
+            next_u64(version, rtdb_log::errors::exhausted)?,
         ))))
     }
 
@@ -373,14 +337,11 @@ impl LifecycleActs {
         Ok(LifecycleOutcome::Dropped { database: db, end_position, record: record.clone() })
     }
 
-    /// Verifies the terminal seal and stages its evidence at the exact head version its End compares. A restore that another
-    /// caller left pending is ended first. When its record was committed, the head moved, and a seal of the undone cut is
-    /// refused.
+    /// Verifies the terminal seal and stages its evidence at the exact head version its End compares.
     ///
     /// A database that no writer has opened yet is seated once, as for a suspension. Its birth record moves the head past the
     /// inherited cut, so an order at that cut is refused with the head that stands, and a new order at that head can end it.
     pub async fn seal_terminal(&self, db: Db, evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
-        self.settle_hidden_restore(db).await?;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let evidence_digest = evidence.digest();
         if let Standing::Ended(decision) = &current {
@@ -413,7 +374,7 @@ impl LifecycleActs {
         &self, db: Db, predecessor: u64, mut evidence: TerminalSealEvidenceRecord, evidence_digest: [u8; 32],
         decision: &TerminalDecision,
     ) -> Result<LifecycleOutcome> {
-        evidence.sealed_batch = self.heads.terminal_cut_seal(db, &evidence).await?;
+        evidence.sealed_batch = self.heads.terminal_cut_seal(db, &evidence).await?.as_ref().map(receipt_of).transpose()?;
         if terminal_step::arm_retention(evidence.retain_for, evidence.retain_until_micros.is_some()) {
             let upper = self.heads.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
             let duration = Duration::from_secs(evidence.retain_for);
@@ -487,7 +448,7 @@ impl LifecycleActs {
             TerminalDecision::Sealed { evidence_digest, .. } => {
                 (true, *evidence_digest == requested_digest)
             }
-            TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => (false, true),
+            TerminalDecision::Unborn | TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => (false, true),
         };
         if !terminal_step::terminal_winner_digest_matches(is_sealed_or_split, digest_eq) {
             return Err(over(db, decision));
@@ -507,17 +468,18 @@ impl LifecycleActs {
         }
     }
 
-    /// Declared loss: judges the evidence against the hot segment, births the successor from the lost database's newest
+    /// Declared loss: judges the evidence against the open log, births the successor from the lost database's newest
     /// durable root, then seals `Ended{Lost{successor}}`; `name` passes from the lost database to the successor after the seal.
-    /// Logkeeper waits out the lost writer's head lease inside the seal, and that is the only wait of the act.
+    /// The log declares the loss and proves the position it ends at, so the lost writer acknowledges nothing after that. The cell
+    /// itself waits for nobody.
     ///
     /// The caller recorded `successor` and `expected_version`, the version of the lost head, under the operator's retry key,
     /// and calls with the same ones each time. A call that finds the loss sealed answers it. Any other call runs the
-    /// whole seal, with its wait: nothing durable proves an earlier one. The seal replaces `expected_version` alone, so of all the calls
+    /// whole seal, over the order that an earlier one reserved. The seal replaces `expected_version` alone, so of all the calls
     /// for one version one seal lands.
     ///
-    /// Only an `Open` head is ever lost, and a pending restore stands on a parked one, so a successor never starts from a
-    /// restore: one that is still pending is ended before the loss is judged, or given up when its own segment is the lost one.
+    /// Only an open log is ever lost. The successor starts from the installed root, so a restore that was committed above that
+    /// root is lost with the records around it.
     #[allow(clippy::too_many_arguments)]
     pub async fn declare_lost(
         &self,
@@ -530,7 +492,7 @@ impl LifecycleActs {
         stated: rtdb_cell_registers::records::LossStated,
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
-        let (version, lsn, current) = self.loss_standing(db, name, &evidence).await?;
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
         let found = found_lost(db, version, &current);
         let declaration = &Declaration {
             name, successor_name, successor, window, evidence, stated, end_position: lsn, current,
@@ -607,7 +569,7 @@ impl LifecycleActs {
         Ok(Told::Born(LossBorn { after, born }))
     }
 
-    // A declared loss introduces no predecessor dues and needs no read from the lost segment.
+    // A declared loss introduces no predecessor dues and needs no read from the lost log.
     async fn seal_loss(&self, db: Db, declaration: &Declaration<'_>, over: u64, born: LossBorn) -> Result<LossReply> {
         use loss_run::Told;
         let Declaration { name, successor_name, successor, window, evidence, stated, end_position, .. } = declaration;
@@ -622,7 +584,7 @@ impl LifecycleActs {
                 }),
             },
             after,
-            next_u64(over, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?,
+            next_u64(over, rtdb_log::errors::exhausted)?,
         );
         match self.execute_seal_plan(db, plan, succession_records(name, db, successor, &born)).await? {
             SealOutcome::Sealed { lsn, .. } => {
@@ -634,28 +596,6 @@ impl LifecycleActs {
                 Ok(Told::Sealed(loss_outcome(&self.pool, db, successor, lsn, born)))
             }
             SealOutcome::Equivocated(_) => Err(quarantined_during("declared loss")),
-        }
-    }
-
-    /// The standing a declared loss is judged over. Only a head that a pending restore hides costs the call the database's
-    /// turn, because a wake that waits for lost keepers can hold it for long.
-    ///
-    /// A restore whose own segment is lost cannot be ended by its keepers. The evidence can name that segment, and the
-    /// declaration then gives the restore up and declares nothing: the parked database under it is complete.
-    async fn loss_standing(&self, db: Db, name: &DatabaseName, evidence: &LossEvidence) -> Result<(u64, u64, Standing)> {
-        match self.heads.read_standing(db).await {
-            Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => {
-                let tenancy = self.residency.tenancy(db);
-                let _turn = tenancy.lock_turn().await;
-                if let Err(unsettled) = self.heads.settle_standing_restore(db).await {
-                    return Err(match self.heads.give_up_lost_restore(db, evidence).await? {
-                        true => crate::decide::restore_given_up(name.as_str(), db),
-                        false => unsettled,
-                    });
-                }
-                self.heads.read_standing(db).await
-            }
-            read => read,
         }
     }
 
@@ -719,35 +659,27 @@ impl LifecycleActs {
         self.publish_standing(successor, None).await
     }
 
-    /// Accepts the history bounded by the held batch `seal` of a quarantined database and clears
-    /// its quarantine (Pass C §3.4, T40). Under the turn: the quarantine evidence `Standing`
-    /// references must record `seal` as its held batch; the keepers' recovery must reseal that
-    /// batch through its last position, which `Standing` then records as verified; the held
-    /// batch's exact successor is installed by a direct roll continuing it; only then does the
-    /// plan clear the quarantine, and a wake seats the writer onward from the successor. A
-    /// database no longer quarantined answers cleared, so a retry replays the clearance.
-    pub async fn clear_quarantine(&self, db: Db, seal: &[u8]) -> Result<LifecycleOutcome> {
-        let cleared = {
-            let tenancy = self.residency.tenancy(db);
-            let _turn = tenancy.lock_turn().await;
-            self.clear_quarantine_locked(db, &tenancy, seal).await
-        };
-
-        cleared
+    /// Accepts the history of a quarantined database as its log reads now, and clears the quarantine (Pass C §3.4, T40).
+    ///
+    /// The operator names the incident that they looked into by its digest, so the clearance never covers one that came
+    /// after. Under the turn, the log is taken from the writer that met the fault and read back to its end, which `Standing`
+    /// then records as verified. Only then does the plan clear the quarantine, and a wake seats the writer. A database no
+    /// longer quarantined answers cleared, so a retry replays the clearance.
+    pub async fn clear_quarantine(&self, db: Db, quarantine_digest: [u8; 32]) -> Result<LifecycleOutcome> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        self.clear_quarantine_locked(db, &tenancy, quarantine_digest).await
     }
 
     fn map_clear_end(db: Db, end: std::result::Result<(), Unfinished<Anomaly>>) -> Result<LifecycleOutcome> {
         match end {
             Ok(()) => Ok(LifecycleOutcome::QuarantineCleared { database: db }),
-            Err(Unfinished::Moved) => Err(Anomaly::from_code(
-                rtdb_log::errors::HEAD_MOVED, format!("{db}'s head changed during quarantine clearance"),
-            )),
             Err(Unfinished::Unsettled) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
             Err(Unfinished::Failed(error)) => Err(error),
         }
     }
 
-    async fn clear_quarantine_locked(&self, db: Db, tenancy: &Tenancy, seal: &[u8]) -> Result<LifecycleOutcome> {
+    async fn clear_quarantine_locked(&self, db: Db, tenancy: &Tenancy, quarantine_digest: [u8; 32]) -> Result<LifecycleOutcome> {
         let (version, _, current) = self.heads.read_standing(db).await?;
         let quarantine = match &current {
             Standing::Live { quarantine: Some(quarantine), .. } => *quarantine,
@@ -757,13 +689,11 @@ impl LifecycleActs {
             }
             Standing::Ended(decision) => return Err(over(db, decision)),
         };
-        let evidence = self.records.read_quarantine_evidence(&self.cell, db, &quarantine.evidence_digest).await?;
-        if !terminal_step::quarantine_evidence_matches(evidence.held.is_some(), evidence.held.as_deref() == Some(seal)) {
-            return Err(quarantined(db));
-        }
-        let clearance = &Clearance { evidence, current };
+        if quarantine.evidence_digest != quarantine_digest { return Err(quarantined(db)); }
+        let incident = self.records.read_quarantine_evidence(&self.cell, db, &quarantine_digest).await?;
+        let clearance = &Clearance { incident, current };
         let port = |act| async move {
-            match self.clear_act(db, tenancy, seal, clearance, act).await {
+            match self.clear_act(db, tenancy, clearance, act).await {
                 Ok(told) => Ok::<_, Infallible>(told),
                 Err(error) => Ok(Told::Failed(error)),
             }
@@ -778,7 +708,7 @@ impl LifecycleActs {
         let next_standing = verified.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
         let suspended = next_standing.is_suspended();
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        let clearance = next_u64(over, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?;
+        let clearance = next_u64(over, rtdb_log::errors::exhausted)?;
         let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: over, next_standing }, exact, clearance);
         if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
             return Err(quarantined_during("quarantine clearance"));
@@ -790,14 +720,14 @@ impl LifecycleActs {
     /// Carries out one act of the clearance of the incident that `clearance` read. An error says nothing of whether a write
     /// landed.
     async fn clear_act(
-        &self, db: Db, tenancy: &Tenancy, seal: &[u8], clearance: &Clearance, act: Act,
+        &self, db: Db, tenancy: &Tenancy, clearance: &Clearance, act: Act,
     ) -> Result<Told<Anomaly>> {
-        let Clearance { evidence, current } = clearance;
+        let Clearance { incident, current } = clearance;
         let verified = |through| current.step(StandingEvent::VerifyQuarantine { verified_through: through })
             .map_err(|refusal| refusal.into_anomaly());
         Ok(match act {
             Act::Bound { .. } => {
-                let through = self.heads.verify_quarantine_bound(db, evidence, seal).await?;
+                let through = self.heads.verify_quarantine_bound(db, incident).await?;
                 Told::Bounded { through, recorded: verified(through)? == *current }
             }
             Act::Verify { over, through } => {
@@ -806,13 +736,6 @@ impl LifecycleActs {
                     SealOutcome::Sealed { version, .. } => Told::Verified { version },
                     SealOutcome::Equivocated(_) => return Err(quarantined_during("quarantine verification")),
                 }
-            }
-            Act::Install { over, .. } => {
-                Told::Installed { version: self.heads.install_quarantine_successor(db, evidence, seal, over).await? }
-            }
-            Act::Confirm { through, .. } => {
-                let (version, _, installed) = self.heads.read_standing(db).await?;
-                Told::Read { version, same: installed == verified(through)? }
             }
             Act::Clear { over, through } => self.clear_quarantine_seal(db, tenancy, verified(through)?, over).await?,
             Act::Wake => {
@@ -841,7 +764,7 @@ impl LifecycleActs {
     }
 
     /// Ends an unbound database or an expired unattached fork reservation (Pass C §3.3), including an abandoned
-    /// admitted birth whose Logkeeper head was never created (fenced via `retire_unborn` before arming `DueKind::Dispose`).
+    /// admitted birth whose database was never recorded (fenced via `retire_unborn` before arming `DueKind::Dispose`).
     ///
     /// Never ends a database whose birth was published ([`super::bind_run`]) or whose pool name binds it, a fork reservation
     /// whose disposition has selected `Attaching` / `Attached`, or a declared-loss successor accepted by its lost
@@ -1129,7 +1052,7 @@ impl LifecycleActs {
         if terminal_step::drop_finished_is_unbound_drop(is_dropped, matches!(evidence, DropEvidence::Unbound { .. })) {
             let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
             self.write_post_seal_records(db, super::drop_projections(db, evidence)).await?;
-            self.due_reporter.report(db.0, rtdb_history::attachment::due::ReportPosition::sealed(view.version, view.position), &dropped).await?;
+            self.due_reporter.report(db.0, rtdb_history::attachment::due::ReportPosition::sealed(view.writer_epoch, view.version, view.position), &dropped).await?;
             self.heads.run_hygiene(db).await?;
         }
         Ok(())

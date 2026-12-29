@@ -665,7 +665,7 @@ async fn a_repeated_report_takes_back_the_row_of_an_ended_database() {
     let records = ControlRecords::on(RegisterStore::in_memory());
     let (cell, pool, db) = (Cell::new("c"), Pool::new("p1"), Db(Uuid::from_u128(42)));
     let key = records.due_report_key(&pool, db).unwrap();
-    let position = ReportPosition::cover(2);
+    let position = ReportPosition::cover(1, 2);
     records.due_reports().create(&key, &DueReportRecord { position, set: DueSet::empty() }).await.unwrap();
     let ended = format!(r#"{{"birth_key":{},"end":"dropped"}}"#, serde_json::to_string(&[7_u8; 32]).unwrap());
     records.record_end(&cell, db, &serde_json::from_str(&ended).unwrap()).await.unwrap();

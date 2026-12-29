@@ -40,7 +40,9 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use rtdb_writer::exact_mirror::ExactQuorumMirror;
+use rtdb_served::claims::ClaimKeeper;
 use rtdb_unit_store::cache::BufferPool;
+use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Kind, RouteRefusal, Result};
 use rtdb_writer::{Role, WriterHandle, runtime::{BaseCapabilities, RuntimeBundle, RuntimeSlot}};
 use tokio_util::sync::CancellationToken;
@@ -81,7 +83,7 @@ pub struct DatabaseHandle {
     heads: FreshViewCoalescer<Arc<UnopenedHead>>,
     /// A replayed or follower head can never answer a writer confirmation.
     confirmed_heads: FreshViewCoalescer<ConfirmedHead>,
-    quorum_head: FreshViewCoalescer<MirrorEvidence>,
+    log_end: FreshViewCoalescer<MirrorEvidence>,
     floor_in_force: FreshViewCoalescer<u64>,
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
@@ -122,28 +124,26 @@ impl DatabaseHandle {
     }
 
     /// Follows the database `writes` reads from a read-only seat: a replica it owns folds the database's log as the
-    /// log grows, and every read of the handle captures the replica's applied head.
-    pub async fn follow(writes: Arc<WriterHandle>) -> Result<Self> {
-        Self::spawn_followed(writes, None).await
+    /// log grows, and every read of the handle captures the replica's applied head. `claims` keeps what the replica shows.
+    pub async fn follow(writes: Arc<WriterHandle>, claims: ClaimKeeper) -> Result<Self> {
+        Self::spawn_followed(writes, None, claims).await
     }
-
-
 
     /// Follows a pool database under the scope authority that must check every scoped read.
     pub async fn follow_pool(
-        writes: Arc<WriterHandle>, scope: Arc<dyn ScopeFilter>,
+        writes: Arc<WriterHandle>, scope: Arc<dyn ScopeFilter>, claims: ClaimKeeper,
     ) -> Result<Self> {
-        let followed = Self::spawn_followed(writes, Some(scope)).await?;
+        let followed = Self::spawn_followed(writes, Some(scope), claims).await?;
         followed.ensure_follower_runtime()?;
         Ok(followed)
     }
 
     async fn spawn_followed(
-        writes: Arc<WriterHandle>, reader: Option<Arc<dyn ScopeFilter>>,
+        writes: Arc<WriterHandle>, reader: Option<Arc<dyn ScopeFilter>>, claims: ClaimKeeper,
     ) -> Result<Self> {
         let owner = Arc::new(());
         let seed = writes.assign_follower(&owner).await?;
-        let replica = crate::replica::ReplicaHandle::spawn(seed, writes.monotonic()).await?;
+        let replica = crate::replica::ReplicaHandle::spawn(seed, claims, writes.monotonic()).await?;
         let follower = Followed { owner, replica, runtime: Mutex::default() };
         Ok(Self::assembled(writes, reader, Source::Followed(follower)))
     }
@@ -209,7 +209,7 @@ impl DatabaseHandle {
             writes, database_id, lineage_keys, tokens, features, buffers, monotonic, wall, exact_mirror, reader, source,
             bound: Mutex::default(),
             confirmed_heads: FreshViewCoalescer::default(),
-            heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
+            heads: FreshViewCoalescer::default(), log_end: FreshViewCoalescer::default(),
             floor_in_force: FreshViewCoalescer::default(),
         }
     }
@@ -223,12 +223,6 @@ impl DatabaseHandle {
     pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
     pub fn read_tokens(&self) -> rtdb_adapter_feeds::read_tokens::ReadTokens {
         self.tokens.clone()
-    }
-    /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
-    /// governing this database handle across its active replica or writer log.
-    pub fn fleet_clock_bounds(&self) -> Option<rtdb_domain::lapse::ClockBounds> {
-        let followed = self.followed().and_then(|followed| followed.replica.fleet_clock_bounds());
-        handle_step::governing(followed, self.writes.fleet_clock_bounds())
     }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn status(&self) -> AttachmentHealth {
@@ -280,9 +274,9 @@ impl DatabaseHandle {
     pub async fn mirrored_head(&self, selector: ReadSelector) -> Result<Option<UnopenedHead>> {
         let Some(basis) = retained_cut(selector) else { return Ok(None) };
         let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
-        let live = self.quorum_head.run(false, |_| {
-            let probe = mirrored.probe.clone();
-            async move { MirrorEvidence::probe(&probe).await }
+        let live = self.log_end.run(false, |_| {
+            let (log, database) = (Arc::clone(&mirrored.probe), DatabaseId(self.database_id));
+            async move { MirrorEvidence::probe(log.as_ref(), database).await }
         }).await?;
         if !live.agrees_through(mirrored.committed_lsn)? || !mirrored.ledgers_unchanged().await? {
             return Ok(None);

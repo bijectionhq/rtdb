@@ -2,17 +2,13 @@
 //! that follow a Restore whose reply was lost settle a pending restore first. A read that needs the folded head (restore
 //! points) or a head this node may seal (a restore's time) runs under the turn.
 
-#[path = "reads_w50_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod reads_w50_step;
-
 use std::convert::Infallible;
 use std::sync::Arc;
 
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_effects::plan::drive;
 use rtdb_store::register::Db;
-use rtdb_storage_encoding::coord::{TerminalCut, Version};
+use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
@@ -28,12 +24,13 @@ mod reads_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reads_w41_step;
 
-use reads_step::{Ending, Trace};
+use reads_step::Ending;
 use reads_w41_step::Course;
 
 
 fn ending(decision: &TerminalDecision) -> Ending {
     match decision {
+        TerminalDecision::Unborn => Ending::Unborn,
         TerminalDecision::Dropped { .. } => Ending::Dropped,
         TerminalDecision::Sealed { .. } => Ending::Sealed,
         TerminalDecision::Lost { .. } => Ending::Lost,
@@ -65,7 +62,7 @@ impl LifecycleActs {
     /// Answers one [`LifecycleRead`] dispatched by the control process's `LifecycleDesk`.
     pub async fn read(&self, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
         Ok(match read {
-            LifecycleRead::ForkBirth { child, log_cut } => self.replay_fork(child, log_cut.as_ref()).await?,
+            LifecycleRead::ForkBirth { child } => self.replay_fork(child).await?,
             LifecycleRead::ForkTime { minimum } => {
                 let witness = self.heads.fork_time(minimum).await?;
                 LifecycleReadAnswer::ForkTime {
@@ -82,7 +79,7 @@ impl LifecycleActs {
             LifecycleRead::ReplayRestore { db, retry_digest } => {
                 LifecycleReadAnswer::Restore(self.replay_restore(db, retry_digest).await?.map(Box::new))
             }
-            LifecycleRead::Head { db } | LifecycleRead::Basis { db } | LifecycleRead::Suspension { db }
+            LifecycleRead::Head { db } | LifecycleRead::Suspension { db }
             | LifecycleRead::RestorePoints { db } | LifecycleRead::ForkPoint { db }
             | LifecycleRead::ReplayTerminal { db } | LifecycleRead::LostErases { db } => self.read_database(db, &read).await?,
         })
@@ -94,77 +91,35 @@ impl LifecycleActs {
             LifecycleRead::ForkPoint { .. } => LifecycleReadAnswer::ForkPoint(self.fork_point(db).await?),
             LifecycleRead::ReplayTerminal { .. } => LifecycleReadAnswer::Terminal(self.replay_terminal(db).await?),
             LifecycleRead::LostErases { .. } => LifecycleReadAnswer::LostErases(self.heads.lost_erases(db).await?),
-            head => self.read_head(db, reads_w50_step::head(
-                matches!(head, LifecycleRead::Basis { .. }), matches!(head, LifecycleRead::Suspension { .. }),
-            )).await?,
+            LifecycleRead::Suspension { .. } => LifecycleReadAnswer::Suspension(self.sealed_view(db).await?),
+            _ => LifecycleReadAnswer::Head(self.heads.head_view(db).await?),
         })
     }
 
-    async fn read_head(&self, db: Db, head: reads_w50_step::Head) -> Result<LifecycleReadAnswer> {
-        use reads_w50_step::Head;
-        Ok(match head {
-            Head::Current => LifecycleReadAnswer::Head(self.heads.head_view(db).await?),
-            Head::Basis => LifecycleReadAnswer::Head(self.heads.basis_view(db).await?),
-            Head::SettleSuspension => {
-                self.settle_hidden_restore(db).await?;
-                LifecycleReadAnswer::Suspension(self.sealed_view(db).await?)
-            }
-        })
-    }
-
-    /// What a replay hears of the fork `child`. `log_cut` names the parent and a cut of its log ([`replay_run`]).
-    async fn replay_fork(&self, child: Db, log_cut: Option<&(Db, TerminalCut, Vec<u8>)>) -> Result<LifecycleReadAnswer> {
+    /// What a replay hears of the fork `child`. [`replay_run`] says what is read next.
+    async fn replay_fork(&self, child: Db) -> Result<LifecycleReadAnswer> {
         let port = |act| async move {
-            Ok::<_, Infallible>(self.replay_act(child, log_cut, act).await.unwrap_or_else(Told::Failed))
+            Ok::<_, Infallible>(self.replay_act(child, act).await.unwrap_or_else(Told::Failed))
         };
-        let Ok(end) = drive(replay_run::begin(log_cut.is_some()), port).await;
+        let Ok(end) = drive(replay_run::begin(), port).await;
         match end {
             Ok(Heard::Ended { end, birth, unread }) => Ok(LifecycleReadAnswer::ForkEnded { end, birth, unread }),
             Ok(Heard::Spent) => Err(super::birth::fork_id_spent(child)),
             Ok(Heard::Born(birth)) => Ok(LifecycleReadAnswer::ForkBirth(Some(birth))),
-            Ok(Heard::Unsettled) => Ok(LifecycleReadAnswer::ForkUnsettled),
             Ok(Heard::Unborn) => Ok(LifecycleReadAnswer::ForkBirth(None)),
             Err(unheard) => Err(replay_unheard(child, unheard)),
         }
     }
 
-    async fn replay_act(
-        &self, child: Db, log_cut: Option<&(Db, TerminalCut, Vec<u8>)>, act: Act,
-    ) -> Result<Told<Vec<u8>, DatabaseEnd, Anomaly>> {
-        Ok(match (act, log_cut) {
-            (Act::ReadBirth, _) => match self.heads.fork_birth(child).await {
+    async fn replay_act(&self, child: Db, act: Act) -> Result<Told<Vec<u8>, DatabaseEnd, Anomaly>> {
+        Ok(match act {
+            Act::ReadBirth => match self.heads.fork_birth(child).await {
                 Ok(birth) => Told::Birth(birth),
                 Err(error) => Told::Unread(error),
             },
-            (Act::ReadEnd, _) => Told::End(self.fork_end(child).await?),
-            (Act::ReadSpent, _) => Told::Spent(self.heads.fork_id_spent(child).await?),
-            (Act::JudgeOrigin, Some((parent, ..))) => {
-                self.require_fork_of(child, *parent).await?;
-                Told::OfParent
-            }
-            (Act::JudgeCut, Some((parent, cut, seal))) => {
-                self.heads.verify_fork_log_cut(*parent, *cut, seal).await?;
-                Told::CutHeld
-            }
-            (Act::ReadTraces, Some((parent, ..))) => Told::Traces(self.fork_told(child, *parent).await?),
-            (Act::JudgeOrigin | Act::JudgeCut | Act::ReadTraces, None) => Told::Odd,
+            Act::ReadEnd => Told::End(self.fork_end(child).await?),
+            Act::ReadSpent => Told::Spent(self.heads.fork_id_spent(child).await?),
         })
-    }
-
-    /// Whether anything tells of a fork of `parent` as `child`: its birth record in the cell, its disposition in this pool, or a
-    /// lineage register. The register is read last, because it keeps what the other two lose with a disposal
-    /// ([`reads_step::next_trace`]).
-    async fn fork_told(&self, child: Db, parent: Db) -> Result<bool> {
-        let (mut last, mut told) = (None, false);
-        while let Some(trace) = reads_step::next_trace(last, told) {
-            told = match trace {
-                Trace::Birth => self.records.named(&self.cell, child).await?.is_some(),
-                Trace::Disposition => self.heads.birth_began(child).await?,
-                Trace::Register => self.heads.names_fork(parent, child).await?,
-            };
-            last = Some(trace);
-        }
-        Ok(told)
     }
 
     /// How the fork `child` ended. A loss says what its successor shares, also before anybody recorded that.
@@ -178,10 +133,16 @@ impl LifecycleActs {
         })
     }
 
-    /// The committed head of `db` with the seal of its suspension fence. A seal that is missing or altered fails the read.
+    /// The committed head of `db` with the packet at its suspension fence. One that is missing or altered fails the read.
     async fn sealed_view(&self, db: Db) -> Result<Option<SealedView>> {
         let Some(view) = self.heads.head_view(db).await? else { return Ok(None) };
-        let fence_seal = self.heads.kept_seal(db, view.standing.fence_sealed()).await?;
+        let fence_seal = match &view.standing {
+            Standing::Live { service: Service::Suspended { fence, fence_sealed, .. }, .. } =>
+                self.heads.kept_packet(db, *fence_sealed, Lsn(fence.head_position)).await?,
+            Standing::Live { service: Service::Resuming { selected, .. }, .. } =>
+                self.heads.kept_packet(db, selected.fence_sealed, Lsn(selected.fence.head_position)).await?,
+            Standing::Live { service: Service::Serving { .. } | Service::Suspending { .. }, .. } | Standing::Ended(_) => None,
+        };
         SealedView::of(view, fence_seal).map(Some)
     }
 
@@ -221,7 +182,7 @@ impl LifecycleActs {
         if let Standing::Ended(decision) = &head.standing && !reads_step::end_can_be_forked(ending(decision)) {
             return Err(over(db, decision));
         }
-        Ok(Some(self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(head.version)).await?.version))
+        Ok(Some(self.heads.restore_frontier(db, head.version).await?.version))
     }
 
     /// The cut `db` restores to as of `as_of_micros`, under the turn. A suspended database answers too, since a restore can
@@ -234,7 +195,7 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let resolved = {
             let _turn = tenancy.lock_turn().await;
-            match self.heads.basis_view(db).await?.ok_or_else(rtdb_log::no_head)?.standing {
+            match self.heads.head_view(db).await?.ok_or_else(rtdb_log::no_head)?.standing {
                 Standing::Ended(decision) => Err(over(db, &decision)),
                 Standing::Live { .. } => self.heads.resolve_restore_time(db, as_of_micros).await,
             }

@@ -7,8 +7,10 @@ use rtdb_cell::head_access::SealedDatabase;
 use rtdb_value::error::public;
 use rtdb_adapter_feeds::feeds::AdapterRows;
 use rtdb_domain::scope::ScopeFilter;
+use rtdb_storage_encoding::coord::Version;
 
-use crate::protocol::pages::{birth_cut_evidence, cut_evidence, frame_sealed_exactly, typed_read_page};
+use crate::protocol::pages::{birth_cut_evidence, frame_cut_evidence, genesis_cut_evidence, requires_certificate, seal_unavailable, typed_read_page};
+use crate::protocol::seal_evidence::frame_of_version;
 
 use super::{page_step::{SealedCut, sealed_cut}, sealed_changes::{cut_refusal, sealed_error}};
 use super::*;
@@ -39,9 +41,6 @@ impl BoundHeads {
             })?;
             let cut = crate::protocol::pages::read_cut(request.database, &read)?;
             let evidence = snapshot_evidence(&sealed, &cut).await?;
-            if !sealed.fleet_clock_bounds().is_valid() {
-                return Err(Reason::Unavailable(Empty {}));
-            }
             let page = typed_read_page(cut, &read, Some(evidence), Some(&[]), &tokens).await?;
             crate::protocol::pages::bounded_read_page(page, crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES as u64)
         }.await;
@@ -78,29 +77,21 @@ fn check_snapshot_cut(sealed: &SealedDatabase, at: u64, named: &proto::Cut) -> R
 
 async fn snapshot_evidence(sealed: &SealedDatabase, cut: &proto::Cut) -> Reply<proto::ReadCutEvidence> {
     let answered = cut.told().map_err(|_| Reason::Internal(Empty {}))?.position;
-    let evidence = if answered == 0 {
-        cut_evidence(None, None)
-    } else {
-        use rtdb_database::serving::CutOpening;
-        let opening = sealed.cut_opening(answered).await.map_err(|error| cut_refusal(&error, cut))?;
-        match opening {
-            // The birth record opens the cut its database was born at. It signs no earlier one.
-            Some(CutOpening::Birth(birth)) => birth_cut_evidence(&birth).map_err(|error| refusal(&error))?,
-            Some(CutOpening::Inherited { through, .. }) => {
-                return Err(Reason::CutUnsealable(proto::CutUnsealable {
-                    cut: Some(cut.clone()), inherited_through: Some(through.0),
-                }));
-            }
-            Some(CutOpening::Frame(exact)) if exact.frame.opening.header.requires_extension() => {
+    if answered == 0 { return Ok(genesis_cut_evidence()); }
+    use rtdb_database::serving::CutOpening;
+    match sealed.cut_opening(answered).await.map_err(|error| cut_refusal(&error, cut))? {
+        // The birth record opens the cut its database was born at. It signs no earlier one.
+        Some(CutOpening::Birth(birth)) => birth_cut_evidence(&birth).map_err(|error| refusal(&error)),
+        Some(CutOpening::Inherited { through, .. }) => Err(Reason::CutUnsealable(proto::CutUnsealable {
+            cut: Some(cut.clone()), inherited_through: Some(through.0),
+        })),
+        Some(CutOpening::Frame(packet)) => {
+            if requires_certificate(&packet, cut)? {
                 return Err(Reason::CertificateRequired(proto::CertificateRequired { cut: Some(cut.clone()) }));
             }
-            opening => {
-                let exact = opening.and_then(CutOpening::into_frame);
-                let digest = exact.as_ref().map(|exact| exact.digest());
-                let (seal, frame, _) = frame_sealed_exactly(exact, cut)?;
-                proto::ReadCutEvidence { frame: Some(frame), ..cut_evidence(digest, Some(seal)) }
-            }
+            frame_of_version(&packet, Version(answered)).and_then(|at| frame_cut_evidence(&packet, at).ok())
+                .ok_or_else(|| seal_unavailable(cut))
         }
-    };
-    Ok(evidence)
+        None => Err(seal_unavailable(cut)),
+    }
 }

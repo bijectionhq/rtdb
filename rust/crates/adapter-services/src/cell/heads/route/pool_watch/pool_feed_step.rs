@@ -22,7 +22,7 @@ pub open spec fn before(bound: int) -> int {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == bounded(now - spread),
 ))]
-pub(super) fn earliest_clock(now: i64, spread: i64) -> i64 {
+pub(super) fn earliest_clock(now: i64, spread: u64) -> i64 {
     let time = now as i128 - spread as i128;
     if time < i64::MIN as i128 { i64::MIN }
     else if time > i64::MAX as i128 { i64::MAX }
@@ -32,7 +32,7 @@ pub(super) fn earliest_clock(now: i64, spread: i64) -> i64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == before(bounded(now - spread)),
 ))]
-pub(super) fn sweep_cut(now: i64, spread: i64) -> i64 {
+pub(super) fn sweep_cut(now: i64, spread: u64) -> i64 {
     let bound = earliest_clock(now, spread);
     if bound == i64::MIN { bound } else { bound - 1 }
 }

@@ -129,9 +129,9 @@ pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Request {
-    /// Ask the successor to seal over the exact Open head the source writer fenced.
+    /// Ask the successor to take the seat over the exact revision of the standing that the source writer fenced.
     SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
-    /// A writer whose node cannot read its segment's key asks the ranked successor whether it can use its keys.
+    /// A writer whose node cannot use the keys of the log asks the ranked successor whether it can.
     ProbeKeys(ProbeKeys),
     /// The control process's lifecycle desk: one act on this node's pool, which its `LifecycleActs` runs.
     Act(crate::lifecycle::desk::LifecycleAct),
@@ -158,7 +158,8 @@ pub enum Request {
     /// The Cell's designated recovery node asks the node holding a barrier database's writer seat to capture, seal and
     /// publish it at its barrier cut under that seat's writer tenure.
     ShipRecoveryImage(crate::lifecycle::region_recovery::shipping::HeldShipment),
-    /// The designated recovery node asks the routed pool to briefly seat and re-park this exact Sealed head.
+    /// The designated recovery node asks the routed pool to briefly seat and re-park a database whose standing is still at this
+    /// revision.
     RefreshParkRecovery { db: Db, expected_version: u64 },
     Maintain { db: Db, work: crate::maintenance::due_runner::MaintenanceWork },
     RunScopeJob { db: Db, due: rtdb_history::attachment::due::ScopeJobDue },
@@ -168,10 +169,10 @@ pub enum Request {
     BindReceiptBirth { caller: KeyCaller, key: BoundedIdentity, birth: rtdb_cell_registers::records::ReceiptBirth },
     /// A starting read follower or analytical reader asks whether this node of its pool can keep its served claims.
     OpenServedClaims,
-    /// A read follower or analytical reader is about to serve `db` from the unended `segment` through `position`, and asks
-    /// this node of its pool to keep the claim in its own served log.
-    KeepServedClaim { db: Db, segment: uuid::Uuid, position: u64 },
-    /// A node whose served log is broken asks another node of its pool whether the keepers take a new segment.
+    /// A read follower or analytical reader is about to serve `db` through `position`, and asks this node of its pool to confirm
+    /// the position in the log and to keep the claim in its own served log.
+    KeepServedClaim { db: Db, position: u64 },
+    /// A node whose served log is broken asks another node of its pool whether the log takes records.
     ProbeKeepers,
     /// A certified node joins its own pool policy before publishing presence.
     RegisterReceiptPolicy(rtdb_cell_registers::timing::ValidatedClockBounds),
@@ -188,9 +189,8 @@ pub enum Request {
 #[serde(deny_unknown_fields)]
 pub struct ProbeKeys {
     pub db: Db,
-    /// The version of the head that names `segment`, whose writer asks.
-    pub head: u64,
-    pub segment: uuid::Uuid,
+    /// The revision of the standing that seats the writer which asks.
+    pub version: u64,
     /// The writer key of the node asked.
     pub successor: [u8; 32],
     /// Drawn for this question, so no answer to an earlier one passes for its answer.
@@ -279,7 +279,7 @@ pub enum Answer {
     Verdict(Verdict),
     /// The node used its keys once for exactly this question.
     KeysProved(ProbeKeys),
-    /// A quorum of the pool's keepers created an empty segment for this node. That began `age_millis` before this answer.
+    /// The pool's keepers, its head store and its key home answered this node's probe. That began `age_millis` before this answer.
     KeepersTook { age_millis: u64 },
     Done,
     Acted(rtdb_cell_registers::records::LifecycleOutcome),
@@ -846,7 +846,7 @@ mod tests {
     #[test]
     fn only_a_reader_of_the_pool_asks_a_node_to_keep_its_served_claims() {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
-        let claim = Request::KeepServedClaim { db: Db(uuid::Uuid::from_u128(1)), segment: uuid::Uuid::from_u128(5), position: 3 };
+        let claim = Request::KeepServedClaim { db: Db(uuid::Uuid::from_u128(1)), position: 3 };
         for request in [&Request::OpenServedClaims, &claim] {
             for role in [PoolRole::Follower, PoolRole::AnalyticalReader] {
                 assert!(admits(&own, &Certified { role, ..certified("pool-a") }, request));
@@ -912,7 +912,7 @@ mod tests {
     fn only_a_member_of_the_same_pool_asks_a_node_to_prove_its_keys() {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
         let ask = Request::ProbeKeys(ProbeKeys {
-            db: Db(uuid::Uuid::from_u128(7)), head: 3, segment: uuid::Uuid::from_u128(9), successor: [2; 32], asked: [4; 16],
+            db: Db(uuid::Uuid::from_u128(7)), version: 3, successor: [2; 32], asked: [4; 16],
         });
         assert!(admits(&own, &certified("pool-a"), &ask));
         assert!(!admits(&own, &certified("pool-b"), &ask));

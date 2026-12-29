@@ -15,29 +15,31 @@ use rtdb_cell::lifecycle::desk::{
 use rtdb_cell_records::gone_answer::HeadSeen;
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_registers::standing::ReceiptKey;
-use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
     Cell, Db, DropBasis, DropOrigin,
-    LifecycleOutcome, NamePlace, Pool,
+    LifecycleOutcome, NamePlace, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
-use rtdb_cell_registers::standing::{KeptSeal, ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
+use rtdb_cell_registers::standing::{ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
 use bijection_effects::WallClock;
 use rtdb_domain::tenant::PrincipalIdentity;
 use rtdb_history::lineage::{AdmittedDigest, BirthStatement};
-use rtdb_log::physical::Replication;
-use rtdb_log::sealed_frame::{FrameProof, SealedBirth};
+use rtdb_frame_evidence::frame_header::RestoredRecordOpening;
+use rtdb_log::{CommittedPacket, StorageRefusal};
 use rtdb_trust::acl::Coverage;
 use rtdb_trust::session::DatabaseSession;
 use rtdb_wire::admin::v1 as admin;
-use rtdb_storage_encoding::coord::{TerminalCut, Version};
+use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result};
 
 use rtdb_adapter_api::carried::{self, RestoredForm};
-use super::{Done, Ordered, Request, custody_seal, hosted_step, reads::LifecycleReads};
+use super::{Done, Ordered, Request, hosted_step, reads::LifecycleReads};
 use crate::protocol::proto::{Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
-use crate::protocol::{Outcome as Reply, lifecycle::{refusal, unavailable}, status::Refused};
+use crate::protocol::{
+    Outcome as Reply, lifecycle::{refusal, unavailable}, pages::{frame_cut_evidence, genesis_cut_evidence},
+    seal_evidence::{self, BIRTH}, status::Refused,
+};
 
 
 pub(super) struct LifecycleApi {
@@ -48,7 +50,6 @@ pub(super) struct LifecycleApi {
     placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
 
     pub(super) frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-    pub(super) replication: Replication,
 }
 
 /// For whom a call acts on a database that exists.
@@ -94,18 +95,9 @@ impl LifecycleApi {
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
         frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     ) -> Arc<Self> {
-        Self::with_replication(desk, pool, wall, placement, frame_facts, Replication::Standard)
-    }
-
-    pub(super) fn with_replication(
-        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
-        frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-        replication: Replication,
-    ) -> Arc<Self> {
         let reads = Arc::new(LifecycleReads::new(DeskReads::new(Arc::clone(&desk))));
-        Arc::new(Self { desk, reads, pool, wall, placement, frame_facts, replication })
+        Arc::new(Self { desk, reads, pool, wall, placement, frame_facts })
     }
-
 
     fn now_millis(&self) -> i64 {
         hosted_step::clamp_wall_millis(self.wall.now().as_millis())
@@ -446,30 +438,22 @@ impl LifecycleApi {
         receipt: &rtdb_cell_registers::records::RestoreReceipt,
         cut: &rtdb_cell_registers::records::RestoredCut,
     ) -> Result<(proto::ChangesRestored, proto::RestoreCutEvidence, proto::RestoreMarkerEvidence)> {
-        let signed = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(&cut.sealed_restore, self.frame_facts, self.replication)?;
-        let mut exact = restore_cut_anchor(&cut.marker)?;
-        exact.frame = Some(crate::protocol::seal_evidence::frame_evidence(&signed.frame)?);
-        let opening = crate::protocol::seal_evidence::restored_record_opening(&wire(database), &signed.opening)?;
-        let exact_frame = match &cut.proof {
-            rtdb_history::lineage::restore::RestoreCutProof::Exact(exact) => {
-                let frame = FrameProof::decode(&exact.frame, self.replication)?;
-                Some(crate::protocol::seal_evidence::frame_evidence(&frame)?)
-            }
-            _ => None,
-        };
+        let opening = RestoredRecordOpening::decode(&cut.sealed_restore)?;
+        let marker = frame_cut_evidence(&packet(&cut.marker.sealed)?, opening.fields.marker_position)?;
+        let (proof, exact_frame) = self.restore_cut_proof(receipt, cut).await?;
         Ok((
             carried::restored_message(RestoredForm { cap: cut.mark.cap.0, at: cut.mark.at.0, cap_time: cut.mark.cap_time_micros }),
             proto::RestoreCutEvidence {
                 surviving_cut: Some(proto::Cut { database_id: wire(database), position: Some(cut.mark.cap.0), time_micros: cut.mark.cap_time_micros }),
                 source_through: cut.source_through.0,
                 source_root: Bytes::copy_from_slice(&cut.source_root),
-                proof: Some(self.restore_cut_proof(receipt, &cut.proof).await?),
+                proof: Some(proof),
                 exact_frame,
             },
             proto::RestoreMarkerEvidence {
                 cut: Some(proto::Cut { database_id: wire(database), position: Some(cut.mark.at.0), time_micros: cut.mark.cap_time_micros }),
-                exact: Some(exact),
-                opening: Some(opening),
+                exact: Some(marker),
+                opening: Some(seal_evidence::restored_record_opening(&wire(database), &opening)?),
             },
         ))
     }
@@ -500,8 +484,7 @@ impl LifecycleApi {
         let birth = if !hosted_step::created_has_birth_bytes(birth_bytes.len()) {
             None
         } else {
-            let sealed = SealedBirth::decode_with_replication(birth_bytes, self.replication)?;
-            Some(crate::protocol::seal_evidence::birth_evidence(&sealed)?)
+            Some(seal_evidence::birth_evidence(&packet(birth_bytes)?)?)
         };
         let audience_salt = if hosted_step::created_reads_receipt_salt(birth.is_some()) { self.receipt_salt(database).await } else { None };
         Ok(Done::Created(proto::Created { database_id: wire(database), scope: Some(scope_proto(&scope)), audience_salt, birth }))
@@ -513,8 +496,7 @@ impl LifecycleApi {
             LifecycleOutcome::Created { database, writer_epoch, pool, birth_bytes } =>
                 self.render_created_outcome(*database, *writer_epoch, pool, birth_bytes, cell).await?,
             LifecycleOutcome::Forked { child, birth_bytes, .. } => {
-                let sealed = SealedBirth::decode_with_replication(birth_bytes, self.replication)?;
-                crate::protocol::seal_evidence::fork_birth(&sealed)?;
+                seal_evidence::fork_birth(&packet(birth_bytes)?)?;
                 Done::Forked(*child)
             }
             LifecycleOutcome::Dropped { database, record, .. } => {
@@ -528,64 +510,72 @@ impl LifecycleApi {
             LifecycleOutcome::Restored { database, receipt, .. } =>
                 self.render_restored_outcome(*database, receipt.as_deref()).await?,
             LifecycleOutcome::Suspended { identity, cut, sealed } =>
-                Done::Suspended(render_suspension_receipt(identity, cut, sealed.as_ref(), &self.pool, cell, self.replication)?),
+                Done::Suspended(render_suspension_receipt(identity, cut, sealed.as_ref(), &self.pool, cell)?),
             LifecycleOutcome::Resumed { identity, successor_epoch, evidence } =>
-                render_resumed_outcome(identity, *successor_epoch, evidence, cell, self.replication)?,
+                render_resumed_outcome(identity, *successor_epoch, evidence, cell)?,
             other => return Ok(Err(render_refused_outcome(other))),
         }))
     }
 
     async fn restore_imported_birth(
-        &self, receipt: &rtdb_cell_registers::records::RestoreReceipt, birth: &SealedBirth,
+        &self, receipt: &rtdb_cell_registers::records::RestoreReceipt, birth: &CommittedPacket,
         fork: rtdb_history::lineage::ForkedBirth,
     ) -> Result<proto::restore_cut_evidence::Proof> {
         let imports = rtdb_cell::lifecycle::region_recovery::installer::RegionImports::new(
             self.desk.records().store().clone(), self.desk.cell().as_str().to_owned(),
         );
-        let genesis = &birth.witness.genesis;
+        let log = seal_evidence::committed_frame(birth, BIRTH)?.genesis.log_ref;
+        let place = seal_evidence::birth_opening(birth)?.header.coordinates()?.place();
         let cap_matches = receipt.restored.as_ref().is_some_and(|cut| fork.point().is_some_and(|point| {
             point.cut.basis.version() == cut.mark.cap && point.time_micros() == cut.mark.cap_time_micros
         }));
         let valid = hosted_step::restore_import_valid(
             fork.child().uuid() == receipt.successor.r#ref.database_id.0,
-            genesis.log_ref.cluster.as_str() == self.desk.cell().as_str(),
+            log.cluster.as_str() == self.desk.cell().as_str(),
             cap_matches,
-            matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Empty { .. }),
-            fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?.place()).is_some(),
+            fork.open_import(BIRTH.0, place).is_some(),
         );
         if !valid {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER,
                 "The imported opening does not belong to this restore"));
         }
-        let proof = imports.restore_birth(fork, genesis.log_ref.owner.group.as_str()).await?;
+        let proof = imports.restore_birth(fork, log.owner.group.as_str()).await?;
         Ok(proto::restore_cut_evidence::Proof::DeclaredLossBirth(
             rtdb_adapter_api::evidence::recovery_certificate::encode_birth(&proof),
         ))
     }
 
+    /// What proves the surviving cut, and the frame that made it where a frame of this database did.
     async fn restore_cut_proof(
-        &self, receipt: &rtdb_cell_registers::records::RestoreReceipt, proof: &rtdb_history::lineage::restore::RestoreCutProof,
-    ) -> Result<proto::restore_cut_evidence::Proof> {
+        &self, receipt: &rtdb_cell_registers::records::RestoreReceipt, cut: &rtdb_cell_registers::records::RestoredCut,
+    ) -> Result<(proto::restore_cut_evidence::Proof, Option<proto::FrameEvidence>)> {
         use proto::restore_cut_evidence::Proof;
         use rtdb_history::lineage::restore::RestoreCutProof;
 
-        let birth = match proof {
-            RestoreCutProof::Genesis => return Ok(Proof::Exact(proto::ReadCutEvidence {
-                frame: None,
-                anchor: Some(proto::read_cut_evidence::Anchor::Genesis(Empty {})),
-                sealed: None,
-                certificate: None,
-            })),
-            RestoreCutProof::Exact(exact) => return Ok(Proof::Exact(restore_cut_anchor(&exact.seal)?)),
-            RestoreCutProof::ForkBirth(bytes) => SealedBirth::decode_with_replication(bytes, self.replication)?,
-            RestoreCutProof::DeclaredLoss => SealedBirth::decode_with_replication(&self.desk.restore_loss_birth(receipt).await?, self.replication)?,
+        let birth = match &cut.proof {
+            RestoreCutProof::Genesis => return Ok((Proof::Exact(genesis_cut_evidence()), None)),
+            RestoreCutProof::Exact(exact) => {
+                let source = packet(&exact.seal.sealed)?;
+                let at = seal_evidence::frame_of_version(&source, cut.mark.cap).ok_or_else(|| Anomaly::from_code(
+                    rtdb_cell_registers::errors::READ_ANSWER, "The packet of a restore holds no frame of its surviving cut",
+                ))?;
+                let mut evidence = frame_cut_evidence(&source, at)?;
+                let frame = evidence.frame.take();
+                return Ok((Proof::Exact(evidence), frame));
+            }
+            RestoreCutProof::ForkBirth(bytes) => packet(bytes)?,
+            RestoreCutProof::DeclaredLoss => packet(&self.desk.restore_loss_birth(receipt).await?)?,
         };
-        if let Some(fork) = birth.forked(self.frame_facts)? && fork.imported_root().is_some() {
-            return self.restore_imported_birth(receipt, &birth, fork).await;
+        if let Some(fork) = seal_evidence::birth_of(&birth)?.forked() && fork.imported_root().is_some() {
+            return Ok((self.restore_imported_birth(receipt, &birth, fork).await?, None));
         }
-        Ok(Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&birth)?))
+        Ok((Proof::ForkBirth(seal_evidence::fork_birth(&birth)?), None))
     }
 
+}
+
+fn packet(bytes: &[u8]) -> Result<CommittedPacket> {
+    CommittedPacket::decode(Bytes::copy_from_slice(bytes)).map_err(StorageRefusal::anomaly)
 }
 
 fn render_refused_outcome(outcome: &LifecycleOutcome) -> Refused {
@@ -601,20 +591,20 @@ fn render_refused_outcome(outcome: &LifecycleOutcome) -> Refused {
 
 fn render_resumed_outcome(
     identity: &SuspensionId, successor_epoch: u64,
-    evidence: &rtdb_cell_registers::records::ResumeEvidence, cell: &Cell, replication: Replication,
+    evidence: &rtdb_cell_registers::records::ResumeEvidence, cell: &Cell,
 ) -> Result<Done> {
     let db = Db(identity.database_id);
     let suspension = render_suspension_receipt(
-        identity, &evidence.suspension, evidence.fence_sealed.as_ref(), &evidence.pool, cell, replication,
+        identity, &evidence.suspension, evidence.fence_sealed.as_ref(), &evidence.pool, cell,
     )?;
-    let (sealed, resumed_frame) = kept_evidence(evidence.sealed.as_ref(), replication)?;
+    let resumed = kept_evidence(evidence.sealed.as_ref(), &evidence.cut)?;
     Ok(Done::Resumed(proto::ResumptionReceipt {
         suspension: Some(suspension),
         successor: Some(placed_scope(ScopeRef { database_id: db, writer_epoch: successor_epoch }, &evidence.pool, cell)),
         retry_key: Bytes::copy_from_slice(&evidence.retry_key),
         resumed_cut: Some(told_cut(db, &evidence.cut)),
-        sealed,
-        resumed_frame: resumed_frame.map(|frame| crate::protocol::seal_evidence::frame_evidence(&frame)).transpose()?,
+        sealed: resumed.sealed,
+        resumed_frame: resumed.frame,
     }))
 }
 
@@ -623,37 +613,27 @@ fn told_cut(db: Db, cut: &SuspensionCut) -> proto::Cut {
     proto::Cut { database_id: wire(db), position: Some(told.position), time_micros: told.time_micros }
 }
 
-/// The exact seal that is kept for a cut, and the frame at the cut that it opens.
-fn kept_evidence(kept: Option<&KeptSeal>, replication: Replication) -> Result<(Option<proto::SealEvidence>, Option<FrameProof>)> {
-    let Some(kept) = kept else { return Ok((None, None)) };
-    Ok((custody_seal(Some(&kept.seal))?, Some(FrameProof::decode(&kept.frame, replication)?)))
+/// The evidence of the frame at `cut`, which `kept` ends at. A log that holds nothing has only its genesis.
+fn kept_evidence(kept: Option<&CommittedPacket>, cut: &SuspensionCut) -> Result<proto::ReadCutEvidence> {
+    match kept {
+        Some(packet) => frame_cut_evidence(packet, Lsn(cut.head_position)),
+        None if hosted_step::suspension_anchor_is_genesis(cut.head_position) => Ok(genesis_cut_evidence()),
+        None => Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "The receipt of a cut has no packet of it")),
+    }
 }
 
 fn render_suspension_receipt(
-    identity: &SuspensionId,
-    cut: &SuspensionCut,
-    kept: Option<&KeptSeal>,
-    pool: &Pool,
-    cell: &Cell,
-    replication: Replication,
+    identity: &SuspensionId, cut: &SuspensionCut, kept: Option<&CommittedPacket>, pool: &Pool, cell: &Cell,
 ) -> Result<proto::SuspensionReceipt> {
     let db = Db(identity.database_id);
-    let (sealed, frame) = kept_evidence(kept, replication)?;
-    let digest = frame.as_ref().map(|frame| frame.opening.header.digest()).or(cut.frame_digest);
-    let anchor = if hosted_step::suspension_anchor_is_genesis(cut.head_position) {
-        Some(proto::read_cut_evidence::Anchor::Genesis(Empty {}))
-    } else {
-        digest.map(|digest| proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record {
-            frame_digest: Bytes::copy_from_slice(&digest),
-        }))
-    };
-    let frame = frame.map(|frame| crate::protocol::seal_evidence::frame_evidence(&frame)).transpose()?;
+    let mut evidence = kept_evidence(kept, cut)?;
+    let sealed = evidence.sealed.take();
     Ok(proto::SuspensionReceipt {
         scope: Some(placed_scope(ScopeRef { database_id: db, writer_epoch: identity.writer_epoch }, pool, cell)),
         retry_key: Bytes::copy_from_slice(&identity.retry_key),
         fence_cut: Some(told_cut(db, cut)),
         fence_head_version: cut.head_version,
-        cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { frame, anchor: Some(anchor), sealed: None, certificate: None }),
+        cut_evidence: Some(evidence),
         sealed,
     })
 }
@@ -683,15 +663,3 @@ fn placed_scope(reference: ScopeRef, pool: &Pool, cell: &Cell) -> proto::Serving
 fn scope_proto(scope: &ServingScope) -> proto::ServingScope {
     placed_scope(scope.r#ref, &scope.pool, &scope.cell)
 }
-
-
-fn restore_cut_anchor(exact: &rtdb_history::lineage::restore::RestoredCutSeal) -> Result<proto::ReadCutEvidence> {
-    use proto::read_cut_evidence::{Anchor, Record};
-    Ok(proto::ReadCutEvidence {
-        frame: None,
-        anchor: Some(Anchor::Record(Record { frame_digest: Bytes::copy_from_slice(&exact.frame_digest) })),
-        sealed: custody_seal(Some(&exact.sealed))?,
-        certificate: None,
-    })
-}
-

@@ -12,6 +12,7 @@ mod role;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod serving_step;
 use rtdb_history::attachment::access::AttachmentAccess;
+use rtdb_log::{CommittedPacket, Frame};
 pub use role::ServingRole;
 pub use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
 
@@ -22,7 +23,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx_contract::receipt::Receipt;
 use {
-    rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version},
+    rtdb_storage_encoding::coord::{Cut as Basis, Lsn, TimedCut as Cut, Version},
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
     rtdb_storage_encoding::id::{EntityId, TableRef},
     rtdb_domain::scope::ScopeFilter,
@@ -39,12 +40,22 @@ use crate::{AttachmentHealth, DatabaseHandle, MinCut, Source, delivery::{Specula
     InflightBasis, ReadCutProgress, READ_CUT_WAIT, read_past_erase}, transaction::OrderedTransaction};
 use rtdb_adapter_feeds::{read::ReadAdmission, feeds::{ChangePage,
     ChangeSource, Changes, change_page}, read_capture::{CapturedHead, UnopenedHead}, read_files::DatabaseFiles, read_tokens::ReadTokens};
+use rtdb_adapter_feeds::feeds::CutCommit;
+use rtdb_frame_evidence::stored_frame::StoredFrame;
 use rtdb_history::attachment::read_bound::{ReplicaCut, ReplicaRead};
 use cut_step::{can_be_recorded, page_end_at_birth, tip_answers};
 use feed_wait::{FeedWait, Found, Window};
 use serving_step::own_log_tells_every_erase;
 
 type TypedCut = cut_step::TypedCut<bijection_effects::Tick>;
+
+/// The frame of `packet` that made version `position`, with its place in the log. A later control frame repeats the version.
+fn cut_frame(packet: &CommittedPacket, position: u64) -> Result<(Lsn, &Frame)> {
+    (packet.first().0..=packet.last().0).map(Lsn).zip(packet.frames())
+        .find(|(_, frame)| frame.cut.version().0 == position)
+        .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "The packet that opens a cut does not hold its frame")
+            .with_context("position", position.into()))
+}
 
 /// A named local attachment that supplies a placed database to kernel-facing services.
 pub trait ServingAttachment: crate::attached::LocalAttachment {
@@ -161,8 +172,8 @@ pub struct HostedDatabase {
     memory: Arc<MemoryBudget>,
     storage: DatabaseFiles,
     role: ServingRole,
-    /// The writer's last signed tip, reused by every answer at or below it.
-    signed_tip: tokio::sync::Mutex<Option<Arc<rtdb_log::sealed_frame::CommittedTip>>>,
+    /// The newest packet that the writer showed for its tip, reused by every answer at or below it.
+    shown_tip: tokio::sync::Mutex<Option<Arc<CommittedPacket>>>,
 }
 
 impl HostedDatabase {
@@ -192,12 +203,6 @@ impl HostedDatabase {
     /// The writer this serves; the control plane drives its writer epoch through it.
     pub fn handle(&self) -> &DatabaseHandle { &self.handle }
 
-    /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
-    /// governing this hosted database's serving reads and pins.
-    pub fn fleet_clock_bounds(&self) -> Option<rtdb_domain::lapse::ClockBounds> {
-        self.handle.fleet_clock_bounds()
-    }
-
     pub fn runtime_now(&self) -> Instant { tokio::time::Instant::from_std(self.monotonic.now().into_std()) }
 
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
@@ -217,7 +222,7 @@ impl HostedDatabase {
             access: AttachmentAccess::default(),
             memory,
             role: ServingRole::ReadWrite,
-            signed_tip: tokio::sync::Mutex::new(None),
+            shown_tip: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -378,9 +383,9 @@ pub enum EraseStatusAnswer {
 pub struct EraseStatusRead {
     pub state: rtdb_erasure::purge::ErasureState,
     pub read_at: rtdb_storage_encoding::coord::TimedCut,
-    /// The signed births that lead from the database that was asked to the one that issued the erase, the nearest first. Empty
-    /// where it issued the erase itself.
-    pub births: Vec<rtdb_log::sealed_frame::SealedBirth>,
+    /// The packets that hold the births that lead from the database that was asked to the one that issued the erase, the
+    /// nearest first. Empty where it issued the erase itself.
+    pub births: Vec<CommittedPacket>,
 }
 
 #[derive(Clone, Copy)]
@@ -712,20 +717,19 @@ impl HostedDatabase {
     ) -> Result<()> {
         use rtdb_writer::cut_evidence::{CutOpening, inherited_cut};
         match opening {
-            CutOpening::Frame(exact) => {
-                if exact.frame.opening.header.requires_extension() {
+            CutOpening::Frame(packet) => {
+                let (at, frame) = cut_frame(&packet, position)?;
+                if StoredFrame::decode(&frame.body)?.opening.header.requires_extension() {
                     return Err(Anomaly::from_code(rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
                         .with_context("cut", position.into()));
                 }
-                rows.frame_digest = Some(exact.digest());
-                rows.exact_seal = Some(exact.witness);
-                rows.frame = Some(exact.frame);
+                rows.commit = Some(CutCommit::Frame { at, packet: *packet });
             }
             CutOpening::Birth(birth) => {
                 if !matches!(serving_step::judge_cut_opening(false, false, true, strict_scan), serving_step::CutOpeningAction::AttachBirth) {
                     return Err(inherited_cut(position, rtdb_storage_encoding::coord::Version(position)));
                 }
-                rows.birth = Some(birth);
+                rows.commit = Some(CutCommit::Birth(*birth));
             }
             CutOpening::Inherited { through, .. } => return Err(inherited_cut(position, through)),
         }
@@ -1128,7 +1132,7 @@ impl HostedDatabase {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_submit::submit::Submit,
         grant: Option<rtdb_submit::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         cancellation: &CancellationToken,
-    ) -> Result<(rtdb_submit::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(rtdb_submit::submit::AdapterReceipt, Option<CommittedPacket>)> {
         self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), cancellation).await
     }
 
@@ -1144,7 +1148,7 @@ impl HostedDatabase {
         work: Option<rtdb_query::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
         expected_incarnation: Option<rtdb_submit::submit::DatabaseIncarnation>,
         cancellation: &CancellationToken,
-    ) -> Result<(rtdb_submit::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(rtdb_submit::submit::AdapterReceipt, Option<CommittedPacket>)> {
         self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(
             epoch, principal, submit, grant, visibility, Default::default(), work, options, expected_incarnation,
         )).await
@@ -1153,36 +1157,36 @@ impl HostedDatabase {
     pub async fn recorded_adapter_answer(
         &self, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_submit::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(rtdb_submit::submit::AdapterReceipt, Option<CommittedPacket>)> {
         cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key, requirement)).await.ok_or_else(interrupted)?
     }
 
-    /// The writer's evidence of its committed tip, with its segment's genesis; `None` where this node does not write the
-    /// database.
-    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::sealed_frame::CommittedTip>> {
-        cancellation.run_until_cancelled(async { self.handle.adapter_tip_seal().await })
+    /// The writer's evidence of its committed tip. `None` where this node does not write the database.
+    async fn committed_tip(&self, cancellation: &CancellationToken) -> Result<Option<CommittedPacket>> {
+        cancellation.run_until_cancelled(async { self.handle.committed_tip().await })
             .await.ok_or_else(interrupted)?
     }
 
-    /// The writer's seal of a committed tip at or past the version `covers`, or, while its segment holds no batch, that segment's
-    /// genesis. One signature serves every caller at or below the tip it signs: callers past it wait on one mailbox hop, and
-    /// no keeper is asked. `None` where this node does not write the database and holds no such seal.
+    /// The packet of a committed tip, at or past the version `covers` where the writer committed that far. One packet serves
+    /// every caller at or below its last version: callers past it wait on one mailbox hop, and no keeper is asked. `None`
+    /// where this node does not write the database and holds no such packet.
     pub async fn adapter_signed_tip(
         &self, covers: u64, cancellation: &CancellationToken,
-    ) -> Result<Option<Arc<rtdb_log::sealed_frame::CommittedTip>>> {
-        let mut held = cancellation.run_until_cancelled(self.signed_tip.lock()).await.ok_or_else(interrupted)?;
-        if tip_answers(held.as_ref().map(|tip| tip.through.0), covers) {
+    ) -> Result<Option<Arc<CommittedPacket>>> {
+        let mut held = cancellation.run_until_cancelled(self.shown_tip.lock()).await.ok_or_else(interrupted)?;
+        let through = held.as_ref().and_then(|tip| tip.frames().last()).map(|frame| frame.cut.version().0);
+        if tip_answers(through, covers) {
             return Ok(held.clone());
         }
-        let tip = self.adapter_tip_seal(cancellation).await?.map(Arc::new);
+        let tip = self.committed_tip(cancellation).await?.map(Arc::new);
         if tip.is_some() { held.clone_from(&tip); }
         Ok(tip)
     }
 
-    /// The original seal authenticating the frame at `position`, read from the log or its archive.
+    /// The packet that holds the frame of the cut at `position`, from the log's writer or its archive.
     /// A position without a committed frame is refused `CUT_UNSEALABLE`.
-    pub async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
-        cancellation.run_until_cancelled(self.handle.adapter_exact_seal(position)).await.ok_or_else(interrupted)?
+    pub async fn adapter_cut_evidence(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<CommittedPacket>> {
+        cancellation.run_until_cancelled(self.handle.adapter_cut_evidence(position)).await.ok_or_else(interrupted)?
     }
 
     /// Checks the exact writer epoch, reporting scope changes and suspensions before serving the call.

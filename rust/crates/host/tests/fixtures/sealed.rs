@@ -2,32 +2,41 @@
 
 use std::sync::Arc;
 
-use logkeeper_proto::Head;
-use rtdb_cell_registers::pool_logs::PoolLogs;
-use rtdb_cell::lifecycle::{acts::SealOutcome, pool_heads::PoolHeads};
-use rtdb_cell_registers::records::{NameRecord, NamedRecord, TerminalSealEvidenceRecord};
-use rtdb_cell::maintenance::due_store::DueStore;
-use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions}};
-use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
-use rtdb_storage_encoding::coord::TerminalCut;
+use rtdb_cell::{
+    lifecycle::{acts::SealOutcome, pool_heads::PoolHeads},
+    maintenance::due_store::DueStore,
+    seal_history::StoredSealHistory,
+    test_support::{cell_logs, claims},
+};
+use rtdb_cell_registers::{
+    pool_logs::{PoolLogs, ScopedLog},
+    records::{NameRecord, NamedRecord, Recorded, RecordedFloor, RetentionEdit, TerminalSealEvidenceRecord},
+    standing::{KeptSeal, TerminalDecision},
+};
+use rtdb_storage_encoding::coord::Lsn;
+use rtdb_store::register::{CasOutcome, Db, Pool};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+
+use super::hosted_cell::HostedCell;
 
 const POOL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 
-pub struct CellLogs(pub super::cell_logs::CellLogs);
+/// The logs of the cell's one pool as a node that only reads them has them.
+pub struct CellLogs(pub cell_logs::CellLogs);
 
 #[async_trait::async_trait]
 impl PoolLogs for CellLogs {
-    async fn of(&self, pool: &Pool) -> Result<PoolLog> {
+    async fn of(&self, pool: &Pool) -> Result<ScopedLog> {
         if pool.as_str() != "pool" {
             return Err(Anomaly::from_code(POOL, "Unknown pool"));
         }
-        Ok(self.0.observer(uuid::Uuid::nil()).pool())
+        Ok(self.0.observer_pool())
     }
 }
 
+/// Binds `name` to `db`, whose standing [`HostedCell::create`] or a fork recorded.
 pub async fn register_database(registers: &DueStore, name: &str, db: Db) {
-    let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
+    let (cell, pool) = (cell_logs::CellLogs::cell(), Pool::new("pool"));
     registers.control_records().create_named(&cell, db, &NamedRecord {
         birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::Open),
         ..NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
@@ -36,79 +45,70 @@ pub async fn register_database(registers: &DueStore, name: &str, db: Db) {
     registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
 }
 
+/// Raises the floor of `db` to `(position, time_micros)` by the last committed record.
+pub async fn raise_floor(cell: &HostedCell, db: Db, (position, time_micros): (u64, i64)) {
+    let prior = cell.logs().standing(db.0).await.unwrap();
+    let through = cell.logs().committed(db.0).await.unwrap();
+    let floor = RecordedFloor { position, time_micros: Some(time_micros), frame: Some(through.0) };
+    let raised = cell.records().retain(&cell_logs::CellLogs::cell(), &prior, RetentionEdit::Raise {
+        floor, image_through: prior.value.parked_at(through).map(|_| through),
+    }).await.unwrap();
+    assert!(matches!(raised, Recorded::Written(CasOutcome::Applied(_))));
+}
+
+/// The receipt of the packet at the parked end of `db`, from the archive, where the act that ends a database takes it.
+async fn receipt_at(cell: &HostedCell, own: &ScopedLog, db: Db, through: Lsn) -> KeptSeal {
+    let history = StoredSealHistory::new(Arc::clone(cell.store()), cell.storage().domain_name().into());
+    let packet = history.packet_at(own, db, through).await.unwrap().expect("the archive holds the packet at the parked end");
+    KeptSeal::decode(&[&packet.first().0.to_be_bytes()[..], &packet.proof().bytes].concat()).unwrap()
+}
+
+/// Ends the parked `db` in favour of `successor`, holding its history until `retain_until`, and answers the version of the cut.
 pub async fn seal_with_hold(
-    logs: &CellLogs,
-    registers: &DueStore,
-    name: &str,
+    cell: &HostedCell,
     db: Db,
     successor: Db,
     floor: Option<(u64, i64)>,
     retain_until: Option<Timestamp>,
 ) -> u64 {
-    let cell = Cell::new("cell");
-    let pool = Pool::new("pool");
-    let own = logs.of(&pool).await.unwrap();
-    let log = own.database(db.0);
-    let parked = match floor {
-        Some((position, time_micros)) => {
-            let observed = log.observe_head().await.unwrap();
-            log.raise_restorable_floor(observed, RestorableFloor { position, time_micros: Some(time_micros) }, rtdb_storage_encoding::coord::Lsn(position)).await.unwrap()
-        }
-        None => log.head().await.unwrap(),
-    };
-    let Head::Sealed { cut: sealed, .. } = &parked.value else { panic!("expected a parked head before terminal seal") };
-    let through = sealed.through;
-    let retain_for = if retain_until.is_some() { 3_600 } else { 0 };
-    let capture_digest = [9; 32];
-    let recorded = log.observe_head().await.unwrap();
-    assert_eq!(recorded.head.version, parked.version);
-    let frame = rtdb_fold_persisted::history::evidence::live_frame(&log, &recorded, through).await.unwrap()
-        .expect("the keepers hold the frame at the parked end");
-    let version = frame.home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
-    let cut = TerminalCut { position: version.0, time_micros: recorded.cut.time_micros };
+    if let Some(floor) = floor { raise_floor(cell, db, floor).await; }
+    let (name, records, own) = (cell_logs::CellLogs::cell(), cell.records(), cell.logs().observer_pool());
+    let parked = cell.logs().standing(db.0).await.unwrap().value;
+    let through = cell.logs().committed(db.0).await.unwrap();
+    let end = parked.parked_at(through).expect("the writer that parked the database said where");
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: successor.0,
-        cut_version: version,
-        cut_time_micros: cut.time_micros,
-        capture_digest,
-        sealed_batch: Some(rtdb_cell_registers::standing::KeptSeal::of(&frame).unwrap()),
-        retain_for,
+        cut_version: end.version,
+        cut_time_micros: end.time_micros,
+        capture_digest: [9; 32],
+        sealed_batch: Some(receipt_at(cell, &own, db, through).await),
+        retain_for: if retain_until.is_some() { 3_600 } else { 0 },
         retain_until_micros: retain_until.map(|time| time.0),
     };
-    let records = registers.control_records();
-    let evidence_key = records.terminal_evidence_key(&cell, db, parked.version.0).unwrap();
-    assert!(matches!(records.terminal_evidence().create(&evidence_key, &evidence).await.unwrap(), CasOutcome::Applied(_)));
-    let standing = rtdb_cell_registers::standing::TerminalDecision::Sealed {
+    let key = records.terminal_evidence_key(&name, db, parked.revision()).unwrap();
+    assert!(matches!(records.terminal_evidence().create(&key, &evidence).await.unwrap(), CasOutcome::Applied(_)));
+    let decision = TerminalDecision::Sealed {
         successor: successor.0,
-        capture_digest,
+        capture_digest: evidence.capture_digest,
         end_position: through.0,
         evidence_digest: evidence.digest(),
     };
-    let heads = PoolHeads::new(cell.clone(), pool.clone(), own, Arc::new(CellLogs(logs.0.clone())), records);
-    assert!(matches!(heads.end_parked(db, parked.version.0, &standing).await.unwrap(),
+    let heads = PoolHeads::new(name, Pool::new("pool"), own, records);
+    assert!(matches!(heads.end_parked(db, parked.revision(), &decision).await.unwrap(),
         SealOutcome::Sealed { lsn, .. } if lsn == through.0));
-    let decision = TerminalDecision { retain_for, ..TerminalDecision::successor(successor, cut, capture_digest) };
-    let scoped = ScopedTerminalRecord {
-        pool,
-        name: name.into(),
-        record: TerminalRecord::Sealed(decision),
-        retain_until,
-    };
-    let key = TerminalRegisters::terminal_key(&cell, db).unwrap();
-    assert!(matches!(fixture_decisions(registers.directory().shared()).create(&key, &scoped).await.unwrap(), CasOutcome::Applied(_)));
-    cut.position
+    evidence.cut_version.0
 }
 
 /// The pool's one cut-view opener over `cell`'s pool log and storage, bounded as a test node's.
-pub fn cut_views(cell: &super::hosted_cell::HostedCell) -> rtdb_cell::cut_views::CutViews {
+pub fn cut_views(cell: &HostedCell) -> rtdb_cell::cut_views::CutViews {
     rtdb_cell::cut_views::CutViews::new(
-        Pool::new("pool"), cell.logs().observer(uuid::Uuid::nil()).pool(), cell.storage().clone(),
+        Pool::new("pool"), cell.logs().observer_pool(), cell.records(), cell.storage().clone(), claims::kept(),
         rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64,
     )
 }
 
 /// The pool's retained-history reads, opened through [`cut_views`].
-pub fn sealed_changes_reader(cell: &super::hosted_cell::HostedCell) -> rtdb_cell::head_access::SealedChangesReader {
-    rtdb_cell::head_access::SealedChangesReader::new(cut_views(cell))
+pub fn sealed_changes_reader(cell: &HostedCell) -> rtdb_cell::head_access::SealedChangesReader {
+    rtdb_cell::head_access::SealedChangesReader::new(cut_views(cell), cell.keepers().shared_identities())
 }

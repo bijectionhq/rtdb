@@ -2,8 +2,8 @@
 //! handles. Which real media those handles come from is `rtdb-deploy`'s; memory media are `memory::MemoryMedia`
 //! (feature `memory`; `sim` adds its virtual-clock keepers).
 //!
-//! Authority is the head register's (SPEC r4 §2): a node writes a database because its CAS installed `Hot{segment,
-//! writer: me}`, and stops when it seals the head on or is fenced. The cell's registers, lifecycle and peer protocol
+//! Authority is the standing's that the cell records for a database: a node writes it because the record seats that node, and
+//! stops when it vacates the seat or its log takes no more writes of it. The cell's registers, lifecycle and peer protocol
 //! are `rtdb-cell`'s; the edge's splice, the node's client front and its peer relay are `rtdb-cell-ingress`'s.
 //!
 //! Processes (SPEC §6.1, r4 §3.3): `node` (the agent, the relay and the serving engine), `worker` (compaction jobs),

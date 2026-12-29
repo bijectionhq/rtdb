@@ -14,10 +14,10 @@ theorem link_may_check (planned version : Nat) :
     may_check planned version ↔ CellLifecycle.mayCheck planned version := by
   simp [may_check, CellLifecycle.mayCheck]
 
-theorem link_may_hold (quarantined retired resuming room : Bool) :
-    may_hold quarantined retired resuming room ↔
-      CellLifecycle.mayHold quarantined retired resuming room := by
-  cases quarantined <;> cases retired <;> cases resuming <;> cases room <;>
+theorem link_may_hold (quarantined retired resuming : Bool) :
+    may_hold quarantined retired resuming ↔
+      CellLifecycle.mayHold quarantined retired resuming := by
+  cases quarantined <;> cases retired <;> cases resuming <;>
     simp [may_hold, CellLifecycle.mayHold]
 
 end RTDB.Link.cell_lifecycle

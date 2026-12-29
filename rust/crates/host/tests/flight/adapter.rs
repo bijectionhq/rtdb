@@ -24,7 +24,6 @@ use super::{Client, Running, support::{FlightServer, Grpc}};
 const POOL_LOG: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool-log", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 const TENANT: DatabaseId = DatabaseId([17; 16]);
-/// The end of the lease of a staged part, for a cell whose keepers start at zero.
 
 /// A `rtdb.v1.Rtdb` client on a fixture's listener. gRPC keeps no session: every call carries its own
 /// `authorization`, and names its database and writer epoch in its typed request.
@@ -458,19 +457,19 @@ fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_services::cel
 
     #[async_trait::async_trait]
     impl rtdb_cell_registers::pool_logs::PoolLogs for NoPoolLogs {
-        async fn of(&self, pool: &rtdb_store::register::Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+        async fn of(&self, pool: &rtdb_store::register::Pool) -> rtdb_value::error::Result<rtdb_cell_registers::pool_logs::ScopedLog> {
             Err(rtdb_value::error::Anomaly::from_code(POOL_LOG, format!("No log of {pool} is read here")))
         }
     }
 
     rtdb_adapter_services::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
-        crate::maintenance::due_store::DueStore::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
+        rtdb_cell::maintenance::due_store::DueStore::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
     ), &AlignedFacts, CellHeadsCollaborators { pool_watch, ..Default::default() })
 }
 
 #[tokio::test]
 async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
-    use crate::fixtures::cell_logs::CellLogs;
+    use rtdb_cell::test_support::cell_logs::CellLogs;
     use rtdb_adapter_api::evidence::certificate::{verify_owner_change_page, verify_owner_pass_cut};
     use rtdb_adapter_services::cell::heads::route::NodeHeads;
     use rtdb_adapter_services::data::service::PoolData;
@@ -487,9 +486,9 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     struct OwnerLogs(CellLogs);
     #[async_trait::async_trait]
     impl rtdb_cell_registers::pool_logs::PoolLogs for OwnerLogs {
-        async fn of(&self, pool: &Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+        async fn of(&self, pool: &Pool) -> rtdb_value::error::Result<rtdb_cell_registers::pool_logs::ScopedLog> {
             assert_eq!(pool.as_str(), "pool");
-            Ok(rtdb_log::PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, CellLogs::scope()))
+            Ok(self.0.observer_pool())
         }
     }
 
@@ -499,7 +498,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let database = DatabaseId(*db.0.as_bytes());
     let pool = Pool::new("pool");
     let cell = CellId::new("cell");
-    let registers = rtdb_cell::maintenance::due_store::DueStore::in_memory();
+    let registers = writer.cell.registers().clone();
     let records = registers.control_records();
     use rtdb_cell_registers::records::{NameRecord, NamedRecord};
     let birth = NamedRecord {
@@ -514,7 +513,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let heads = NodeHeads::new(
         HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), &AlignedFacts,
         CellHeadsCollaborators {
-            pool_watch: Some(PoolWatch::new("pool".into(), monotonic, rtdb_effects::system::wall(), roots)),
+            pool_watch: Some(PoolWatch::new("pool".into(), monotonic, rtdb_effects::system::wall(), writer.cell.observer_log(), roots)),
             sealed_changes_reader: Some(crate::fixtures::sealed::sealed_changes_reader(&writer.cell)),
             ..Default::default()
         },
@@ -680,7 +679,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for FollowerRoute {
         } else {
             [name.strip_prefix("db-").unwrap().parse::<u8>().unwrap(); 16]
         };
-        let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(self.readers.reader(uuid::Uuid::from_bytes(id)).await)).await?;
+        let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(self.readers.reader(uuid::Uuid::from_bytes(id)).await), rtdb_cell::test_support::claims::kept()).await?;
         let attachment = Arc::new(rtdb_database::serving::HostedDatabase::new(
             followed, Arc::clone(&self.readers.memory),
         ).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
@@ -882,7 +881,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     assert_eq!(page.cut.unwrap().position.unwrap(), committed);
     assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Exact);
     let signed = page.signed_cut.expect("the follower relays the writer's signature with its read index");
-    assert!(logkeeper_contract::BatchSeal::decode(signed.proof.as_ref().unwrap().batch_fields().unwrap()[2]).unwrap().commit.0 >= committed);
+    assert!(signed_end("tenant", &signed) >= committed);
     let advanced = seat.maintenance().applied_head().await.unwrap().applied_version().0;
     assert!(advanced > committed);
     assert_eq!(certifier.counted.load(Ordering::SeqCst), 2);
@@ -931,7 +930,7 @@ impl AdapterIngress for SuspendedRoute {
             return Err(rtdb_value::error::Anomaly::gone("The pool has no binding for this database"));
         }
         let reader = self.readers.reader(uuid::Uuid::from_bytes(super::support::database_id(name))).await;
-        let followed = rtdb_database::DatabaseHandle::follow(Arc::new(reader)).await?;
+        let followed = rtdb_database::DatabaseHandle::follow(Arc::new(reader), rtdb_cell::test_support::claims::kept()).await?;
         let read = rtdb_history::attachment::read_bound::ReplicaRead::from_read_index(followed.follower_head()?.cut().basis);
         let attachment = Arc::new(rtdb_database::serving::HostedDatabase::new(followed, Arc::clone(&self.readers.memory))
             .with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
@@ -1020,6 +1019,12 @@ async fn writer_and_counting_node() -> (Running, Running, Arc<CountingNode>) {
     (writer, node, ingress)
 }
 
+/// The last position of the committed batch that `signed` shows of the database `name`.
+fn signed_end(name: &str, signed: &proto::SignedCut) -> u64 {
+    let sealed = proto::SealEvidence { proof: signed.proof.clone(), kind: proto::SealKind::Exact.into() };
+    rtdb_adapter_services::protocol::seal_evidence::batch_end(&DatabaseId(super::support::database_id(name)), &sealed).unwrap().0
+}
+
 fn tenant_read() -> rtdb_adapter_api::v1::QueryRequest {
     rtdb_adapter_api::v1::QueryRequest {
         database: "tenant".into(), identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&super::support::database_id("tenant")))),
@@ -1042,8 +1047,7 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
     };
     assert_eq!(page.cut.unwrap().position.unwrap(), committed, "a head read sees the writer's latest commit");
     let signed = page.signed_cut.expect("the writer signs its tip");
-    let seal = logkeeper_contract::BatchSeal::decode(signed.proof.as_ref().unwrap().batch_fields().unwrap()[2]).unwrap();
-    assert!(seal.last.0 >= committed && seal.commit.0 >= committed, "the signature reaches the answer's cut");
+    assert!(signed_end("tenant", &signed) >= committed, "the signature reaches the answer's cut");
     let held = rtdb_adapter_api::v1::QueryRequest {
         signed_cut: Some(proto::SignedCutRequest::default()), ..tenant_read()
     };
@@ -1126,7 +1130,7 @@ mod pool_desk {
                     let birth = rtdb_cell_registers::records::NamedRecord::new(name.as_str(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
                     self.records.create_named(&Cell::new("c"), db, &birth).await?;
                     self.records.bind_name(&Cell::new("c"), pool, name.as_str(), db, RouteClaim::Claim).await?;
-                    Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: created_birth(db.0) })
+                    Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: created_birth(db.0).await })
                 }
                 LifecycleAct::Drop { db, record, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4, record }),
                 LifecycleAct::Suspend { identity, .. } => Ok(LifecycleOutcome::Suspended {
@@ -1142,7 +1146,7 @@ mod pool_desk {
 
         async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
             match read {
-                LifecycleRead::Basis { .. } => Ok(LifecycleReadAnswer::Head(Some(rtdb_cell::lifecycle::desk::HeadView {
+                LifecycleRead::Head { .. } => Ok(LifecycleReadAnswer::Head(Some(rtdb_cell::lifecycle::desk::HeadView {
                     version: 1, position: rtdb_storage_encoding::coord::Lsn(0), time_micros: None, writer_epoch: 1, standing: Default::default(),
                 }))),
                 LifecycleRead::ForkTime { .. } => Ok(LifecycleReadAnswer::ForkTime {
@@ -1229,42 +1233,12 @@ mod pool_desk {
         assert!(pool.acts.lock().unwrap().is_empty());
     }
 
-    /// The sealed birth of `database`, created at writer epoch 1 in the pool `p` of the cell `c`.
-    fn created_birth(database: uuid::Uuid) -> Vec<u8> {
-        use {logkeeper_contract::{BatchSeal, ClusterId, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Signer, Zone, chain_base, plain_root}, logkeeper_proto::{Predecessor, SegmentGenesis}};
-        use rtdb_history::lineage::Birth;
-        use rtdb_storage_encoding::coord::WriterEpoch;
-        use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
-        use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
-        let signer = Signer::from_seed(&[7; 32]);
-        let log = LogId(u128::from_be_bytes(*database.as_bytes()));
-        let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect();
-        let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
-            writer_binding: logkeeper_testkit::unbound_writer(),
-            format: LOG_FORMAT,
-            admission: 0, quiet_ms: 0,
-            log_ref: LogRef { cluster: ClusterId::new("c").unwrap(), owner: logkeeper_testkit::test_group("p"), log },
-            writer: [1; 32],
-            writer_node: NodeId(1),
-            segment_key: signer.public_key(),
-            base: Lsn(1),
-            predecessor: Predecessor::Empty { opaque_root_digest: rtdb_log::root_digest(b"birth") },
-            members,
-            nonce: 1,
-            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
-        });
-        let opening = FrameOpening {
-            header: FrameHeader::Genesis { segment: genesis.id(),
-                coordinates: Default::default(),
-                digest: [3; 32],
-                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
-            },
-            record_leaf: [5; 32],
-        };
-        let root = plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
-        let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
-        let birth = SealedBirth::from_batch(SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening], logkeeper_contract::Replication::Standard).unwrap()).unwrap();
-        birth.encode().unwrap()
+    /// The signed birth of `database`, as the first writer of a cell of its own leaves it on record.
+    async fn created_birth(database: uuid::Uuid) -> Vec<u8> {
+        let cell = crate::fixtures::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10)));
+        cell.create(database).await;
+        let _writer = cell.writer(database, 1).await;
+        cell.logs().standing(database).await.unwrap().value.birth().expect("the first writer signed the birth").to_vec()
     }
 }
 
@@ -1539,7 +1513,7 @@ mod writer_scope {
             ),
             Arc::clone(&cell.memory),
         ).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)));
-        let successor_epoch = cell.logs().head(DATABASE).await.unwrap().version.0;
+        let successor_epoch = cell.logs().standing(DATABASE).await.unwrap().value.last_epoch();
         assert!(successor_epoch > epoch);
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
@@ -1952,7 +1926,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
         assert!(matches!(send(&mut client, undone).await, rtdb_adapter_api::v1::receipt::Outcome::Applied(_)));
         let cap = applied.cut.as_ref().unwrap().time_micros.unwrap();
         time.store(cap + 2_000, Ordering::SeqCst);
-        logs.set_time(cap + 2_000);
         seat.maintenance().restore_to(Timestamp(cap)).await.unwrap();
         let rtdb_adapter_api::v1::receipt::Outcome::Applied(replayed) = send(&mut client, request).await else { panic!("a retained key replays after the restore") };
         assert_eq!((replayed.cut, replayed.frame), (applied.cut, applied.frame));
@@ -2177,8 +2150,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
 
         let parent = cell.writer(DATABASE, 1).await;
         parent.retained_root(None).await.unwrap();
-        let parked = parent.park_cold().await.unwrap();
-        parent.seal_parked(parked).await.unwrap();
+        cell.park(DATABASE, &parent).await;
         drop(parent);
         let parent = cell.storage().reader_database(DATABASE).await.unwrap();
         parent.load_newest_root().await.unwrap();

@@ -76,7 +76,6 @@ fn fixed_table_weights_bursts_by_elapsed_time_and_counts_each_landing_once() {
         "refresh_waits": 1, "longest_refresh_wait_us": 17.0,
         "capacity_wait_fraction": 0.1, "longest_stage_us": 5.0,
     }));
-    assert!(report["keeper"]["groups_per_sync"].is_null());
     assert_eq!(metrics.take().report()["fields"], serde_json::json!({}));
 }
 
@@ -97,34 +96,4 @@ fn fixed_table_distinguishes_unbounded_depth_and_missing_denominators_from_zero(
         assert_eq!(mixed["writer"]["mean_in_flight"], 0.0);
         assert!(mixed["writer"]["pipeline_occupancy"].is_null());
     });
-}
-
-#[test]
-fn wal_intervals_weight_sync_time_and_exclude_maintenance_from_append_grouping() {
-    let mut round = commit_metrics::Fields::default();
-    let mut maintenance = commit_metrics::Fields::default();
-    maintenance.wal(rtdb_log::memory::WalSyncTotals { syncs: 2, elapsed_ns: 8_000, ..Default::default() });
-    assert!(maintenance.report()["keeper"]["groups_per_sync"].is_null());
-    round.merge(&maintenance);
-    let mut writes = commit_metrics::Fields::default();
-    writes.wal(rtdb_log::memory::WalSyncTotals {
-        syncs: 1, elapsed_ns: 1_000, groups: 3, records: 5, append_syncs: 1, failures: 0,
-    });
-    round.merge(&writes);
-    assert_eq!(round.report()["keeper"], serde_json::json!({
-        "physical_syncs": 3.0, "sync_us": 3.0, "append_syncs": 1.0,
-        "groups_per_sync": 3.0, "records_per_sync": 5.0, "failures": 0.0,
-    }));
-}
-
-#[tokio::test]
-async fn placed_profile_uses_a_shared_adaptive_window_at_the_actual_keeper_depth() {
-    let cell = fixtures::hosted_cell::HostedCell::placed(rtdb_effects::system::wall());
-    let logs = cell.logs();
-    let a = logs.observer(uuid::Uuid::from_u128(1));
-    let b = logs.observer(uuid::Uuid::from_u128(2));
-    let controller = a.append_capacity().unwrap();
-    assert!(std::sync::Arc::ptr_eq(controller, b.append_capacity().unwrap()));
-    assert_eq!(controller.pipeline_depth().get(), logs.handle(1).config().pipeline_depth);
-    assert_eq!(controller.in_flight_byte_budget(), rtdb_log::append_capacity::MIN_INFLIGHT_BYTES);
 }

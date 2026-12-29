@@ -12,11 +12,17 @@ verify = true
 
 [features]
 test-support = [
+    "dep:logkeeper",
+    "dep:logkeeper-contract",
+    "dep:logkeeper-testkit",
+    "dep:rtdb-fold-core",
     "dep:rtdb-schema",
     "dep:rtdb-series",
     "dep:rtdb-read",
     "rtdb-cell-registers/test-fixtures",
     "rtdb-erasure/test-support",
+    "rtdb-keys/test-support",
+    "rtdb-store/test-support",
     "rtdb-writer/test-support",
 ]
 verus = [
@@ -38,6 +44,7 @@ verus = [
     "rtdb-effects/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
+    "rtdb-fold-core?/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-frame-evidence/verus",
     "rtdb-head-look/verus",
@@ -57,6 +64,7 @@ verus = [
     "rtdb-recovery-proof/verus",
     "rtdb-register-schema/verus",
     "rtdb-schema?/verus",
+    "rtdb-served/verus",
     "rtdb-series?/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-store/verus",
@@ -71,6 +79,11 @@ verus = [
 ]
 
 [dependencies]
+logkeeper = { workspace = true, optional = true }
+logkeeper-contract = { workspace = true, optional = true }
+logkeeper-testkit = { workspace = true, optional = true }
+rtdb-fold-core = { workspace = true, optional = true }
+rtdb-served.workspace = true
 rtdb-series = { workspace = true, optional = true }
 rtdb-submit.workspace = true
 rtdb-schema = { workspace = true, optional = true }
@@ -156,7 +169,6 @@ rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-dr-recovery = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-fold-core.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "rt", "test-util", "time"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tempfile.workspace = true

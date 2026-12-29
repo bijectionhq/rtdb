@@ -85,8 +85,7 @@ message MovePoolRequest { string name = 1; string to_pool = 2; }
 message DeclareLossRequest {
   string name = 1;
   LostKeepers loss = 2;
-  repeated string replaced = 3;
-  bytes retry_key = 4;
+  bytes retry_key = 3;
 }
 message RouteRequest { string name = 1; string pool = 2; }
 message SetHistoryWindowRequest { string name = 1; uint64 window_secs = 2; }
@@ -145,14 +144,7 @@ message PointsResult { oneof outcome { Points points = 1; Empty gone = 2; } }
 message Resolved { string name = 1; optional bytes database_id = 2; }
 message StaleWorkBound { bytes founder = 1; uint64 revision = 2; optional uint64 bound_micros = 3; }
 message TrustRotated { uint64 revision = 1; }
-message QuarantineBound { uint64 through = 1; bytes seal = 2; }
-message Accepted { QuarantineBound bound = 1; bytes successor = 2; }
-message Incident {
-  bytes genesis = 1;
-  optional bytes held = 2;
-  bytes sent = 3;
-  oneof status { Empty pending = 4; QuarantineBound verified = 5; Accepted accepted = 6; }
-}
+message Incident { uint64 writer_epoch = 1; string fault = 2; optional uint64 verified_through = 3; }
 message Quarantine { bytes database_id = 1; uint64 writer_epoch = 2; optional bytes digest = 3; Incident incident = 4; uint64 head_version = 5; }
 message QuarantineResult { oneof outcome { Quarantine quarantine = 1; Empty gone = 2; } }
 message Interval { uint64 start = 1; uint64 through = 2; }

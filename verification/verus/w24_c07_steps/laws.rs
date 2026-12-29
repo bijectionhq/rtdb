@@ -1,6 +1,6 @@
-//! Composition laws for page evidence, incident evidence, the read follower and the memory of a sort.
+//! Composition laws for page evidence, the read follower and the memory of a sort.
 
-use crate::{follower_step, incident_step, page_admission_step, sort_step};
+use crate::{follower_step, page_admission_step, sort_step};
 use crate::page_step::{self, HistoryAccess, HistoryQuestion};
 use vstd::prelude::*;
 
@@ -12,10 +12,8 @@ fn history_needs_the_watch_at_release(watch: u64, last: u64, through: u64) {
     let after = page_step::history_access(true, None::<u64>);
     assert(before == HistoryAccess::Confirm(watch));
     assert(after is Unavailable);
-    let opens = page_step::history_opens(Some(last), through, true);
-    let more = page_step::history_goes_on(Some(last), through);
-    assert((opens && !more) == (last == through));
-    assert(more ==> opens);
+    let more = page_step::history_goes_on(last, through);
+    assert(more <==> last < through);
 }
 
 fn only_the_undone_pair_inherits_cap_time(marker: u64, cap: u64, instant: i64) {
@@ -48,12 +46,6 @@ proof fn a_workspace_covers_each_part(bound: int, part: int)
     ensures
         sort_step::sized(bound + part) is Some,
         sort_step::workspace(bound + part) == sort_step::workspace(bound) + 16 * part,
-{
-}
-
-/// A held seal that does not decode is never read as one that the record leaves out.
-proof fn an_unreadable_seal_is_not_an_absent_one()
-    ensures incident_step::read_back::<u64>(true, None) != incident_step::read_back::<u64>(false, None),
 {
 }
 

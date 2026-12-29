@@ -30,19 +30,6 @@ pub(super) enum Says {
     Lasting,
 }
 
-/// What a roll leaves to do for its database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum AfterRoll {
-    /// A fresh writer serves, which ends the trouble.
-    Opened,
-    /// No writer is left, as after a refused open.
-    Refused,
-    /// The writer serves on, or another node took over.
-    Quiet,
-}
-
 /// What a refusal says. Some codes speak for themselves, by the first list that names one, and `kind` for every other.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -79,23 +66,6 @@ pub(super) fn is_told(says: Says, lasted: Option<u128>, within: u128) -> bool {
             Some(lasted) => lasted >= within,
             None => false,
         },
-    }
-}
-
-/// What a roll leaves to do. `held` says that the node still has a writer.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Opened <==> reseated,
-        out is Refused <==> !reseated && refused && !held,
-        out is Quiet <==> !reseated && (refused ==> held),
-))]
-pub(super) fn after_roll(reseated: bool, refused: bool, held: bool) -> AfterRoll {
-    if reseated {
-        AfterRoll::Opened
-    } else if refused && !held {
-        AfterRoll::Refused
-    } else {
-        AfterRoll::Quiet
     }
 }
 

@@ -88,7 +88,7 @@ impl OrderPort<'_> {
         require_live(db, &current)?;
         current.require_not_resuming()?;
         let source = acts.records.require_rebuildable(&acts.cell, db).await?;
-        let recorded = acts.heads.restore_frontier(db, logkeeper_contract::HeadVersion(version)).await?;
+        let recorded = acts.heads.restore_frontier(db, version).await?;
         let RestoreFrontier { version: frontier, last_commit, .. } = recorded;
         acts.records.require_birth(&acts.cell, db).await?;
         let admitted = match statement.admit(&ServingScope {
@@ -193,17 +193,7 @@ impl LifecycleActs {
         step::refusal_recorded(written)
     }
 
-    /// Ends a restore that hides the head of `db`, for a caller that does not hold the database's turn. It takes the turn
-    /// only when a restore is pending, because a turn is not re-entrant and a wake can hold it for long.
-    pub(crate) async fn settle_hidden_restore(&self, db: Db) -> Result<()> {
-        let busy = self.heads.read_standing(db).await.err().map(|error| error.code == rtdb_log::errors::REFUSED_BUSY);
-        if !step::settle_hidden(busy) { return Ok(()); }
-        let tenancy = self.residency.tenancy(db);
-        let _turn = tenancy.lock_turn().await;
-        self.heads.settle_standing_restore(db).await
-    }
-
-    /// The restore that the order `retry_digest` made, if the head shows it. A pending restore is finished first, so a
+    /// The restore that the order `retry_digest` made, if the standing shows it. One that was left unfinished is finished first, so a
     /// repeat of an order whose reply was lost learns what became of it. This starts no restore.
     pub(super) async fn replay_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<LifecycleOutcome>> {
         let tenancy = self.residency.tenancy(db);

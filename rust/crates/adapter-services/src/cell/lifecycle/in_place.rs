@@ -8,8 +8,7 @@
 //! serves as before. It stays suspended only behind an answer that leaves the order open, and a repeat ends that.
 
 use bytes::Bytes;
-use rtdb_store::register::ScopeRef;
-use rtdb_cell_registers::records::{Db, RestoreBasis, RestoreStatement};
+use rtdb_cell_registers::records::{Db, RestoreBasis, RestoreStatement, ScopeRef};
 use rtdb_storage_encoding::coord::TerminalCut;
 use sha2::{Digest, Sha256};
 
@@ -78,7 +77,7 @@ impl<'a> Stopped<'a> {
             return Err(Refused::open(unavailable()));
         };
         let reference = receipt.scope.as_ref().and_then(|scope| scope.r#ref.as_ref()).ok_or_else(|| Refused::open(unavailable()))?;
-        if reference.database_id.as_ref() != order.database.0.as_bytes() || reference.writer_epoch == 0 || receipt.retry_key != retry_key {
+        if reference.database_id.as_ref() != order.database.0.as_bytes() || receipt.retry_key != retry_key {
             return Err(Refused::open(unavailable()));
         }
         let scope = ScopeRef { database_id: order.database, writer_epoch: reference.writer_epoch };
@@ -279,13 +278,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_database_that_never_had_a_writer_is_restored_under_the_epoch_0_and_serves_again() {
+        let Ok(Done::Suspended(told)) = suspended(4) else { panic!() };
+        let unwritten = Ok(Done::Suspended(proto::SuspensionReceipt { scope: Some(scope(0)), ..told }));
+        let (told, steps) = run(&order(), [unwritten, restored(false), resumed()]).await;
+        assert_eq!(told.unwrap().successor, Some(scope(4)));
+        let [_, Request::Restore(restore), Request::Resume(resume)] = &steps[..] else { panic!("{steps:?}") };
+        assert_eq!((restore.scope.writer_epoch, resume.scope.writer_epoch), (0, 0));
+        assert!(matches!(restore.statement.basis, RestoreBasis::Suspension { writer_epoch: 0, .. }));
+    }
+
+    #[tokio::test]
     async fn a_foreign_suspension_or_fence_cannot_authorize_a_restore() {
         let foreign = Bytes::from(vec![8; 16]);
         let Ok(Done::Suspended(mut receipt)) = suspended(12) else { panic!() };
         let mut wrong_cut = receipt.clone();
         wrong_cut.fence_cut.as_mut().unwrap().database_id = foreign.clone();
         receipt.scope.as_mut().unwrap().r#ref.as_mut().unwrap().database_id = foreign;
-        for invalid in [receipt, wrong_cut] {
+        let unscoped = proto::SuspensionReceipt { scope: None, ..wrong_cut.clone() };
+        for invalid in [receipt, wrong_cut, unscoped] {
             let (told, steps) = run(&order(), [Ok(Done::Suspended(invalid))]).await;
             assert_eq!(told, Err(Refused::open(unavailable())));
             assert!(matches!(&steps[..], [Request::SuspendDatabase(_)]));

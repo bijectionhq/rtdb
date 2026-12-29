@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 base64.workspace = true
-bijection-effects.workspace = true
 rtdb-auth.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-client = { workspace = true, features = ["test-support"] }

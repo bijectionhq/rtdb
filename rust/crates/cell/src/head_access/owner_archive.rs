@@ -3,11 +3,13 @@
 use std::sync::Arc;
 
 use crate::cut_views::CutView;
-use logkeeper_proto::Head;
+use crate::observed::{LogPlace, Observed};
+use rtdb_cell_registers::{pool_logs::ScopedLog, records::ControlRecords};
 use rtdb_database::delivery::cleared::Cleared;
 use rtdb_adapter_feeds::{read_capture::{CapturedHead, UnopenedHead}, read_files::DatabaseFiles};
 use rtdb_frame_evidence::certificate::{SealedFrame, Selection, SingleLogTimeWitness, VerifiedOwnerPage};
-use rtdb_log::restorable_floor::RestorableFloor;
+use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_store::register::{Cell, Db};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange, placement::PoolId};
@@ -27,6 +29,7 @@ pub struct ArchiveOwnerCut {
 /// The retained cut used to open the owner head and resolve its cursor time.
 pub struct ArchiveOwnerCertificate {
     version: u64,
+    database: Uuid,
     frame: Box<SealedFrame>,
     witness: Option<SingleLogTimeWitness>,
 }
@@ -40,7 +43,7 @@ impl ArchiveOwnerCertificate {
     pub fn version(&self) -> u64 { self.version }
 
     pub fn owner_database(&self, owner: u32) -> Option<Uuid> {
-        head_access_step::archive_owner(owner, HOME_OWNER).then(|| rtdb_log::log_address::database_id(self.frame.genesis.log_ref.log))
+        head_access_step::archive_owner(owner, HOME_OWNER).then_some(self.database)
     }
 
     pub fn proof(&self) -> ArchiveOwnerProof<'_> {
@@ -48,7 +51,7 @@ impl ArchiveOwnerCertificate {
     }
 }
 
-/// A passively opened Home and its retained sealed stream, read through one cut view held for the archive's life.
+/// A passively opened Home and its retained packets, read through one cut view held for the archive's life.
 pub struct OwnerArchive {
     pub(super) home: CapturedHead,
     pub(super) home_pool: Pool,
@@ -56,12 +59,16 @@ pub struct OwnerArchive {
     pub(super) view: CutView,
     pub(super) opener: DatabaseOpener,
     pub(super) archive: HomeArchive,
+    pub(super) log: ScopedLog,
+    pub(super) records: ControlRecords,
+    pub(super) cell: Cell,
+    pub(super) database: Uuid,
     pub(super) floor: RestorableFloor,
     pub(super) terminal: bool,
     pub(super) idle_beacon: Option<Arc<dyn IdleBeacon>>,
 }
 
-/// The scope's owner and the observed version of its installed head.
+/// The scope's owner, and the observed version of its standing while a writer has its log.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LiveOwner {
     pub ordinal: u32,
@@ -76,7 +83,7 @@ impl OwnerArchive {
     pub fn read_tokens(&self) -> rtdb_adapter_feeds::read_tokens::ReadTokens { self.view.handle().read_tokens() }
 
     pub async fn current_counter_owner(&self, owner: u32, database: Uuid) -> Result<CapturedHead> {
-        if !head_access_step::counter_owner(owner, HOME_OWNER, database.as_u128(), self.archive.log().database().as_u128()) {
+        if !head_access_step::counter_owner(owner, HOME_OWNER, database.as_u128(), self.database.as_u128()) {
             return Err(owner_certificate_required(self.home.cut().basis.version()));
         }
         Ok(self.view.admission().admit_owner(&UnopenedHead::from(&self.home)))
@@ -93,7 +100,7 @@ impl OwnerArchive {
     ) -> Result<ArchiveOwnerCut> {
         let CertifiedHomePage { version, frame, witness, owner } =
             self.archive.certify(self.home.state(), self.applied, after, through, selection, hint, partial).await?;
-        let certificate = ArchiveOwnerCertificate { version: version.0, frame: Box::new(frame), witness };
+        let certificate = ArchiveOwnerCertificate { version: version.0, database: self.database, frame: Box::new(frame), witness };
         Ok(ArchiveOwnerCut { certificate, owner })
     }
 
@@ -106,11 +113,12 @@ impl OwnerArchive {
 
     pub async fn live_owner(&self, cells: &CellRange) -> Result<LiveOwner> {
         let ordinal = single_log_scope_owner(cells, None)?;
-        let log = self.archive.log();
-        let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
-        rtdb_log::checked_head(log, &head.value)?;
-        let installed_head = head_access_step::installed_owner_head(matches!(head.value, Head::Open { .. }), head.version.0);
-        Ok(LiveOwner { ordinal, database: log.database(), pool: rtdb_log::log_address::pool_id(&head.owner)?, installed_head })
+        let observed = Observed::read(&self.records, &self.cell, &self.log, Db(self.database)).await?.ok_or_else(rtdb_log::no_head)?;
+        if observed.left() {
+            return Err(self.records.departure(&self.cell, &self.home_pool, observed.db, observed.life()).await?.refusal());
+        }
+        let installed_head = head_access_step::installed_owner_head(matches!(observed.log, LogPlace::Writing(_)), observed.version());
+        Ok(LiveOwner { ordinal, database: self.database, pool: self.log.scope.pool.clone(), installed_head })
     }
 
     pub async fn live_owner_head(&self, owner: &LiveOwner) -> Result<CapturedHead> {

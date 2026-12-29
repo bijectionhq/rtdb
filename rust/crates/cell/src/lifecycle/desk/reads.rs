@@ -5,7 +5,7 @@ use rtdb_cell_registers::records::RecordReads;
 use super::*;
 
 /// The questions about one database that a caller of the cell may ask. Its holder can give the desk no order. The node that
-/// answers may first finish or take back a restore that another caller left pending, because it hides the head.
+/// answers may first finish a restore that another caller left unfinished.
 #[derive(Clone)]
 pub struct DeskReads(Arc<LifecycleDesk>);
 

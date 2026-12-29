@@ -155,7 +155,7 @@ pub(super) mod tests {
         });
         let (lost, successor) = (Db(uuid::Uuid::from_u128(0x70d)), Db(uuid::Uuid::from_u128(0x70e)));
         let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 4 });
-        assert!(matches!(seats.records.create_standing(&seats.cell, lost, None, &ended).await.unwrap(), CasOutcome::Applied(_)));
+        assert!(matches!(seats.records.create_standing(&seats.cell, lost, &ended).await.unwrap(), CasOutcome::Applied(_)));
         let evidence = decide::LossEvidence {
             keepers: vec![1, 2], replaced: Vec::new(), terminated: vec!["i-0abc".into(), "i-0def".into()],
             statement: "both instances terminated in the console".into(), confirmed: true,

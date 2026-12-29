@@ -13,7 +13,6 @@ mod key;
 #[derive(Clone, Copy)]
 pub struct ParkedCut<'a> {
     pub database: Uuid,
-    pub segment: u128,
     pub root: &'a [u8; 32],
     pub through: u64,
 }
@@ -53,8 +52,7 @@ impl WitnessKey {
 
     pub fn parked(cell: &str, cut: ParkedCut<'_>) -> Self {
         Self::new("parked", &[
-            cell.as_bytes(), cut.database.as_bytes(), &cut.segment.to_be_bytes(),
-            cut.root, &cut.through.to_be_bytes(),
+            cell.as_bytes(), cut.database.as_bytes(), cut.root, &cut.through.to_be_bytes(),
         ])
     }
 

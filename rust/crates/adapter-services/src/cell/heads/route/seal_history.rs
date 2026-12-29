@@ -1,14 +1,14 @@
 use rtdb_storage_encoding::coord::Lsn;
-use rtdb_seal_history::{HistoryError, HistoryStart};
+use rtdb_log::CommittedPacket;
+use rtdb_seal_history::HistoryError;
 use rtdb_frame_evidence::retained::PAGE_RESTORES;
 use rtdb_storage_encoding::coord::TerminalCut;
 
 use super::page_step::{
-    HistoryAccess, HistoryQuestion, history_access, history_goes_on, history_opens, position_only, restored_cuts,
-    unsealable_anchor,
+    HistoryAccess, HistoryQuestion, history_access, history_goes_on, position_only, restored_cuts, unsealable_anchor,
 };
 use super::*;
-use crate::protocol::seal_evidence::exact_evidence;
+use crate::protocol::seal_evidence::{ExactFrame, exact_frame, sealed_restore};
 
 const PAGE_SEALS: usize = 32;
 
@@ -39,28 +39,15 @@ impl BoundHeads {
         let log = self.heads.access.seal_history_read(&pool, admitted).await.map_err(|error| refusal(&error))?;
 
         let TerminalCut { position: through, time_micros } = request.through;
-        let start = request.start.map_err(|_| invalid())?;
-        if let HistoryStart::After(after) = &start {
-            if !history_opens(
-                after.seal.as_ref().map(|seal| seal.last.0), through,
-                rtdb_log::log_address::names(&after.genesis.log_ref, log.address()),
-            ) {
-                return Err(invalid());
-            }
-        }
-        let result = log.page(history, start, Lsn(through), PAGE_SEALS).await;
+        let result = log.page(history, request.after, Lsn(through), PAGE_SEALS).await;
 
         self.confirmed_capability(id).await?;
-        let entries = result.map_err(|error| history_refusal(
+        let packets = result.map_err(|error| history_refusal(
             &Bytes::copy_from_slice(&request.database.0), HistoryQuestion::Seals { through, time_micros }, error,
         ))?;
-        let continuation = entries.last().filter(|entry| history_goes_on(entry.witness().seal.as_ref().map(|seal| seal.last.0), through))
-            .map(|entry| exact_evidence(entry.witness())).transpose().map_err(|error| refusal(&error))?;
-        let entries = entries.into_iter().map(|entry| {
-            let frames = entry.frames().iter().map(crate::protocol::seal_evidence::frame_evidence)
-                .collect::<std::result::Result<_, _>>().map_err(|error| refusal(&error))?;
-            Ok::<_, Reason>(proto::SealedFrames { sealed: Some(exact_evidence(entry.witness()).map_err(|error| refusal(&error))?), frames })
-        }).collect::<std::result::Result<_, _>>()?;
+        let goes_on = packets.last().is_some_and(|packet| history_goes_on(packet.last().0, through));
+        let entries = packets.iter().map(sealed_frames).collect::<Result<Vec<_>>>().map_err(|error| refusal(&error))?;
+        let continuation = entries.last().filter(|_| goes_on).and_then(|entry| entry.sealed.clone());
         self.directory_release(id, &pool).await?;
         Ok(proto::SealsAfterPage { entries, continuation })
     }
@@ -83,7 +70,7 @@ impl BoundHeads {
         self.confirmed_capability(id).await?;
         let page = page.map_err(|error| history_refusal(&database_id, HistoryQuestion::Restores { from_marker }, error))?;
         let entries = page.entries.iter()
-            .map(|entry| crate::protocol::seal_evidence::sealed_restore(&database_id, entry))
+            .map(|entry| sealed_restore(&database_id, &entry.packet, &entry.opening))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| refusal(&error))?;
         let end = match page.end {
@@ -96,6 +83,17 @@ impl BoundHeads {
         self.directory_release(admitted.uuid(), &pool).await?;
         Ok(proto::RestoreChainPage { entries, end: Some(end) })
     }
+}
+
+/// A committed batch with every frame that it holds.
+fn sealed_frames(packet: &CommittedPacket) -> Result<proto::SealedFrames> {
+    let mut entry = proto::SealedFrames::default();
+    for at in packet.first().0..=packet.last().0 {
+        let ExactFrame { sealed, frame, .. } = exact_frame(packet, Lsn(at))?;
+        entry.sealed = Some(sealed);
+        entry.frames.push(frame);
+    }
+    Ok(entry)
 }
 
 /// Seals, restore chains and retained floors name the same database and restore coordinates.

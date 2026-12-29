@@ -1,9 +1,7 @@
-//! How a database leaves its source for a move, without its I/O: the head is judged, this pool's segments are held, and then
-//! the head is fenced for the move.
+//! How a database leaves its source for a move, without its I/O: it is judged and parked, and then the move goes on record.
 //!
-//! A fenced head serves nobody and belongs to its move, so everything that refuses the move is asked before the fence. The
-//! pool is held before it as well: the route leaves the pool after the fence, and then only the hold keeps the pool until the
-//! database's segments are dropped from its keepers. `verification/verus/leave_run` mounts this file.
+//! A database with a pending move serves nobody, so everything that refuses the move is asked before the record.
+//! `verification/verus/leave_run` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -32,8 +30,6 @@ pub struct Stance {
     /// This very move was refused for good.
     pub retired: bool,
     pub resuming: bool,
-    /// The head has versions left for the move.
-    pub room: bool,
 }
 
 /// Why the source refuses to fence.
@@ -46,7 +42,6 @@ pub enum Why {
     Quarantined,
     Retired,
     Resuming,
-    NoRoom,
 }
 
 /// `O` is the head as it was read, and `H` the same head with its standing.
@@ -55,11 +50,9 @@ pub enum Act<O, H> {
     Read,
     /// Check that the database's family holds nothing that it issued, and read what the head says against the move.
     Weigh(O),
-    /// Park the writer under the fence.
+    /// Park the log. Its writer stops, and its end goes on record.
     Park(H),
-    /// Settle what a stopped writer left pending in the parked head.
-    Settle(H),
-    /// Fence the parked head at the version that was read, after one more check of the route.
+    /// Record the move of the parked database over what was read, after one more check of the route.
     Fence(H),
 }
 
@@ -69,8 +62,8 @@ pub enum Told<O, H, C, F> {
     Selected(C),
     Seen { place: Place, head: O },
     Weighed { stance: Stance, head: H },
-    /// The head as the settlement left it, with the same standing.
-    Settled(H),
+    /// The parked database, with the same standing.
+    Parked(H),
     Fenced(C),
     /// The act failed. Nothing says that it did not land.
     Failed(F),
@@ -91,7 +84,6 @@ pub enum Stage {
     Reading,
     Weighing { hot: bool },
     Parking,
-    Settling,
     Fencing,
 }
 
@@ -110,30 +102,37 @@ verus! {
 
 /// The head is in this pool and has not ended.
 pub uninterp spec fn here<O>(head: O) -> bool;
-/// Nothing on the head speaks against the move: no quarantine, no refusal of it, no Resume, and versions are left.
+/// The database was read as parked in this pool.
+pub uninterp spec fn parked_here<O>(head: O) -> bool;
+/// Nothing on the head speaks against the move: no quarantine, no refusal of it and no Resume.
 pub uninterp spec fn clear<H>(head: H) -> bool;
-/// No writer's reservation is pending in the parked head.
+/// The log is parked, and the record says so.
 pub uninterp spec fn at_rest<H>(head: H) -> bool;
 /// The head is parked at this cut and selected this move.
 pub uninterp spec fn fenced<C>(cut: C) -> bool;
 
 // lean-link: cell_lifecycle = RTDB.System.Multi.CellLifecycle.mayHold
-pub open spec fn may_hold(quarantined: bool, retired: bool, resuming: bool, room: bool) -> bool {
-    !quarantined && !retired && !resuming && room
+pub open spec fn may_hold(quarantined: bool, retired: bool, resuming: bool) -> bool {
+    !quarantined && !retired && !resuming
 }
 
 pub open spec fn free(stance: Stance) -> bool {
-    may_hold(stance.quarantined, stance.retired, stance.resuming, stance.room)
+    may_hold(stance.quarantined, stance.retired, stance.resuming)
 }
 
 pub open spec fn answered<O, H, C, F>(act: Act<O, H>, told: Told<O, H, C, F>) -> bool {
     match (act, told) {
         (_, Told::Failed(_)) => true,
         (Act::Read, Told::Selected(cut)) => fenced(cut),
-        (Act::Read, Told::Seen { place, head }) => place is Hot || place is Parked ==> here(head),
-        (Act::Weigh(_), Told::Weighed { stance, head }) => free(stance) ==> clear(head),
-        (Act::Settle(asked), Told::Settled(head)) => at_rest(head) && (clear(asked) ==> clear(head)),
-        (Act::Park(_), Told::Fenced(cut)) => fenced(cut),
+        (Act::Read, Told::Seen { place, head }) => {
+            &&& place is Hot || place is Parked ==> here(head)
+            &&& place is Parked ==> parked_here(head)
+        },
+        (Act::Weigh(asked), Told::Weighed { stance, head }) => {
+            &&& free(stance) ==> clear(head)
+            &&& parked_here(asked) ==> at_rest(head)
+        },
+        (Act::Park(asked), Told::Parked(head)) => at_rest(head) && (clear(asked) ==> clear(head)),
         (Act::Fence(_), Told::Fenced(cut)) => fenced(cut),
         _ => false,
     }
@@ -151,9 +150,8 @@ impl LeaveRun {
     pub open spec fn asks<O, H>(self, act: Act<O, H>) -> bool {
         match (self.stage, act) {
             (Stage::Reading, Act::Read) => true,
-            (Stage::Weighing { .. }, Act::Weigh(head)) => here(head),
+            (Stage::Weighing { hot }, Act::Weigh(head)) => here(head) && (!hot ==> parked_here(head)),
             (Stage::Parking, Act::Park(head)) => clear(head),
-            (Stage::Settling, Act::Settle(head)) => clear(head),
             (Stage::Fencing, Act::Fence(head)) => clear(head) && at_rest(head),
             _ => false,
         }
@@ -161,10 +159,10 @@ impl LeaveRun {
 
     pub open spec fn rest(self) -> (nat, nat) {
         (0, match self.stage {
-            Stage::Reading => 4,
-            Stage::Weighing { .. } => 3,
-            Stage::Settling => 1,
-            _ => 0,
+            Stage::Reading => 3,
+            Stage::Weighing { .. } => 2,
+            Stage::Parking => 1,
+            Stage::Fencing => 0,
         })
     }
 }
@@ -207,7 +205,7 @@ fn not_here(place: Place) -> Option<Why> {
     ensures
         out is None <==> free(stance),
         out == if stance.quarantined { Some(Why::Quarantined) } else if stance.retired { Some(Why::Retired) }
-            else if stance.resuming { Some(Why::Resuming) } else if !stance.room { Some(Why::NoRoom) } else { None },
+            else if stance.resuming { Some(Why::Resuming) } else { None },
 ))]
 fn refusal(stance: Stance) -> Option<Why> {
     if stance.quarantined {
@@ -216,8 +214,6 @@ fn refusal(stance: Stance) -> Option<Why> {
         Some(Why::Retired)
     } else if stance.resuming {
         Some(Why::Resuming)
-    } else if !stance.room {
-        Some(Why::NoRoom)
     } else {
         None
     }
@@ -251,11 +247,11 @@ impl LeaveRun {
                     if hot {
                         out == ask::<O, H, C, F>(Act::Park(head), Stage::Parking)
                     } else {
-                        out == ask::<O, H, C, F>(Act::Settle(head), Stage::Settling)
+                        out == ask::<O, H, C, F>(Act::Fence(head), Stage::Fencing)
                     }
                 } else { stops(out) },
-                (Stage::Settling, Told::Settled(head)) => out == ask::<O, H, C, F>(Act::Fence(head), Stage::Fencing),
-                (Stage::Parking | Stage::Fencing, Told::Fenced(cut)) => out == ends::<O, H, C, F>(Ok(cut)),
+                (Stage::Parking, Told::Parked(head)) => out == ask::<O, H, C, F>(Act::Fence(head), Stage::Fencing),
+                (Stage::Fencing, Told::Fenced(cut)) => out == ends::<O, H, C, F>(Ok(cut)),
                 (_, Told::Failed(why)) => out == ends::<O, H, C, F>(Err(Unfinished::Failed(why))),
                 _ => stops(out),
             },
@@ -271,10 +267,10 @@ impl LeaveRun {
             (Stage::Weighing { hot }, Told::Weighed { stance, head }) => match refusal(stance) {
                 Some(why) => Next::Done(Err(Unfinished::Refused(why))),
                 None if hot => Next::Ask(Act::Park(head), LeaveRun { stage: Stage::Parking }),
-                None => Next::Ask(Act::Settle(head), LeaveRun { stage: Stage::Settling }),
+                None => Next::Ask(Act::Fence(head), LeaveRun { stage: Stage::Fencing }),
             },
-            (Stage::Settling, Told::Settled(head)) => Next::Ask(Act::Fence(head), LeaveRun { stage: Stage::Fencing }),
-            (Stage::Parking | Stage::Fencing, Told::Fenced(cut)) => Next::Done(Ok(cut)),
+            (Stage::Parking, Told::Parked(head)) => Next::Ask(Act::Fence(head), LeaveRun { stage: Stage::Fencing }),
+            (Stage::Fencing, Told::Fenced(cut)) => Next::Done(Ok(cut)),
             (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),
             (_, _) => Next::Done(Err(Unfinished::Odd)),
         }

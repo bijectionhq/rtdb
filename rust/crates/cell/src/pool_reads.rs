@@ -3,11 +3,10 @@
 //! A node and a follower serve a bounded pool read alike: the name resolves through the pool's `name/` binding,
 //! or is the database's id, the tenant's provisioned access admits the caller, and the read is served from a followed handle ([`Followers`]) whose
 //! replica folds the database's log. A [`ReplicaRead`] carries the caller's bound or the writer's certified cut.
-//! The reader's scope check reads the database's own log
-//! ([`open_pool_follower`]), so a process that seats no writer serves the same reads under
-//! the same checks.
+//! The reader's scope check reads the standing of the database and its log ([`open_pool_follower`]), so a process that seats
+//! no writer serves the same reads under the same checks.
 
-use rtdb_log::{FreshCut, FreshProbe, PoolLog, log_error};
+use rtdb_cell_registers::pool_logs::{PoolLogs, ScopedLog};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::acl::{AccessTarget, Coverage};
 use rtdb_storage_encoding::coord::DatabaseId;
@@ -19,13 +18,13 @@ use rtdb_database::DatabaseHandle;
 use rtdb_history::attachment::read_bound::ReplicaRead;
 use crate::cut_views::CutViews;
 use crate::followers::{Followers, StandingScope, open_pool_follower};
-use crate::fresh::FreshProbes;
 use crate::pool_ceiling::covers_pool;
 use rtdb_adapter_feeds::read_capture::{CapturedHead, UnopenedHead};
 use rtdb_cell_membership::membership::{HomeWriter, Membership};
 use rtdb_history::attachment::access::AttachmentAccess;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_registers::records::{ControlRecords, NamePlace, NameRecord, RouteRecord, under_way};
+use crate::observed::Observed;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
@@ -36,7 +35,7 @@ mod still_head;
 mod pool_reads_step;
 use pool_reads_step as step;
 use reach_step::{Placed, may_hear, serves_here};
-use still_head::{Found, still_head};
+use still_head::still_head;
 
 /// What a pool member's reads are built over.
 pub struct PoolReadsParts {
@@ -53,19 +52,18 @@ pub struct PoolReads {
     cell: Cell,
     pool: Pool,
     records: ControlRecords,
-    log: PoolLog,
+    log: ScopedLog,
     opener: DatabaseOpener,
     views: CutViews,
-    followers: Followers<logkeeper_contract::HeadVersion>,
-    probes: FreshProbes,
+    /// Each replica with the writer epoch that it opened under.
+    followers: Followers<u64>,
 }
 
 impl PoolReads {
     pub fn new(parts: PoolReadsParts) -> Self {
         let PoolReadsParts { cell, records, views, max_followed } = parts;
         let (pool, log, opener) = (views.pool().clone(), views.log().clone(), views.opener().clone());
-        let probes = FreshProbes::new(log.clone());
-        Self { cell, pool, records, log, opener, views, followers: Followers::new(max_followed), probes }
+        Self { cell, pool, records, log, opener, views, followers: Followers::new(max_followed) }
     }
 
     pub fn pool(&self) -> &Pool { &self.pool }
@@ -111,7 +109,7 @@ impl PoolReads {
 
     /// The refusal of a request for `db`, which this pool does not serve. The route is read before the birth record, which a
     /// disposal deletes last. A caller hears of the pool on the route only if its capability covers that pool.
-    /// The head is read too: the birth record of a lost database never goes, and that of a dropped one
+    /// The standing is read too: the birth record of a lost database never goes, and that of a dropped one
     /// stays as long as its disposal waits.
     async fn unserved(
         &self, db: Db, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
@@ -152,15 +150,11 @@ impl PoolReads {
     }
 
     async fn head_seen(&self, db: Db) -> Result<HeadSeen> {
-        use logkeeper_proto::{Head, Cause};
-
-        match self.log.database(db.0).head().await {
-            Ok(head) if matches!(head.value, Head::Ended { .. }) => Ok(HeadSeen::Ended),
-            Ok(_) => Ok(HeadSeen::Live),
-            Err(Cause::NotFound) => Ok(HeadSeen::Absent),
-            Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(HeadSeen::Ended),
-            Err(error) => Err(log_error(error)),
-        }
+        Ok(match self.records.read_standing(&self.cell, db).await? {
+            None => HeadSeen::Absent,
+            Some(record) if record.value.standing()?.is_ended() => HeadSeen::Ended,
+            Some(_) => HeadSeen::Live,
+        })
     }
 
     /// The database that `name` stands for. A `name` in the form of a database id is that id and never a binding: a fork can
@@ -190,15 +184,13 @@ impl PoolReads {
         self.follow(db_id).await.map(|pair| pair.0)
     }
 
-    async fn follow(&self, db_id: DatabaseId) -> Result<(Arc<DatabaseHandle>, logkeeper_contract::HeadVersion)> {
-        let (handle, version) = self.followers.follow_with(db_id, || {
-            open_pool_follower(&self.pool, &self.log, &self.opener, db_id)
-        }).await?;
+    async fn follow(&self, db_id: DatabaseId) -> Result<(Arc<DatabaseHandle>, u64)> {
+        let (handle, opened) = self.followers.follow_with(db_id, || open_pool_follower(self.scope(db_id), &self.opener, self.views.claims().clone())).await?;
         if let Err(error) = handle.ensure_follower_runtime() {
             self.followers.discard(db_id, &handle);
             return Err(error);
         }
-        Ok((handle, version))
+        Ok((handle, opened))
     }
 
     /// The number of live replicas retained for reuse, after releasing ended replicas.
@@ -217,9 +209,8 @@ impl PoolReads {
         self.fresh_read(db_id, writer_epoch, pool).await.map(|(_, head)| head)
     }
 
-    /// Captures a scoped head from the pool's log without a writer read index.
-    /// The replica's progress round can return its old prefix on a fence.
-    /// A later successful round on the same segment rules that out, even before a successor seals.
+    /// Captures a scoped head from the pool's log without a writer read index. The replica reads the log to its tip, and the
+    /// standing is read after it ([`still_head`]).
     pub async fn fresh_read(
         &self, db_id: DatabaseId, writer_epoch: u64, pool: &str,
     ) -> Result<(Arc<DatabaseHandle>, CapturedHead)> {
@@ -227,7 +218,7 @@ impl PoolReads {
         self.fresh(db_id, Some(writer_epoch)).await
     }
 
-    /// Captures the head of a suspended database, whose writer certifies no read. A quorum confirms it, so it holds every
+    /// Captures the head of a suspended database, whose writer certifies no read. The log confirms it, so it holds every
     /// commit up to the fence and each erase that was acknowledged since, also while a writer is seated to erase. It is
     /// refused once the suspension is lifted: then the writer answers.
     pub async fn suspended_read(&self, db_id: DatabaseId) -> Result<(Arc<DatabaseHandle>, CapturedHead)> {
@@ -235,21 +226,22 @@ impl PoolReads {
     }
 
     fn scope(&self, db_id: DatabaseId) -> StandingScope {
-        StandingScope { pool: self.pool.clone(), log: self.log.database(db_id.uuid()) }
+        StandingScope {
+            pool: self.pool.clone(), log: self.log.clone(), records: self.records.clone(), db: Db(db_id.uuid()),
+        }
     }
 
     /// `writer_epoch` is the scope that must serve, and `None` asks for a suspension instead.
     async fn fresh(&self, db_id: DatabaseId, writer_epoch: Option<u64>) -> Result<(Arc<DatabaseHandle>, CapturedHead)> {
         let scope = self.scope(db_id);
-        let probe = self.probes.of(Db(db_id.uuid()));
         for _ in 0..2 {
             let (handle, opened) = self.follow(db_id).await?;
-            if let Some(head) = confirmed_head(&scope, &probe, &handle, opened, writer_epoch).await? {
+            if let Some(head) = confirmed_head(&scope, &handle, opened, writer_epoch).await? {
                 return Ok((handle, head));
             }
             self.followers.discard(db_id, &handle);
         }
-        Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The followed head changed during the read"))
+        Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The writer of the followed database changed during the read"))
     }
 
     /// Principal grants apply only while the published database is placed in this pool.
@@ -271,18 +263,16 @@ impl PoolReads {
     }
 }
 
-/// The head that `handle` shows, if it is the database's newest. `opened` is the version of the head that the replica opened at.
+/// The head that `handle` shows, if it is the database's newest. `opened` is the writer epoch that the replica opened under.
 async fn confirmed_head(
-    scope: &StandingScope, probe: &FreshProbe, handle: &DatabaseHandle, opened: logkeeper_contract::HeadVersion,
-    writer_epoch: Option<u64>,
+    scope: &StandingScope, handle: &DatabaseHandle, opened: u64, writer_epoch: Option<u64>,
 ) -> Result<Option<CapturedHead>> {
     let Some(captured) = caught_up(handle).await? else { return Ok(None) };
-    let fresh = probe.cut().await?;
     let checked = match writer_epoch {
-        Some(epoch) => scope.checked_head(epoch).await?,
-        None => scope.suspended_head().await?,
+        Some(epoch) => scope.checked(epoch).await?,
+        None => scope.suspended().await?,
     };
-    if !still_head(opened.0, checked.version.0, found(checked.value, fresh)) { return Ok(None); }
+    if !still_head(opened, checked.writer_epoch()) { return Ok(None); }
     let admission = handle.admit_replica_read(&captured, Some(captured.cut().basis.position())).await?;
     Ok(Some(admission.admit_owner(&captured)))
 }
@@ -293,17 +283,6 @@ async fn caught_up(handle: &DatabaseHandle) -> Result<Option<UnopenedHead>> {
     let answer = handle.caught_up_follower_head().await;
     if step::opens_again(answer.is_ok(), handle.follower_ended()) { return Ok(None); }
     answer.map(Some)
-}
-
-/// What the head register and the quorum round after the capture named together.
-fn found(head: logkeeper_proto::Head, fresh: FreshCut) -> Found {
-    use logkeeper_proto::Head;
-
-    match (head, fresh) {
-        (Head::Open { segment, .. }, FreshCut::Hot { segment: confirmed, .. }) => Found::Awake { answered: segment == confirmed },
-        (Head::Sealed { cut, .. }, FreshCut::Cold { through, .. }) => Found::Parked { recorded: cut.through.0, answered: through.0 },
-        _ => Found::Differs,
-    }
 }
 
 /// What an unknown name is told, and a caller who may not hear that the database exists.
@@ -322,29 +301,29 @@ fn named_id(name: &str) -> Option<DatabaseId> {
     uuid::Uuid::parse_str(name).ok().filter(|id| step::addresses(id.is_nil(), step::is_id_text(name.as_bytes()))).map(DatabaseId::from)
 }
 
-/// Where a read follower finds the home of a database: the member the database's head names as its writer, by the member records
-/// the pool advertises. A follower runs no agent, so it reads what a node's presence reads.
+/// Where a read follower finds the home of a database: the member that has the seat in its standing, by the member records the
+/// pool advertises. A follower runs no agent, so it reads what a node's presence reads.
 pub struct HomeRoute {
+    cell: Cell,
     pool: Pool,
-    log: PoolLog,
-    records: rtdb_cell_registers::records::ControlRecords,
+    logs: Arc<dyn PoolLogs>,
+    records: ControlRecords,
     wall: Arc<dyn bijection_effects::WallClock>,
 }
 
 impl HomeRoute {
-    pub fn new(pool: Pool, log: PoolLog, records: rtdb_cell_registers::records::ControlRecords, wall: Arc<dyn bijection_effects::WallClock>) -> Self {
-        Self { pool, log, records, wall }
+    pub fn new(cell: Cell, pool: Pool, logs: Arc<dyn PoolLogs>, records: ControlRecords, wall: Arc<dyn bijection_effects::WallClock>) -> Self {
+        Self { cell, pool, logs, records, wall }
     }
 
-    /// The physical address of home, read through this node’s own authenticated Logkeeper client.
-    pub(crate) async fn address_of(&self, db_id: DatabaseId) -> Result<(Pool, PoolLog)> {
-        let cell = Cell::new(self.log.scope.cell.as_str());
-        let pool = self.records.read_route(&cell, Db(db_id.uuid())).await?
+    /// The pool of home and its log, connected with this node's own authority.
+    pub(crate) async fn address_of(&self, db_id: DatabaseId) -> Result<(Pool, ScopedLog)> {
+        let pool = self.records.read_route(&self.cell, Db(db_id.uuid())).await?
             .map_or_else(|| self.pool.clone(), |route| route.value.pool);
         if !self.records.same_shard_scope(&self.pool, &pool).await? {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "Home lies outside the shard seat's class or storage domain"));
         }
-        let log = self.log.clone().routed_to(self.records.log_pool(&pool).await?).map_err(log_error)?;
+        let log = self.logs.of(&pool).await?;
         Ok((pool, log))
     }
 
@@ -352,10 +331,9 @@ impl HomeRoute {
     pub async fn peer_of(&self, db_id: DatabaseId, budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<HomeWriter> {
         let open = async {
             let (pool, log) = self.address_of(db_id).await?;
-            let head = log.database(db_id.uuid()).head().await.map_err(log_error)?;
-            let logkeeper_proto::Head::Open { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
-            let cell = Cell::new(log.scope.cell.as_str());
-            Membership::resolve_home_writer(&self.records, &cell, &self.pool, &pool, writer, self.wall.as_ref(), budget).await
+            let observed = Observed::read(&self.records, &self.cell, &log, Db(db_id.uuid())).await?;
+            let Some(writer) = observed.as_ref().and_then(Observed::writer) else { return Ok(HomeWriter::Unknown) };
+            Membership::resolve_home_writer(&self.records, &self.cell, &self.pool, &pool, writer.key, self.wall.as_ref(), budget).await
         };
         budget.run(open).await.unwrap_or(Ok(HomeWriter::Unknown))
     }
@@ -364,25 +342,25 @@ impl HomeRoute {
 #[cfg(test)]
 mod tests {
     use rtdb_history::attachment::read_bound::ReadConsistency;
-    use rtdb_store::register::RegisterStore;
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
     use super::*;
-    use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
+    use crate::test_support::{cell_logs::CellLogs, claims, hosted_cell::HostedCell};
 
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
     use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
 
-    fn views(pool: Pool, log: PoolLog, opener: &DatabaseOpener) -> CutViews {
-        CutViews::new(pool, log, opener.clone(), rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64)
+    fn views(pool: Pool, cell: &HostedCell) -> CutViews {
+        CutViews::new(pool, cell.logs().observer_pool(), cell.records(), cell.storage().clone(), claims::kept(), rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64)
     }
+
 
     fn pool_reads(cell: &HostedCell) -> PoolReads {
         let scope = CellLogs::scope();
         PoolReads::new(PoolReadsParts {
-            cell: Cell::new(scope.cell.as_str()), records: DueStore::in_memory().control_records(),
-            views: views(Pool::new(scope.pool.name.as_str()), cell.logs().observer_pool(), cell.storage()), max_followed: 2,
+            cell: Cell::new(scope.cell.as_str()), records: cell.records(),
+            views: views(Pool::new(scope.pool.name.as_str()), cell), max_followed: 2,
         })
     }
 
@@ -399,8 +377,12 @@ mod tests {
         }
     }
 
+    async fn standing(cell: &HostedCell, id: Uuid) -> rtdb_store::register::Tagged<rtdb_cell_registers::records::StandingRecord> {
+        cell.records().read_standing(&Cell::new(CellLogs::scope().cell.as_str()), Db(id)).await.unwrap().unwrap()
+    }
+
     async fn epoch(cell: &HostedCell, id: Uuid) -> u64 {
-        cell.logs().observer(id).observe_head().await.unwrap().writer_epoch.0
+        standing(cell, id).await.value.last_epoch()
     }
 
     #[tokio::test]
@@ -431,9 +413,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_suspended_head_is_read_through_its_last_commit_and_only_while_the_suspension_stands() {
-        use rtdb_cell_registers::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
+        use rtdb_cell_registers::standing::{SuspensionCut, SuspensionId, SuspensionParty};
 
-        let cell = HostedCell::new(Arc::new(|| Timestamp(10))).with_scoped_heads();
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(34);
         let db = DatabaseId::from(id);
         cell.create(id).await;
@@ -442,21 +424,20 @@ mod tests {
         writer.transact(put(1, "before")).await.unwrap();
         reads.follow(db).await.unwrap();
         let hold = writer.transact(put(2, "hold")).await.unwrap();
-        let parked = writer.park_cold().await.unwrap();
-        writer.seal_parked(parked).await.unwrap();
+        cell.park(id, &writer).await;
         drop(writer);
         assert_eq!(reads.suspended_read(db).await.err().unwrap().code, rtdb_value::errors::FOLLOWER_UNAVAILABLE, "nothing is suspended");
 
-        let log = cell.logs().observer(id);
-        let observed = log.observe_head().await.unwrap();
-        let line = crate::observed_line::observed_line(&log, &observed, Some(cell.store().as_ref())).await.unwrap().unwrap();
+        let before = standing(&cell, id).await;
+        let end = *before.value.parked_at(cell.observer_log().tip(db).await.unwrap()).unwrap();
         let cut = SuspensionCut {
-            head_position: observed.head.value.recorded().0, cut_version: line.version(observed.head.value.recorded()).unwrap(), head_version: observed.head.version.0, time_micros: None, frame_digest: None,
+            head_position: end.through, cut_version: end.version, head_version: before.value.revision(), time_micros: end.time_micros,
+            frame_digest: None,
         };
-        let suspended = Standing::default().suspend_at(SuspensionId {
-            database_id: id, writer_epoch: observed.writer_epoch.0, retry_key: b"k".to_vec(), began_by: SuspensionParty::caller("owner"),
+        let suspended = before.value.standing().unwrap().suspend_at(SuspensionId {
+            database_id: id, writer_epoch: before.value.last_epoch(), retry_key: b"k".to_vec(), began_by: SuspensionParty::caller("owner"),
         }, cut, None).unwrap();
-        log.compare_control_annex(observed.into_head(), suspended.encode().unwrap()).await.unwrap();
+        cell.records().replace_standing(&Cell::new(CellLogs::scope().cell.as_str()), &before, &suspended).await.unwrap();
 
         let current = epoch(&cell, id).await;
         assert!(reads.fresh_head(db, current, reads.pool().as_str()).await.is_err(), "a scoped read stays refused");
@@ -482,8 +463,7 @@ mod tests {
         let reads = pool_reads(&cell);
         let pool = reads.pool().as_str();
         let (old, _) = reads.follow(db).await.unwrap();
-        let parked = writer.park_cold().await.unwrap();
-        writer.seal_parked(parked).await.unwrap();
+        cell.park(parent, &writer).await;
         drop(writer);
         let inherited = TableRef::new("public", "inherited");
         let cold = reads.fresh_head(db, epoch(&cell, parent).await, pool).await.unwrap();
@@ -518,8 +498,7 @@ mod tests {
         let scope = CellLogs::scope();
         let cell = Cell::new(scope.cell.as_str());
         let pool = Pool::new(scope.pool.name.as_str());
-        let registers = DueStore::in_memory();
-        let records = registers.control_records();
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let unprovisioned = Db(Uuid::from_u128(21));
         let provisioned = Db(Uuid::from_u128(22));
         records.create_named(&cell, unprovisioned, &NamedRecord::new("unprovisioned", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
@@ -533,7 +512,7 @@ mod tests {
             records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         }
         let reads = PoolReads::new(PoolReadsParts {
-            cell, records, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
+            cell, records, views: views(pool, &host), max_followed: 1,
         });
         let absent = reads.admit("absent", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err();
         assert!(absent.is_gone());
@@ -551,8 +530,7 @@ mod tests {
         let scope = CellLogs::scope();
         let cell = Cell::new(scope.cell.as_str());
         let (pool, elsewhere) = (Pool::new(scope.pool.name.as_str()), Pool::new("elsewhere"));
-        let registers = DueStore::in_memory();
-        let records = registers.control_records();
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let statement = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
         let [open, closed] = [41, 42].map(|id| Db(Uuid::from_u128(id)));
         for (name, db, access) in [("open", open, Some(TenantAccess::Open)), ("closed", closed, None)] {
@@ -560,7 +538,7 @@ mod tests {
             records.claim_route(&cell, name, &pool, db, true).await.unwrap();
         }
         let reads = PoolReads::new(PoolReadsParts {
-            cell: cell.clone(), records, views: views(pool.clone(), host.logs().observer_pool(), host.storage()), max_followed: 1,
+            cell: cell.clone(), records: records.clone(), views: views(pool.clone(), &host), max_followed: 1,
         });
         let refused = |name: &'static str| { let reads = &reads; async move { reads.admit(name, None, None).await.unwrap_err() } };
         assert_eq!(refused("open").await.code, rtdb_cell_registers::errors::DATABASE_UNDER_WAY, "a birth binds the name last");
@@ -584,25 +562,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_name_that_no_birth_bound_is_gone_once_the_head_of_its_database_ended() {
+    async fn a_name_that_no_birth_bound_is_gone_once_its_database_ended() {
         use rtdb_cell_registers::records::NamedRecord;
         use rtdb_history::attachment::tenant_access::TenantAccess;
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
         let scope = CellLogs::scope();
         let (cell, pool) = (Cell::new(scope.cell.as_str()), Pool::new(scope.pool.name.as_str()));
-        let registers = DueStore::in_memory();
-        let records = registers.control_records();
+        let records = host.records();
         let db = Db(Uuid::from_u128(43));
         let statement = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
         let birth = NamedRecord { birth_access: Some(TenantAccess::Open), ..NamedRecord::new("stopped", statement) };
         records.create_named(&cell, db, &birth).await.unwrap();
         records.claim_route(&cell, "stopped", &pool, db, true).await.unwrap();
         let reads = PoolReads::new(PoolReadsParts {
-            cell, records, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
+            cell, records, views: views(pool, &host), max_followed: 1,
         });
         let under_way = rtdb_cell_registers::errors::DATABASE_UNDER_WAY;
-        assert_eq!(reads.admit("stopped", None, None).await.unwrap_err().code, under_way, "no head stands yet");
+        assert_eq!(reads.admit("stopped", None, None).await.unwrap_err().code, under_way, "nothing was born yet");
         host.create(db.0).await;
         assert_eq!(reads.admit("stopped", None, None).await.unwrap_err().code, under_way, "the name is bound last");
         host.logs().end(db.0).await.unwrap();
@@ -619,8 +596,7 @@ mod tests {
         let scope = CellLogs::scope();
         let cell = Cell::new(scope.cell.as_str());
         let (pool, elsewhere) = (Pool::new(scope.pool.name.as_str()), Pool::new("elsewhere"));
-        let registers = DueStore::in_memory();
-        let records = registers.control_records();
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let statement = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
         let [unnamed, away, named, decoy] = [31, 32, 33, 34].map(|id| Db(Uuid::from_u128(id)));
         for (db, at) in [(unnamed, &pool), (away, &elsewhere)] {
@@ -638,7 +614,7 @@ mod tests {
         }
         let cell_name = cell.clone();
         let reads = PoolReads::new(PoolReadsParts {
-            cell, records, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
+            cell, records, views: views(pool, &host), max_followed: 1,
         });
         for db in [unnamed, named] {
             let id = DatabaseId::from(db.0);
@@ -666,8 +642,8 @@ mod tests {
         let scope = CellLogs::scope();
         let reads = PoolReads::new(PoolReadsParts {
             cell: Cell::new(scope.cell.as_str()),
-            records: DueStore::new(RegisterStore::in_memory().space().clone()).control_records(),
-            views: views(Pool::new(scope.pool.to_string()), cell.logs().observer_pool(), cell.storage()),
+            records: cell.records(),
+            views: views(Pool::new(scope.pool.to_string()), &cell),
             max_followed: 2,
         });
         let db_id = DatabaseId::from(id);
@@ -681,13 +657,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_followed_reader_checks_its_scope_against_the_database_log_without_a_seat() {
+    async fn a_followed_reader_checks_its_scope_against_the_standing_without_a_seat() {
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(11);
         cell.create(id).await;
         let pool = Pool::new(CellLogs::scope().pool.to_string());
-        let log = cell.logs().observer_pool();
-        let (reader, _) = open_pool_follower(&pool, &log, cell.storage(), DatabaseId::from(id)).await.unwrap();
+        let scope = StandingScope { pool: pool.clone(), log: cell.logs().observer_pool(), records: cell.records(), db: Db(id) };
+        let (reader, _) = open_pool_follower(scope, cell.storage(), claims::kept()).await.unwrap();
         assert!(reader.follows());
         assert_eq!(
             reader.adapter_scope(1, Some("another-pool")).await.unwrap_err().code,
@@ -695,7 +671,7 @@ mod tests {
         );
 
         let _writer = cell.writer(id, 1).await;
-        let epoch = cell.logs().observer(id).observe_head().await.unwrap().writer_epoch.0;
+        let epoch = epoch(&cell, id).await;
         reader.adapter_scope(epoch, Some(pool.as_str())).await.unwrap();
         reader.adapter_scope(epoch, None).await.unwrap();
         assert_eq!(

@@ -1,5 +1,5 @@
 {
-  "summary": "A page of the seals of a database: each batch begins where the one before it ends, the two ends of the page are asked whether a restore undid them, and a page of its restores begins at one that the database has or below the floor.",
+  "summary": "A page of the history of a database: each packet begins right behind the one before it, a page before the cut holds a packet, the two ends of the page are asked whether a restore undid them, and a page of its restores begins at one that the database has or below the floor.",
   "caller_sources": [
     "rust/crates/cell/src/seal_history.rs"
   ],
@@ -13,41 +13,23 @@
   "required_functions": {
     "proof::page_step::restore_source": "rust/crates/cell/src/seal_history/page_step.rs",
     "proof::page_step::head_restore": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::advance": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::probe_genesis": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::retained_batch": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::laws::only_the_live_opening_can_be_superseded": "verification/verus/history_page/laws.rs",
-    "proof::laws::only_the_requested_seal_can_advance_the_page": "verification/verus/history_page/laws.rs",
-    "proof::page_step::probe": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::probe_page": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::laws::a_roll_has_one_last_chance_to_supply_the_archive": "verification/verus/history_page/laws.rs",
-    "proof::laws::only_a_nonempty_page_can_end_the_read": "verification/verus/history_page/laws.rs",
-    "proof::page_step::usable_genesis": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::opens_at": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::laws::the_opening_is_the_first_boundary": "verification/verus/history_page/laws.rs",
     "proof::page_step::begin": "rust/crates/cell/src/seal_history/page_step.rs",
     "proof::page_step::follows": "rust/crates/cell/src/seal_history/page_step.rs",
+    "proof::page_step::expects_packets": "rust/crates/cell/src/seal_history/page_step.rs",
     "proof::page_step::ends": "rust/crates/cell/src/seal_history/page_step.rs",
     "proof::laws::nothing_is_left_out": "verification/verus/history_page/laws.rs",
     "proof::laws::the_end_is_always_asked": "verification/verus/history_page/laws.rs",
     "proof::laws::a_marker_below_the_floor_is_taken": "verification/verus/history_page/laws.rs",
-    "proof::page_step::remaining": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::opens": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::same_history": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::floor_version": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::retired_at": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::opening_at": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::named_frame": "rust/crates/cell/src/seal_history/page_step.rs",
-    "proof::page_step::batch_candidate": "rust/crates/cell/src/seal_history/page_step.rs"
+    "proof::page_step::retired_at": "rust/crates/cell/src/seal_history/page_step.rs"
   },
   "controls": {
-    "history_serves_a_foreign_head": {
-      "defect": "A pool accepts the other pool's live head without consulting departure evidence.",
+    "an_ended_database_serves_its_own_restore": {
+      "defect": "A database that ended is asked for its restore as if it lived.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "if !same_pool { return RestoreSource::Departure; }",
-          "replace": "if !same_pool && ended.is_some() { return RestoreSource::Departure; }"
+          "find": "        Some(end) => RestoreSource::Retired(end),",
+          "replace": "        Some(_) => RestoreSource::Local,"
         }
       ],
       "expect": [
@@ -71,159 +53,6 @@
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
           "function": "head_restore",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_discards_the_archive_conflict": {
-      "defect": "An invalid archived opening can fall through to a different live segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "Source::Archive | Source::Recheck => Probe::Missing,",
-          "replace": "Source::Archive => Probe::Read(Source::Live), Source::Recheck => Probe::Missing,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "probe_genesis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_continues_at_the_end": {
-      "defect": "A seal ending exactly at the requested position fails to finish the page.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "Some(end) => Some((end, end >= through)),",
-          "replace": "Some(end) => Some((end, end > through)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "advance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_hides_the_broken_seal": {
-      "defect": "An opening with a different witness shortens the page as though the batch were gone.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "if live_batch(witness) { LiveBatch::Take(frames) } else { LiveBatch::Broken }",
-          "replace": "if live_batch(witness) { LiveBatch::Take(frames) } else { LiveBatch::Stop }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "retained_batch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_stops_during_roll": {
-      "defect": "A live miss ends the read before checking the newly published archive.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "(Source::Live, None) => Probe::Read(Source::Recheck),",
-          "replace": "(Source::Live, None) => Probe::Missing,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "probe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_search_never_ends": {
-      "defect": "A final archive miss loops back to the keeper.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "(Source::Recheck, None) => Probe::Missing,",
-          "replace": "(Source::Recheck, None) => Probe::Read(Source::Live),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "probe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_empty_page_is_found": {
-      "defect": "An empty page can end a successful lookup without advancing the cursor.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "if page.is_empty() { probe(source, None) }",
-          "replace": "if page.is_empty() { Probe::Found(page) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "probe_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_accepts_foreign_genesis": {
-      "defect": "A well-formed genesis for another database passes the anchor check.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "pub(super) fn usable_genesis(same_database: bool, well_formed: bool) -> bool {\n    same_database && well_formed\n}",
-          "replace": "pub(super) fn usable_genesis(same_database: bool, well_formed: bool) -> bool {\n    well_formed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "usable_genesis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_changes_database": {
-      "defect": "A segment of another database continues the history.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "pub(super) fn same_history(same_database: bool, well_formed: bool) -> bool {\n    same_database && well_formed\n}",
-          "replace": "pub(super) fn same_history(same_database: bool, well_formed: bool) -> bool {\n    well_formed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "same_history",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_opens_late": {
-      "defect": "A matching segment and chain hide a gap before the first frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "    base == first && opens(same_segment, starts_chain)",
-          "replace": "    base >= first && opens(same_segment, starts_chain)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "opens_at",
           "category": "postcondition not satisfied"
         }
       ]
@@ -262,30 +91,13 @@
         }
       ]
     },
-    "a_page_leaves_out_a_batch": {
-      "defect": "A batch that begins later than the last one ended goes on the page.",
+    "a_page_leaves_out_a_packet": {
+      "defect": "A packet that begins later than the last one ended goes on the page.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "if linked && previous_last == at && last > at {",
-          "replace": "if linked && last > at {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "follows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_batch_that_nothing_links_goes_on_the_page": {
-      "defect": "A batch whose seal does not take up the one before it goes on the page.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "if linked && previous_last == at",
-          "replace": "if previous_last == at"
+          "find": "    at < first && first - at == 1\n",
+          "replace": "    at < first\n"
         }
       ],
       "expect": [
@@ -301,8 +113,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "Some(first) => if first == through { None } else { Some(through) },",
-          "replace": "Some(_) => None,"
+          "find": "last: if through > 0 { Some(through) } else { None },",
+          "replace": "last: None,"
         }
       ],
       "expect": [
@@ -313,87 +125,19 @@
         }
       ]
     },
-    "the_seal_that_a_page_follows_is_not_asked": {
-      "defect": "The seal that the caller goes on from is not asked whether a restore undid it.",
+    "the_record_that_a_page_follows_is_not_asked": {
+      "defect": "The record that the caller goes on from is not asked whether a restore undid it.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "else if by_genesis { Some(at + 1) } else { Some(at) };",
-          "replace": "else if by_genesis { Some(at + 1) } else { None };"
+          "find": "first: if at > 0 && at < through { Some(at) } else { None },",
+          "replace": "first: None,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
           "function": "ends",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_segment_is_judged_by_the_frame_before_it": {
-      "defect": "The segment that the caller names by its genesis is judged by the last frame of the one before it.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "if by_genesis { Some(at + 1) }",
-          "replace": "if by_genesis { Some(at) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "ends",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_reads_beyond_cut": {
-      "defect": "A page requests another batch at its inclusive end.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "if at >= through || used >= limit",
-          "replace": "if at > through || used >= limit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "remaining",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_ignores_initial_chain": {
-      "defect": "A first seal from the right segment starts a different chain.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "    same_segment && starts_chain",
-          "replace": "    same_segment"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "opens",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "bridge_reads_zero_floor": {
-      "defect": "The zero home version initiates a signed boundary lookup.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "if position > 0 { Some(position) } else { None }",
-          "replace": "Some(position)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "floor_version",
           "category": "postcondition not satisfied"
         }
       ]
@@ -415,53 +159,19 @@
         }
       ]
     },
-    "bridge_checks_later_opening": {
-      "defect": "A later frame must open the genesis named for the first boundary.",
+    "an_empty_page_at_the_end_is_a_gap": {
+      "defect": "A page that begins at its cut has to hold a packet, so a complete history is refused.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "Some(at) if at == boundary => genesis,",
-          "replace": "Some(at) if at <= boundary => genesis,"
+          "find": "    at < through && limit > 0\n",
+          "replace": "    limit > 0\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "opening_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "bridge_takes_foreign_frame": {
-      "defect": "A frame for another database is returned from the archive.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "Some((frame, named)) => if named { Some(frame) } else { None },",
-          "replace": "Some((frame, _)) => Some(frame),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "named_frame",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "bridge_accepts_empty_candidate": {
-      "defect": "A seal with an empty span can anchor a history page.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "Some((seal, previous, last)) if nonempty(previous, last) => Some(seal),",
-          "replace": "Some((seal, previous, last)) if previous <= last => Some(seal),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "batch_candidate",
+          "function": "expects_packets",
           "category": "postcondition not satisfied"
         }
       ]

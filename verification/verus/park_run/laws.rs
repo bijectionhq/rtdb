@@ -1,6 +1,6 @@
-//! What a park leaves on this node and in the store, over every sequence of answers that it can hear.
+//! What a park leaves on this node and on record, over every sequence of answers that it can hear.
 //!
-//! What the writer cuts and fences is in the writer's own areas, and what its seal does is Logkeeper's.
+//! What the writer cuts is in the writer's own areas, and what parking a log does is Logkeeper's.
 
 use crate::{contract::Next, park_run::*};
 use vstd::prelude::*;
@@ -9,36 +9,28 @@ verus! {
 
 pub type Request = Act<(), (), ()>;
 pub type Answer = Told<(), (), (), ()>;
-pub type Run = ParkRun<(), (), (), ()>;
+pub type Run = ParkRun<(), ()>;
 
 /// What a park has heard.
 pub ghost struct Heard {
     /// A writer of this node has the seat.
     pub held: bool,
-    /// A fence of its segment may have been sent.
-    pub fenced: bool,
-    /// The root is cut, and the fence is at its end.
-    pub cut: bool,
-    pub sealed: bool,
+    pub parked: bool,
+    /// The record names the end of the parked log.
+    pub recorded: bool,
     pub reported: bool,
-    /// The end of the parked segment is on record.
-    pub evident: bool,
 }
 
 pub open spec fn held() -> Heard {
-    Heard { held: true, fenced: false, cut: false, sealed: false, reported: false, evident: false }
+    Heard { held: true, parked: false, recorded: false, reported: false }
 }
 
 pub open spec fn hears(heard: Heard, told: Answer) -> Heard {
     match told {
-        Told::Rolled(rolled) => Heard { held: !(rolled is Gone), ..heard },
-        Told::Cut(_) => Heard { fenced: true, cut: true, ..heard },
-        // An act that failed can have sent its fence.
-        Told::Refused(_) | Told::Failed(_) => Heard { fenced: true, ..heard },
-        Told::Sealed(_) => Heard { sealed: true, ..heard },
+        Told::Cut(_) => Heard { parked: true, ..heard },
+        Told::Recorded(_) => Heard { recorded: true, ..heard },
         Told::Released => Heard { held: false, ..heard },
         Told::Reported(_) => Heard { reported: true, ..heard },
-        Told::Kept(_) => Heard { evident: true, ..heard },
         _ => heard,
     }
 }
@@ -46,10 +38,9 @@ pub open spec fn hears(heard: Heard, told: Answer) -> Heard {
 /// What a park may ask for.
 pub open spec fn may_ask(act: Request, heard: Heard) -> bool {
     match act {
-        Act::Roll | Act::Cut(_) => !heard.fenced,
-        Act::Seal(_) => heard.held && heard.cut && !heard.sealed,
-        Act::Report(_) | Act::Keep(_) => !heard.held && heard.sealed,
-        Act::Drop(_) => !heard.held && heard.sealed && heard.reported && heard.evident,
+        Act::Cut(_) => heard.held && !heard.parked,
+        Act::Record(_) => heard.parked && !heard.recorded,
+        Act::Report(_) => !heard.held && heard.parked && heard.recorded,
         _ => true,
     }
 }
@@ -57,36 +48,28 @@ pub open spec fn may_ask(act: Request, heard: Heard) -> bool {
 /// The stage says what was heard, and which act it waits for.
 pub open spec fn sound(run: Run, act: Request, heard: Heard) -> bool {
     match (run.stage, act) {
-        (Stage::Rolling(_), Act::Roll) | (Stage::Preparing { .. }, Act::Prepare(_)) | (Stage::Cutting { .. }, Act::Cut(_)) =>
-            heard.held && !heard.fenced && !heard.sealed,
-        (Stage::Sealing, Act::Seal(_)) | (Stage::Asking(_), Act::Last(_)) | (Stage::Pausing(_), Act::Pause(_)) =>
-            heard.held && heard.fenced && heard.cut && !heard.sealed,
-        (Stage::Releasing(then), Act::Release) => then is Settle ==> heard.sealed,
-        (Stage::Reporting, Act::Report(_)) => !heard.held && heard.sealed,
-        (Stage::Keeping, Act::Keep(_)) => !heard.held && heard.sealed && heard.reported,
-        (Stage::Dropping, Act::Drop(_)) => !heard.held && heard.sealed && heard.reported && heard.evident,
+        (Stage::Preparing, Act::Prepare) | (Stage::Cutting, Act::Cut(_)) => heard.held && !heard.parked && !heard.recorded,
+        (Stage::Recording, Act::Record(_)) => heard.parked && !heard.recorded,
+        (Stage::Leaving(left), Act::Release) => left is Ok ==> heard.parked && heard.recorded,
+        (Stage::Reporting, Act::Report(_)) => !heard.held && heard.parked && heard.recorded,
         _ => false,
     }
 }
 
 /// What a caller may take from the end of a park.
 pub open spec fn may_end(end: Result<(), Unfinished<()>>, heard: Heard) -> bool {
-    match end {
-        Ok(_) => !heard.held && heard.sealed && heard.reported && heard.evident,
-        Err(Unfinished::NotHeld) => !heard.held,
-        Err(_) => true,
-    }
+    end is Ok ==> !heard.held && heard.parked && heard.recorded && heard.reported
 }
 
-/// **A park drops a segment only once its end is on record.** Whatever it hears and in whatever order, it seals only a root
-/// that the writer it holds cut under its fence, it cuts no second root after a fence, and it reports, records and drops only
-/// after the seal landed and this node gave its seat up. The segment goes last. A park that ends well did all of it.
-pub fn a_park_drops_only_what_is_on_record(answers: Vec<Answer>, most: u32) -> (out: (Option<Request>, Ghost<Heard>))
+/// **A park reports only an end on record.** Whatever it hears and in whatever order, it stops only a writer that it holds, it
+/// records only the end of a log that is parked, and it reports only after that end is on record and this node gave its seat
+/// up. A park that ends well did all of it.
+pub fn a_park_reports_only_an_end_on_record(answers: Vec<Answer>) -> (out: (Option<Request>, Ghost<Heard>))
     ensures out.0 matches Some(act) ==> may_ask(act, out.1@),
 {
     let mut answers = answers;
     let ghost mut heard = held();
-    let mut turn: Turn<(), (), (), ()> = begin(most);
+    let mut turn: Turn<(), (), (), ()> = begin();
     loop
         invariant
             match turn {
@@ -108,67 +91,36 @@ pub fn a_park_drops_only_what_is_on_record(answers: Vec<Answer>, most: u32) -> (
     }
 }
 
-/// **A writer whose fence may have been sent gives its seat up.** Every failure after the writer stopped does, and the caller
-/// hears it once the seat is given up.
-fn a_fenced_writer_is_released<P, C, D, F>(
-    attempt: u32, most: u32, stage: Stage<P, C, D, F>, refused: bool, why: F,
-) -> (out: Turn<P, C, D, F>)
-    requires stage is Cutting || (!refused && (stage is Sealing || stage is Asking || stage is Pausing)),
-    ensures out == goes::<P, C, D, F>(attempt, most, Act::Release, Stage::Releasing(Then::Fail(why))),
+/// **A writer that no longer serves gives its seat up**, whether or not its log was parked.
+fn an_unserved_writer_is_released<P, C, D, F>(why: F) -> (out: Turn<P, C, D, F>)
+    ensures out == goes::<P, C, D, F>(Act::Release, Stage::Leaving(Err(why))),
 {
-    let run: ParkRun<P, C, D, F> = ParkRun { attempt, most, stage };
-    if refused { run.on(Told::Refused(why)) } else { run.on(Told::Failed(why)) }
+    let run: ParkRun<D, F> = ParkRun { stage: Stage::Cutting };
+    run.on(Told::Uncut { why, serves: false })
 }
 
-/// **A writer that no fence reached goes on**, so its caller can try again.
-fn an_uncertified_image_keeps_the_writer<P, C, D, F>(again: bool, idle: bool, why: F) -> (out: Turn<P, C, D, F>)
+/// **A writer that still serves keeps its seat**, so its caller can ask for the park again.
+fn a_writer_that_still_serves_keeps_its_seat<P, C, D, F>(why: F) -> (out: Turn<P, C, D, F>)
     ensures out == ends::<P, C, D, F>(Err(Unfinished::Failed(why))),
 {
-    let run: ParkRun<P, C, D, F> = ParkRun { attempt: 1, most: 1, stage: Stage::Cutting { again, idle } };
-    run.on(Told::Uncertified(why))
+    let run: ParkRun<D, F> = ParkRun { stage: Stage::Cutting };
+    run.on(Told::Uncut { why, serves: true })
 }
 
-/// **A writer that a roll of this park seated is released when the park cannot prepare.** It serves nobody. Where the cut is
-/// refused before any fence it stays seated, and `settle_unparked` or `park_left` takes it up.
-fn an_unserved_writer_is_released<P, C, D, F>(again: bool, reseated: bool, why: F) -> (out: Turn<P, C, D, F>)
-    requires again || reseated,
-    ensures out == goes::<P, C, D, F>(1, 1, Act::Release, Stage::Releasing(Then::Fail(why))),
+/// **A writer that parked its log gives its seat up also where the record does not say so.**
+fn an_unrecorded_end_is_released<P, C, D, F>(why: F) -> (out: Turn<P, C, D, F>)
+    ensures out == goes::<P, C, D, F>(Act::Release, Stage::Leaving(Err(why))),
 {
-    let run: ParkRun<P, C, D, F> = ParkRun { attempt: 1, most: 1, stage: Stage::Preparing { again, reseated } };
-    run.on(Told::Failed(why))
+    let run: ParkRun<D, F> = ParkRun { stage: Stage::Recording };
+    run.on(Told::Unrecorded(why))
 }
 
-/// **Only an idle park rolls again, and once.** A controlled park was decided on the writer that it had.
-fn a_park_rolls_again_once<P, C, D, F>(again: bool, idle: bool, ready: P, why: F) -> (out: Turn<P, C, D, F>)
-    requires again || !idle,
-    ensures out == goes::<P, C, D, F>(1, 1, Act::Release, Stage::Releasing(Then::Fail(why))),
+/// **The failure is told as it came**, once the seat is given up.
+fn a_failure_is_told_as_it_came<P, C, D, F>(why: F) -> (out: Turn<P, C, D, F>)
+    ensures out == ends::<P, C, D, F>(Err(Unfinished::Failed(why))),
 {
-    let run: ParkRun<P, C, D, F> = ParkRun { attempt: 1, most: 1, stage: Stage::Cutting { again, idle } };
-    run.on(Told::Expired(ready, why))
-}
-
-/// **A seal is repeated only for a root that nobody could cut again.** The attempts end, and the failure is told as it came.
-fn a_seal_is_repeated_only_for_the_last_root<P, C, D, F>(
-    attempt: u32, most: u32, cut: C, last: bool, why: F,
-) -> (out: Turn<P, C, D, F>)
-    ensures out == if last {
-        goes::<P, C, D, F>(attempt, most, Act::Pause(attempt), Stage::Pausing(cut))
-    } else {
-        goes::<P, C, D, F>(attempt, most, Act::Release, Stage::Releasing(Then::Fail(why)))
-    },
-{
-    let run: ParkRun<P, C, D, F> = ParkRun { attempt, most, stage: Stage::Asking(why) };
-    run.on(Told::Last { cut, last })
-}
-
-fn a_lasting_refusal_is_not_repeated<P, C, D, F>(
-    attempt: u32, most: u32, cut: C, passing: bool, why: F,
-) -> (out: Turn<P, C, D, F>)
-    requires !passing || attempt >= most,
-    ensures out == goes::<P, C, D, F>(attempt, most, Act::Release, Stage::Releasing(Then::Fail(why))),
-{
-    let run: ParkRun<P, C, D, F> = ParkRun { attempt, most, stage: Stage::Sealing };
-    run.on(Told::Unsealed { cut, why, passing })
+    let run: ParkRun<D, F> = ParkRun { stage: Stage::Leaving(Err(why)) };
+    run.on(Told::Released)
 }
 
 }

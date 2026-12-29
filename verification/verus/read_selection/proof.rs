@@ -37,8 +37,6 @@ mod head_source;
 mod open_limit;
 #[path = "../../../rust/crates/history/src/attachment/placement.rs"]
 mod placement;
-#[path = "../../../rust/crates/database/src/replica/quorum_proof.rs"]
-mod quorum_proof;
 #[path = "../../../rust/crates/history/src/attachment/read_bound.rs"]
 mod bound;
 #[path = "../../../rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs"]

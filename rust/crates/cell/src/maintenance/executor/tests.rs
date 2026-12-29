@@ -108,7 +108,7 @@ async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
         ports.due_reporter = Some(reporter.clone());
     }));
     let writer = logs.writer(issuer, 1).await.unwrap();
-    let (_, rtdb_storage_encoding::coord::WriterEpoch(epoch)) = logs.observer(issuer).head_with_epoch().await.unwrap();
+    let rtdb_writer::Role::Writer(rtdb_storage_encoding::coord::WriterEpoch(epoch)) = writer.status().role else { panic!("node 1 writes") };
     let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch, h: 0 };
     let held = [(b"hold".to_vec(), BTreeSet::from([[7; 32]]))].into();
     let fence = ForkFence::hold(issuer, issuer, [2; 32], attempt, held);
@@ -144,32 +144,19 @@ async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
 }
 
 #[test]
-fn a_live_writer_is_asked_without_a_quorum_round_and_a_redirect_ends_no_awake_due() {
-    assert_eq!(awake_standing(NamedWriter::Live), AwakeStanding::Ask);
+fn a_live_writer_is_asked_and_a_redirect_ends_no_awake_due() {
+    assert_eq!(awake_act(NamedWriter::Live), Some(AwakeAct::Ask));
     assert_eq!(woken(Outcome::Redirect { writer: [4; 32] }), Some(FireOutcome::NotYet));
     assert_eq!(woken(Outcome::Writing { db: Db(Uuid::from_u128(1)) }), None);
 }
 
 #[test]
-fn a_settled_absence_wakes_over_the_exact_writer_that_was_read() {
-    let db = rtdb_log::memory::named("c1", "p1").db(Uuid::from_u128(101));
-    let subject = HotWriter::named(
-        db, 6, 9, [4; 32], rtdb_store::register::NodeId::new("absent-writer"),
-    );
+fn only_a_settled_absence_wakes_over_the_exact_writer_that_was_read() {
+    let db = crate::test_support::cell_logs::CellLogs::scope().db(Uuid::from_u128(101));
+    let subject = HotWriter::named(db, 6, 9, [4; 32], rtdb_store::register::NodeId::new("absent-writer"));
     let absence = WriterAbsence::certified_miss(subject, 12);
-    assert_eq!(awake_standing(NamedWriter::Absent(absence.clone())), AwakeStanding::Wake(absence));
-}
-
-#[test]
-fn an_unresolved_writer_is_recovered_only_by_proving_its_segment_fence() {
-    assert_eq!(awake_standing(NamedWriter::Unknown), AwakeStanding::ProveFence);
-}
-
-#[test]
-fn a_contradicting_fence_round_surfaces_as_the_typed_corrupted_refusal() {
-    let error = log_error(Cause::Corrupted);
-    assert_eq!(error.code, rtdb_log::errors::REFUSED_FAULT);
-    assert_ne!(error.code, log_error(Cause::Unreachable).code, "contradicting signed fences are not unavailability");
+    assert_eq!(awake_act(NamedWriter::Absent(absence.clone())), Some(AwakeAct::Wake(WakeBasis::Absent(absence))));
+    assert_eq!(awake_act(NamedWriter::Unknown), None, "a read that did not settle leaves the due to its retry");
 }
 
 #[test]

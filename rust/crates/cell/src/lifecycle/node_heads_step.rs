@@ -22,14 +22,3 @@ pub(super) fn never_signed(free: bool, fenced: bool) -> bool {
     free || fenced
 }
 
-/// Whether a head that could not be read is looked up at the basis of a restore. Only a busy register, which `refused` tells
-/// of the refusal, asks for that. A read that passed answers for itself.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> refused == Some(true),
-))]
-pub(super) fn reads_basis(refused: Option<bool>) -> bool {
-    match refused {
-        Some(busy) => busy,
-        None => false,
-    }
-}

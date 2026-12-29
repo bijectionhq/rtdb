@@ -741,8 +741,8 @@ entity RaisedFloor {
     -- From the record on, a read below the raised time or at an exact version below the raised version is refused, on the writer, on every follower that applied the record and on every later writer.
     -- An exact version before the raised version remains retired when both batches have the same system time.
     -- A sealed database's pinned floor is the restorable floor its seal left, which the raise already moved.
-    -- The act then raises the head annex's restorable floor and publishes a root at the head, which records that floor as its writer history floor; collection then reaps the roots, files and log segments below it, compaction drops the versions below it, and the Changes feed pushes one RestorableFloorsAdvanced for it (read.allium).
-    -- The annex records the floor's version. The cold image must cover the physical position of its frame.
+    -- The act then raises the restorable floor in the standing and publishes a root at the head, which records that floor as its writer history floor; collection then reaps the roots, files and log segments below it, compaction drops the versions below it, and the Changes feed pushes one RestorableFloorsAdvanced for it (read.allium).
+    -- The standing records the floor's version. The cold image must cover the physical position of its frame.
     -- A retained receipt is no holder: the raise ends its Exact evidence with the cut (transaction.allium), and the receipt stays.
     -- A raise never passes a cut something still reads.
     -- It goes to the lowest of the requested cut and the cut each holder keeps.
@@ -1318,31 +1318,18 @@ rule RecordInPlaceRestore {
     -- A restore at the current head appends nothing. Below the head it appends exactly one marker whose cap is the ordered cut.
     -- A cut below a parked head that no published root holds is refused as unrooted, never answered as done.
     -- A restore by time of an awake writer takes no retry identity, so a repeated call is a second restore. At the recorded time of the first cap it appends a second marker and takes back the writes since the first. At a later time below the first marker it is refused cut_undone.
-    -- A parked restore that ends before its append is declined, whatever the error was: the private segment is fenced and shown to be empty, and the head returns to its parked base.
-    -- An append that the writer refuses before it claims a position counts as not started.
-    -- A started append that the log refuses for certain is declined in the same way, unless the refusal is an equivocation or the fence finds a record.
-    -- Once the outcome of the append is unknown, or the segment holds its record, the restore stands and a retry or a later act finishes it. Every error from then on says that the restore may have been applied.
-    -- A writer that stops before its append, or that cannot carry out the decline, leaves the restore pending.
-    -- A decline asks for the fence while it still holds the writer of the segment, so the keepers take it at once. Where they refuse the fence, the error says that the restore may have been applied.
-    -- A repeat of the restore whose segment's writer the keepers heard within the quiet window is told Busy as well.
-    -- The next writer with the same retry fences the segment the pending head names: it begins again or declines when that segment is empty, and finishes the record otherwise.
-    -- A later wake, restore, drop, pool move, declared loss, terminal seal, fork or due of the database ends a pending restore too, whatever retry began it. Only the fence decides, no clock and no guess about the first caller.
-    -- A parked restore arms a due of its own (`restore`) after it read the parked head and before it marks it, so a pending restore ends without a later caller.
-    -- That due, when it finds no mark, writes the parked head again with a new revision and the same content. A mark sent over the earlier read is lost then, so no mark stands whose due is spent.
-    -- A due that cannot end the restore yet stays, and waits longer after each failure. From an hour on, each failure tells an operator the age and the last error.
-    -- It fences the segment the pending head names. An empty segment returns the head to its parked base, and a restore still running there is refused.
-    -- The keepers refuse that fence while they heard the segment's writer within the quiet window, and the later act answers Busy.
-    -- A pending restore that reserved no segment names no writer to ask. It is released by comparison with the exact bytes read, and its restore is refused at its next step.
-    -- A restore whose record is committed is decided. A later act finishes its exposure from the cut and times in the record, and asks nobody again whether it may happen.
+    -- A restore of a hosted database is one record that a writer, opened for this act alone, commits to the log that it took over. It then parks the log whatever came of the restore, and never serves.
+    -- An error before the append leaves no trace of the restore, and nothing hides the database meanwhile.
+    -- Once the outcome of the append is unknown, every error says that the restore may have been applied. A repeat finds the committed restore by its retry digest and answers it.
+    -- No restore is pending across a stop of its writer: its record is in the log or it is not. So no act has to decide or decline one, and no due of its own waits for it.
+    -- A restore whose record is committed is decided. If its writer died before the standing recorded it, the next act that needs the standing records it from the log and asks nobody again whether it may happen.
     -- Whatever may refuse a restore, a hold included, is therefore judged before its record is appended.
-    -- A plain read of a head with a pending restore answers Busy and ends nothing. The time of a further restore is read from the parked base.
     -- A restore to the head appends no record.
-    -- A scoped cold restore marker is the first frame after the root it restores in the home log.
-    -- The private cold-restore receipt authenticates the successor epoch's restore with its Exact source and singleton marker.
-    -- Replay checks adjacency in log positions and records the marker and surviving cut in database versions.
-    -- Exposing or retrying a parked restore requires the parked head to record the marker's signed LSN.
-    -- A parked restore names its predecessor by the writer epoch the head register records, never by the head version, which annex changes while parked (a fired due, a raised floor) advance past it.
-    -- The parked restore publishes the cap time authenticated by that marker, including its absence when the surviving cut has no time.
+    -- The marker of a cold restore lies anywhere above the source that it undoes from. The record of the source's root and the opening beacon of the restoring writer can lie between the two.
+    -- Its position is read from the restore that the log recorded, and nobody derives it from the source.
+    -- The restore record states the source position, the epoch that it replaces and the epoch of its own writer. Replay checks them and records the marker and the surviving cut in database versions.
+    -- A restore names its predecessor by the epoch of the last writer that had the seat, never by the revision of the standing, which advances for other reasons.
+    -- The restore publishes the cap time authenticated by that marker, including its absence when the surviving cut has no time.
     -- Forks and restores retain versions through their selected cut, ordered by system time then version.
     -- Opening a registered fork retains the selected parent version and recorded time independently of the rebased child head.
     -- The first frame signs the child and its terms with the parent database ID and selected version.
@@ -1717,7 +1704,7 @@ invariant AlignedBirth {
 -- A root with no named generations emits no GlobalGenerations section.
 -- A checkpoint with a named global generation above its cut is refused.
 -- A named global edit below a generation that its key already has is refused, and one at that version changes nothing.
--- An awake restore pins `ReadPins` at the selected restore basis across its flush and re-checks the head's `RestorableFloor`, and openable basis before appending `Restored`; a non-scoped cold restore re-checks head version and `RestorableFloor` before reserving its restore segment.
+-- An awake restore pins `ReadPins` at the selected restore basis across its flush and re-checks the head's `RestorableFloor`, and openable basis before appending `Restored`; a cold restore judges the last commit and the `RestorableFloor` again on the log that its writer took over.
 -- Compacted primary table data files carry a physical `DataFormat` (`ArrowIpc` at `tables/<slug>/data/<trie>.arrow` or `Parquet` at `tables/<slug>/data/<trie>.parquet`), while L0 flushes and trie metadata files stay Arrow IPC.
 -- Parquet event files translate `EventBatch` losslessly behind the `rtdb-format` leaf boundary by encoding `_iid` as dictionary-coded `FixedSizeBinary(16)`, flattening the dense `op` union into `_op` plus nullable `_put`, flattening polymorphic user unions into tagged structs, and storing the exact Arrow logical schema in `rtdb.logical_schema`.
 -- A decimal whose precision or scale Parquet cannot declare is stored as its whole signed coefficient in fixed-width binary, so a cold run keeps every coefficient that a warm run holds.

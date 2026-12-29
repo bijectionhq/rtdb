@@ -1,7 +1,7 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
 use crate::{
-    held_answers_step as held, ingress_call_step as call, maintenance_step as maintenance, move_fence_step as fence,
+    held_answers_step as held, ingress_call_step as call, maintenance_step as maintenance,
     vector_index_spec_step as vector, wide_step as wide,
 };
 use vstd::prelude::*;
@@ -51,20 +51,6 @@ proof fn only_zeros_have_no_scale(held: u64, bits: u64)
 /// The name of the method that a report writes is one that a declaration may write.
 proof fn the_written_method_is_read()
     ensures vector::spells_ivf(seq![105u8, 118u8, 102u8]), vector::spells_ivf(seq![73u8, 86u8, 70u8]),
-{
-}
-
-/// A control stands under one id in one database, so a head that selects another id refuses it.
-proof fn a_control_stands_under_one_id(stored: u128, one: u128, other: u128, database: u128, first: u128, second: u128)
-    requires fence::names(stored, one, database, first, false), fence::names(stored, other, database, second, false),
-    ensures one == other, first == second,
-{
-}
-
-/// A head has one end, so a control is not cut at two times.
-proof fn a_control_is_cut_at_one_time(position: u64, recorded: u64, time: Option<i64>, one: Option<i64>, other: Option<i64>)
-    requires fence::cut_at(position, recorded, time, one, true), fence::cut_at(position, recorded, time, other, true),
-    ensures one == other,
 {
 }
 

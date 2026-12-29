@@ -34,29 +34,12 @@
     "proof::rows_step::system_prefix": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::read_has_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::arrow_rows_step::list_length": "rust/crates/read/src/read/arrow_rows_step.rs",
-    "proof::pool_watch_step::terminal_form": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::open_terminal": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::checkpoint_at": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::laws::terminal_round_trip": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::laws::terminal_reencodes": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::pool_watch_step::cursor_scope": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::includes_database": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::head_advances": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::needs_audience": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::head_cut": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::seal_cut": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::laws::cursor_stamp": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::laws::seal_progress": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::laws::resumed_writer_bound": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::head_progress": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::retry_limit": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::silence_left": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::retry_bounds": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::laws::due_probes": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::observe_head": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::predecessor": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::retry_head": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::laws::repair_requires_a_fresh_head_and_a_consumed_predecessor": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::held_version": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::unheld_version": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::a_missing_commit_remains_ahead": "verification/verus/w13_c10_steps/laws.rs",
@@ -65,11 +48,8 @@
     "proof::pool_watch_step::transport_failure": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::read_grant": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::lifecycle": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::seal_failure": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::genesis_failure": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::resume_allowed": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::ranges_present": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::database_bytes": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::change_feed_step::pool_permitted": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::laws::stable_witness_rechecks_in_the_future": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::silence_defers_a_due_witness": "verification/verus/w13_c10_steps/laws.rs",
@@ -545,23 +525,6 @@
         }
       ]
     },
-    "watch_ignores_consecutive_silence": {
-      "defect": "An unanswered read leaves the budget untouched.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "if remaining == 0 { 0 } else { remaining - 1 }",
-          "replace": "remaining"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "silence_left",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "watch_ignores_overdue_advance": {
       "defect": "A sweep accepts a new observation after the predecessor was already overdue.",
       "mutate": [
@@ -579,74 +542,6 @@
         }
       ]
     },
-    "watch_loses_predecessor": {
-      "defect": "A predecessor gap drops the held segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "Applied::AwaitingPredecessor => held,",
-          "replace": "Applied::AwaitingPredecessor => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "predecessor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "watch_retries_past_full_page": {
-      "defect": "A full page permits a retry even though the predecessor was not consumed.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "matches!(rest, Applied::Consumed)",
-          "replace": "matches!(rest, Applied::Consumed | Applied::PageFull)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "retry_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "watch_epoch_beyond_head": {
-      "defect": "A cursor names a writer beyond the observed head.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "epoch != 0 && epoch <= version",
-          "replace": "epoch != 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "cursor_scope",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "watch_discards_prior": {
-      "defect": "A head can regress behind the cursor.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "Some(version) => next > version,",
-          "replace": "Some(version) => next != version,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "head_advances",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "watch_accepts_request_as_membership": {
       "defect": "A cursor supplied by the requester bypasses the audience check.",
       "mutate": [
@@ -660,91 +555,6 @@
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
           "function": "needs_audience",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "watch_stamp_crosses_position": {
-      "defect": "An advancing cursor borrows the time at an earlier cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "if at == old && time.is_none()",
-          "replace": "if at >= old && time.is_none()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "head_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "watch_repeats_unsigned_advance": {
-      "defect": "A repeated seal advances without a quorum observation.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "None if advance => if commit > last",
-          "replace": "None if true => if commit > last"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "seal_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "terminal_drops_held_batch": {
-      "defect": "A terminal answer with a held batch is reported as genesis alone.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "Some(batch) => TerminalFrame::Exact(genesis, batch),",
-          "replace": "Some(batch) => TerminalFrame::Covering(genesis),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "terminal_form",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "terminal_missing_exact_batch": {
-      "defect": "An exact tag is accepted on an empty seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "if exact != batch.is_some()",
-          "replace": "if !exact && batch.is_some()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "open_terminal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "parked_chain_substitution": {
-      "defect": "The checkpoint supplies the expected position on a different chain.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "through == at && same_chain && sealed",
-          "replace": "through == at && sealed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "checkpoint_at",
           "category": "postcondition not satisfied"
         }
       ]
@@ -817,40 +627,6 @@
         }
       ]
     },
-    "w13_c10_pool_watch_seal_failure": {
-      "defect": "seal_failure returns `EvidenceFailure::Forward` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "    if corrupt || equivocated { EvidenceFailure::Incomplete } else { EvidenceFailure::Forward }\n}",
-          "replace": "    EvidenceFailure::Forward\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "seal_failure",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c10_pool_watch_genesis_failure": {
-      "defect": "genesis_failure returns `EvidenceFailure::Incomplete` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "    if other_replication { EvidenceFailure::Forward } else { EvidenceFailure::Incomplete }\n}",
-          "replace": "    EvidenceFailure::Incomplete\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "genesis_failure",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w13_c10_pool_watch_resume_allowed": {
       "defect": "resume_allowed returns `covered` instead of enforcing its decision rule.",
       "mutate": [
@@ -881,23 +657,6 @@
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
           "function": "ranges_present",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c10_pool_watch_database_bytes": {
-      "defect": "database_bytes returns `None` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "    Some(id)\n}",
-          "replace": "    None\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "database_bytes",
           "category": "postcondition not satisfied"
         }
       ]

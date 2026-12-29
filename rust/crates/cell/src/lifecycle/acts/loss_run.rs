@@ -2,8 +2,8 @@
 //!
 //! The control process recorded one successor and one version of the lost head under the operator's retry key. A loss that
 //! already ended the database is finished first and answers. Otherwise the call checks the evidence, bears the successor, and
-//! seals over the recorded version alone. The seal is Logkeeper's, which alone waits out the head lease of the lost writer
-//! before the End lands (`TenureWait`), so this run holds no wait of its own. After a failure the head is read again: another
+//! seals over the recorded version alone. The seal itself waits until the lost writer can acknowledge nothing more, so this
+//! run holds no wait of its own. After a failure the head is read again: another
 //! call under the key can have sealed this very loss, and its answer goes before the failure. Unless it did, the caller
 //! hears the failure as it came, which can leave the outcome unknown. `verification/verus/loss_run` mounts this file.
 
@@ -92,7 +92,7 @@ verus! {
 
 // The facts about the lost database. They have no definition, so whatever is proved holds for every history.
 
-/// The evidence covers the hot segment of the head at `over`, and `checked` was read for its birth and its seal.
+/// The evidence covers the open log of the head at `over`, and `checked` was read for its birth and its seal.
 pub uninterp spec fn admitted<C>(over: u64, checked: C) -> bool;
 /// The successor `named` is born from the lost database, and its record names the version `over` that its seal replaces.
 pub uninterp spec fn is_born<S>(over: u64, named: u128, born: S) -> bool;

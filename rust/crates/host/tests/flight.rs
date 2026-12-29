@@ -2455,8 +2455,7 @@ fn an_erase_that_runs_out_during_a_long_flight_statement_cancels_it_and_fails_it
             assert_eq!(reads.begun.load(Ordering::SeqCst), 1, "the statement is in the long read");
             eraser.update("ERASE FROM notes WHERE _id = 1", None).await;
             let erased = running.seat(DEFAULT_DATABASE).maintenance().applied_head().await.unwrap().cut().system_time;
-            let cutoff = fixtures::lineage::erase_serve_cutoff(erased).0;
-            running.cell.set_keeper_interval(cutoff, cutoff + 1);
+            running.cell.witness_reaches(fixtures::lineage::erase_serve_cutoff(erased)).await;
         };
         let (answer, ()) = tokio::join!(read, erase);
         assert!(answer.is_err(), "the statement is cancelled");
@@ -2496,8 +2495,7 @@ fn an_erase_that_runs_out_while_a_flight_client_does_not_read_ends_its_answer_wi
 
         eraser.update("ERASE FROM notes WHERE _id = 1", None).await;
         let erased = running.seat(DEFAULT_DATABASE).maintenance().applied_head().await.unwrap().cut().system_time;
-        let cutoff = fixtures::lineage::erase_serve_cutoff(erased).0;
-        running.cell.set_keeper_interval(cutoff, cutoff + 1);
+        running.cell.witness_reaches(fixtures::lineage::erase_serve_cutoff(erased)).await;
         tokio::time::sleep(rtdb_grpc::egress::UNPULLED + rtdb_grpc::egress::UNSENT + Duration::from_secs(10)).await;
 
         let mut taken = 0;

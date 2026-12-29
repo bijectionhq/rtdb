@@ -72,39 +72,15 @@ impl Seat {
 
     pub fn maintenance(&self) -> DatabaseMaintenance<'_> { DatabaseMaintenance(self) }
 
-    fn apply_jobs(&self, action: step::Jobs) {
-        if step::must_stop(action) { self.handle.stop_tasks(); }
-    }
-
-    async fn close(&self, (jobs, operation): (step::Jobs, step::Close)) -> Result<()> {
-        self.apply_jobs(jobs);
-        match operation {
-            step::Close::Shutdown => self.writes.shutdown().await,
-            step::Close::End => self.writes.end().await,
-        }
-    }
-
     pub async fn shutdown(&self) -> Result<()> {
-        self.close(step::shutdown()).await
+        self.handle.stop_tasks();
+        self.writes.shutdown().await
     }
 
     /// Shuts the writer down and drops its database from memory ([`rtdb_writer::WriterHandle::end`]).
     pub(crate) async fn end(&self) -> Result<()> {
-        self.close(step::end()).await
-    }
-
-    /// The seat's own jobs stop with its writer, and go on when the writer stays.
-    pub(crate) async fn fence_for_move(&self, basis: rtdb_writer::MoveBasis) -> Result<rtdb_writer::FencedForMove> {
-        let fenced = self.writes.fence_for_move(basis).await;
-        use rtdb_writer::FencedForMove;
-        let reply = match &fenced {
-            Ok(FencedForMove::Fenced(_)) => Some(step::Fence::Confirmed),
-            Ok(FencedForMove::NotFenced(_)) => Some(step::Fence::NotSent),
-            Ok(FencedForMove::Unknown(_)) => Some(step::Fence::Unknown),
-            Err(_) => None,
-        };
-        self.apply_jobs(step::after_move(reply));
-        fenced
+        self.handle.stop_tasks();
+        self.writes.end().await
     }
 
     pub(crate) fn bind_maintenance(&self) -> Result<CancellationToken> {
@@ -115,13 +91,17 @@ impl Seat {
         Ok(cancellation)
     }
 
-    pub(crate) async fn park_cold(
-        &self, certify: Option<Arc<dyn rtdb_writer::CertifyPark>>,
-    ) -> Result<rtdb_writer::ColdParked> {
-        self.apply_jobs(step::before_park());
-        self.writes.park_cold_with(certify).await
+    /// Parks the log at a root of its end.
+    pub(crate) async fn park_cold(&self) -> Result<rtdb_writer::ColdParked> {
+        self.handle.stop_tasks();
+        self.writes.park_cold().await
     }
 
+    /// Ends the writer without a park, for a log that goes to another node as it is.
+    pub(crate) async fn withdraw(&self) -> Result<()> {
+        self.handle.stop_tasks();
+        self.writes.withdraw().await
+    }
 }
 
 fn no_writer() -> Anomaly {
@@ -168,7 +148,7 @@ mod tests {
         let jobs = CancellationToken::new();
         seat.handle().bind_jobs(jobs.clone());
 
-        let mut park = std::pin::pin!(seat.park_cold(None));
+        let mut park = std::pin::pin!(seat.park_cold());
         let first = futures::poll!(park.as_mut());
         assert!(jobs.is_cancelled());
         match first {

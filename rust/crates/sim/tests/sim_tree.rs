@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use cluster::{DEPTH, DISKS, MUST, start};
+use cluster::{DEPTH, MUST, start};
 use dst_engine::{Allowed, Budget, From, Recording, Region, Report, Strategy, Taken, search, tell};
 
 const FRONTIER_SUITE: &str = "rtdb-cluster";
@@ -285,7 +285,6 @@ fn sim_tree_seeded_fleet_sweep() {
         if buggify_fires > 0 {
             sometimes_hits.insert("buggify_fired".to_owned(), serde_json::json!(buggify_fires));
         }
-        let disks = DISKS.lock().expect("no step panics while it adds");
         let receipt = serde_json::json!({
             "suite": "sim_tree",
             "seeds": seeds,
@@ -301,16 +300,6 @@ fn sim_tree_seeded_fleet_sweep() {
             "sometimes_hits": sometimes_hits,
             "coverage_min_seeds": 1,
             "required_gates": MUST,
-            "simdisk_stats": {
-                "writes": disks.writes,
-                "syncs": disks.syncs,
-                "crashes": disks.crashes,
-                "write_faults": disks.write_faults,
-                "sync_faults": disks.sync_faults,
-                "unsynced_writes_dropped": disks.unsynced_writes_dropped,
-                "torn_writes_on_crash": disks.torn_writes_on_crash,
-                "sector_tears_on_crash": disks.sector_tears_on_crash,
-            },
             "buggify_compiled": rtdb_buggify::is_compiled(),
             "buggify_fires": buggify_fires,
             "buggify_sites": sites,

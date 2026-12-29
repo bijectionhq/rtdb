@@ -32,7 +32,6 @@
     "proof::run_index_step::statistics_place": "rust/crates/format/src/run_index/run_index_step.rs",
     "proof::node_heads_step::is_about": "rust/crates/cell/src/lifecycle/node_heads_step.rs",
     "proof::node_heads_step::never_signed": "rust/crates/cell/src/lifecycle/node_heads_step.rs",
-    "proof::node_heads_step::reads_basis": "rust/crates/cell/src/lifecycle/node_heads_step.rs",
     "proof::router_maintenance_step::count_row": "rust/crates/tx/src/typed/router_maintenance_step.rs",
     "proof::router_maintenance_step::sample_step": "rust/crates/tx/src/typed/router_maintenance_step.rs",
     "proof::router_maintenance_step::may_serve": "rust/crates/tx/src/typed/router_maintenance_step.rs",
@@ -343,23 +342,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/node_heads_step.rs",
           "function": "never_signed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c06_node_heads_reads_basis": {
-      "defect": "Looks up the basis after a read that passed.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/node_heads_step.rs",
-          "find": "fn reads_basis(refused: Option<bool>) -> bool {\n    match refused {\n        Some(busy) => busy,\n        None => false,",
-          "replace": "fn reads_basis(refused: Option<bool>) -> bool {\n    match refused {\n        Some(busy) => busy,\n        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/node_heads_step.rs",
-          "function": "reads_basis",
           "category": "postcondition not satisfied"
         }
       ]

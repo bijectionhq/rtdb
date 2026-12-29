@@ -16,8 +16,8 @@
   {
     "name": "hold_during_resume",
     "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
-    "find": "!quarantined && !retired && !resuming && room",
-    "replace": "!quarantined && !retired && room",
+    "find": "    !quarantined && !retired && !resuming\n",
+    "replace": "    !quarantined && !retired\n",
     "theorem": "link_may_hold"
   }
 ]

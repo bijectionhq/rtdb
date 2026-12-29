@@ -2599,19 +2599,6 @@ class HistoryShellTests(ShellCase):
             "frame-facts", "an adapter turns a wire cut into a log position only where the wire names one",
             "    let version = Version(cut.told().map_err(|_| invalid())?.position);", ("    let version = Version(Lsn(cut.position).0);",),
         )
-        for original, mutant in (
-            ("page_step::retired_at(at.0, boundary.position().0)", "page_step::retired_at(at.0, floor.position)"),
-            ("asked.first.into_iter().chain(asked.last)", "asked.first.into_iter()"),
-            ("self.read_boundary(log, observed, boundary).await?", "self.read_boundary(log, observed, at).await?"),
-        ):
-            self.check_rejected_replacements(
-                "floor-evidence", "history resolves the signed floor before checking both restored page boundaries",
-                original, (mutant,),
-            )
-        self.check_rejected_replacements(
-            "floor-evidence", "a history endpoint falls back to the same retained position on a live miss",
-            "self.kept_frame(log, boundary).await?", ("self.kept_frame(log, Lsn(1)).await?",),
-        )
         for shell in ("restorable-floor", "floor-evidence", "hold-undone-everywhere"):
             self.check_rejected_replacements(
                 shell, "the signed version of every history boundary is checked for undo",
@@ -4284,28 +4271,6 @@ class HistoryShellTests(ShellCase):
             ("Upkeep::Expiry if self.database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await.is_ok() => match ",))
 
     def test_restore_chain_and_floor_require_the_observed_boundary(self):
-        head = "restore pages authenticate this pool's live head or obtain departure evidence"
-        for original, mutant in (
-            ("page_step::restore_source(log.holds_pool(&observed.head), ended)", "page_step::restore_source(true, ended)"),
-            ("Head::Ended { cut, .. } => Some(cut.through.0),", "Head::Ended { .. } => None,"),
-            ("route_generation: route.generation", "route_generation: RouteGeneration::FIRST"),
-        ):
-            self.check_rejected_replacements("restore-chain", head, original, (mutant,))
-        walk = "restore pages read and stop as the verified walk decides under the observed floor"
-        for original, mutant in (
-            ("self.walk_restores(log, &observed, last.as_ref(), walk)", "self.walk_restores(log, &observed, None, walk)"),
-            ("page_step::head_restore(marker.0, held)", "page_step::head_restore(0, held)"),
-            ("entry.marker_version().0, entry", "marker.0, entry"),
-            ("RestoreWalk::from(start, floor.position, max)", "RestoreWalk::from(start, 0, max)"),
-            ("begin(from_marker, floor.position, ", "begin(from_marker, u64::MAX, "),
-            ("Next::More(marker) => break ChainEnd::More(marker),", "Next::More(_) => break ChainEnd::Birth,"),
-            ("walk = walk.take(&entry.opening.fields).ok_or(HistoryError::Discontinuous)?;", "walk = RestoreWalk::from(entry.marker_version(), floor.position, max);"),
-        ):
-            self.check_rejected_replacements("restore-chain", walk, original, (mutant,))
-        self.check_rejected_replacements(
-            "floor-evidence", "nonzero floors require an exact boundary and unavailable evidence fails closed",
-            "history, Version(floor.position)).await?;", ("history, Version(1)).await?;",),
-        )
         for original, mutant in (
             ("rtdb_log::log_address::names(&boundary.frame().witness.genesis.log_ref, &log.db)", "true"),
             ("runtime_step::in_database(same, boundary)", "Some(boundary)"),

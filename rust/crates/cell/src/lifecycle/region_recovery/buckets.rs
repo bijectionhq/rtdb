@@ -2,28 +2,27 @@
 //! `close_bucket` caller.
 //!
 //! Each pass takes one online round of the keepers' clock, and no host clock decides anything here.
-//! For every database with a birth record in this Cell whose head has not ended, it makes sure the bucket that
+//! For every routed database with a birth record in this Cell that has not ended, it makes sure the bucket that
 //! covers the round's ceiling and its successor exist: it creates their regional and escrow generations in the storage
 //! domain's key home ([`BucketGenerations`]), then registers each in the witness with the class window and the
 //! database's restorable floor.
 //! The successor exists before its width begins, so a capture at a width boundary always finds a live bucket.
-//! As the writer raises the database's restorable floor (the head annex's retained-history boundary), each pass raises
+//! As the writer raises the database's restorable floor (the floor of the retained history in its standing), each pass raises
 //! the floor of that database's live buckets to it, so no certificate ever offers a cut below retained history.
-//! The expired buckets end beside the look at the databases. A head or a pool that gives no answer holds up
-//! its own databases, and no key that is due.
+//! The expired buckets end beside the look at the databases. A standing that gives no answer holds up its own database, and no
+//! key that is due.
 //! A live bucket is destroyed only when the whole round lies at or past its fixed expiry ([`ExpiredBucket`]): its generations
 //! are tombstoned in both key buckets first, then the witness closes it ([`DestroyedBucket`]), so a retried pass finishes a destruction an interrupted one left undone and a closed
 //! epoch is never registered again.
-//! No head carries a reason to keep a key longer: a key seals images of one bucket alone, and nobody reads them past its expiry.
+//! No database carries a reason to keep a key longer: a key seals images of one bucket alone, and nobody reads them past its expiry.
 //! A legal hold keeps the log and the files of its database, and never an image.
-//! A database whose head ended keeps its buckets until they expire.
-//! Each database's head is read in the pool its route names ([`CellDatabaseLogs`]), whichever pool serves it.
+//! A database that ended keeps its buckets until they expire.
+//! The standings are records of the Cell, so a pass asks no pool.
 
 use rtdb_domain::time::TimeOracle;
 use std::{convert::Infallible, num::NonZeroU64, sync::Arc, time::Duration};
 
 use futures::{StreamExt as _, stream};
-use logkeeper_proto::Head;
 use rtdb_domain::time::TimeWindow;
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_effects::plan::drive;
@@ -32,7 +31,6 @@ use rtdb_dr_recovery::family_head::recovery::{
     buckets::{BucketGenerations, BucketSchedule, DestroyedBucket, ExpiredBucket},
     witness::RecoveryWitness,
 };
-use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_store::register::{Cell, Db};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -40,7 +38,6 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    barrier::CellDatabaseLogs,
     bucket_run::{self, Act, End, Told, Unfinished},
     buckets_step::first_failure,
     pass_step::{Needs, OVERDUE_AFTER, bucket_needs, cadence_covers, overdue, raise_floor},
@@ -54,12 +51,12 @@ mod bucket_ledger_step;
 
 use bucket_ledger_step::Overdue;
 
-/// How many heads a pass reads at a time.
-const HEADS_AT_ONCE: usize = 32;
+/// How many standings a pass reads at a time.
+const STANDINGS_AT_ONCE: usize = 32;
 
-/// The part of a period after which a pass gives the head of one database up. With [`HEADS_AT_ONCE`] a pass then gets past about
+/// The part of a period after which a pass gives the standing of one database up. With [`STANDINGS_AT_ONCE`] a pass then gets past about
 /// two hundred databases that give no answer.
-const HEAD_READS: u32 = 8;
+const STANDING_READS: u32 = 8;
 
 /// How many expired buckets end at a time. Many of them share a page of the witness, and each change of a page has a bounded
 /// number of attempts.
@@ -79,7 +76,6 @@ pub fn check_cadence(window: Window, lifecycle: Duration, shipper: Duration) -> 
 pub struct RecoveryBuckets {
     ledger: BucketLedger,
     period: Duration,
-    logs: CellDatabaseLogs,
     databases: Arc<dyn WriterDatabases>,
     records: ControlRecords,
     clock: Arc<dyn TimeOracle>,
@@ -105,11 +101,11 @@ impl RecoveryBuckets {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         witness: Arc<RecoveryWitness>, cell: Cell, schedule: BucketSchedule, generations: Arc<BucketGenerations>,
-        period: Duration, shipper_period: Duration, logs: CellDatabaseLogs, databases: Arc<dyn WriterDatabases>,
+        period: Duration, shipper_period: Duration, databases: Arc<dyn WriterDatabases>,
         records: ControlRecords, clock: Arc<dyn TimeOracle>, monotonic: Arc<dyn bijection_effects::Monotonic>,
     ) -> Result<Self> {
         check_cadence(schedule.window(), period, shipper_period)?;
-        Ok(Self { ledger: BucketLedger { witness, cell, schedule, generations }, period, logs, databases, records, clock, monotonic })
+        Ok(Self { ledger: BucketLedger { witness, cell, schedule, generations }, period, databases, records, clock, monotonic })
     }
 
     pub async fn run(self, cancel: CancellationToken) {
@@ -135,13 +131,13 @@ impl RecoveryBuckets {
     /// Gives every database of the Cell its buckets.
     async fn settle(&self, live: &[LiveBucket], now: TimeWindow) -> Result<()> {
         let databases = self.records.named_databases(&self.ledger.cell).await?;
-        let mut heads = stream::iter(databases.into_iter().map(|db| async move {
-            let observed = bijection_effects::within(self.monotonic.as_ref(), self.period / HEAD_READS, self.observed(db)).await.ok_or(())
-                .unwrap_or_else(|_| Err(fault("The head of a database gave no answer in time")));
+        let mut standings = stream::iter(databases.into_iter().map(|db| async move {
+            let observed = bijection_effects::within(self.monotonic.as_ref(), self.period / STANDING_READS, self.observed(db)).await.ok_or(())
+                .unwrap_or_else(|_| Err(fault("The standing of a database gave no answer in time")));
             (db, observed)
-        })).buffer_unordered(HEADS_AT_ONCE);
+        })).buffer_unordered(STANDINGS_AT_ONCE);
         let mut outcome = Ok(());
-        while let Some((db, observed)) = heads.next().await {
+        while let Some((db, observed)) = standings.next().await {
             outcome = first_failure(outcome, self.settle_observed(db, observed, live, now).await);
         }
         outcome
@@ -154,7 +150,7 @@ impl RecoveryBuckets {
             Err(error) => {
                 tracing::warn!(
                     cell = %self.ledger.cell.as_str(), database = %db.0, code = %error.code.name,
-                    "the head of a database gave no answer, so it gets no new recovery bucket in this pass"
+                    "the standing of a database gave no answer, so it gets no new recovery bucket in this pass"
                 );
                 Err(error)
             }
@@ -163,12 +159,12 @@ impl RecoveryBuckets {
 
     /// `None` for a database that has no route or has ended.
     async fn observed(&self, db: Db) -> Result<Option<Census>> {
-        let Some(log) = self.logs.routed(db).await? else { return Ok(None) };
-        let head = log.head().await.map_err(rtdb_log::log_error)?;
-        if matches!(head.value, Head::Ended { .. }) {
-            return Ok(None);
-        }
-        let floor = RestorableFloor::from_head(&head).map_err(|_| fault("A database head carries no readable restorable floor"))?;
+        let cell = &self.ledger.cell;
+        if self.records.read_route(cell, db).await?.is_none() { return Ok(None); }
+        let record = self.records.read_standing(cell, db).await?
+            .ok_or_else(|| fault("A routed database has no standing"))?.value;
+        if record.standing()?.is_ended() { return Ok(None); }
+        let floor = record.retained().floor;
         let founder = self.databases.opener().founder(db.0).await?;
         Ok(Some(Census { database: db.0, founder, floor: Version(floor.position) }))
     }

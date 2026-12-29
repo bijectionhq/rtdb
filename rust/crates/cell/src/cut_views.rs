@@ -1,10 +1,10 @@
 //! The pool's one opener of cut views (`spec/read.allium` `CutView`): every one-off read of a database at a cut.
 //!
 //! Object roles (per `rtdb-object-boundaries`):
-//! - [`CutViews`]: **Passive Object** opening a read-only seat at the head register version a [`HeadSelector`] names,
+//! - [`CutViews`]: **Passive Object** opening a read-only seat at the observation a [`HeadSelector`] names,
 //!   admitting it once under the floor in force and the committed family masks read after the replay (CV1, CV5, CV6),
-//!   and counting it against one bound of open views (CV4). It runs no task and takes no writer tenure, no Logkeeper
-//!   write seat and no history pin (CV2).
+//!   and counting it against one bound of open views (CV4). It runs no task and takes no writer tenure, no
+//!   write seat of the log and no history pin (CV2).
 //! - [`CutView`], [`ViewPermit`]: values a read holds until its last delivery; their fields are private, so a
 //!   one-off read-only seat is obtained only from [`CutViews::open_cut_view`].
 
@@ -14,53 +14,55 @@ mod cut_views_step;
 
 use std::sync::Arc;
 
-use logkeeper_proto::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::{DatabaseHandle, ScopeFilter as ViewScope, read_progress::InflightBasis, serving::HostedDatabase};
 use rtdb_adapter_feeds::{read::ReadAdmission, read_capture::StatelessAnalyticalReader};
-use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
-use rtdb_store::register::Pool;
+use rtdb_cell_registers::{pool_logs::ScopedLog, records::ControlRecords};
+use rtdb_log::StorageRefusal;
+use rtdb_served::claims::ClaimKeeper;
+use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_store::register::{Db, Pool};
 use {rtdb_storage_encoding::coord::{DatabaseId, TimedCut}, rtdb_value::error::{Anomaly, Result}, rtdb_domain::scope::ScopeFilter};
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::followers::{CheckedReader, checked_reader};
+use crate::followers::{CheckedReader, StandingScope, checked_reader};
+use crate::observed::Observed;
 
+/// A terminally sealed database under a confirmed, witnessed retention hold.
 pub struct SealedHold {
-    head: Versioned<Head>,
+    observed: Observed,
     pub pinned_floor: RestorableFloor,
 }
 
 impl SealedHold {
-    pub(crate) fn new(head: Versioned<Head>, pinned_floor: RestorableFloor) -> Self {
-        Self { head, pinned_floor }
+    pub(crate) fn new(observed: Observed, pinned_floor: RestorableFloor) -> Self {
+        Self { observed, pinned_floor }
     }
 
-    /// The terminal head-register version the hold was confirmed at, which a cut view opens (`HeadSelector::Sealed`).
-    pub(crate) fn into_head(self) -> Versioned<Head> { self.head }
+    /// The ended database the hold was confirmed at, which a cut view opens (`HeadSelector::Sealed`).
+    pub(crate) fn into_observed(self) -> Observed { self.observed }
 }
 
-/// Which head-register version, and which prefix of its log, a cut view opens at. Every selector is admitted the same
-/// way and counts against the same bound: the selector only chooses the register version `h` and the seat's replay.
+/// Which observation of a database, and which prefix of its log, a cut view opens at. Every selector is admitted the same
+/// way and counts against the same bound: the selector only chooses the observation and the seat's replay.
 pub enum HeadSelector {
-    /// The live head register, read now by the opener, after the one pool, scope and standing check (CV6).
+    /// The live database, read now by the opener, after the one pool, scope and standing check (CV6).
     Latest,
-    /// A live head-register version the caller already observed and derived its read from, under the same check as
-    /// `Latest`: the seat replays to exactly that version, so a commit after the observation neither moves the view
-    /// nor refuses it.
-    Observed(Versioned<Head>),
-    /// A checked register version the caller observed, cold or awake: the seat replays its recorded prefix.
-    Recorded(Versioned<Head>),
-    /// A terminal register version under a confirmed, keeper-witnessed retention hold.
+    /// A live database that the caller already observed and derived its read from, under the same check as `Latest`.
+    Observed(Observed),
+    /// A checked database that the caller observed, cold or awake: the seat replays its recorded prefix.
+    Recorded(Observed),
+    /// A terminally sealed database under a confirmed, witnessed retention hold.
     Sealed(SealedHold),
-    /// An ended family member's checked terminal register version: the seat replays its final prefix.
-    Ended(Versioned<Head>),
+    /// An ended family member that the caller checked: the seat replays its final prefix.
+    Ended(Observed),
 }
 
 /// One permit of the opener's bound of open views (CV4). Dropping it returns the permit.
 pub struct ViewPermit(#[allow(dead_code)] OwnedSemaphorePermit);
 
-/// One read of a database at a fixed cut: a read-only seat replayed once to the head its register version names, its
+/// One read of a database at a fixed cut: a read-only seat replayed once to the head its observation names, its
 /// handle, the admission read after the replay, and the permit that counts it against the opener's bound until the
 /// read drops it.
 pub struct CutView {
@@ -113,16 +115,19 @@ pub struct BasisRead {
 }
 
 /// Passive Object opening every one-off read of a pool database at a cut as a cut view: a read-only seat opened at
-/// one head-register version from shared sealed storage (`UnitStore` + `rtdb-read-tiers`), with no writer tenure, no
-/// Logkeeper write seat and no replica task (CV2, R05-1).
+/// one observation from shared sealed storage (`UnitStore` + `rtdb-read-tiers`), with no writer tenure, no write seat of the
+/// log and no replica task (CV2, R05-1).
 ///
 /// At most `max_views` views are open at once across clones and across every [`HeadSelector`] (CV4): a view past the
 /// bound is refused `ANALYTICAL_VIEWS_FULL` rather than queued, and its permit is released when the read drops it.
 #[derive(Clone)]
 pub struct CutViews {
     pool: Pool,
-    log: PoolLog,
+    log: ScopedLog,
+    records: ControlRecords,
     opener: DatabaseOpener,
+    /// Keeps a claim on every position that a view of a live database shows.
+    claims: ClaimKeeper,
     analytical_memory: Arc<MemoryBudget>,
     cache_bytes: usize,
     views: Arc<Semaphore>,
@@ -131,8 +136,10 @@ pub struct CutViews {
 impl CutViews {
     pub fn new(
         pool: Pool,
-        log: PoolLog,
+        log: ScopedLog,
+        records: ControlRecords,
         opener: DatabaseOpener,
+        claims: ClaimKeeper,
         analytical_memory: Arc<MemoryBudget>,
         cache_bytes: usize,
         max_views: usize,
@@ -141,7 +148,9 @@ impl CutViews {
         Self {
             pool,
             log,
+            records,
             opener,
+            claims,
             analytical_memory,
             cache_bytes,
             views: Arc::new(Semaphore::new(permits)),
@@ -151,45 +160,61 @@ impl CutViews {
     pub fn pool(&self) -> &Pool { &self.pool }
 
     /// The same opener over another pool's log, for a read the caller authorized there (an owner archive whose Home
-    /// pool is not this node's): it shares this opener's seats and its one bound of open views (CV4).
-    pub fn in_pool(&self, pool: Pool, log: PoolLog) -> Self {
+    /// pool is not this node's): it shares this opener's seats, its keeper of claims and its one bound of open views (CV4).
+    pub fn in_pool(&self, pool: Pool, log: ScopedLog) -> Self {
         Self { pool, log, ..self.clone() }
     }
 
-    pub fn log(&self) -> &PoolLog { &self.log }
+    pub fn log(&self) -> &ScopedLog { &self.log }
 
     pub fn opener(&self) -> &DatabaseOpener { &self.opener }
+
+    pub fn claims(&self) -> &ClaimKeeper { &self.claims }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.analytical_memory }
 
     /// The one opener (CV0): takes a permit or refuses `rtdb.analytical/views-full` at once (CV4), opens the read-only
     /// seat `selector` names, captures its replayed head once (CV2), and admits it under the floor in force and the
-    /// committed family masks read from the register after the replay (CV1, CV5, CV6).
+    /// committed family masks read after the replay (CV1, CV5, CV6).
     pub async fn open_cut_view(&self, db_id: DatabaseId, selector: HeadSelector) -> Result<CutView> {
         let attempt = Arc::clone(&self.views).try_acquire_owned();
         let permit = cut_views_step::acquired(attempt).ok_or_else(|| Anomaly::from_code(
             rtdb_cell_registers::errors::ANALYTICAL_VIEWS_FULL,
             "The node holds its bound of open cut views",
         ))?;
-        let log = self.log.database(db_id.uuid());
+        let log = self.log.clone();
         let (seat, scope): (WriterHandle, Option<Arc<dyn ViewScope>>) = match selector {
             HeadSelector::Latest => self.live_seat(db_id, None).await?,
-            HeadSelector::Observed(head) => self.live_seat(db_id, cut_views_step::observed(head)).await?,
-            HeadSelector::Recorded(head) => (self.opener.recorded_reader_at_head(log, head).await?, None),
-            HeadSelector::Sealed(hold) => (self.opener.sealed_reader_at_head(log, hold.into_head()).await?, None),
-            HeadSelector::Ended(head) => (self.opener.ended_member_reader(log, head).await?, None),
+            HeadSelector::Observed(observed) => self.live_seat(db_id, cut_views_step::observed(observed)).await?,
+            HeadSelector::Recorded(observed) => {
+                let seat = self.opener.recorded_reader_at_head(log, observed).await?;
+                self.claim(&seat, db_id).await?;
+                (seat, None)
+            }
+            HeadSelector::Sealed(hold) => (self.opener.sealed_reader_at_head(log, hold.into_observed()).await?, None),
+            HeadSelector::Ended(observed) => (self.opener.ended_member_reader(log, observed).await?, None),
         };
         let handle = DatabaseHandle::view(Arc::new(seat), scope).await?;
         let admission = handle.admit_replica_read(&handle.applied_head().await?, None).await?;
         Ok(CutView { handle: Arc::new(handle), admission, permit: ViewPermit(permit) })
     }
 
-    /// A live selector's seat after the one pool, head scope and standing check, with the scope the view keeps (CV6).
+    /// A live selector's seat after the one pool, scope and standing check, with the scope the view keeps (CV6).
     async fn live_seat(
-        &self, db_id: DatabaseId, observed: Option<Versioned<Head>>,
+        &self, db_id: DatabaseId, observed: Option<Observed>,
     ) -> Result<(WriterHandle, Option<Arc<dyn ViewScope>>)> {
-        let CheckedReader { seat, scope, .. } = checked_reader(&self.pool, &self.log, &self.opener, db_id, observed).await?;
+        let scope = StandingScope {
+            pool: self.pool.clone(), log: self.log.clone(), records: self.records.clone(), db: Db(db_id.uuid()),
+        };
+        let CheckedReader { seat, scope, .. } = checked_reader(scope, &self.opener, observed).await?;
+        self.claim(&seat, db_id).await?;
         Ok(cut_views_step::live_seat(seat, scope as Arc<dyn ViewScope>))
+    }
+
+    /// Has the claim kept on what the open `seat` shows. The seat replayed its prefix before, so the end of the log now covers it.
+    async fn claim(&self, seat: &WriterHandle, db_id: DatabaseId) -> Result<()> {
+        let end = self.log.log.tip(db_id).await.map_err(StorageRefusal::anomaly)?;
+        self.claims.serve(seat.monotonic().as_ref(), db_id, end).await.map(drop)
     }
 
     /// Opens a cut view of `db_id` at its latest head and captures from it a cut-pinned [`StatelessAnalyticalReader`]
@@ -246,7 +271,8 @@ impl CutViews {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
+    use crate::test_support::{cell_logs::CellLogs, claims::{self, ClaimNodes}, hosted_cell::HostedCell};
+    use rtdb_served::served::{Revocations, journal_id};
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
@@ -256,12 +282,11 @@ mod tests {
         let id = Uuid::from_u128(0x702);
         cell.create(id).await;
         let writer = cell.writer(id, 1).await;
-        let parked = writer.park_cold().await.unwrap();
-        writer.seal_parked(parked).await.unwrap();
+        cell.park(id, &writer).await;
 
         let memory = MemoryBudget::new(4 << 20);
         let pool = Pool::new(CellLogs::scope().pool.name.as_str());
-        let views = CutViews::new(pool, cell.logs().observer_pool(), cell.storage().clone(), memory, 2 << 20, 1);
+        let views = CutViews::new(pool, cell.logs().observer_pool(), cell.records(), cell.storage().clone(), claims::kept(), memory, 2 << 20, 1);
         let BasisRead { source, inflight, permit: _permit, .. } =
             views.open_at_basis(DatabaseId::from(id), None, ScopeFilter::Database).await.unwrap();
         for _ in 0..3 {
@@ -271,6 +296,48 @@ mod tests {
         cell.logs().end(id).await.unwrap();
         let refused = source.check_erased_since(&inflight).await.expect_err("the drop ends every answer of the view");
         assert!(refused.is_gone(), "{refused:?}");
+    }
+
+    #[tokio::test]
+    async fn a_view_whose_claim_no_node_keeps_is_refused() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x703);
+        cell.create(id).await;
+        let _writer = cell.writer(id, 1).await;
+        let nodes = Arc::<ClaimNodes>::default();
+        nodes.refuse();
+        let views = CutViews::new(
+            Pool::new(CellLogs::scope().pool.name.as_str()), cell.logs().observer_pool(), cell.records(), cell.storage().clone(),
+            nodes.keeper(), MemoryBudget::new(4 << 20), 2 << 20, 1,
+        );
+        let refused = views.open_cut_view(DatabaseId::from(id), HeadSelector::Latest).await.err().expect("no node keeps the claim");
+        assert_eq!(refused.code, rtdb_cell_registers::errors::SERVED_CLAIMS);
+    }
+
+    /// The journal of a pool member confirms the position in the log itself, and the end of the log settles the claim.
+    #[tokio::test]
+    async fn a_pool_member_journals_what_a_view_shows_until_the_log_parks_over_it() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x704);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        let journal = Arc::new(Revocations::new(journal_id(&CellLogs::scope().cell, Uuid::from_u128(9)), cell.logs().pool_log(9).log));
+        journal.open().await.unwrap();
+        let views = CutViews::new(
+            Pool::new(CellLogs::scope().pool.name.as_str()), cell.logs().observer_pool(), cell.records(), cell.storage().clone(),
+            ClaimKeeper::Own(Arc::clone(&journal)), MemoryBudget::new(4 << 20), 2 << 20, 1,
+        );
+        views.open_cut_view(db_id, HeadSelector::Latest).await.unwrap();
+        assert_eq!(journal.open_databases(), [id]);
+
+        let end = cell.logs().committed(id).await.unwrap();
+        journal.serve_position(db_id, end.next().unwrap()).await.expect_err("the log committed nothing there");
+
+        cell.park(id, &writer).await;
+        journal.settle_owed().await.unwrap();
+        assert!(journal.open_databases().is_empty());
+        assert!(journal.raised().is_empty());
     }
 
     #[tokio::test]
@@ -318,7 +385,9 @@ mod tests {
         let views = CutViews::new(
             Pool::new(scope.pool.name.as_str()),
             cell.logs().observer_pool(),
+            cell.records(),
             cell.storage().clone(),
+            claims::kept(),
             Arc::clone(&analytical_memory),
             2 << 20,
             2,
@@ -384,7 +453,7 @@ mod tests {
         }).await.unwrap();
         cell.past_lease();
         let past_deadline = erased.system_time.0 + 86_400_000_000;
-        cell.set_keeper_interval(past_deadline, past_deadline);
+        cell.set_time(past_deadline);
         let refused = source.check_erased_since(&inflight).await.expect_err("a fixed view judges an erase its head never folded");
         assert_eq!(refused.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
         assert!(erased.basis.position() > latest_read.cut().basis.position());
@@ -398,9 +467,9 @@ mod tests {
         assert_eq!(foreign_err.code, rtdb_database::errors::FOREIGN_BASIS);
     }
 
-    /// A head that the caller read before a successor sealed over it is refused, and the latest head holds every commit.
+    /// Another writer took the seat after the commit was acknowledged, and it wrote nothing itself.
     #[tokio::test]
-    async fn a_view_at_a_replaced_head_is_refused_and_the_latest_one_misses_no_commit() {
+    async fn a_view_under_the_next_writer_misses_no_commit_of_the_last_one() {
         use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
         use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
 
@@ -409,7 +478,6 @@ mod tests {
         let db_id = DatabaseId::from(id);
         cell.create(id).await;
         let writer = cell.writer(id, 1).await;
-        let named = cell.logs().observer(id).head().await.unwrap();
         let acknowledged = writer.transact(GuardedWrite {
             adapter: None,
             request_digest: None,
@@ -436,11 +504,9 @@ mod tests {
 
         let memory = MemoryBudget::new(4 << 20);
         let views = CutViews::new(
-            Pool::new(CellLogs::scope().pool.name.as_str()), cell.logs().observer_pool(), cell.storage().clone(),
-            Arc::clone(&memory), 2 << 20, 2,
+            Pool::new(CellLogs::scope().pool.name.as_str()), cell.logs().observer_pool(), cell.records(), cell.storage().clone(),
+            claims::kept(), Arc::clone(&memory), 2 << 20, 2,
         );
-        let refused = views.open_cut_view(db_id, HeadSelector::Observed(named)).await.err().expect("another segment took its place");
-        assert_eq!(refused.code, rtdb_log::errors::HEAD_MOVED);
         let (hosted, _view) = views.open_cut_view(db_id, HeadSelector::Latest).await.unwrap().into_hosted(memory);
         assert!(hosted.handle().applied_head().await.unwrap().cut().basis.position() >= acknowledged.basis.position());
     }

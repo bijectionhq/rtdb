@@ -35,15 +35,6 @@ pub(super) fn is_outlived(epoch: u64, retired_through: u64, held_epoch: u64) -> 
     epoch <= retired_through && epoch < held_epoch
 }
 
-/// Whether a writer is seated at the head of `version`. `hot_at` is the version at which one was found.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> hot_at == Some(version)))]
-pub(super) fn is_seated_at(hot_at: Option<u64>, version: u64) -> bool {
-    match hot_at {
-        Some(at) => at == version,
-        None => false,
-    }
-}
-
 /// Whether the receipt of an order issued at `issued` can be gone, so that its absence says nothing against the order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> issued <= forgotten_through(watermark)))]
 pub(super) fn is_forgotten(issued: i64, watermark: Option<i64>) -> bool {

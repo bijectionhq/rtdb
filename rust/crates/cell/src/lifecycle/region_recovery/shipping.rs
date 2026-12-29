@@ -27,9 +27,9 @@ use rtdb_dr_recovery::family_head::{
 use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellCertificate, CellManifest, DatabaseCut};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
-use rtdb_writer::{CertifyPark, ParkImage};
 use serde::{Deserialize, Serialize};
 
+use crate::lifecycle::seats::{CertifyPark, ParkImage};
 use super::{
     pass_step::{Image, Tell, image_outlives, period_micros, tell},
     source::{SourceCapture, StatedTenures, WriterImageSource},
@@ -110,7 +110,7 @@ pub trait ImageHolders: Send + Sync {
     /// barrier cut, seals and publishes its certificate under its own writer tenure, and answers the published cut.
     /// No other node ships it: a seat that moved refuses, and the next barrier certifies the new writer's cut.
     async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut>;
-    /// Seat the exact Sealed head of a routed database and certify its normal park on the new writer.
+    /// Seat a writer on the routed parked database whose standing is at `expected_version`, and certify its normal park.
     async fn refresh_park(&self, db: Db, expected_version: u64) -> Result<()>;
 }
 
@@ -127,7 +127,7 @@ pub struct HeldImagePorts {
 }
 
 /// Passive Object on every serving node of a source Cell. Ships its own writers' serving cuts on request and
-/// certifies their exact park roots before the writer fences.
+/// certifies the exact roots that it parks their logs on.
 pub struct HeldImages {
     active: Arc<RecoveryActivation>,
     cell: String,
@@ -160,10 +160,10 @@ impl HeldImages {
     pub async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut> {
         let barrier = self.ports.journal.barrier(&self.cell, shipment.barrier).await?;
         let at = held_cut(&self.cell, shipment, &barrier)?;
-        let (capture, segment) = self.ports.source.capture(&self.cell, &at, barrier.bucket_time(&at)).await?;
+        let (capture, generation) = self.ports.source.capture(&self.cell, &at, barrier.bucket_time(&at)).await?;
         check_capture(&at, &capture.image)?;
         let published = self.publish(capture, &barrier.shipment_prefix()).await?;
-        self.ports.source.confirm_capture(&at, &segment).await.map_err(Anomaly::with_prior_use_unknown)?;
+        self.ports.source.confirm_capture(&at, &generation).await.map_err(Anomaly::with_prior_use_unknown)?;
         Ok(published.into_cut())
     }
 
@@ -184,12 +184,10 @@ impl HeldImages {
 #[async_trait]
 impl CertifyPark for HeldImages {
     async fn certify(&self, image: ParkImage<'_>) -> Result<()> {
-        let root = image.checkpoint.opaque_root_digest;
-        let segment = image.segment.0;
+        let root = image.digest;
         let capture = self.ports.source.capture_park(image, &self.ports.stated).await?;
         let park = ParkBinding {
             database: capture.image.bucket.database,
-            segment,
             through: capture.image.through().0,
             root,
         };

@@ -16,10 +16,6 @@ pub const RESTRICTED_PEER_DECISION: Code = Code::new("rtdb.peer/restricted-decis
 pub const UNKNOWN_DB: Code = rtdb_domain::errors::UNKNOWN_DB;
 pub const ERASE_ISSUED_BY_ANCESTOR: Code = Code::new("rtdb.adapter/erase-issued-by-ancestor", Kind::NotFound(NotFoundKind::NotFound));
 pub const UNKNOWN_ERASURE: Code = Code::new("rtdb.adapter/unknown-erasure", Kind::NotFound(NotFoundKind::NotFound));
-pub const FOLLOWER_PROGRESS_UNAVAILABLE: Code = Code::new(
-    "rtdb/follower-progress-unavailable",
-    Kind::Unavailable(UnavailableKind::Unavailable),
-);
 pub const FOREIGN_BASIS: Code = rtdb_fold_persisted::errors::FOREIGN_BASIS;
 /// The read asks for a cut before one that its session must see, and the database holds both.
 pub const TRANSACTION_ORDER: Code = rtdb_fold_persisted::errors::TRANSACTION_ORDER;

@@ -9,8 +9,12 @@ use rtdb_tx_contract::transaction_api::request::Anchor;
 use {rtdb_storage_encoding::coord::DatabaseId, rtdb_value::error::{Kind, UnavailableKind}, rtdb_domain::{scope::ScopeFilter, retry_identity::RetryIdentity}};
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
 use rtdb_cell::{lifecycle::key_holder::KeyCaller, peer::control_client::{ControlLifecycleClient, Unserved}};
+use rtdb_cell::standings::CellStandings;
 use rtdb_domain::names::CellName;
-use rtdb_cell_registers::records::{ControlRecords, ReceiptBirth};
+use rtdb_log::StorageRefusal;
+use rtdb_reclaim_ledger::collection::ContinuedLoss;
+use rtdb_writer_retention::standing::{End, Phase, Standings};
+use rtdb_cell_registers::{pool_logs::ScopedLog, records::{ControlRecords, ReceiptBirth}};
 use rtdb_session::key_births::{History, KeyBirths, KeyOrigin, Original, OriginalReceipt, another_place, history_read};
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::error::{Anomaly, Result};
@@ -25,13 +29,13 @@ pub(crate) struct ControlKeyBirths {
     records: ControlRecords,
     cell: Cell,
     opener: DatabaseOpener,
-    log: rtdb_log::PoolLog,
+    log: ScopedLog,
     wall: Arc<dyn bijection_effects::WallClock>,
 }
 
 impl ControlKeyBirths {
     pub(crate) fn new(control: Arc<ControlLifecycleClient>, records: ControlRecords, cell: Cell,
-        opener: DatabaseOpener, log: rtdb_log::PoolLog, wall: Arc<dyn bijection_effects::WallClock>,
+        opener: DatabaseOpener, log: ScopedLog, wall: Arc<dyn bijection_effects::WallClock>,
     ) -> Self {
         Self { control, records, cell, opener, log, wall }
     }
@@ -40,13 +44,13 @@ impl ControlKeyBirths {
         let route = self.records.read_route(&self.cell, database).await?;
         let here = route.map(|route| route.value.pool.as_str() == self.log.scope.pool.name.as_str());
         if !births_step::is_confirmed(here) { return Err(unknown()); }
-        self.opener.receipt_directory(self.log.database(database.0)).await
+        self.opener.receipt_directory(database.0).await
     }
 
     /// The receipts of the database that a key was first used at. One that has ended has no route any more, and its log
     /// in this pool says so.
     async fn original_directory(&self, database: Db) -> Result<ReceiptDirectory> {
-        match self.opener.ended_receipt_directory(self.log.database(database.0)).await? {
+        match self.opener.ended_receipt_directory(database.0).await? {
             Some(ended) => Ok(ended),
             None => self.directory(database).await,
         }
@@ -64,8 +68,8 @@ impl ControlKeyBirths {
             let directory = self.directory(database).await?;
             (directory.position(), directory.anchor(Some(anchor))?)
         } else {
-            let probe = rtdb_log::FreshProbe::new(self.log.database(database.0));
-            (probe.cut().await?.position().0, rtdb_storage_encoding::id::Place::Home)
+            let tip = self.log.log.tip(DatabaseId::from(database.0)).await.map_err(StorageRefusal::anomaly)?;
+            (tip.0, rtdb_storage_encoding::id::Place::Home)
         };
         ReceiptBirth::new(database, feed, position, namespace.into_bytes(), place)
     }
@@ -118,6 +122,25 @@ impl ControlKeyBirths {
             if permit.reader_scope() != scope { return Err(unknown()); }
         }
         Ok(())
+    }
+
+    /// The declared losses from `database` to the one that continues its history now. Empty where `database` was not lost.
+    /// Its log proves each loss, so a record alone sends no reader to another database.
+    async fn losses(&self, database: Db) -> Result<Vec<ContinuedLoss>> {
+        let standings = CellStandings::new(self.cell.clone(), self.records.clone());
+        let mut losses: Vec<ContinuedLoss> = Vec::new();
+        let mut at = database.0;
+        while let Some(Phase::Ended(End::Lost { successor, proof })) =
+            standings.read(at).await.map_err(StorageRefusal::anomaly)?.map(|standing| standing.phase)
+        {
+            let cut = self.log.log.verify_loss(DatabaseId::from(at), &proof).map_err(StorageRefusal::anomaly)?;
+            let loss = ContinuedLoss::new(&cut, successor)?;
+            // Every successor is a later birth, so a chain that comes back to a database is no history.
+            if losses.iter().any(|earlier| earlier.database() == successor) { return Err(unknown()); }
+            losses.push(loss);
+            at = successor;
+        }
+        Ok(losses)
     }
 
     /// A receipt is told only where the key still has the binding that it was read under, and the principal the same scope,
@@ -244,24 +267,24 @@ impl KeyBirths for ControlKeyBirths {
         require_incarnation(&birth, principal.receipt_owner().into_bytes())?;
         if birth.database().0 != original.uuid() { return Err(unknown()); }
         let scope = self.disclosure(principal, &birth).await?;
-        let lost = self.log.loss_chain(birth.database().0).await?;
+        let losses = self.losses(birth.database()).await?;
         // The directory judges the key against its witnessed time before it reads the row, so an expired key is refused
         // here and a miss is never a collected receipt.
-        let (history, found) = if let Some(chain) = &lost {
+        let successor = losses.last().map(|loss| Db(loss.successor()));
+        let (history, found) = if let Some(successor) = successor {
             // The surviving cut can lie below the recorded first claim, so the claim is no floor for the successor. The
             // chain and the successor's own lineage say what it inherited.
-            let successor = Db(chain.successor());
             self.require_successor_access(principal, successor, &scope).await?;
             let directory = self.directory(successor).await?;
             let history = require_history(Original::Lost, directory.position(), &birth)?;
-            (history, directory.inherited(chain, key, birth.namespace(), birth.anchor()).await?)
+            (history, directory.inherited(&losses, key, birth.namespace(), birth.anchor()).await?)
         } else {
             let directory = self.original_directory(birth.database()).await?;
             let original = if directory.ended() { Original::Ended } else { Original::Live };
             let history = require_history(original, directory.position(), &birth)?;
             (history, directory.lookup(key, birth.namespace(), birth.anchor()).await?)
         };
-        self.require_unchanged(principal, key, &birth, lost.as_ref().map(|chain| Db(chain.successor())), &scope).await?;
+        self.require_unchanged(principal, key, &birth, successor, &scope).await?;
         Ok(match found {
             Some(receipt) => OriginalReceipt::Recorded(receipt),
             None => OriginalReceipt::Missed(history),

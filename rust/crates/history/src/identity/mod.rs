@@ -116,7 +116,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use prost::Message;
-    use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;

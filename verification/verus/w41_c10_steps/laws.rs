@@ -1,8 +1,8 @@
-//! Table versions, changed declarations, restore bounds, movement and decision receipts.
+//! Table versions, changed declarations, restore bounds and decision receipts.
 
 use crate::client_write_w41_step::is_versioned;
 use crate::gate::{Act, Caller, Owner, may_touch};
-use crate::{decision_w41_step, movement_w41_step, state_w41_step, table_versions_w41_step};
+use crate::{decision_w41_step, state_w41_step, table_versions_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -17,15 +17,6 @@ proof fn a_version_is_read_as_it_was_sent(aligned: bool, version: Option<u64>)
 proof fn a_later_version_stands_on_the_same_restore(marker: u64, version: u64, later: u64)
     requires state_w41_step::under(marker, version), version <= later,
     ensures state_w41_step::under(marker, later),
-{
-}
-
-/// A move goes on only from a head of the pool that asks, and only while it has not ended.
-proof fn a_move_leaves_only_a_head_of_its_pool(ended: bool, held: bool, open: bool)
-    ensures ({
-        let found = movement_w41_step::stay(ended, held, open);
-        (found is Hot || found is Parked) <==> held && !ended
-    }),
 {
 }
 

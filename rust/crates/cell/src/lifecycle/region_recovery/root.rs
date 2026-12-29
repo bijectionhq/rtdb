@@ -5,9 +5,9 @@
 //! catalog the replacement owns ([`rtdb_writer::DatabaseOpener::import_image`]).
 //! Its birth root is the `Imported` kind on `RootBasis::Empty` at position zero, naming the image binding in place of a
 //! source keeper checkpoint, which this Cell never holds.
-//! The root object goes first, then the parked `Sealed` head is created on it; its first writer appends the genesis
+//! The root object goes first, then the log is born parked on it; its first writer appends the birth record
 //! `SucceedsLoss { lost: source, start: At(point) }` at position one, on the stream aligned at the certified cut.
-//! The committed birth digest is the digest of the birth root's bytes, which the head names.
+//! The committed birth digest is the digest of the birth root's bytes, on which the log is parked.
 
 #[path = "root_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -16,11 +16,9 @@ mod root_step;
 use std::{convert::Infallible, future::Future, sync::Arc};
 
 use async_trait::async_trait;
-#[cfg(test)]
-use logkeeper_proto::Head;
 use rtdb_domain::names::CellName;
 use rtdb_effects::plan::drive;
-use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootBasis, birth_object, put_birth_root};
 use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_recovery_proof::replaced::ReplacedRegions;
 use rtdb_history::succession::Succession;
@@ -30,7 +28,7 @@ use crate::maintenance::due_store::DueStore;
 use rtdb_cell_registers::records::Pool;
 use uuid::Uuid;
 use rtdb_cell_registers::pool_logs::ScopedLog;
-use rtdb_log::{RootBasis, State, MutationError, StorageRefusal};
+use rtdb_log::{State, MutationError, StorageRefusal};
 use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 
 use super::types::{ReplacementBirth, ReplacementRoot};
@@ -202,7 +200,7 @@ impl ImportedRoots {
     async fn stands_at_birth(&self, db: Db) -> Result<bool> {
         let records = self.registers.control_records();
         let standing = rtdb_cell_registers::standing::Standing::at_birth();
-        if records.create_standing(&self.cell, db, None, &standing).await?.applied().is_some() { return Ok(true); }
+        if records.create_standing(&self.cell, db, &standing).await?.applied().is_some() { return Ok(true); }
         records.read_standing(&self.cell, db).await?.map_or(Ok(false), |row| birth_head::is_untouched(&row.value))
     }
 
@@ -318,7 +316,6 @@ pub(in crate::lifecycle) mod tests {
 
     #[async_trait]
     impl WriterDatabases for Databases {
-        async fn writer_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.writer_database(db.uuid()).await }
         async fn reader_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.reader_database(db.uuid()).await }
         fn opener(&self) -> &DatabaseOpener { &self.opener }
         fn collection(&self) -> &rtdb_erasure::DomainCollection { &self.collection }
@@ -326,15 +323,20 @@ pub(in crate::lifecycle) mod tests {
         fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
     }
 
-    /// The source's certified image at its committed head, as a replacement Cell opens it from the shipped objects.
+    pub(in crate::lifecycle) fn own_log(cell: &HostedCell) -> ScopedLog {
+        ScopedLog { scope: CellLogs::scope(), log: cell.observer_log() }
+    }
+
+    /// The source's certified image at its committed end, as a replacement Cell opens it from the shipped objects.
     pub(in crate::lifecycle) async fn certified(logs: &CellLogs) -> CertifiedImage { certified_with(logs, None).await }
 
     /// The same with `open` in place of the open erases that the source has.
     async fn certified_with(logs: &CellLogs, open: Option<Vec<u8>>) -> CertifiedImage {
         let storage = logs.storage();
-        let head = logs.observer(SOURCE).head().await.unwrap();
-        let at = crate::lifecycle::region_recovery::exporter(&storage).committed_cut(logs.observer(SOURCE), head.clone()).await.unwrap();
-        let exported = crate::lifecycle::region_recovery::exporter(&storage).export_image(logs.observer(SOURCE), head, at).await.unwrap();
+        let log = logs.observer_log();
+        let exporter = crate::lifecycle::region_recovery::exporter(storage);
+        let at = exporter.committed_cut(log.as_ref(), SOURCE).await.unwrap();
+        let exported = exporter.export_image(log.as_ref(), SOURCE, at).await.unwrap();
         let base = ImageBase {
             database: SOURCE,
             position: exported.base.position,
@@ -406,9 +408,9 @@ pub(in crate::lifecycle) mod tests {
         let lost = ReplacedRegion::new("source", Uuid::from_u128(0xe1), "east", image.cut().1.system_time, image.cut().1.system_time).unwrap();
         let regions = ReplacedRegions::default().followed_by(lost.clone()).unwrap();
         let registers = DueStore::in_memory();
-        let roots = ImportedRoots::new(rtdb_store::register::Cell::new("cell"), Databases::of(&cell), cell.logs().observer_pool(), registers.clone(), "node-1".into());
+        let roots = ImportedRoots::new(rtdb_store::register::Cell::new("cell"), Databases::of(&cell), own_log(&cell), registers.clone(), "node-1".into());
         roots.inherit(REPLACEMENT, SOURCE, &regions).await.unwrap();
-        let pool = Pool::new(cell.logs().observer(REPLACEMENT).db.pool.name.as_str());
+        let pool = Pool::new(CellLogs::scope().db(REPLACEMENT).pool.name.as_str());
         let armed = async |database: Uuid| registers.timers().markers_of(&pool, &Db(database).to_string()).await.unwrap()
             .into_iter().filter(|marker| marker.kind == DueKind::LateBirth).count();
         assert_eq!(armed(REPLACEMENT).await, 1, "the birth record has an owner before it is written");
@@ -426,8 +428,8 @@ pub(in crate::lifecycle) mod tests {
         assert_eq!(roots.reopen(REPLACEMENT, &binding, &image).await.unwrap(), first);
         assert!(roots.reopen(REPLACEMENT, &image.binding([8; 32]), &image).await.is_err());
         assert_eq!(roots.bear(&birth(REPLACEMENT)).await.unwrap(), first, "an exact retry names the published birth root");
-        let head = cell.logs().observer(REPLACEMENT).head().await.unwrap();
-        assert!(matches!(head.value, Head::Sealed { .. }), "the replacement is born parked on its imported root");
+        let state = cell.observer_log().state(REPLACEMENT.into()).await.unwrap();
+        assert_eq!(state, Some(State::Parked { through: rtdb_storage_encoding::coord::Lsn(0), digest: first }), "the replacement is born parked on its imported root");
 
         // A database whose head already stands on another root is never adopted as this import's birth.
         cell.create(OTHER).await;
@@ -485,7 +487,7 @@ pub(in crate::lifecycle) mod tests {
         };
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-        let roots = ImportedRoots::new(rtdb_store::register::Cell::new("cell"), Databases::of(&cell), cell.logs().observer_pool(), DueStore::in_memory(), "node-1".into());
+        let roots = ImportedRoots::new(rtdb_store::register::Cell::new("cell"), Databases::of(&cell), own_log(&cell), DueStore::in_memory(), "node-1".into());
         let kept = cell.storage().masking_marks().unwrap().carried();
         let refused = roots.keep_open_erases(SOURCE, &image(&[1, 2]).await).await.unwrap_err();
         assert_eq!(refused.code, rtdb_dr_recovery::family_head::recovery::image::RECOVERY_ERASE_UNSEALED);

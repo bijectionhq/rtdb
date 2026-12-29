@@ -43,30 +43,6 @@ pub enum DeriveAction {
     ReadState,
 }
 
-/// Pure tag mirroring `logkeeper_proto::Cause` categories relevant to `seat_refused_with_rate`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum LogRefusalTag {
-    HeadMoved,
-    Ended,
-    NotSilent,
-    NotWriterOrFenced,
-    Other,
-}
-
-/// Classified anomaly mapping for a definite seat refusal.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum SeatRefusalClass {
-    HeadMoved,
-    EndedHeadMoved,
-    NotSilent,
-    NotHeld,
-    LogError,
-}
-
 /// Selects the seat kind admitted by a `Standing` (suspended admits only transient erasure).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -119,39 +95,12 @@ pub fn derive_disposition_action(kind: DeriveDispositionTag) -> DeriveAction {
     }
 }
 
-/// Maps a Logkeeper refusal category into the cell seat-refusal anomaly class.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        (kind is HeadMoved) ==> (out is HeadMoved),
-        (kind is Ended) ==> (out is EndedHeadMoved),
-        (kind is NotSilent) ==> (out is NotSilent),
-        (kind is NotWriterOrFenced) ==> (out is NotHeld),
-        (kind is Other) ==> (out is LogError),
-))]
-pub fn seat_refusal_class(kind: LogRefusalTag) -> SeatRefusalClass {
-    match kind {
-        LogRefusalTag::HeadMoved => SeatRefusalClass::HeadMoved,
-        LogRefusalTag::Ended => SeatRefusalClass::EndedHeadMoved,
-        LogRefusalTag::NotSilent => SeatRefusalClass::NotSilent,
-        LogRefusalTag::NotWriterOrFenced => SeatRefusalClass::NotHeld,
-        LogRefusalTag::Other => SeatRefusalClass::LogError,
-    }
-}
-
 /// Whether a held writer may continue serving an observed head (active tenure and unquarantined).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (has_serving && !is_quarantined),
 ))]
 pub fn serves_admitted(has_serving: bool, is_quarantined: bool) -> bool {
     has_serving && !is_quarantined
-}
-
-/// Whether an observed head is both `Open` and quarantined.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_hot && is_quarantined),
-))]
-pub fn quarantined_hot_head(is_hot: bool, is_quarantined: bool) -> bool {
-    is_hot && is_quarantined
 }
 
 /// Whether `Seats::hygiene` must release a held seat.
@@ -168,34 +117,6 @@ pub fn hygiene_releases_seat(
     occupancy_releases || !head_observed || !names_tenure || is_quarantined
 }
 
-/// Whether a parked head's committed checkpoint yields a non-empty writer seal for `segment`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_committed && same_segment && prev_last < last),
-))]
-pub fn sealed_at_park_admitted(
-    is_committed: bool,
-    same_segment: bool,
-    prev_last: u64,
-    last: u64,
-) -> bool {
-    is_committed && same_segment && prev_last < last
-}
-
-/// Whether `keep_parked_fence` must persist fence-backed checkpoint evidence before dropping a segment.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (is_cold && has_checkpoint && through > 0u64 && is_sealed_evidence && through < genesis_base),
-))]
-pub fn keep_parked_fence_applicable(
-    is_cold: bool,
-    has_checkpoint: bool,
-    through: u64,
-    is_sealed_evidence: bool,
-    genesis_base: u64,
-) -> bool {
-    is_cold && has_checkpoint && through > 0 && is_sealed_evidence && through < genesis_base
-}
-
 /// Whether an erase-only grant carries a suspension scope and thus refuses non-erase callers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (is_erasure_only && has_scope),
@@ -210,12 +131,4 @@ pub fn erase_only_grant_has_scope(is_erasure_only: bool, has_scope: bool) -> boo
 ))]
 pub fn writer_wrote_nothing_status(is_err: bool, not_applied: bool) -> bool {
     is_err && not_applied
-}
-
-/// Whether `Seats::locate` finds the head in this node's own pool.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> head_pool_eq,
-))]
-pub fn locate_head_in_pool(head_pool_eq: bool) -> bool {
-    head_pool_eq
 }

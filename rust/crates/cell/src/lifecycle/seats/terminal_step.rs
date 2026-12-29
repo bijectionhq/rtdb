@@ -71,13 +71,6 @@ pub(crate) fn parked_revision(cold: bool, seen: u64, expected: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if same_head(seen, expected) { Some(head) } else { None },
-))]
-pub(crate) fn head_at<T>(head: T, seen: u64, expected: u64) -> Option<T> {
-    if head_matches(seen, expected) { Some(head) } else { None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == fits(count as int),
 ))]
 pub(crate) fn fits_count(count: u128) -> bool {

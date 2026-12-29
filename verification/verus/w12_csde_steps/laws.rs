@@ -149,23 +149,14 @@ fn cache_step_invariants_hold(micros: u64, len: u64, latency: u64, old: u64, sam
     assert(sp && !kr_bad);
 }
 
-/// Replica steps validate push batches in priority order, keep push feed capacity
-/// at least 1, coalesce monotonically without overflow, and require non-lapsed
+/// Replica steps keep push feed capacity at least 1, coalesce monotonically without overflow, and require non-lapsed
 /// asked claims before skipping renewal.
 fn replica_step_invariants_hold(cap: usize, total: u64, skipped: u64, pos: u64, min_cut: u64) {
-    let pb_z = replica_step::push_batch_validation(0u64, true, true);
-    let pb_f = replica_step::push_batch_validation(5u64, false, true);
-    let pb_i = replica_step::push_batch_validation(5u64, true, false);
-    let pb_v = replica_step::push_batch_validation(5u64, true, true);
-    assert(pb_z is ZeroLsn && pb_f is ForeignCut && pb_i is InvalidProof && pb_v is Valid);
-    let rej_db = replica_step::push_rejection_check(false, true, 5u64, true);
-    let rej_ok = replica_step::push_rejection_check(true, true, 5u64, true);
-    assert(rej_db matches Some(replica_step::PushRejectionTag::DatabaseMismatch) && rej_ok is None);
     let fc = replica_step::push_feed_capacity(cap);
     let sk = replica_step::coalesced_skipped_add(total, skipped);
     assert(fc >= 1usize && sk >= total && sk >= skipped);
-    let rep_seg = replica_step::coalesce_replaces_latest(true, true, false, 1u64, 10u64);
-    let rep_old = replica_step::coalesce_replaces_latest(true, true, true, 5u64, 10u64);
+    let rep_new = replica_step::coalesce_replaces_latest(true, 11u64, 10u64);
+    let rep_old = replica_step::coalesce_replaces_latest(true, 5u64, 10u64);
     let adm_ok = replica_step::applied_head_admits(true, pos, min_cut);
     let adm_none = replica_step::applied_head_admits(false, pos, min_cut);
     let wc_end = replica_step::wait_cut_ready(true, false);
@@ -175,10 +166,9 @@ fn replica_step_invariants_hold(cap: usize, total: u64, skipped: u64, pos: u64, 
     let mb_dup = replica_step::mask_backoff_hit_ceiling(5000u64, Some(5000u64), 5000u64);
     let pub_flt = replica_step::publish_follows_tail(false, true);
     let adv_eq = replica_step::hint_should_advance(pos, pos);
-    let ab_fen = replica_step::target_catch_up_aborts(true, false);
-    let pf_no = replica_step::progress_fenced_ends(true, false);
-    assert(rep_seg && !rep_old && (adm_ok <==> pos >= min_cut) && !adm_none && wc_end && !cc_lap);
-    assert(!fol_reg && mb_hit && !mb_dup && !pub_flt && !adv_eq && ab_fen && !pf_no);
+    let pa_no = replica_step::prefix_answers(true, false, false);
+    assert(rep_new && !rep_old && (adm_ok <==> pos >= min_cut) && !adm_none && wc_end && !cc_lap);
+    assert(!fol_reg && mb_hit && !mb_dup && !pub_flt && !adv_eq && !pa_no);
 }
 
 /// Read-progress steps stop waiting on fixed or ended/faulted replicas, prioritize
@@ -209,48 +199,28 @@ fn read_progress_step_invariants_hold(meta_floor: u64, series_floor: u64, retire
     assert(!rpe_no && !anc_none && (anc_some <==> retired > read_through));
 }
 
-/// Decide steps map places and head stages bijectively, reject non-segment
-/// predecessors and uncertified attestations, and compute saturating uncovered
-/// frontiers without underflow.
-fn decide_step_invariants_hold(base: u64) {
+/// Decide steps take a log whose writer has no seat over like a parked one, and
+/// let a permit reach only a seated writer.
+fn decide_step_invariants_hold() {
     let ha_end = decide_step::place_head_at(decide_step::PlaceTag::EndedNoMove);
     let ha_mv = decide_step::place_head_at(decide_step::PlaceTag::EndedMoved);
     let ha_wr = decide_step::place_head_at(decide_step::PlaceTag::Writer);
     let ha_hr = decide_step::place_head_at(decide_step::PlaceTag::Here);
     let ha_pk = decide_step::place_head_at(decide_step::PlaceTag::Parked);
-    let st_h = decide_step::head_stage_tag(decide_step::HeadKindTag::Hot);
-    let st_c = decide_step::head_stage_tag(decide_step::HeadKindTag::Cold);
-    let st_e = decide_step::head_stage_tag(decide_step::HeadKindTag::End);
-    assert(ha_end is Ended && ha_mv is OtherPool && ha_wr is OtherWriter && ha_hr is Here && ha_pk is Parked);
-    assert(st_h is Hot && st_c is Cold && st_e is End);
-    let ps_no = decide_step::parked_segment_owned(false, true);
+    let ha_un = decide_step::place_head_at(decide_step::PlaceTag::Unseated);
+    assert(ha_end is Ended && ha_mv is OtherPool && ha_wr is OtherWriter && ha_hr is Here && ha_pk is Parked && ha_un is Parked);
     let wp_no = decide_step::wake_permit_reaches(false, true);
-    let nm_no = decide_step::names_members_predecessor_admitted(false, true);
-    let ls_no = decide_step::loss_successor_matches(true, false, true);
-    let cl_not = decide_step::certified_loss_check(false, true);
-    let cl_att = decide_step::certified_loss_check(true, false);
-    let cl_ok = decide_step::certified_loss_check(true, true);
-    let sq_no = decide_step::sealed_by_quorum_covered(false, true);
-    let kgn_yes = decide_step::keepers_gave_nothing_code(false, true);
-    let lc_none = decide_step::loss_covers_base(false, false);
-    let fr = decide_step::loss_uncovered_frontier(base);
-    assert(!ps_no && !wp_no && !nm_no && !ls_no && cl_not is NotDeclaredLoss && cl_att is OtherAttestation && cl_ok is Admitted);
-    assert(!sq_no && kgn_yes && lc_none);
-    assert(base > 0u64 ==> fr == base - 1u64);
-    assert(base == 0u64 ==> fr == 0u64);
+    assert(!wp_no);
 }
 
 /// Head-access steps reject `Ended` standing on live heads, prioritize signed
-/// births for version lines, require class/terms/writer agreement on signed
+/// births for version lines, require database and terms agreement on signed
 /// bindings, and verify head/pool/generation on route confirmation.
 fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let fs_end = feed_standing_step::feed_standing_kind(feed_standing_step::StandingFeedInput::Ended);
     let fs_q = feed_standing_step::feed_standing_kind(feed_standing_step::StandingFeedInput::Quarantined);
     let ol_b = observed_line_step::observed_line_source(true, observed_line_step::HeadLineKind::EndWithoutRoot);
     let ol_n = observed_line_step::observed_line_source(false, observed_line_step::HeadLineKind::EndWithoutRoot);
-    let jh_end = head_access_step::judged_head_outcome(true, true, false, false);
-    let jh_unk = head_access_step::judged_head_outcome(false, false, true, false);
-    let jh_err = head_access_step::judged_head_outcome(false, false, false, false);
     let of_no = head_access_step::owner_feed_name_matches(false, false, true);
     let of_ok = head_access_step::owner_feed_name_matches(true, false, false);
     let foreign = head_access_step::archive_owner(1, 0);
@@ -277,7 +247,6 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let partial = head_access_step::idle_reply(0, Ok::<i64, ()>(0));
     assert(ask && !stale && final_try == Some(5usize) && exhausted is None);
     assert(zero == head_access_step::IdleReply::<()>::Mark(5, 0) && partial is MissingPosition);
-    let sb_no = head_access_step::sealed_binding_uses_terminal(true, false);
     let qe_yes = head_access_step::quarantine_end_excuses(false, true);
     let af = head_access_step::archive_floor_raises(in_force, current_floor);
     let db = head_access_step::FloorCut { position: current_floor, time: None };
@@ -290,7 +259,7 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     assert(earlier ==> (retired == cap && live == fork));
     assert(!earlier ==> (retired == db && live == db));
     let un_no = head_access_step::unnamed_belongs_to_database(false, false);
-    let sg_bad = head_access_step::signed_binding_terms_valid(true, true, false);
+    let sg_bad = head_access_step::signed_binding_terms_valid(true, false);
     let rt_bad = head_access_step::route_confirmation_matches(true, true, true, false);
     let pf_no = head_access_step::pool_feed_matches_pool(true, false);
     let foreign_end = head_access_step::floor_action(false, true);
@@ -299,8 +268,8 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     assert(foreign_end is Departure && local_end is Ended && local_live is Read);
     assert(fs_end is None && fs_q matches Some(feed_standing_step::FeedStandingTag::Quarantined));
     assert(ol_b is SignedBirth && ol_n is None);
-    assert(jh_end is ReadEnded && jh_unk is Unknown && jh_err is PropagateError && !of_no && of_ok);
-    assert(!rc_no && !sb_no && qe_yes && (af <==> in_force > current_floor) && !un_no && !sg_bad && !rt_bad && !pf_no);
+    assert(!of_no && of_ok);
+    assert(!rc_no && qe_yes && (af <==> in_force > current_floor) && !un_no && !sg_bad && !rt_bad && !pf_no);
 }
 
 /// Only a first claim on an unbound name is fresh.

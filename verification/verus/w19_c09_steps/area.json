@@ -50,13 +50,9 @@
     "proof::firing_step::time_left": "rust/crates/cell/src/maintenance/due_runner/firing/firing_step.rs",
     "proof::firing_step::whole_minutes": "rust/crates/cell/src/maintenance/due_runner/firing/firing_step.rs",
     "proof::firing_step::is_spent": "rust/crates/cell/src/maintenance/due_runner/firing/firing_step.rs",
-    "proof::parking_step::is_selected": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-    "proof::parking_step::ends_erase": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-    "proof::parking_step::certifier": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-    "proof::parking_step::has_batch": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-    "proof::parking_step::is_still_cut": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-    "proof::parking_step::uncut": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-    "proof::parking_step::is_own_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::transient_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::is_of_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::arms_pass": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
     "proof::laws::a_position_of_the_same_cut_seals": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::the_highest_id_ignores_the_order": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_layout_costs_the_same_either_way": "verification/verus/w19_c09_steps/laws.rs",
@@ -732,121 +728,53 @@
         }
       ]
     },
-    "w19_c09_parking_is_selected": {
-      "defect": "Parks a head older than the selected one.",
+    "w19_c09_parking_transient_end": {
+      "defect": "Takes every idle park for the end of an erase or of a restore.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "find": "last_seal <= selected && version >= selected",
-          "replace": "last_seal <= selected"
+          "find": "    match (idle && transient, restored) {\n",
+          "replace": "    match (idle, restored) {\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "function": "is_selected",
+          "function": "transient_end",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c09_parking_ends_erase": {
-      "defect": "Takes every idle park for the end of an erase.",
+    "w19_c09_parking_is_of_end": {
+      "defect": "Takes the receipt of a packet at position zero for that of a parked log.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "find": "    idle && transient\n",
-          "replace": "    idle\n"
+          "find": "    through > 0 && end == through\n",
+          "replace": "    end == through\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "function": "ends_erase",
+          "function": "is_of_end",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c09_parking_certifier": {
-      "defect": "Leaves out the certifier of this node.",
+    "w19_c09_parking_arms_pass": {
+      "defect": "Forgets the pass of a database that stays suspended after an erase.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "find": "    } else if offered {\n        Certifier::IfRouted",
-          "replace": "    } else if offered {\n        Certifier::Nobody"
+          "find": "    suspends || erases\n",
+          "replace": "    suspends\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "function": "certifier",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c09_parking_has_batch": {
-      "defect": "Has no batch at the first position.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "find": "    position != 0\n",
-          "replace": "    position > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "function": "has_batch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c09_parking_is_still_cut": {
-      "defect": "Refuses a park that read no segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "find": "        None => true,",
-          "replace": "        None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "function": "is_still_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c09_parking_uncut": {
-      "defect": "Gives up a park whose segment expired.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "find": "    } else if expired {\n        Uncut::Expired",
-          "replace": "    } else if expired {\n        Uncut::Refused"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "function": "uncut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c09_parking_is_own_end": {
-      "defect": "Takes a seal without a batch for the end.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-          "function": "is_own_end",
+          "function": "arms_pass",
           "category": "postcondition not satisfied"
         }
       ]

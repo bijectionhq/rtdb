@@ -65,9 +65,9 @@ message PoolWatchPosition {
 message PoolWatchDatabaseCursor {
   bytes database_id = 1;
   PoolWatchHead head = 2;
-  rtdb.v1.tables.SealEvidence last = 3;
   rtdb.v1.tables.Cut committed = 4;
-  reserved 5 to 7;
+  reserved 3, 5 to 7;
+  reserved "last";
 }
 
 message PoolWatchReply {
@@ -214,7 +214,7 @@ message PoolWatchEnded {
   // 32 bytes: the digest of the reference to the root object at the end, as in ParkedHead.
   // All zero when the end names no root.
   bytes opaque_root_digest = 12;
-  // The proof in the head register, in the form of ParkedHead.proof: one zero byte, or a byte of value one and then the
+  // The proof in the head register, in this form: one zero byte, or a byte of value one and then the
   // canonical bytes of the Logkeeper Checkpoint.
   bytes proof = 13;
   oneof cause {

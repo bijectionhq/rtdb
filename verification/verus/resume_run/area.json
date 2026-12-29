@@ -1,5 +1,5 @@
 {
-  "summary": "The acts of a Resume, from its selection to its completion. Each write is named only on what the head was read to hold or on what the write before it answered. The caller is told that the database serves only by a completion that the head took. A failed write is followed by no other one, so the next caller goes on from the head that stands and ends in the same successor.",
+  "summary": "The acts of a Resume, from its selection to the one write that seats its writer and completes it. Each write is named only on what the standing was read to hold or on what the write before it answered. The caller is told that the database serves only by a completion that the standing took. A failed write is followed by no other one, so the next caller goes on from the standing that it finds and ends in the one successor.",
   "flags": [
     "--edition",
     "2024",
@@ -13,10 +13,9 @@
   "required_functions": {
     "proof::resume_run::begin": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
     "proof::resume_run::fail": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-    "proof::resume_run::complete": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
     "proof::resume_run::ResumeRun::on": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
     "proof::laws::a_resume_seats_one_successor_whoever_sends_it": "verification/verus/resume_run/laws.rs",
-    "proof::laws::a_repeat_ends_in_the_same_successor": "verification/verus/resume_run/laws.rs",
+    "proof::laws::a_repeat_ends_in_the_one_successor": "verification/verus/resume_run/laws.rs",
     "proof::laws::a_failed_act_is_followed_by_no_write": "verification/verus/resume_run/laws.rs",
     "proof::resume_run::ResumeRun::step": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
     "proof::laws::a_repeat_beside_a_completion_is_told_of_it": "verification/verus/resume_run/laws.rs"
@@ -40,46 +39,12 @@
       ]
     },
     "a_selection_of_another_version_is_seated": {
-      "defect": "The successor is seated although the head never showed the selection at the version that the seat replaces.",
+      "defect": "The successor is seated over a version at which the standing never showed the selection.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "(Stage::Selecting, Told::Landed { version, .. }) => if version == order.selected_at {\n                Next::Ask(Act::Seat { over: version,",
-          "replace": "(Stage::Selecting, Told::Landed { version, .. }) => if version != order.selected_at {\n                Next::Ask(Act::Seat { over: order.selected_at,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "function": "on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_seat_of_another_epoch_is_completed": {
-      "defect": "The Resume is completed over a writer that it did not select, so a second seat is told that it serves.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "if writer_epoch == order.epoch && version == order.epoch {",
-          "replace": "if version == order.epoch {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "function": "on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_seated_successor_is_not_completed": {
-      "defect": "A repeat after the answer of the seat was lost never ends, and the database serves nobody.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "Left::Complete => complete(order),",
-          "replace": "Left::Complete => fail(order, Unfinished::Unsettled),"
+          "find": "Next::Ask(Act::Seat { over: version }, ResumeRun { looks, stage: Stage::Seating }),\n            (Stage::Selecting, _)",
+          "replace": "Next::Ask(Act::Seat { over: 0 }, ResumeRun { looks, stage: Stage::Seating }),\n            (Stage::Selecting, _)"
         }
       ],
       "expect": [
@@ -95,8 +60,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "(_, Told::Failed(why)) => fail(order, Unfinished::Failed(why)),",
-          "replace": "(Stage::Completing { .. }, Told::Failed(_)) =>\n                Next::Ask(Act::Seat { over: order.selected_at, epoch: order.epoch }, ResumeRun { order, stage: Stage::Seating }),\n            (_, Told::Failed(why)) => fail(order, Unfinished::Failed(why)),"
+          "find": "(_, Told::Failed(why)) => fail(looks, Unfinished::Failed(why)),",
+          "replace": "(Stage::Seating, Told::Failed(_)) => Next::Ask(Act::Seat { over: 0 }, ResumeRun { looks, stage: Stage::Seating }),\n            (_, Told::Failed(why)) => fail(looks, Unfinished::Failed(why)),"
         }
       ],
       "expect": [
@@ -108,12 +73,12 @@
       ]
     },
     "a_completion_of_another_version_is_told": {
-      "defect": "The caller is told of a completion that the head took at another version.",
+      "defect": "The caller is told of a completion that the standing took at another version.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "if version == at && writer_epoch == order.epoch {",
-          "replace": "if writer_epoch == order.epoch {"
+          "find": "if shown.version == seated.version && shown.writer_epoch == seated.writer_epoch {",
+          "replace": "if shown.writer_epoch == seated.writer_epoch {"
         }
       ],
       "expect": [
@@ -129,8 +94,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "Next::Ask(Act::Quarantine(report), ResumeRun { order, stage: Stage::Quarantining }),",
-          "replace": "fail(order, Unfinished::Quarantined),"
+          "find": "Next::Ask(Act::Quarantine(report), ResumeRun { looks, stage: Stage::Quarantining }),",
+          "replace": "fail(looks, Unfinished::Quarantined),"
         }
       ],
       "expect": [
@@ -141,30 +106,13 @@
         }
       ]
     },
-    "the_register_ignores_the_version": {
-      "defect": "The head takes a seat over any version, so a late copy seats a second successor.",
-      "mutate": [
-        {
-          "file": "verification/verus/resume_run/laws.rs",
-          "find": "Reaches::Ours(_, Act::Seat { over, .. }) => if head.version == over {",
-          "replace": "Reaches::Ours(_, Act::Seat { over, .. }) => if head.version >= over {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/resume_run/laws.rs",
-          "function": "a_resume_seats_one_successor_whoever_sends_it",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_unknown_answer_is_told_as_not_done": {
       "defect": "A write without an answer is told as one that did nothing, although it can still land.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "(_, Told::Failed(why)) => fail(order, Unfinished::Failed(why)),",
-          "replace": "(_, Told::Failed(why)) => fail(order, Unfinished::NotDone(why)),"
+          "find": "(_, Told::Failed(why)) => fail(looks, Unfinished::Failed(why)),",
+          "replace": "(_, Told::Failed(why)) => fail(looks, Unfinished::NotDone(why)),"
         }
       ],
       "expect": [
@@ -193,12 +141,12 @@
       ]
     },
     "a_seat_is_taken_before_the_selection": {
-      "defect": "The run seats a writer over a suspended head that selects no Resume.",
+      "defect": "The run seats a writer over a suspended standing that selects no Resume.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "    let order = Order { selected_at: cut_version + 1, epoch, looks };\n    match found {\n        Found::Suspended => Next::Ask(Act::Select { over: cut_version }, ResumeRun { order, stage: Stage::Selecting }),",
-          "replace": "    let order = Order { selected_at: cut_version + 1, epoch, looks };\n    match found {\n        Found::Suspended => Next::Ask(Act::Seat { over: cut_version, epoch }, ResumeRun { order, stage: Stage::Seating }),"
+          "find": "        Found::Suspended { version } => Next::Ask(Act::Select { over: version }, ResumeRun { looks, stage: Stage::Selecting }),\n        Found::Selected { version } => Next::Ask(",
+          "replace": "        Found::Suspended { version } => Next::Ask(Act::Seat { over: version }, ResumeRun { looks, stage: Stage::Seating }),\n        Found::Selected { version } => Next::Ask("
         }
       ],
       "expect": [
@@ -209,30 +157,13 @@
         }
       ]
     },
-    "a_completion_names_its_own_version": {
-      "defect": "The completion is sent over the version that it makes itself, so it never lands.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "    let at = order.epoch + 1;\n    Next::Ask(Act::Complete { over: order.epoch,",
-          "replace": "    let at = order.epoch + 1;\n    Next::Ask(Act::Complete { over: at,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "function": "complete",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_repeat_ends_without_a_look": {
       "defect": "A repeat that failed does not read whether another caller completed the order.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "    if order.looks {\n",
-          "replace": "    if !order.looks {\n"
+          "find": "    if looks {\n",
+          "replace": "    if !looks {\n"
         }
       ],
       "expect": [
@@ -243,30 +174,64 @@
         }
       ]
     },
-    "a_successor_that_stands_is_not_completed": {
-      "defect": "The contract and the step stop at a successor that an earlier call seated.",
+    "a_lost_seat_ends_the_repeat": {
+      "defect": "The contract and the step do not read the completion of another caller after a seat that got no answer.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "seat_shown(self, told) && self.order.epoch < u64::MAX ==>",
-          "replace": "self.stage is Seating && seat_shown(self, told) && self.order.epoch < u64::MAX ==>"
+          "find": "(Stage::Seating, Told::Failed(why)) => out == failed::<R, F, C>(self.looks, Unfinished::Failed(why)),",
+          "replace": "(Stage::Seating, Told::Failed(_)) => out is Done,"
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "Left::Complete => complete(order),",
-          "replace": "Left::Complete => fail(order, Unfinished::Unsettled),"
+          "find": "            (_, Told::Failed(why)) => fail(looks, Unfinished::Failed(why)),",
+          "replace": "            (Stage::Seating, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),\n            (_, Told::Failed(why)) => fail(looks, Unfinished::Failed(why)),"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/resume_run/laws.rs",
-          "function": "a_repeat_ends_in_the_same_successor",
+          "function": "a_repeat_beside_a_completion_is_told_of_it",
           "category": "assertion failed"
         }
       ]
     },
-    "a_lost_completion_is_sent_again": {
-      "defect": "The contract and the step send the completion again after one that got no answer.",
+    "a_completion_of_another_writer_is_told": {
+      "defect": "The caller is told of the completion that another writer made.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "if shown.version == seated.version && shown.writer_epoch == seated.writer_epoch {",
+          "replace": "if shown.version == seated.version {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_register_seats_a_resume_that_is_not_pending": {
+      "defect": "The standing takes a seat of the Resume after the Resume is complete, so a late copy seats a second successor.",
+      "mutate": [
+        {
+          "file": "verification/verus/resume_run/laws.rs",
+          "find": "if record.version == over && record.pending {",
+          "replace": "if record.version == over {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/resume_run/laws.rs",
+          "function": "a_resume_seats_one_successor_whoever_sends_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_seat_is_sent_again": {
+      "defect": "The contract and the step send the seat again after one that got no answer.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
@@ -275,8 +240,13 @@
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "            (_, Told::Failed(why)) => fail(",
-          "replace": "            (Stage::Completing { .. }, Told::Failed(_)) => complete(order),\n            (_, Told::Failed(why)) => fail("
+          "find": "(Stage::Seating, Told::Failed(why)) => out == failed::<R, F, C>(self.looks, Unfinished::Failed(why)),",
+          "replace": "(Stage::Seating, Told::Failed(_)) => true,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "            (_, Told::Failed(why)) => fail(looks, Unfinished::Failed(why)),",
+          "replace": "            (Stage::Seating, Told::Failed(_)) => Next::Ask(Act::Seat { over: 0 }, ResumeRun { looks, stage: Stage::Seating }),\n            (_, Told::Failed(why)) => fail(looks, Unfinished::Failed(why)),"
         }
       ],
       "expect": [
@@ -289,24 +259,7 @@
           "file": "verification/verus/resume_run/laws.rs",
           "function": "a_failed_act_is_followed_by_no_write",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lost_seat_ends_the_repeat": {
-      "defect": "The contract and the step do not read the completion of another caller after a seat that got no answer.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "(Stage::Seating, Told::Failed(why)) => out == failed::<R, F, C>(self.order, Unfinished::Failed(why)),",
-          "replace": "(Stage::Seating, Told::Failed(_)) => out is Done,"
         },
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-          "find": "            (_, Told::Failed(why)) => fail(",
-          "replace": "            (Stage::Seating, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),\n            (_, Told::Failed(why)) => fail("
-        }
-      ],
-      "expect": [
         {
           "file": "verification/verus/resume_run/laws.rs",
           "function": "a_repeat_beside_a_completion_is_told_of_it",

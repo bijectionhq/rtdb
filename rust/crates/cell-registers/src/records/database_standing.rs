@@ -3,7 +3,7 @@
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_register_schema::register::RegisterKey;
 use rtdb_log::{CommitProof, CommittedPacket, LostCut, ProofKind};
-use rtdb_store::register::{CasOutcome, Cell, Db, Expected, NodeId, Register, Tagged};
+use rtdb_store::register::{CasOutcome, Cell, Db, Expected, NodeId, Pool, Register, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -18,7 +18,7 @@ use crate::standing::{Standing, StandingEvent, StandingRefusal, TerminalDecision
 #[path = "database_standing_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_standing_step;
-use database_standing_step::{self as step, Finish, Replacement, Retention, WriterBirth};
+use database_standing_step::{self as step, Replacement, Retention, WriterBirth};
 pub(crate) use database_standing_step::EndNeeds;
 
 /// A retry must resume the same order if the backend did not answer.
@@ -111,6 +111,9 @@ pub struct StandingRecord {
     retained: RetainedHistory,
     restore: LastRestore,
     moving: Option<PendingMove>,
+    /// The pool that has the database since its last move ended, whether it was made or refused. `None` before the first one and
+    /// while one is pending. A destination can still take the log over after its move ended, and this pool then takes it back.
+    home: Option<Pool>,
     /// The epoch of the last writer that had the seat, and zero before the first. It outlives that writer, so no older one
     /// takes the seat after it.
     epoch: u64,
@@ -187,6 +190,15 @@ impl StandingRecord {
     pub fn last_epoch(&self) -> u64 { self.epoch }
     pub fn retained(&self) -> &RetainedHistory { &self.retained }
     pub fn moving(&self) -> Option<&PendingMove> { self.moving.as_ref() }
+
+    /// The pool that has the database since its last move ended.
+    pub fn home(&self) -> Option<&Pool> { self.home.as_ref() }
+
+    /// Refuses whoever has to wait for the move that holds the database.
+    pub fn require_not_moving(&self) -> Result<()> {
+        if self.moving.is_some() { Err(pending_move::moving(self.database)) } else { Ok(()) }
+    }
+
     pub fn last_restore(&self) -> &LastRestore { &self.restore }
 
     /// What was recorded of the end of a log that was read as parked at `through`. `None` where the writer that parked it
@@ -198,6 +210,12 @@ impl StandingRecord {
     /// The writer that has the seat, while a writer has the log. One that opened since and did not take the seat has
     /// acknowledged nothing.
     pub fn seat(&self) -> Option<&SeatedWriter> { self.seat.as_ref() }
+
+    /// Whether a writer that was judged over `judged` may take the seat here: only facts of the history changed since.
+    pub fn seats_as(&self, judged: &Self) -> bool {
+        self.body == judged.body && self.seat == judged.seat && self.epoch == judged.epoch && self.moving == judged.moving
+            && self.home == judged.home && self.loss == judged.loss
+    }
 
     /// The record with the writer `seat`, or `None` where it has it. An ended database has no writer, and an older one never
     /// replaces a newer one.
@@ -272,25 +290,19 @@ impl StandingRecord {
         if !step::takes(self.loss.is_some(), false) { return Err(pending_loss()); }
         let ended = self.standing()?.is_ended();
         if !PendingMove::begins(self.database, self.moving.as_ref(), &next, ended)? { return Ok(None); }
-        Ok(Some(Self { moving: Some(next), seat: None, revision: self.following()?, ..self.clone() }))
+        Ok(Some(Self { moving: Some(next), home: None, seat: None, revision: self.following()?, ..self.clone() }))
     }
 
-    /// The record after the move `id` is over, with the writer that adopted the log, or `None` where no move is recorded and
-    /// the writer stands.
-    fn moved(&self, id: Uuid, adopted: Option<&Opening>) -> Result<Option<Self>> {
-        let matches_id = self.moving.as_ref().map(|held| held.id() == id);
-        match step::finish(matches_id, adopted) {
-            Finish::Other => Err(pending_move::moving(self.database)),
-            Finish::Adopt(opening) => {
-                PendingMove::require_writer(self.database, self.moving.as_ref(), WriterRequest::FinishMove)?;
-                Self { moving: None, ..self.clone() }.with_writer(opening).map(Some)
+    /// The record after the destination made the move `id`, or `None` where no move is recorded.
+    fn moved(&self, id: Uuid) -> Result<Option<Self>> {
+        match &self.moving {
+            Some(held) if held.id() == id => {
+                if self.loss.is_some() { return Err(pending_loss()); }
+                let home = Some(held.destination.clone());
+                Ok(Some(Self { moving: None, home, revision: self.following()?, ..self.clone() }))
             }
-            Finish::Release => {
-                PendingMove::require_writer(self.database, self.moving.as_ref(), WriterRequest::FinishMove)?;
-                Self { moving: None, ..self.clone() }.with_seat(self.seat.clone()).map(Some)
-            }
-            Finish::Seat(opening) => self.seated(opening),
-            Finish::Stands => Ok(None),
+            Some(_) => Err(pending_move::moving(self.database)),
+            None => Ok(None),
         }
     }
 
@@ -319,7 +331,8 @@ impl StandingRecord {
         let recorded = self.moving.as_ref().map(PendingMove::id);
         if !step::may_refuse_move(recorded.map(|held| held.as_u128()), id.as_u128()) { return Err(pending_move::moving(self.database)); }
         let next = self.standing()?.step(StandingEvent::RetireMove { id, fenced: recorded }).map_err(StandingRefusal::into_anomaly)?;
-        Ok(Self { moving: None, ..self.restanding(&next)? })
+        let home = self.moving.as_ref().map(|held| held.source.clone()).or_else(|| self.home.clone());
+        Ok(Self { moving: None, home, ..self.restanding(&next)? })
     }
 
     /// The record of a log that ends at `through` after `order` ended it. A loss ends by its proof.
@@ -362,7 +375,7 @@ impl ControlRecords {
 
     pub async fn create_standing(&self, cell: &Cell, db: Db, initial: &Standing) -> Result<CasOutcome> {
         self.create(cell, StandingRecord {
-            database: db, loss: None, loss_proof: None, end_order: None, birth: None, retained: RetainedHistory::default(), restore: LastRestore::default(), moving: None, epoch: 0, seat: None, parked: None, revision: 1, body: initial.encode()?.to_vec(),
+            database: db, loss: None, loss_proof: None, end_order: None, birth: None, retained: RetainedHistory::default(), restore: LastRestore::default(), moving: None, home: None, epoch: 0, seat: None, parked: None, revision: 1, body: initial.encode()?.to_vec(),
         }).await
     }
 
@@ -486,12 +499,9 @@ impl ControlRecords {
         self.record(cell, prior, prior.value.beginning(next)?).await
     }
 
-    /// Records that the move `id` is over. `adopted` is the writer that opened the log in the destination, and `None` gives the
-    /// move up. Only its holder may name a writer, and the caller has read from the log which pool owns it.
-    pub async fn finish_move(
-        &self, cell: &Cell, prior: &Tagged<StandingRecord>, id: Uuid, adopted: Option<&Opening>,
-    ) -> Result<Recorded> {
-        self.record(cell, prior, prior.value.moved(id, adopted)?).await
+    /// Records that the destination made the move `id`. The caller has read that its pool owns the log, which is parked there.
+    pub async fn finish_move(&self, cell: &Cell, prior: &Tagged<StandingRecord>, id: Uuid) -> Result<Recorded> {
+        self.record(cell, prior, prior.value.moved(id)?).await
     }
 
     async fn record(&self, cell: &Cell, prior: &Tagged<StandingRecord>, next: Option<StandingRecord>) -> Result<Recorded> {
@@ -591,7 +601,7 @@ mod tests {
         assert!(records.retain(&cell, &ended, higher).await.is_err());
     }
     #[tokio::test]
-    async fn a_refused_move_leaves_no_destination_a_seat() {
+    async fn a_move_that_ended_says_which_pool_has_the_database() {
         let records = Registers::in_memory().control_records();
         let (db, cell) = (Db(Uuid::from_u128(1)), Cell::new("one"));
         records.create_standing(&cell, db, &Standing::default()).await.unwrap();
@@ -609,7 +619,22 @@ mod tests {
         assert!(records.refuse_move(&cell, &begun, id).await.unwrap().applied().is_some());
         let refused = read().await;
         assert_eq!((refused.value.moving(), refused.value.standing().unwrap().retired_move(id)), (None, true));
+        assert_eq!(refused.value.home(), Some(&pool("a")));
+        assert_eq!(records.finish_move(&cell, &refused, id).await.unwrap(), Recorded::Stands, "nobody makes a refused move");
+        records.seat_writer(&cell, &refused, &opened(3, 4)).await.unwrap();
+        assert_eq!(read().await.value.home(), Some(&pool("a")), "a late destination does not get the log for good");
         assert!(records.replace_standing(&cell, &begun, &Standing::default()).await.unwrap().applied().is_none());
+        let authority = crate::records::MoveAuthority::Route(crate::records::RouteMoveAdmission {
+            source: crate::records::RouteStamp { incarnation: Uuid::from_u128(5), generation: crate::records::RouteGeneration::FIRST },
+            destination: Uuid::from_u128(9),
+        });
+        let next = PendingMove { source: pool("a"), destination: pool("c"), authority, through: 6 };
+        let id = next.id();
+        records.begin_move(&cell, &read().await, next).await.unwrap();
+        assert_eq!(read().await.value.home(), None);
+        assert!(records.finish_move(&cell, &read().await, Uuid::from_u128(7)).await.is_err(), "another move is pending");
+        records.finish_move(&cell, &read().await, id).await.unwrap();
+        assert_eq!((read().await.value.home(), read().await.value.moving()), (Some(&pool("c")), None));
         let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 4 });
         assert!(records.replace_standing(&cell, &refused, &ended).await.is_err());
     }
