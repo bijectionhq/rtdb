@@ -1769,3 +1769,107 @@ pub(super) fn erase_and_search(
     record_remove(entries, key);
     (get(entries, key), first(entries, after, Some(key), true), first(entries, None, None, true))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.start == 0, out.end == 98))]
+pub(super) fn range_cases() -> core::ops::Range<u32> {
+    0..(7 * 7 * 2)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.start == 0, out.end == 25))]
+pub(super) fn trace_cases() -> core::ops::Range<u32> {
+    0..(5 * 5)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.start == 0, out.end == 30))]
+pub(super) fn time_cases() -> core::ops::Range<u32> {
+    0..(6 * 5)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.start == 0, out.end == 168))]
+pub(super) fn shared_map_steps() -> core::ops::Range<u32> {
+    0..(7 * 24)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.start == 0, out.end == 96))]
+pub(super) fn standard_map_steps() -> core::ops::Range<u32> {
+    0..(4 * 24)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.start == 0, out.end == 60))]
+pub(super) fn set_steps() -> core::ops::Range<u32> {
+    0..(6 * 10)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.start == 0, out.end == 12))]
+pub(super) fn set_probes() -> core::ops::Range<u32> {
+    0..(11 + 1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires selected ==> call_requires(capture, ()),
+    ensures !selected ==> final(history)@ == old(history)@,
+        selected ==> exists|saved: T| #[trigger] call_ensures(capture, (), saved)
+            && final(history)@ == old(history)@.push(saved),
+))]
+pub(super) fn save_snapshot<T, F: FnOnce() -> T>(history: &mut Vec<T>, selected: bool, capture: F) {
+    if selected {
+        let saved = capture();
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(call_ensures(capture, (), saved)); }
+        history.push(saved);
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures final(visits)@ == old(visits)@.push(*key), out == (*value >= 30),
+))]
+pub(super) fn trace_visit(visits: &mut Vec<i32>, key: &i32, value: &i32) -> bool {
+    visits.push(*key);
+    meets_threshold(value, 30)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60,
+    ensures ({
+        let item = ((step * 5) % 11) as u32;
+        let removing = step % 3 == 0;
+        let present = old(items)@.contains(item);
+        &&& final(items)@ == (if removing {
+            other_items(old(items)@, old(items)@.len(), item)
+        } else if present { old(items)@ } else { old(items)@.push(item) })
+        &&& out == (observed == !removing && changed == (present != observed)
+            && sentinel && final(items)@.contains(11u32)
+            && old(items)@.len() + (if removing { 0int } else { 1int })
+                == final(items)@.len() + (if present { 1int } else { 0int }))
+    }),
+))]
+pub(super) fn record_set_step(
+    items: &mut Vec<u32>, step: u32, changed: bool, observed: bool, sentinel: bool,
+) -> bool {
+    let (item, removing, _) = set_step(step);
+    let (matches, present) = check_membership_step(items, step, changed, observed);
+    let recorded = record_membership(items, item, removing, present, sentinel);
+    matches && recorded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first != second && first != third && second != third
+            && !old(set).has(first) && !old(set).has(second) && !old(set).has(third)),
+        forall|other: T| #[trigger] final(set).has(other)
+            == (old(set).has(other) || other == first || other == second || other == third),
+))]
+pub(super) fn seed_three<T: Copy, S: Members<T>>(set: &mut S, first: T, second: T, third: T) -> bool {
+    let seeded = seed_pairs(set, first, second);
+    let added = install_missing(set, third);
+    seeded && added
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.1 == (true, true, false),
+        forall|other: T| #[trigger] out.0.has(other) == (other == item),
+))]
+pub(super) fn start_group<T, S: Members<T> + EmptyGroup<T>>(item: T) -> (S, (bool, bool, bool)) {
+    let (mut group, initially_empty) = new_group::<T, S>();
+    let (added, still_empty) = enter_and_check_empty(&mut group, item);
+    (group, (initially_empty, added, still_empty))
+}
