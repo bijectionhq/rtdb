@@ -11,6 +11,7 @@ fn a_leaf_is_read_back(face: u8, i: u32, j: u32)
     let leaf = CellId::from_face_ij(face, i, j);
     let back = leaf.face_ij();
     proof {
+        reveal(side);
         assert(side(27) == 0x0800_0000) by (compute_only);
         there_and_back(face as nat, 27, i as nat, j as nat);
         let raw = leaf.id();
@@ -58,6 +59,7 @@ fn a_coarser_cell_is_the_square_around(id: CellId)
                     == ((raw >> sub(55, mul(2, l))) & sub(1u64 << mul(2, l), 1)) / 4) by (bit_vector)
                 requires l <= 27, l == add(m, 1), m < 27, bit == 1u64 << sub(54, mul(2, m)), (high ^ raw) < add(bit, bit);
             let position = position_of(raw, l);
+            reveal(square);
             let (orientation, a, b) = square(face as nat, m as nat, (position / 4) as nat);
             let quadrant = crate::cell_curve::quadrant_of(orientation, position % 4);
             steps_stay_in(face as nat, m as nat, (position / 4) as nat);
@@ -73,6 +75,7 @@ proof fn steps_stay_in(face: nat, level: nat, position: nat)
     ensures square(face, level, position).0 < 4,
     decreases level,
 {
+    reveal(square);
     if level > 0 {
         steps_stay_in(face, (level - 1) as nat, position / 4);
         a_step_is_read_back(square(face, (level - 1) as nat, position / 4).0, (position % 4) as u64);
@@ -80,6 +83,7 @@ proof fn steps_stay_in(face: nat, level: nat, position: nat)
 }
 
 /// The squares of a face.
+#[verifier::opaque]
 spec fn squares(level: nat) -> nat
     decreases level,
 {
@@ -95,6 +99,10 @@ proof fn every_position_has_its_square(face: nat, level: nat, position: nat)
             == (square(face, level, position).0, position),
     decreases level,
 {
+    reveal(squares);
+    reveal(side);
+    reveal(square);
+    reveal(walked);
     if level > 0 {
         let step = (position % 4) as u64;
         every_position_has_its_square(face, (level - 1) as nat, position / 4);
@@ -123,6 +131,8 @@ fn a_leaf_is_that_of_its_square(leaf: CellId)
             requires
                 raw & !sub(raw, 1) == 1, raw < 0x0300_0000_0000_0000u64, wide == raw >> 55,
                 position == (raw >> sub(55u64, mul(2u64, 27u64))) & sub(1u64 << mul(2u64, 27u64), 1u64);
+        reveal(side);
+        reveal(squares);
         assert(side(27) == 0x0800_0000 && squares(27) == 0x0040_0000_0000_0000) by (compute_only);
         every_position_has_its_square(face as nat, 27, position as nat);
     }
@@ -147,6 +157,7 @@ proof fn a_square_seen_from_above(face: nat, position: u64, i: u64, j: u64, n: u
         assert(position >> mul(2, n) == at / 4 && i >> n == (i >> below) / 2 && j >> n == (j >> below) / 2) by (bit_vector)
             requires 0 < n, n <= 27, below == sub(n, 1), at == position >> mul(2, below);
         let level = (27 - below) as nat;
+        reveal(square);
         let (orientation, a, b) = square(face, (level - 1) as nat, (at / 4) as nat);
         steps_stay_in(face, (level - 1) as nat, (at / 4) as nat);
         a_step_is_read_back(orientation, at % 4);

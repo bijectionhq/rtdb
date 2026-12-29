@@ -33,6 +33,7 @@ pub closed spec fn quadrant_of(orientation: u64, step: u64) -> u64 { entry_of(QU
 pub closed spec fn turned(orientation: u64, step: u64) -> u64 { orientation ^ entry_of(TURNS, 0, step) }
 
 /// The orientation in the square (i, j) of a level and its position on the curve.
+#[verifier::opaque]
 pub open spec fn walked(face: nat, level: nat, i: nat, j: nat) -> (u64, nat)
     decreases level,
 {
@@ -46,6 +47,7 @@ pub open spec fn walked(face: nat, level: nat, i: nat, j: nat) -> (u64, nat)
 }
 
 /// The orientation at a position of a level and the square there.
+#[verifier::opaque]
 pub open spec fn square(face: nat, level: nat, position: nat) -> (u64, nat, nat)
     decreases level,
 {
@@ -66,6 +68,7 @@ pub open spec fn lies_in(around: (u8, u32, u32, u32), leaf: (u8, u32, u32)) -> b
 }
 
 /// The squares along a side of a face.
+#[verifier::opaque]
 pub open spec fn side(level: nat) -> nat
     decreases level,
 {
@@ -140,6 +143,9 @@ pub proof fn there_and_back(face: nat, level: nat, i: nat, j: nat)
         square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j),
     decreases level,
 {
+    reveal(side);
+    reveal(walked);
+    reveal(square);
     if level > 0 {
         there_and_back(face, (level - 1) as nat, i / 2, j / 2);
         let (orientation, position) = walked(face, (level - 1) as nat, i / 2, j / 2);
@@ -285,6 +291,7 @@ impl CellId {
         proof! {
             assert(face & 1 == face % 2 && i >> 27 == 0 && j >> 27 == 0 && 1u64 << mul(2u64, sub(27u64, 27u64)) == 1) by (bit_vector)
                 requires i < 0x0800_0000, j < 0x0800_0000;
+            assert(walked(face as nat, 0, 0, 0) == (orientation, 0nat)) by { reveal(walked); }
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -296,6 +303,7 @@ impl CellId {
             k -= 1;
             #[cfg(verus_keep_ghost)]
             proof! {
+                reveal(walked);
                 halved(i, k);
                 halved(j, k);
                 assert((i >> k) & 1 < 2 && (j >> k) & 1 < 2) by (bit_vector);
@@ -349,6 +357,7 @@ impl CellId {
             assert(position >> mul(2, level) == 0) by (bit_vector)
                 requires level <= 27, position <= sub(1u64 << mul(2, level), 1);
             assert(1u64 << sub(level, level) == 1) by (bit_vector);
+            assert(square(face as nat, 0, 0) == (orientation, 0nat, 0nat)) by { reveal(square); }
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -361,6 +370,7 @@ impl CellId {
             let step = (position >> (2 * k)) & 3;
             #[cfg(verus_keep_ghost)]
             proof! {
+                reveal(square);
                 assert(step < 4 && step == (position >> mul(2, k)) % 4 && position >> mul(2, add(k, 1)) == (position >> mul(2, k)) / 4)
                     by (bit_vector) requires step == (position >> mul(2, k)) & 3, k < 27;
                 a_step_is_read_back(orientation, step);
