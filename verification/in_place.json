@@ -15332,6 +15332,7 @@
         "rtdb_catalog::account::Grants::none": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::Grants::of_receipts": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::KeptRows::into_parts": "rust/crates/catalog/src/account.rs",
+        "rtdb_catalog::account::Tally::default": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::Tally::keeping": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::Tally::leaving": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::Tally::parting": "rust/crates/catalog/src/account.rs",
@@ -16540,6 +16541,27 @@
           "find": "level_zero: self.level_zero && other.level_zero",
           "replace": "level_zero: self.level_zero || other.level_zero",
           "defect": "Lets a source lose overwritten rows although one of the two grants forbids it."
+        },
+        "tally_starts_with_a_kept_row": {
+          "function": "rtdb_catalog::account::Tally::default",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "            read: 0,\n            split: 0,\n            kept: 0,",
+          "replace": "            read: 1,\n            split: 0,\n            kept: 1,",
+          "defect": "A new input already counts a row read and kept, so the counts balance before the first read."
+        },
+        "tally_starts_with_a_split": {
+          "function": "rtdb_catalog::account::Tally::default",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "            split: 0,",
+          "replace": "            split: 1,",
+          "defect": "A new input adds a split row before any row has been read."
+        },
+        "tally_starts_with_a_masked_row": {
+          "function": "rtdb_catalog::account::Tally::default",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "            masked: 0,",
+          "replace": "            masked: 1,",
+          "defect": "A new input counts a row as erased before any mask has been applied."
         },
         "a_kept_row_counts_as_read_again": {
           "function": "rtdb_catalog::account::Tally::keeping",

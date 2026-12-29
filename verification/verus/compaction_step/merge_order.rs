@@ -242,10 +242,7 @@ fn every_row_is_written_or_left_for_a_true_reason(rows: &[Vec<Found>]) -> (out: 
 {
     let mut written: Vec<u64> = Vec::new();
     let mut fates: Vec<Fate> = Vec::new();
-    let mut tally = Tally {
-        read: 0, split: 0, kept: 0, capped: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
-        dropped: 0,
-    };
+    let mut tally = Tally::default();
     let mut row: usize = 0;
     while row < rows.len()
         invariant
@@ -353,10 +350,7 @@ fn the_outputs_hold_exactly_the_kept_rows(rows: &[Vec<Found>], outputs: &[usize]
             holds_exactly_the_kept(dealt, fates@, outputs@, row as int),
         decreases rows@.len() - row,
     {
-        let tally = Tally {
-            read: 0, split: 0, kept: 0, capped: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
-            dropped: 0,
-        };
+        let tally = Tally::default();
         let (_, out) = asked(&rows[row], tally);
         let ghost before = dealt;
         let kept = match &out { Fate::Kept(_) => true, _ => false };

@@ -573,10 +573,7 @@ fn the_counts_are_those_of_the_fates(found: &[Found], read: u64) -> (out: Tally)
         reveal_with_fuel(kept_in, 1);
         reveal_with_fuel(added_in, 1);
     }
-    let mut tally = Tally {
-        read, split: 0, kept: 0, capped: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
-        dropped: 0,
-    };
+    let mut tally = Tally::default().reading(read);
     let mut count: usize = 0;
     while count < found.len()
         invariant

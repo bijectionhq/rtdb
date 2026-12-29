@@ -351,10 +351,7 @@ fn a_merge_keeps_what_a_read_can_show(
                 ==> behind(versions@, i) || (!versions@[i].2 && all_closed(cells_at(visits@, i), last_prunable))),
         decreases versions@.len() - index,
     {
-        let tally = Tally {
-            read: 0, split: 0, kept: 0, capped: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
-            dropped: 0,
-        };
+        let tally = Tally::default();
         let own = if placed { Some(times[index]) } else { None };
         let fate = match &visits[index] {
             Some(cells) => a_merged_row_goes_only_where_no_read_finds_it(

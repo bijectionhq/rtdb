@@ -27,7 +27,7 @@ use rtdb_storage_encoding::coord::DatabaseId;
 use vstd::prelude::*;
 
 /// The rows of one input, by what became of them.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Tally {
     /// The rows the input's pages hold.
@@ -195,6 +195,29 @@ impl<S> KeptRows<S> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == one_more(count)))]
 fn more(count: u64) -> u64 { if count < u64::MAX { count + 1 } else { count } }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Tally {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.read == 0, out.split == 0, out.kept == 0,
+        out.capped == 0, out.overwritten == 0, out.expired == 0, out.masked == 0,
+        out.marked == 0, out.superseded == 0, out.dropped == 0,
+    ))]
+    fn default() -> Self {
+        Self {
+            read: 0,
+            split: 0,
+            kept: 0,
+            capped: 0,
+            overwritten: 0,
+            expired: 0,
+            masked: 0,
+            marked: 0,
+            superseded: 0,
+            dropped: 0,
+        }
+    }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Tally {
@@ -448,6 +471,16 @@ mod tests {
     const OWN: DatabaseId = DatabaseId([1; 16]);
 
     fn none() -> Accounted<u8> { Accounted::none(OWN) }
+
+    #[test]
+    fn an_untouched_tally_settles_only_an_empty_input_without_grants() {
+        let tally = Tally::default();
+        assert_eq!(none().settle(1, tally, Grants::none(), Some(1)), None);
+        let empty = none().settle(1, tally, Grants::none(), Some(0)).unwrap();
+        assert!(empty.written(1, 0).is_some());
+        let one = tally.reading(1).keeping();
+        assert!(none().settle(1, one, Grants::none(), Some(1)).unwrap().written(1, 1).is_some());
+    }
 
     #[test]
     fn a_row_left_out_needs_its_own_grant() {

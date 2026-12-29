@@ -85,6 +85,7 @@
     "proof::row_fate::judge": "rust/crates/maintenance/src/compact/row_fate.rs",
     "proof::row_fate::merged": "rust/crates/maintenance/src/compact/row_fate.rs",
     "proof::account::more": "rust/crates/catalog/src/account.rs",
+    "proof::account::Tally::default": "rust/crates/catalog/src/account.rs",
     "proof::account::Tally::reading": "rust/crates/catalog/src/account.rs",
     "proof::account::Tally::parting": "rust/crates/catalog/src/account.rs",
     "proof::account::Tally::keeping": "rust/crates/catalog/src/account.rs",
@@ -145,6 +146,21 @@
     "proof::visit_cells::a_list_has_each_part": "verification/verus/compaction_step/visit_cells.rs"
   },
   "controls": {
+    "tally_starts_with_a_kept_row": {
+      "defect": "A new input already counts a row read and kept, so the counts balance before the first read.",
+      "mutate": [{"file": "rust/crates/catalog/src/account.rs", "find": "            read: 0,\n            split: 0,\n            kept: 0,", "replace": "            read: 1,\n            split: 0,\n            kept: 1,"}],
+      "expect": [{"file": "rust/crates/catalog/src/account.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "tally_starts_with_a_split": {
+      "defect": "A new input adds a split row before any row has been read.",
+      "mutate": [{"file": "rust/crates/catalog/src/account.rs", "find": "            split: 0,", "replace": "            split: 1,"}],
+      "expect": [{"file": "rust/crates/catalog/src/account.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "tally_starts_with_a_masked_row": {
+      "defect": "A new input counts a row as erased before any mask has been applied.",
+      "mutate": [{"file": "rust/crates/catalog/src/account.rs", "find": "            masked: 0,", "replace": "            masked: 1,"}],
+      "expect": [{"file": "rust/crates/catalog/src/account.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "a_source_must_increase_the_kept_count": {
       "defect": "Claims a strict increase even for equal prefixes or a source with no kept rows.",
       "mutate": [
