@@ -154645,6 +154645,21 @@
         "rtdb_storage_encoding::keyed::oracle::set_cut_extents": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::tag_alias_sibling": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::threshold_candidate": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::duplicate_ends": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_reverse_start": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_from_ends": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_extrema": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_set_ends": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::index_last": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::interval_after_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_predecessor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::time_after_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::write_outer_frame": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::alias_reverse_read": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::borrowed_reverse_union": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::entered_reverse_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::union_after_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::split_reverse_drain": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::alias_union": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::mirrored_boundary": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::page_remainders": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162599,6 +162614,111 @@
           "find": "pub(super) fn threshold_candidate(lo: i32, hi: i32, target: i32, key: i32) -> bool {\n    key >= target && key > lo && key <= hi\n}",
           "replace": "pub(super) fn threshold_candidate(lo: i32, hi: i32, target: i32, key: i32) -> bool {\n    key >= target && key >= lo && key <= hi\n}",
           "defect": "Includes the exclusive lower cut in the threshold reference search."
+        },
+        "keyed_oracle_duplicate_ends": {
+          "function": "rtdb_storage_encoding::keyed::oracle::duplicate_ends",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn duplicate_ends(lookup: Option<u32>, least: SlotHit, front: SlotHit, back: SlotHit, extra: SlotHit) -> bool {\n    front == Some((7, 9)) && lookup == Some(9) && back == Some((7, 5)) && least == back && extra.is_none()\n}",
+          "replace": "pub(super) fn duplicate_ends(lookup: Option<u32>, least: SlotHit, front: SlotHit, back: SlotHit, extra: SlotHit) -> bool {\n    front == Some((7, 9)) && lookup == Some(9) && back == Some((7, 5)) && least == front && extra.is_none()\n}",
+          "defect": "Uses insertion order to break the payload tie."
+        },
+        "keyed_oracle_scan_reverse_start": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_reverse_start",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_reverse_start(visits: usize, first: Option<i32>, last: Option<i32>, reverse: Option<i32>) -> bool {\n    reverse == last && first.is_none() == (visits == 0) && reverse.is_none() == (visits == 0)\n        && (first == reverse) == (visits <= 1)\n}",
+          "replace": "pub(super) fn scan_reverse_start(visits: usize, first: Option<i32>, last: Option<i32>, reverse: Option<i32>) -> bool {\n    reverse == last && first.is_none() == (visits == 0) && reverse.is_none() == (visits == 0)\n        && (first == reverse) == (visits < 1)\n}",
+          "defect": "Requires distinct endpoints for a singleton scan."
+        },
+        "keyed_oracle_page_from_ends": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_from_ends",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_from_ends(page: SlotHits, front: SlotHit, back: SlotHit, middle: SlotHit, extra: SlotHit) -> bool {\n    front == page.0 && extra.is_none() && match page.2 {\n        Some(_) => back == page.2 && middle == page.1,\n        None => back == page.1 && middle.is_none(),\n    }\n}",
+          "replace": "pub(super) fn page_from_ends(page: SlotHits, front: SlotHit, back: SlotHit, middle: SlotHit, extra: SlotHit) -> bool {\n    front == page.0 && extra.is_none() && match page.2 {\n        Some(_) => back == page.1 && middle == page.1,\n        None => back == page.1 && middle.is_none(),\n    }\n}",
+          "defect": "Consumes the middle row from the back before the maximum."
+        },
+        "keyed_oracle_fork_extrema": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_extrema",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_extrema(key: u32, low: SlotHit, high: SlotHit, removed_low: SlotHit, removed_high: SlotHit) -> bool {\n    match (low, high) {\n        (Some((a, _)), Some((b, _))) => {\n            a <= key && key <= b && (a == key || removed_low == low) && (b == key || removed_high == high)\n                && match removed_low { Some((k, _)) => k != key, None => true }\n                && match removed_high { Some((k, _)) => k != key, None => true }\n        }\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn fork_extrema(key: u32, low: SlotHit, high: SlotHit, removed_low: SlotHit, removed_high: SlotHit) -> bool {\n    match (low, high) {\n        (Some((a, _)), Some((b, _))) => {\n            a <= key && key <= b && (a == key || removed_low == high) && (b == key || removed_high == high)\n                && match removed_low { Some((k, _)) => k != key, None => true }\n                && match removed_high { Some((k, _)) => k != key, None => true }\n        }\n        _ => false,\n    }\n}",
+          "defect": "Compares an unaffected minimum to the maximum."
+        },
+        "keyed_oracle_slot_set_ends": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_set_ends",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_set_ends(rows: Slots, front: Option<u32>, back: Option<u32>, middle: Option<u32>) -> bool {\n    let expected = match (rows.0.is_some(), rows.1.is_some(), rows.2.is_some()) {\n        (true, true, true) => (Some(0), Some(u32::MAX), Some(1)),\n        (true, false, true) => (Some(0), Some(u32::MAX), None),\n        (false, true, true) => (Some(1), Some(u32::MAX), None),\n        (true, true, false) => (Some(0), Some(1), None),\n        (true, false, false) => (Some(0), None, None),\n        (false, true, false) => (Some(1), None, None),\n        (false, false, true) => (Some(u32::MAX), None, None),\n        (false, false, false) => (None, None, None),\n    };\n    (front, back, middle) == expected\n}",
+          "replace": "pub(super) fn slot_set_ends(rows: Slots, front: Option<u32>, back: Option<u32>, middle: Option<u32>) -> bool {\n    let expected = match (rows.0.is_some(), rows.1.is_some(), rows.2.is_some()) {\n        (true, true, true) => (Some(0), Some(1), Some(u32::MAX)),\n        (true, false, true) => (Some(0), Some(u32::MAX), None),\n        (false, true, true) => (Some(1), Some(u32::MAX), None),\n        (true, true, false) => (Some(0), Some(1), None),\n        (true, false, false) => (Some(0), None, None),\n        (false, true, false) => (Some(1), None, None),\n        (false, false, true) => (Some(u32::MAX), None, None),\n        (false, false, false) => (None, None, None),\n    };\n    (front, back, middle) == expected\n}",
+          "defect": "Reads three items in forward order despite the reverse pull."
+        },
+        "keyed_oracle_index_last": {
+          "function": "rtdb_storage_encoding::keyed::oracle::index_last",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn index_last(projected: Slots, native: Option<u32>, shared: Option<u32>) -> bool {\n    let last = match projected {\n        (_, _, Some(_)) => Some(u32::MAX),\n        (_, Some(_), _) => Some(1),\n        (Some(_), _, _) => Some(0),\n        _ => None,\n    };\n    native == last && shared == last\n}",
+          "replace": "pub(super) fn index_last(projected: Slots, native: Option<u32>, shared: Option<u32>) -> bool {\n    let last = match projected {\n        (_, _, Some(_)) => Some(1),\n        (_, Some(_), _) => Some(1),\n        (Some(_), _, _) => Some(0),\n        _ => None,\n    };\n    native == last && shared == last\n}",
+          "defect": "Loses the maximum indexed key on replay."
+        },
+        "keyed_oracle_interval_after_back": {
+          "function": "rtdb_storage_encoding::keyed::oracle::interval_after_back",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn interval_after_back(count: usize, maximum: SlotHit, first: SlotHit, rest: usize) -> bool {\n    match (maximum, first) {\n        (None, None) => count == 0 && rest == 0,\n        (Some(_), None) => count == 1 && rest == 0,\n        (Some((hi, _)), Some((lo, _))) => count >= 2 && rest == count - 2 && lo < hi,\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn interval_after_back(count: usize, maximum: SlotHit, first: SlotHit, rest: usize) -> bool {\n    match (maximum, first) {\n        (None, None) => count == 0 && rest == 0,\n        (Some(_), None) => count == 1 && rest == 0,\n        (Some((hi, _)), Some((lo, _))) => count >= 2 && rest == count - 2 && lo <= hi,\n        _ => false,\n    }\n}",
+          "defect": "Permits both ends to return the same key."
+        },
+        "keyed_oracle_detached_predecessor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_predecessor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn detached_predecessor(rank: usize, original: SlotHit, detached: SlotHit, key: u32) -> bool {\n    original == detached && match original { Some((k, _)) => rank != 0 && k < key, None => rank == 0 }\n}",
+          "replace": "pub(super) fn detached_predecessor(rank: usize, original: SlotHit, detached: SlotHit, key: u32) -> bool {\n    original == detached && match original { Some((k, _)) => rank != 0 && k <= key, None => rank == 0 }\n}",
+          "defect": "Allows the removed key as its own predecessor."
+        },
+        "keyed_oracle_time_after_back": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_after_back",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn time_after_back(\n    hits: usize, first: Option<i64>, next: Option<i64>, last: Option<i64>, pulls: (Option<i64>, Option<i64>, Option<i64>),\n) -> bool {\n    match hits {\n        0 | 1 => pulls == (last, None, None),\n        2 => pulls == (last, first, None),\n        3 => pulls == (last, first, next),\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn time_after_back(\n    hits: usize, first: Option<i64>, next: Option<i64>, last: Option<i64>, pulls: (Option<i64>, Option<i64>, Option<i64>),\n) -> bool {\n    match hits {\n        0 | 1 => pulls == (last, None, None),\n        2 => pulls == (last, first, None),\n        3 => pulls == (last, next, first),\n        _ => false,\n    }\n}",
+          "defect": "Reverses the two remaining timestamps."
+        },
+        "keyed_oracle_write_outer_frame": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_outer_frame",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn write_outer_frame(key: u32, before: (SlotHit, SlotHit), after: (SlotHit, SlotHit)) -> bool {\n    let lower = match before.0 { Some((k, _)) => k < key, None => true };\n    let upper = match before.1 { Some((k, _)) => k > key, None => true };\n    lower && upper && before == after\n}",
+          "replace": "pub(super) fn write_outer_frame(key: u32, before: (SlotHit, SlotHit), after: (SlotHit, SlotHit)) -> bool {\n    let lower = match before.0 { Some((k, _)) => k < key, None => true };\n    let upper = match before.1 { Some((k, _)) => k > key, None => true };\n    lower && upper && before.0 == after.0\n}",
+          "defect": "Misses changes to the successor payload."
+        },
+        "keyed_oracle_alias_reverse_read": {
+          "function": "rtdb_storage_encoding::keyed::oracle::alias_reverse_read",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn alias_reverse_read(saved: Option<u32>, live: Option<u32>, saved_more: bool, live_more: bool) -> bool {\n    !saved_more && !live_more && saved == Some(1) && live == Some(2)\n}",
+          "replace": "pub(super) fn alias_reverse_read(saved: Option<u32>, live: Option<u32>, saved_more: bool, live_more: bool) -> bool {\n    !saved_more && !live_more && saved == Some(1) && live == Some(1)\n}",
+          "defect": "Accepts the stale alias value in the edited map."
+        },
+        "keyed_oracle_borrowed_reverse_union": {
+          "function": "rtdb_storage_encoding::keyed::oracle::borrowed_reverse_union",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn borrowed_reverse_union(last_other: bool, first_one: bool, remaining: usize) -> bool {\n    remaining == 0 && first_one && last_other\n}",
+          "replace": "pub(super) fn borrowed_reverse_union(last_other: bool, first_one: bool, remaining: usize) -> bool {\n    remaining == 1 && first_one && last_other\n}",
+          "defect": "Leaves a duplicate after both borrowed members were visited."
+        },
+        "keyed_oracle_entered_reverse_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::entered_reverse_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn entered_reverse_rank(\n    item: u32, above: usize, native: Option<u32>, shared: Option<u32>, rest: usize, below: usize,\n) -> bool {\n    above <= 2 && below <= 2 - above && shared == Some(item) && native == shared && rest == below\n}",
+          "replace": "pub(super) fn entered_reverse_rank(\n    item: u32, above: usize, native: Option<u32>, shared: Option<u32>, rest: usize, below: usize,\n) -> bool {\n    above <= 2 && below <= 2 - above && shared == Some(item) && native == shared && rest == above\n}",
+          "defect": "Counts the consumed suffix as the remaining prefix."
+        },
+        "keyed_oracle_union_after_back": {
+          "function": "rtdb_storage_encoding::keyed::oracle::union_after_back",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn union_after_back(same: bool, last: Option<u32>, remaining: Option<u32>, extra: Option<u32>) -> bool {\n    extra.is_none() && if same { last == Some(0) && remaining.is_none() }\n        else { last == Some(1) && remaining == Some(0) }\n}",
+          "replace": "pub(super) fn union_after_back(same: bool, last: Option<u32>, remaining: Option<u32>, extra: Option<u32>) -> bool {\n    extra.is_none() && if same { last == Some(0) && remaining == Some(0) }\n        else { last == Some(1) && remaining == Some(0) }\n}",
+          "defect": "Yields an equal singleton twice."
+        },
+        "keyed_oracle_split_reverse_drain": {
+          "function": "rtdb_storage_encoding::keyed::oracle::split_reverse_drain",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn split_reverse_drain(\n    upper: Option<u32>, lower: Option<u32>, extra: Option<u32>, retained: Option<u32>,\n) -> bool {\n    retained == Some(0) && extra.is_none() && lower == Some(11) && upper == Some(u32::MAX)\n}",
+          "replace": "pub(super) fn split_reverse_drain(\n    upper: Option<u32>, lower: Option<u32>, extra: Option<u32>, retained: Option<u32>,\n) -> bool {\n    retained == Some(0) && extra.is_none() && lower == Some(0) && upper == Some(u32::MAX)\n}",
+          "defect": "Moves the retained minimum across the split."
         },
         "keyed_oracle_alias_union": {
           "function": "rtdb_storage_encoding::keyed::oracle::alias_union",

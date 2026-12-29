@@ -8113,3 +8113,165 @@ pub(super) fn tag_alias_sibling(
 pub(super) fn threshold_candidate(lo: i32, hi: i32, target: i32, key: i32) -> bool {
     key >= target && key > lo && key <= hi
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lookup == Some(9u32) && front == Some((7u32, 9u32)) && back == Some((7u32, 5u32)) && least == back && extra is None),
+))]
+pub(super) fn duplicate_ends(lookup: Option<u32>, least: SlotHit, front: SlotHit, back: SlotHit, extra: SlotHit) -> bool {
+    front == Some((7, 9)) && lookup == Some(9) && back == Some((7, 5)) && least == back && extra.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (reverse == last && (reverse is None) == (visits == 0) && (first is None) == (visits == 0) && (first == reverse) == (visits <= 1)),
+))]
+pub(super) fn scan_reverse_start(visits: usize, first: Option<i32>, last: Option<i32>, reverse: Option<i32>) -> bool {
+    reverse == last && first.is_none() == (visits == 0) && reverse.is_none() == (visits == 0)
+        && (first == reverse) == (visits <= 1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (front == page.0 && back == (if page.2 is Some { page.2 } else { page.1 })
+        && middle == (if page.2 is Some { page.1 } else { None }) && extra is None),
+))]
+pub(super) fn page_from_ends(page: SlotHits, front: SlotHit, back: SlotHit, middle: SlotHit, extra: SlotHit) -> bool {
+    front == page.0 && extra.is_none() && match page.2 {
+        Some(_) => back == page.2 && middle == page.1,
+        None => back == page.1 && middle.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (low is Some && high is Some && low->Some_0.0 <= key && key <= high->Some_0.0
+        && (low->Some_0.0 != key ==> removed_low == low) && (high->Some_0.0 != key ==> removed_high == high)
+        && (removed_low is Some ==> removed_low->Some_0.0 != key) && (removed_high is Some ==> removed_high->Some_0.0 != key)),
+))]
+pub(super) fn fork_extrema(key: u32, low: SlotHit, high: SlotHit, removed_low: SlotHit, removed_high: SlotHit) -> bool {
+    match (low, high) {
+        (Some((a, _)), Some((b, _))) => {
+            a <= key && key <= b && (a == key || removed_low == low) && (b == key || removed_high == high)
+                && match removed_low { Some((k, _)) => k != key, None => true }
+                && match removed_high { Some((k, _)) => k != key, None => true }
+        }
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (front == (if rows.0 is Some { Some(0u32) } else if rows.1 is Some { Some(1u32) } else if rows.2 is Some { Some(u32::MAX) } else { None })
+        && back == (if rows.2 is Some && (rows.0 is Some || rows.1 is Some) { Some(u32::MAX) }
+            else if rows.0 is Some && rows.1 is Some { Some(1u32) } else { None })
+        && middle == (if rows.0 is Some && rows.1 is Some && rows.2 is Some { Some(1u32) } else { None })),
+))]
+pub(super) fn slot_set_ends(rows: Slots, front: Option<u32>, back: Option<u32>, middle: Option<u32>) -> bool {
+    let expected = match (rows.0.is_some(), rows.1.is_some(), rows.2.is_some()) {
+        (true, true, true) => (Some(0), Some(u32::MAX), Some(1)),
+        (true, false, true) => (Some(0), Some(u32::MAX), None),
+        (false, true, true) => (Some(1), Some(u32::MAX), None),
+        (true, true, false) => (Some(0), Some(1), None),
+        (true, false, false) => (Some(0), None, None),
+        (false, true, false) => (Some(1), None, None),
+        (false, false, true) => (Some(u32::MAX), None, None),
+        (false, false, false) => (None, None, None),
+    };
+    (front, back, middle) == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (native == shared && native == (if projected.2 is Some { Some(u32::MAX) } else if projected.1 is Some { Some(1u32) }
+        else if projected.0 is Some { Some(0u32) } else { None })),
+))]
+pub(super) fn index_last(projected: Slots, native: Option<u32>, shared: Option<u32>) -> bool {
+    let last = match projected {
+        (_, _, Some(_)) => Some(u32::MAX),
+        (_, Some(_), _) => Some(1),
+        (Some(_), _, _) => Some(0),
+        _ => None,
+    };
+    native == last && shared == last
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((maximum is Some) == (count > 0) && (first is Some) == (count > 1)
+        && rest == (if count > 1 { count as int - 2 } else { 0int })
+        && (first is Some ==> first->Some_0.0 < maximum->Some_0.0)),
+))]
+pub(super) fn interval_after_back(count: usize, maximum: SlotHit, first: SlotHit, rest: usize) -> bool {
+    match (maximum, first) {
+        (None, None) => count == 0 && rest == 0,
+        (Some(_), None) => count == 1 && rest == 0,
+        (Some((hi, _)), Some((lo, _))) => count >= 2 && rest == count - 2 && lo < hi,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (original == detached && (original is Some) == (rank > 0) && (original is Some ==> original->Some_0.0 < key)),
+))]
+pub(super) fn detached_predecessor(rank: usize, original: SlotHit, detached: SlotHit, key: u32) -> bool {
+    original == detached && match original { Some((k, _)) => rank != 0 && k < key, None => rank == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits <= 3 && pulls.0 == last && pulls.1 == (if hits >= 2 { first } else { None })
+        && pulls.2 == (if hits == 3 { next } else { None })),
+))]
+pub(super) fn time_after_back(
+    hits: usize, first: Option<i64>, next: Option<i64>, last: Option<i64>, pulls: (Option<i64>, Option<i64>, Option<i64>),
+) -> bool {
+    match hits {
+        0 | 1 => pulls == (last, None, None),
+        2 => pulls == (last, first, None),
+        3 => pulls == (last, first, next),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((before.0 is Some ==> before.0->Some_0.0 < key) && (before.1 is Some ==> before.1->Some_0.0 > key) && after == before),
+))]
+pub(super) fn write_outer_frame(key: u32, before: (SlotHit, SlotHit), after: (SlotHit, SlotHit)) -> bool {
+    let lower = match before.0 { Some((k, _)) => k < key, None => true };
+    let upper = match before.1 { Some((k, _)) => k > key, None => true };
+    lower && upper && before == after
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == Some(1u32) && live == Some(2u32) && !saved_more && !live_more),
+))]
+pub(super) fn alias_reverse_read(saved: Option<u32>, live: Option<u32>, saved_more: bool, live_more: bool) -> bool {
+    !saved_more && !live_more && saved == Some(1) && live == Some(2)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (last_other && first_one && remaining == 0),
+))]
+pub(super) fn borrowed_reverse_union(last_other: bool, first_one: bool, remaining: usize) -> bool {
+    remaining == 0 && first_one && last_other
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (native == Some(item) && shared == native && rest == below && above as int + below <= 2),
+))]
+pub(super) fn entered_reverse_rank(
+    item: u32, above: usize, native: Option<u32>, shared: Option<u32>, rest: usize, below: usize,
+) -> bool {
+    above <= 2 && below <= 2 - above && shared == Some(item) && native == shared && rest == below
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (extra is None && last == (if same { Some(0u32) } else { Some(1u32) })
+        && remaining == (if same { None } else { Some(0u32) })),
+))]
+pub(super) fn union_after_back(same: bool, last: Option<u32>, remaining: Option<u32>, extra: Option<u32>) -> bool {
+    extra.is_none() && if same { last == Some(0) && remaining.is_none() }
+        else { last == Some(1) && remaining == Some(0) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (upper == Some(u32::MAX) && lower == Some(11u32) && extra is None && retained == Some(0u32)),
+))]
+pub(super) fn split_reverse_drain(
+    upper: Option<u32>, lower: Option<u32>, extra: Option<u32>, retained: Option<u32>,
+) -> bool {
+    retained == Some(0) && extra.is_none() && lower == Some(11) && upper == Some(u32::MAX)
+}
