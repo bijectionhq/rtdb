@@ -110,6 +110,16 @@ impl From<KeyHashRange> for (u32, u64) {
     fn from(range: KeyHashRange) -> Self { range.into_bounds() }
 }
 
+#[cfg(verus_keep_ghost)]
+vstd::prelude::verus! {
+
+impl vstd::std_specs::convert::FromSpecImpl<KeyHashRange> for (u32, u64) {
+    open spec fn obeys_from_spec() -> bool { true }
+    open spec fn from_spec(range: KeyHashRange) -> Self { (range.low() as u32, range.high() as u64) }
+}
+
+}
+
 impl CellRange {
     /// Every cell of the 64-bit cell space.
     pub const ALL: Self = Self { start: 0, end: None };
