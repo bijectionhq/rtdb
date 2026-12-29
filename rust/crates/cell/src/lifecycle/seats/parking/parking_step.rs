@@ -64,6 +64,30 @@ pub(super) fn suspension_readback_step(confirmed: bool, same_seat: bool, revisio
     if confirmed { Ok(Some(revision)) } else if same_seat { Ok(None) } else { Err(SeatChanged) }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ParkWork { Pass, Maintenance, Idle }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Pass <==> suspended,
+    out is Maintenance <==> !suspended && owed,
+    out is Idle <==> !suspended && !owed,
+))]
+pub(super) fn park_work(suspended: bool, owed: bool) -> ParkWork {
+    if suspended { ParkWork::Pass } else if owed { ParkWork::Maintenance } else { ParkWork::Idle }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum OpeningEvidence { Closed, Line, Receipt }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Closed <==> ended,
+    out is Line <==> !ended && through == 0,
+    out is Receipt <==> !ended && through > 0,
+))]
+pub(super) fn opening_evidence(ended: bool, through: u64) -> OpeningEvidence {
+    if ended { OpeningEvidence::Closed } else if through == 0 { OpeningEvidence::Line } else { OpeningEvidence::Receipt }
+}
+
 #[cfg(test)]
 mod suspension_tests {
     use super::*;

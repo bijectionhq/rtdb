@@ -48,3 +48,26 @@ pub fn observed_line_source(has_birth: bool, head_kind: HeadLineKind) -> Observe
         HeadLineKind::EndWithoutRoot => ObservedLineSource::None,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Hot <==> !ended && !parked,
+    out is Cold <==> !ended && parked,
+    out is EndWithRoot <==> ended && rooted,
+    out is EndWithoutRoot <==> ended && !rooted,
+))]
+pub(super) fn line_kind(ended: bool, parked: bool, rooted: bool) -> HeadLineKind {
+    match (ended, parked, rooted) {
+        (true, _, false) => HeadLineKind::EndWithoutRoot,
+        (true, _, true) => HeadLineKind::EndWithRoot,
+        (false, true, _) => HeadLineKind::Cold,
+        (false, false, _) => HeadLineKind::Hot,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> last == 0,
+    last > 0 ==> out == Some(last),
+))]
+pub(super) fn frame_position(last: u64) -> Option<u64> {
+    if last == 0 { None } else { Some(last) }
+}

@@ -81,6 +81,29 @@ pub(super) fn remaining_retries(left: u32) -> u32 {
     left.saturating_sub(1)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if tenure == Some(true) { writer } else { None },
+))]
+pub(super) fn held_answer<A>(tenure: Option<bool>, writer: Option<A>) -> Option<A> {
+    match tenure { Some(true) => writer, Some(false) | None => None }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum SeatWrite {
+    Serve,
+    /// Completes the pending Resume.
+    Resume,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Resume <==> resuming,
+))]
+pub(super) fn seat_write(resuming: bool) -> SeatWrite {
+    if resuming { SeatWrite::Resume } else { SeatWrite::Serve }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

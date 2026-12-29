@@ -630,7 +630,7 @@
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/lifecycle/region_recovery/shipping.rs::a_held_shipment_names_exactly_one_cut_of_its_witnessed_barrier"
     },
-    "rust/crates/cell/src/lifecycle/seats/wake.rs::seat_act": {
+    "rust/crates/cell/src/lifecycle/seats/wake.rs::take_seat": {
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/lifecycle/seats/wake.rs::a_lost_writer_is_owed_only_where_this_node_still_serves_the_database"
     },

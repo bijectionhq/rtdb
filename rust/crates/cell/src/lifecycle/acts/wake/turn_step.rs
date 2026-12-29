@@ -49,3 +49,16 @@ pub(super) fn note_of(refused: bool, writing: bool) -> Note {
         Note::Nothing
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match located {
+        Some((version, parked)) => out == if parked { Some(version) } else { None },
+        None => out is None,
+    },
+))]
+pub(super) fn refresh_target(located: Option<(u64, bool)>) -> Option<u64> {
+    match located {
+        Some((version, true)) => Some(version),
+        Some((_, false)) | None => None,
+    }
+}

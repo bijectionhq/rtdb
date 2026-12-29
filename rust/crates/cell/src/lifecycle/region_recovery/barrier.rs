@@ -253,7 +253,7 @@ fn reusable(cut: &DatabaseCut, view: &CellRecoveryView) -> bool {
 fn rotation_due(cut: &DatabaseCut, view: &CellRecoveryView) -> bool {
     view.live_buckets.iter().any(|live| {
         let (bucket, held) = (&live.bucket, &cut.bucket);
-        let same_line = bucket.database == held.database && bucket.class == held.class;
+        let same_line = barrier_step::same_bucket_line(bucket.database == held.database, bucket.class == held.class);
         barrier_step::takes_over(same_line, bucket.epoch.get(), held.epoch.get(), bucket.start.0, view.now.0, bucket.expires_at.0)
     })
 }

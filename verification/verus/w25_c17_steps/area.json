@@ -314,8 +314,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
-          "find": "    match action {\n        Quarantine::Adoption => \"pool adopt\",\n        Quarantine::Refusal => \"move refusal\",\n    }\n",
-          "replace": "    match action {\n        Quarantine::Adoption => \"pool adopt\",\n        Quarantine::Refusal => \"pool adopt\",\n    }\n"
+          "find": "    match action {\n        Quarantine::Preparation => \"pool move\",\n        Quarantine::Adoption => \"pool adopt\",\n        Quarantine::Refusal => \"move refusal\",\n    }\n",
+          "replace": "    match action {\n        Quarantine::Preparation => \"pool move\",\n        Quarantine::Adoption => \"pool adopt\",\n        Quarantine::Refusal => \"pool adopt\",\n    }\n"
         }
       ],
       "expect": [

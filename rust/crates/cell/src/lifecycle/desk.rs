@@ -714,15 +714,17 @@ impl SealedView {
     /// [`CommittedPacket::verify`] proves its frames.
     pub fn of(view: HeadView, fence_seal: Option<CommittedPacket>) -> Result<Self> {
         let refused = |detail: &str| Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, detail.to_owned());
-        match (view.standing.fence_sealed(), &fence_seal) {
-            (None, None) => {}
-            (Some(_), None) => return Err(refused("The standing names the seal of its suspension fence, and none was given")),
-            (None, Some(_)) => return Err(refused("A seal of a suspension fence was given, and the standing names none")),
-            (Some(named), Some(packet)) => {
-                if receipt_of(packet)?.digest() != named {
-                    return Err(refused("The seal is not the one that the standing names for its suspension fence"));
-                }
-            }
+        use step::FenceCheck;
+        let named = view.standing.fence_sealed();
+        let matches_name = match (named, &fence_seal) {
+            (Some(digest), Some(packet)) => receipt_of(packet)?.digest() == digest,
+            _ => false,
+        };
+        match step::fence_check(named.is_some(), fence_seal.is_some(), matches_name) {
+            FenceCheck::Accepted => {}
+            FenceCheck::Missing => return Err(refused("The standing names the seal of its suspension fence, and none was given")),
+            FenceCheck::Unexpected => return Err(refused("A seal of a suspension fence was given, and the standing names none")),
+            FenceCheck::Wrong => return Err(refused("The seal is not the one that the standing names for its suspension fence")),
         }
         Ok(Self { view, fence_seal })
     }

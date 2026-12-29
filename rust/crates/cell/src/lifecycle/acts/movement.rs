@@ -26,13 +26,13 @@ impl LifecycleActs {
             &self.records, &self.cell, db, &self.pool, &to_pool, authority, MovePhase::Adopt,
         ).check().await?;
         self.heads.settle_standing_restore(db).await?;
-        match self.heads.apply_seal(db, SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() }).await.map_err(Anomaly::from) {
-            Ok(SealOutcome::Sealed { lsn, .. }) => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
-            Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("pool move")),
-            Err(refused) => {
-                Err(refused)
-            }
-        }
+        let op = SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() };
+        let position = match self.heads.apply_seal(db, op).await.map_err(Anomaly::from)? {
+            SealOutcome::Sealed { lsn, .. } => Some(lsn),
+            SealOutcome::Equivocated(_) => None,
+        };
+        let (to_pool, end_position) = movement_step::preparation_result(to_pool, position).map_err(quarantine)?;
+        Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position })
     }
 
     /// The destination pulls the parked head, arms its dues and binds its name before route publication.

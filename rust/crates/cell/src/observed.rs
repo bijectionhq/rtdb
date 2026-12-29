@@ -89,10 +89,7 @@ impl Observed {
     /// The writer that has the seat, while a writer has the log. It may have lost the log to one that takes the seat next, and
     /// finds that out when it asks the log.
     pub fn writer(&self) -> Option<&SeatedWriter> {
-        match &self.log {
-            LogPlace::Writing(_) => self.record.value.seat(),
-            LogPlace::Parked { .. } | LogPlace::Over { .. } | LogPlace::Returning | LogPlace::Absent => None,
-        }
+        observation_step::visible_writer(matches!(self.log, LogPlace::Writing(_)), self.record.value.seat())
     }
 
     /// What the writer that parked the log said of its end. `None` where the log is not parked, or that writer did not live to

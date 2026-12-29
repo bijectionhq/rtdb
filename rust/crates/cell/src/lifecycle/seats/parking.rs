@@ -232,10 +232,15 @@ impl Seats {
     pub(in crate::lifecycle) async fn is_unopened(&self, db: Db) -> Result<bool> {
         let Some(observed) = self.observe(db).await? else { return Ok(false) };
         let LogPlace::Parked { through, .. } = observed.log else { return Ok(false) };
-        if observed.standing.is_ended() { return Ok(false); }
-        if through != Lsn(0) { return Ok(self.parked_receipt(db, through).await?.is_none()); }
-        let Some(line) = self.line_at(&observed).await? else { return Ok(false) };
-        Ok(line.version(through)? != Version(0))
+        use parking_step::OpeningEvidence;
+        match parking_step::opening_evidence(observed.standing.is_ended(), through.0) {
+            OpeningEvidence::Closed => Ok(false),
+            OpeningEvidence::Receipt => Ok(self.parked_receipt(db, through).await?.is_none()),
+            OpeningEvidence::Line => {
+                let Some(line) = self.line_at(&observed).await? else { return Ok(false) };
+                Ok(line.version(through)? != Version(0))
+            }
+        }
     }
 
     /// The [`park_run`] says what comes next, and [`Self::park_act`] carries it out.
@@ -401,10 +406,11 @@ impl Seats {
 
     /// Reports what a parked database owes. A suspended one also gets the pass that comes back.
     async fn report_parked(&self, db: Db, recorded: &OnRecord) -> Result<()> {
-        if recorded.arms_pass {
-            self.arm_suspended_pass(db).await;
-        } else if recorded.owes_maintenance {
-            self.arm_maintenance(db).await?;
+        use parking_step::ParkWork;
+        match parking_step::park_work(recorded.arms_pass, recorded.owes_maintenance) {
+            ParkWork::Pass => self.arm_suspended_pass(db).await,
+            ParkWork::Maintenance => self.arm_maintenance(db).await?,
+            ParkWork::Idle => {}
         }
         self.report_due(db, ReportPosition::sealed(recorded.at.writer_epoch, recorded.at.version, Lsn(recorded.at.lsn)), &recorded.due).await?;
         self.certify_parked(db).await;

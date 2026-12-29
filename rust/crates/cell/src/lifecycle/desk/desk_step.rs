@@ -133,3 +133,21 @@ pub(super) fn may_move(head: Option<(bool, bool)>) -> bool {
         None => false,
     }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum FenceCheck { Accepted, Missing, Unexpected, Wrong }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Accepted <==> (!named && !given) || (named && given && matches_name),
+    out is Missing <==> named && !given,
+    out is Unexpected <==> !named && given,
+    out is Wrong <==> named && given && !matches_name,
+))]
+pub(super) fn fence_check(named: bool, given: bool, matches_name: bool) -> FenceCheck {
+    match (named, given) {
+        (false, false) => FenceCheck::Accepted,
+        (true, false) => FenceCheck::Missing,
+        (false, true) => FenceCheck::Unexpected,
+        (true, true) => if matches_name { FenceCheck::Accepted } else { FenceCheck::Wrong },
+    }
+}

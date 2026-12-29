@@ -475,7 +475,7 @@ impl Seats {
         observed.record.value.require_not_moving()?;
         observed.standing.require_unquarantined(db)?;
         observed.standing.require_not_resuming()?;
-        if observed.version() != version || observed.standing != *standing {
+        if !seats_step::unopened_matches(observed.version(), version, observed.standing == *standing) {
             return Err(head_moved(db, "the record its Drop was judged at changed"));
         }
         self.seal_over(&observed, permit)?;

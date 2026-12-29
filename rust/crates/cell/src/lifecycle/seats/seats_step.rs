@@ -139,3 +139,10 @@ pub fn writer_wrote_nothing_status(is_err: bool, not_applied: bool) -> bool {
 pub(super) fn applied_revision(prior: u64) -> u64 {
     prior.saturating_add(1)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (seen == expected && same_standing),
+))]
+pub(super) fn unopened_matches(seen: u64, expected: u64, same_standing: bool) -> bool {
+    seen == expected && same_standing
+}

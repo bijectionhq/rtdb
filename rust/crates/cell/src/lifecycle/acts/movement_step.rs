@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(crate) enum Quarantine { Adoption, Refusal }
+pub(crate) enum Quarantine { Preparation, Adoption, Refusal }
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -69,13 +69,28 @@ pub(crate) fn refusal_result(sealed: bool) -> Result<(), Quarantine> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == match action {
+        Quarantine::Preparation => "pool move"@,
         Quarantine::Adoption => "pool adopt"@,
         Quarantine::Refusal => "move refusal"@,
     },
 ))]
 pub(crate) fn quarantine_verb(action: Quarantine) -> &'static str {
     match action {
+        Quarantine::Preparation => "pool move",
         Quarantine::Adoption => "pool adopt",
         Quarantine::Refusal => "move refusal",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match position {
+        Some(lsn) => out == Ok((destination, lsn)),
+        None => out == Err(Quarantine::Preparation),
+    },
+))]
+pub(crate) fn preparation_result<P>(destination: P, position: Option<u64>) -> Result<(P, u64), Quarantine> {
+    match position {
+        Some(lsn) => Ok((destination, lsn)),
+        None => Err(Quarantine::Preparation),
     }
 }

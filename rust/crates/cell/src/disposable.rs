@@ -47,10 +47,7 @@ impl Disposable {
     pub fn database(&self) -> Db { self.db }
 
     pub(crate) fn drop_record(&self) -> Option<&DropRecord> {
-        match &self.over {
-            Over::Dropped { order, .. } => Some(&order.record),
-            Over::Unborn => None,
-        }
+        disposable_step::disposal_order(&self.over).map(|order| &order.record)
     }
 
     /// The revision that the order was judged over. Only an order that somebody gave accounts for history that is not certified.

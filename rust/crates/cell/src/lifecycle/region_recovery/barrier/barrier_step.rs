@@ -66,3 +66,10 @@ pub(super) fn is_owed_an_image(stands: Option<bool>) -> bool {
 pub(super) fn still_stands(ended: bool, unborn: bool) -> bool {
     !ended && !unborn
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !same_database || !same_class,
+))]
+pub(super) fn same_bucket_line(same_database: bool, same_class: bool) -> bool {
+    same_database && same_class
+}

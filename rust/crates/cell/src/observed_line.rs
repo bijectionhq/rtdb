@@ -13,7 +13,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::floor_evidence::birth_packet;
-use crate::observed::{LogPlace, Observed};
+use crate::observed::Observed;
 use observed_line_step::{HeadLineKind, ObservedLineSource, observed_line_source};
 
 fn unreadable() -> Anomaly {
@@ -32,8 +32,8 @@ pub(crate) async fn observed_line(log: &ScopedLog, observed: &Observed, roots: O
         }
         // Every record states the line of its log, and the last one is never trimmed.
         ObservedLineSource::FirstFrame => {
-            let last = observed.position(log).await?;
-            if last == Lsn(0) { return Ok(None); }
+            let Some(position) = observed_line_step::frame_position(observed.position(log).await?.0) else { return Ok(None) };
+            let last = Lsn(position);
             let mut frames = log.log.read(id, last, last).map_err(StorageRefusal::anomaly)?;
             let (_, frame) = frames.try_next().await.map_err(StorageRefusal::anomaly)?.ok_or_else(unreadable)?;
             StoredFrame::decode(&frame.body)?.opening.header.coordinates().map(Some)
@@ -47,10 +47,5 @@ pub(crate) async fn observed_line(log: &ScopedLog, observed: &Observed, roots: O
 }
 
 fn head_line_kind(observed: &Observed, root: Option<&DurableRoot>) -> HeadLineKind {
-    match (observed.standing.is_ended(), &observed.log, root) {
-        (true, _, None) => HeadLineKind::EndWithoutRoot,
-        (true, _, Some(_)) => HeadLineKind::EndWithRoot,
-        (false, LogPlace::Parked { .. }, _) => HeadLineKind::Cold,
-        (false, LogPlace::Writing(_) | LogPlace::Over { .. } | LogPlace::Returning | LogPlace::Absent, _) => HeadLineKind::Hot,
-    }
+    observed_line_step::line_kind(observed.standing.is_ended(), observed.is_parked(), root.is_some())
 }

@@ -39,3 +39,16 @@ pub(super) fn eligible<D>(recorded: Recorded, drop_order: Option<D>) -> Option<O
         (Recorded::Dropped(_), None) | (Recorded::Live | Recorded::Sealed | Recorded::Lost, _) => None,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match *over {
+        Over::Dropped { order, .. } => match out { Some(value) => *value == order, None => false },
+        Over::Unborn => out is None,
+    },
+))]
+pub(super) fn disposal_order<D>(over: &Over<D>) -> Option<&D> {
+    match over {
+        Over::Dropped { order, .. } => Some(order),
+        Over::Unborn => None,
+    }
+}

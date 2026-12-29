@@ -362,10 +362,7 @@ struct Seated {
 
 /// The version of a head that is parked.
 fn parked_version(located: Option<(u64, Place)>) -> Option<u64> {
-    match located {
-        Some((version, Place::Parked { .. })) => Some(version),
-        _ => None,
-    }
+    turn_step::refresh_target(located.map(|(version, place)| (version, matches!(place, Place::Parked { .. }))))
 }
 
 fn wake_unfinished(db: Db, unfinished: Unfinished<Anomaly>) -> Anomaly {

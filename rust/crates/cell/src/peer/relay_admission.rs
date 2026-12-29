@@ -79,4 +79,17 @@ impl RelayAdmission {
             Self::Admitting { .. } => false,
         }
     }
+
+    /// The new watch value and whether the caller acquired a permit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.1 <==> (self is Admitting && permits(self) < usize::MAX),
+        out.1 ==> (out.0 is Admitting && permits(out.0) == permits(self) + 1),
+        !out.1 ==> out.0 == self,
+    ))]
+    pub(super) fn relay_permit(self) -> (Self, bool) {
+        match self.admitted() {
+            Some(next) => (next, true),
+            None => (self, false),
+        }
+    }
 }

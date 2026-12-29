@@ -20,13 +20,7 @@ use seating_step::{After, after_write};
 /// How many times a writer that opened asks for its seat again while nothing that it was judged over changed.
 const SEAT_RETRIES: u32 = 3;
 
-/// The write that gives an opened writer its seat.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SeatWrite {
-    Serve,
-    /// It completes the pending Resume.
-    Resume,
-}
+pub(super) use seating_step::SeatWrite;
 
 /// Where a seat stands: the version of the database, the last record that its writer found, and the epoch at which it opened.
 #[derive(Clone, Copy)]
@@ -156,44 +150,60 @@ impl Seats {
     async fn seat_act(&self, db: Db, permit: Permit, act: SeatAct) -> Result<SeatTold> {
         use seat_run::{Act, Told};
 
-        Ok(match act {
-            Act::Hold => {
-                let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return Ok(Told::Vacant) };
-                let observed = self.observe(db).await?.ok_or_else(no_head)?;
-                match (self.names_tenure(&observed, &held.seat), observed.writer()) {
-                    (Some(serving), Some(writer)) if serving.holds(held.writer_epoch()) =>
-                        Told::Named(Answer { version: observed.version(), lsn: writer.opened_at().0, epoch: writer.epoch() }),
-                    _ => Told::Left,
-                }
-            }
+        match act {
+            Act::Hold => self.held_seat(db).await,
             Act::Release => {
                 self.release(db).await;
-                Told::Released
+                Ok(Told::Released)
             }
-            Act::Read => self.read_seat(db, permit).await?,
-            Act::Look(observed) => Told::Looked(self.look(observed).await?),
-            Act::Take { look: Below { observed, core }, over: _ } => {
-                let admitted = Admitted::under(&observed.standing, &self.pool, &self.cell)?;
-                let writer = self.take(&observed).await?;
-                let write = if observed.standing.is_resuming() { SeatWrite::Resume } else { SeatWrite::Serve };
-                match SealedTenure::select(writer.generation().epoch().0, admitted.floor) {
-                    Some(tenure) => Told::Taken(Won { judged: observed.record, write, taken: Taken { core, writer, admitted, tenure } }),
-                    None => Told::Outside(writer.generation().epoch().0),
-                }
-            }
-            Act::Open(Won { judged, write, taken }) => match self.open_taken(db, taken).await? {
-                OpenedWriter::Fresh(fresh) => Told::Opened(Candidate { judged, write, fresh }),
-                OpenedWriter::Faulted(incident) => Told::Faulted(incident),
-            },
-            Act::Seat(candidate) => match self.install(db, &candidate.judged, candidate.write, &candidate.fresh).await {
-                Ok(answer) => Told::Seated(answer),
-                Err(why) => Told::Refused(candidate, why),
-            },
+            Act::Read => self.read_seat(db, permit).await,
+            Act::Look(observed) => Ok(Told::Looked(self.look(observed).await?)),
+            Act::Take { look, over: _ } => self.take_seat(look).await,
+            Act::Open(won) => self.open_seat(db, won).await,
+            Act::Seat(candidate) => Ok(self.install_seat(db, candidate).await),
             Act::Close(candidate) => {
                 self.close_fresh(db, &candidate.fresh).await;
-                Told::Closed
+                Ok(Told::Closed)
             }
+        }
+    }
+
+    async fn held_seat(&self, db: Db) -> Result<SeatTold> {
+        use seat_run::Told;
+        let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return Ok(Told::Vacant) };
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
+        let tenure = self.names_tenure(&observed, &held.seat).map(|serving| serving.holds(held.writer_epoch()));
+        Ok(match seating_step::held_answer(tenure, observed.writer()) {
+            Some(writer) => Told::Named(Answer { version: observed.version(), lsn: writer.opened_at().0, epoch: writer.epoch() }),
+            None => Told::Left,
         })
+    }
+
+    async fn take_seat(&self, Below { observed, core }: Below) -> Result<SeatTold> {
+        use seat_run::Told;
+        let admitted = Admitted::under(&observed.standing, &self.pool, &self.cell)?;
+        let writer = self.take(&observed).await?;
+        let write = seating_step::seat_write(observed.standing.is_resuming());
+        Ok(match SealedTenure::select(writer.generation().epoch().0, admitted.floor) {
+            Some(tenure) => Told::Taken(Won { judged: observed.record, write, taken: Taken { core, writer, admitted, tenure } }),
+            None => Told::Outside(writer.generation().epoch().0),
+        })
+    }
+
+    async fn open_seat(&self, db: Db, Won { judged, write, taken }: Won) -> Result<SeatTold> {
+        use seat_run::Told;
+        Ok(match self.open_taken(db, taken).await? {
+            OpenedWriter::Fresh(fresh) => Told::Opened(Candidate { judged, write, fresh }),
+            OpenedWriter::Faulted(incident) => Told::Faulted(incident),
+        })
+    }
+
+    async fn install_seat(&self, db: Db, candidate: Candidate) -> SeatTold {
+        use seat_run::Told;
+        match self.install(db, &candidate.judged, candidate.write, &candidate.fresh).await {
+            Ok(answer) => Told::Seated(answer),
+            Err(why) => Told::Refused(candidate, why),
+        }
     }
 
     async fn read_seat(&self, db: Db, permit: Permit) -> Result<SeatTold> {

@@ -92,3 +92,10 @@ pub(super) fn position_source(end: Option<u64>, log: LogPosition) -> Position {
         LogPosition::Returning | LogPosition::Absent => Position::Missing,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    writing ==> out == seated, !writing ==> out is None,
+))]
+pub(super) fn visible_writer<W>(writing: bool, seated: Option<W>) -> Option<W> {
+    if writing { seated } else { None }
+}

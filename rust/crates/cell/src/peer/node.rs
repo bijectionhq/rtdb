@@ -339,12 +339,10 @@ impl FollowerRelays {
 
     /// A permit for one more relayed read, or `None` once the follower drains.
     pub fn admit(self: &Arc<Self>) -> Option<RelayPermit> {
-        let admitted = self.0.send_if_modified(|admission| match admission.admitted() {
-            Some(next) => {
-                *admission = next;
-                true
-            }
-            None => false,
+        let admitted = self.0.send_if_modified(|admission| {
+            let (next, granted) = admission.relay_permit();
+            *admission = next;
+            granted
         });
         admitted.then(|| RelayPermit(Arc::clone(self)))
     }
