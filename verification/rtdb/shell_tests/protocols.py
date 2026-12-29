@@ -386,8 +386,8 @@ class ProtocolsShellTests(ShellCase):
              '        let mut state = self.state.lock();\n'
              '        Ok(accept(', 'let mut state = self.state.lock();\n        Ok(accept('),
             ("cursor schema cannot write Arrow output outside the cursor claim",
-             "cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)",
-             "*out = arrow::export_schema(cursor.schema(), cursor.region.memory())?; Ok(())"),
+             "Ok(cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| { out.write(schema); })?)",
+             "out.write(arrow::export_schema(cursor.schema(), cursor.region.memory())?); Ok(())"),
             ("retained delivery re-admits the original statement before checking its guard",
              "self.state.service.admit_retained_statement(read, cancellation).await?;", ""),
         ):

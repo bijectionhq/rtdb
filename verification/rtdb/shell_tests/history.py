@@ -279,6 +279,8 @@ class HistoryShellTests(ShellCase):
             ("COPY file reserves before refusing footer disagreement",
              'sole_grant(&mut decoder)?.cover(summed(bound.total())?)?;\n    layout?;',
              'layout?;\n    sole_grant(&mut decoder)?.cover(summed(bound.total())?)?;'),
+            ("COPY file reserves before refusing footer disagreement",
+             "retained_range_step(range.start, range.end, input.len())?", "retained_range_step(0, range.end, input.len())?"),
             ("COPY file layout consumes the same parsed message as preflight",
              "checked.add_block(file, extent, header_end, dictionary, message)",
              "checked.add_block(file, extent, header_end, !dictionary, message)"),

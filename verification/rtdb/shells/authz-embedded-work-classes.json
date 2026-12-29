@@ -21,7 +21,7 @@
     {
       "paths": ["rust/crates/ffi-core/src/lib.rs"],
       "require": {
-        "cursor schema cannot write Arrow output outside the cursor claim": "(?s)fn cursor_schema.*?cursor\\.deliver_schema\\(\\|schema\\| arrow::export_schema\\(schema, cursor\\.region\\.memory\\(\\)\\), \\|schema\\| \\*out = schema\\)"
+        "cursor schema cannot write Arrow output outside the cursor claim": "(?s)fn cursor_schema\\b.*?AnyCursor::Sql\\(cursor\\) => cursor\\.region\\.reads\\(\\|\\| \\{\\s*Ok\\(cursor\\.deliver_schema\\(\\|schema\\| arrow::export_schema\\(schema, cursor\\.region\\.memory\\(\\)\\), \\|schema\\| \\{ out\\.write\\(schema\\); \\}\\)\\?\\)\\s*\\}\\)"
       }
     },
     {
