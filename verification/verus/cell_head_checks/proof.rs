@@ -21,4 +21,16 @@ mod birth_read_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/fork/retention_step.rs"]
 mod retention_step;
 
+#[path = "../../../rust/crates/cell/src/lifecycle/succession.rs"]
+mod succession;
+
+#[path = "../../../rust/crates/cell/src/maintenance/due_runner/claim_step.rs"]
+mod claim_step;
+
+#[path = "../../../rust/crates/cell/src/maintenance/executor/collection_step.rs"]
+mod collection_step;
+
+use claim_step::FireOutcome;
+use succession::Stage;
+
 fn main() {}

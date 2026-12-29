@@ -181,11 +181,16 @@ enum AwakeAct {
 
 /// Only a settled absence is evidence for a wake. A read that did not settle leaves the due to its retry.
 fn awake_act(standing: NamedWriter) -> Option<AwakeAct> {
-    match standing {
-        NamedWriter::Live => Some(AwakeAct::Ask),
-        NamedWriter::Absent(absence) => Some(AwakeAct::Wake(WakeBasis::Absent(absence))),
-        NamedWriter::Unknown => None,
-    }
+    use collection_step::{Awake, WriterEvidence};
+    let evidence = match standing {
+        NamedWriter::Live => WriterEvidence::Live,
+        NamedWriter::Absent(absence) => WriterEvidence::Absent(absence),
+        NamedWriter::Unknown => WriterEvidence::Unknown,
+    };
+    collection_step::awake_action(evidence).map(|action| match action {
+        Awake::Ask => AwakeAct::Ask,
+        Awake::Wake(absence) => AwakeAct::Wake(WakeBasis::Absent(absence)),
+    })
 }
 
 /// The writer that has the seat of `observed`, while a writer has the log, for a look at its advertisement.

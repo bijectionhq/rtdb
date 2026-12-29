@@ -109,7 +109,8 @@
     "proof::seat_step::missing_closing_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::terminal_complete": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::at_opening_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-    "proof::seat_step::birth_position": "rust/crates/writer/src/pipeline/seat/seat_step.rs"
+    "proof::seat_step::birth_position": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::runner_step::due_destination": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs"
   },
   "controls": {
     "tx_home_counter": {
@@ -1621,6 +1622,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
           "function": "birth_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_due_destination": {
+      "defect": "Sends a due back to this pool while its route has yet to move.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "find": "Some((pool, false)) => Some(pool),\n        Some((_, true)) | None => None,",
+          "replace": "Some((pool, true)) => Some(pool),\n        Some((_, false)) | None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "function": "due_destination",
           "category": "postcondition not satisfied"
         }
       ]

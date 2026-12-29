@@ -159,3 +159,17 @@ pub fn due_issuer_matches(expected: u128, actual: u128) -> bool {
 pub fn until_wall_should_sleep(nap: i64) -> bool {
     nap != 0
 }
+
+/// The log can leave before the route does. Only a distinct destination can take the due.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match route {
+        Some((pool, local)) => if local { None } else { Some(pool) },
+        None => None,
+    },
+))]
+pub(super) fn due_destination<P>(route: Option<(P, bool)>) -> Option<P> {
+    match route {
+        Some((pool, false)) => Some(pool),
+        Some((_, true)) | None => None,
+    }
+}

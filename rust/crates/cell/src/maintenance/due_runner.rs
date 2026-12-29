@@ -197,10 +197,11 @@ impl DuePlace {
     /// For a live database whose log the pool `here` does not have. The log moves before the route does, so the due waits here
     /// until the route names another pool.
     pub fn left(here: &Pool, routed: Option<Pool>) -> Self {
-        match routed {
-            Some(pool) if pool != *here => Self::Elsewhere(pool),
-            Some(_) | None => Self::Held,
-        }
+        let route = routed.map(|pool| {
+            let local = pool == *here;
+            (pool, local)
+        });
+        runner_step::due_destination(route).map_or(Self::Held, Self::Elsewhere)
     }
 }
 

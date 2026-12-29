@@ -6052,10 +6052,12 @@ rust/crates/cell/src/lifecycle/seats/wake.rs	settled_seat	shell	Translates after
 rust/crates/cell/src/lifecycle/seats/wake.rs	take	shell	Obtains write admission before taking the log.
 rust/crates/cell/src/lifecycle/seats/wake.rs	take_log	shell	Adopts the Returning log from locate_log and otherwise opens a writer.
 rust/crates/cell/src/lifecycle/seats/wake.rs	under	shell	Combines seat_grant and seat_kind with the epoch selected by admission_floor.
+rust/crates/cell/src/maintenance/due_runner.rs	left	shell	Pairs the route with its pool comparison and renders the destination chosen by due_destination.
 rust/crates/cell/src/maintenance/executor.rs	after_erase	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	after_erase_owed	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	archive_frontier_below	shell	Reads the settled ledger frontier for collection_step::frontier_below.
 rust/crates/cell/src/maintenance/executor.rs	arm_damaged	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
+rust/crates/cell/src/maintenance/executor.rs	awake_act	shell	Projects membership evidence for awake_action and wraps the returned absence in the wake basis.
 rust/crates/cell/src/observed.rs	coming_back	shell	Formats a moving refusal for this database.
 rust/crates/cell/src/observed.rs	end_position	shell	Projects the terminal position with zero for the unborn id.
 rust/crates/cell/src/observed.rs	is_parked	shell	Tests the Parked variant.

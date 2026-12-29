@@ -65,3 +65,31 @@ pub(super) fn after_collection(pending: usize, revisit: Option<i64>, now: i64) -
         Some(at) => FireOutcome::Later { at },
     }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WriterEvidence<A> {
+    Live,
+    Absent(A),
+    Unknown,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Awake<A> {
+    Ask,
+    Wake(A),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match evidence {
+        WriterEvidence::Live => out == Some(Awake::Ask),
+        WriterEvidence::Absent(proof_of_absence) => out == Some(Awake::Wake(proof_of_absence)),
+        WriterEvidence::Unknown => out == None,
+    },
+))]
+pub(super) fn awake_action<A>(evidence: WriterEvidence<A>) -> Option<Awake<A>> {
+    match evidence {
+        WriterEvidence::Unknown => return None,
+        WriterEvidence::Live => Some(Awake::Ask),
+        WriterEvidence::Absent(absence) => Some(Awake::Wake(absence)),
+    }
+}

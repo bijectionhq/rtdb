@@ -16622,6 +16622,7 @@
         "rust/crates/cell/src/tenure.rs"
       ],
       "required": {
+        "rtdb_cell::maintenance::due_runner::runner_step::due_destination": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
         "rtdb_cell::head_evidence::cut_check_step::before_first_writer": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
         "rtdb_cell::head_evidence::cut_check_step::seal_applies": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
         "rtdb_cell::head_evidence::cut_check_step::same_cut": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
@@ -17778,9 +17779,24 @@
         "rtdb_cell::lifecycle::seats::parking::parking_step::transient_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
         "rtdb_cell::lifecycle::seats::parking::parking_step::is_of_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
         "rtdb_cell::lifecycle::seats::wake::seating_step::after_write": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
-        "rtdb_cell::seal_history::page_step::expects_packets": "rust/crates/cell/src/seal_history/page_step.rs"
+        "rtdb_cell::seal_history::page_step::expects_packets": "rust/crates/cell/src/seal_history/page_step.rs",
+        "rtdb_cell::maintenance::executor::collection_step::awake_action": "rust/crates/cell/src/maintenance/executor/collection_step.rs"
       },
       "controls": {
+        "cell_due_destination": {
+          "function": "rtdb_cell::maintenance::due_runner::runner_step::due_destination",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "find": "Some((pool, false)) => Some(pool),\n        Some((_, true)) | None => None,",
+          "replace": "Some((pool, true)) => Some(pool),\n        Some((_, false)) | None => None,",
+          "defect": "Sends a due back to this pool while its route has yet to move."
+        },
+        "cell_awake_action": {
+          "function": "rtdb_cell::maintenance::executor::collection_step::awake_action",
+          "file": "rust/crates/cell/src/maintenance/executor/collection_step.rs",
+          "find": "WriterEvidence::Unknown => return None,",
+          "replace": "WriterEvidence::Unknown => return Some(Awake::Ask),",
+          "defect": "Asks a writer whose advertisement could not be read."
+        },
         "cell_before_first_writer": {
           "function": "rtdb_cell::head_evidence::cut_check_step::before_first_writer",
           "file": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
