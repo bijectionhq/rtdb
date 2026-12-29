@@ -92577,6 +92577,8 @@
         "rtdb_plan::relation_step::cross_join_condition_valid": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::iid_scan_confinement_allowed": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::join_requires_disjoint_columns": "rust/crates/plan/src/relation_step.rs",
+        "rtdb_plan::relation_step::literal_page_indices": "rust/crates/plan/src/relation_step.rs",
+        "rtdb_plan::relation_step::literal_width_valid": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::patch_gap_columns_distinct": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::percentile_modifiers_valid": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::relation_parameter_count": "rust/crates/plan/src/relation_step.rs",
@@ -93617,6 +93619,18 @@
           "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "=> 1 + input.weight(),",
           "replace": "=> input.weight(),"
+        },
+        "plan_literal_skip_first": {
+          "function": "rtdb_plan::relation_step::literal_page_indices",
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "0..page_count",
+          "replace": "1..page_count"
+        },
+        "plan_literal_short_row": {
+          "function": "rtdb_plan::relation_step::literal_width_valid",
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    columns == schema_width\n}",
+          "replace": "    columns <= schema_width\n}"
         },
         "plan_literal_rows": {
           "function": "rtdb_plan::bound_reach::literal_rows",

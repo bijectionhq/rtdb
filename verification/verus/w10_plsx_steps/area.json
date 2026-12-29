@@ -71,6 +71,8 @@
     "proof::relation_step::aggregate_distinct_allowed": "rust/crates/plan/src/relation_step.rs",
     "proof::relation_step::percentile_modifiers_valid": "rust/crates/plan/src/relation_step.rs",
     "proof::relation_step::set_widths_match": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::literal_page_indices": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::literal_width_valid": "rust/crates/plan/src/relation_step.rs",
     "proof::relation_step::patch_gap_columns_distinct": "rust/crates/plan/src/relation_step.rs",
     "proof::relation_step::window_expressions_nonempty": "rust/crates/plan/src/relation_step.rs",
     "proof::cast_step::cast_plan_forces_stable": "rust/crates/lang/src/cast_step.rs",
@@ -859,6 +861,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "plan_literal_skip_first": {
+      "defect": "Literal page traversal skips page zero.",
+      "mutate": [{"file": "rust/crates/plan/src/relation_step.rs", "find": "0..page_count", "replace": "1..page_count"}],
+      "expect": [{"file": "rust/crates/plan/src/relation_step.rs", "function": "literal_page_indices", "category": "postcondition not satisfied"}]
+    },
+    "plan_literal_short_row": {
+      "defect": "A literal with fewer columns than the schema is accepted.",
+      "mutate": [{"file": "rust/crates/plan/src/relation_step.rs", "find": "    columns == schema_width\n}", "replace": "    columns <= schema_width\n}"}],
+      "expect": [{"file": "rust/crates/plan/src/relation_step.rs", "function": "literal_width_valid", "category": "postcondition not satisfied"}]
     },
     "plan_parameter_count_wraps": {
       "defect": "The last addressable index wraps the setting or relation parameter count to zero.",

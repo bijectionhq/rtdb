@@ -317,13 +317,13 @@ impl LiteralArrowPages {
     pub fn new(source: impl LiteralPageSource) -> Self { Self(Arc::new(source)) }
     pub fn source(&self) -> &dyn LiteralPageSource { self.0.as_ref() }
     pub fn row_counts(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.0.page_count()).map(|page| self.0.rows(page))
+        relation_step::literal_page_indices(self.0.page_count()).map(|page| self.0.rows(page))
     }
 }
 
 impl Serialize for LiteralArrowPages {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_seq((0..self.0.page_count()).map(|page| LiteralPage(self.source(), page)))
+        serializer.collect_seq(relation_step::literal_page_indices(self.0.page_count()).map(|page| LiteralPage(self.source(), page)))
     }
 }
 
@@ -855,14 +855,18 @@ impl Relation {
     }
 
     fn validate_literal_pages(&self, pages: &LiteralArrowPages) -> Result<()> {
-        if (0..pages.source().page_count()).any(|page| pages.source().columns(page) != self.schema.len()) {
+        if relation_step::literal_page_indices(pages.source().page_count())
+            .any(|page| !relation_step::literal_width_valid(pages.source().columns(page), self.schema.len()))
+        {
             return Self::invalid_relation("Literal page row width differs from schema");
         }
         Ok(())
     }
 
     fn validate_inline_values(&self, rows: &[Vec<Expr>]) -> Result<()> {
-        if rows.iter().any(|row| row.len() != self.schema.len()) { return Self::invalid_relation("VALUES row width differs from schema"); }
+        if rows.iter().any(|row| !relation_step::literal_width_valid(row.len(), self.schema.len())) {
+            return Self::invalid_relation("VALUES row width differs from schema");
+        }
         Ok(())
     }
 
@@ -870,7 +874,9 @@ impl Relation {
         match &self.node {
             RelationNode::Values { rows } => self.validate_inline_values(rows),
             RelationNode::LiteralPages { pages } => {
-                if pages.iter().flatten().any(|row| row.len() != self.schema.len()) { return Self::invalid_relation("Literal page row width differs from schema"); }
+                if pages.iter().flatten().any(|row| !relation_step::literal_width_valid(row.len(), self.schema.len())) {
+                    return Self::invalid_relation("Literal page row width differs from schema");
+                }
                 Ok(())
             }
             RelationNode::ArrowLiteralPages { pages } => self.validate_literal_pages(pages),

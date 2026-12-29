@@ -23578,6 +23578,7 @@ rust/crates/plan/src/relation.rs	result_schema	shell	thin planner relation shell
 rust/crates/plan/src/relation.rs	result_type	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	retained_bytes	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	row_count_expr_valid	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
+rust/crates/plan/src/relation.rs	row_counts	shell	Maps literal_page_indices to the source row count for each page without reading values.
 rust/crates/plan/src/relation.rs	scan	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	serialize	shell	Serde adapters write analyzer data, fraction bits, literal rows and relation parts through the supplied serializer.
 rust/crates/plan/src/relation.rs	set_claim	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
@@ -23593,11 +23594,11 @@ rust/crates/plan/src/relation.rs	validate_aggregate_item	shell	thin planner rela
 rust/crates/plan/src/relation.rs	validate_aggregate_node	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	validate_apply	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	validate_bound_arguments	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
-rust/crates/plan/src/relation.rs	validate_inline_values	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
+rust/crates/plan/src/relation.rs	validate_inline_values	shell	Delegates each VALUES row width check to literal_width_valid and reports the first mismatch.
 rust/crates/plan/src/relation.rs	validate_input_columns	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	validate_join	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	validate_limit_bounds	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
-rust/crates/plan/src/relation.rs	validate_literal_pages	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
+rust/crates/plan/src/relation.rs	validate_literal_pages	shell	Reads Arrow column counts over literal_page_indices and delegates schema checks to literal_width_valid.
 rust/crates/plan/src/relation.rs	validate_mark	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	validate_node_join_and_agg	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	validate_node_let_and_passthrough	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
@@ -23607,7 +23608,7 @@ rust/crates/plan/src/relation.rs	validate_node_projection_and_let	shell	thin pla
 rust/crates/plan/src/relation.rs	validate_patch_gaps	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	validate_scan	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	validate_set	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
-rust/crates/plan/src/relation.rs	validate_values_node	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
+rust/crates/plan/src/relation.rs	validate_values_node	shell	Dispatches literal and scan validation and checks serialized page rows with literal_width_valid.
 rust/crates/plan/src/relation.rs	validate_window	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	with_ordinality	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/rewrite.rs	after	shell	Folds schema fields and expression references with highest_column and requests a fresh ID from next_u32

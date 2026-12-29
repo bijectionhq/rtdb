@@ -223,6 +223,25 @@ pub(crate) fn percentile_modifiers_valid(
     !is_percentile || (!distinct && order_by_empty)
 }
 
+/// Row counts, serialization and validation visit the same half-open range of literal pages.
+#[cfg_attr(verus_keep_ghost, verus_spec(pages =>
+    ensures
+        pages.start == 0,
+        pages.end == page_count,
+))]
+pub(crate) fn literal_page_indices(page_count: usize) -> core::ops::Range<usize> {
+    0..page_count
+}
+
+/// A literal row or Arrow page must supply exactly one column per schema field.
+#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
+    ensures
+        valid == (columns == schema_width),
+))]
+pub(crate) fn literal_width_valid(columns: usize, schema_width: usize) -> bool {
+    columns == schema_width
+}
+
 /// Whether a set operator's output width matches both its left and right input schemas.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
