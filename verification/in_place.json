@@ -82214,6 +82214,230 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_family_after": {
+          "function": "rtdb_history::section_family::BoundSection::after",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::DecisionBinding => 4u8,",
+          "replace": "Self::DecisionBinding => 2u8,",
+          "defect": "Give a decision binding the same digest position as row addresses."
+        },
+        "history_family_bound": {
+          "function": "rtdb_history::section_family::SectionFamily::bound",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::RowAddresses => Some(BoundSection::RowAddresses),",
+          "replace": "Self::RowAddresses => None,",
+          "defect": "Omit row addresses from the staged batch binding."
+        },
+        "history_family_changes_answers": {
+          "function": "rtdb_history::section_family::SectionFamily::changes_answers",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "| Self::InstantSeriesDelta | Self::LineageMask => true,",
+          "replace": "| Self::InstantSeriesDelta => true,\n            Self::LineageMask => false,",
+          "defect": "Treat a lineage mask as invisible to reads."
+        },
+        "history_family_commits_beyond_erasure": {
+          "function": "rtdb_history::section_family::SectionFamily::commits_beyond_erasure",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::Restored | Self::HistoryWindow => true,",
+          "replace": "Self::Restored => true,\n            Self::HistoryWindow => false,",
+          "defect": "Treat a history window change as erasure alone."
+        },
+        "history_family_decides_nothing": {
+          "function": "rtdb_history::section_family::SectionFamily::decides_nothing",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "| Self::StagingRootEdit | Self::TextSamplePublished | Self::LineageMask => true,",
+          "replace": "| Self::StagingRootEdit | Self::TextSamplePublished => true,\n            Self::LineageMask => false,",
+          "defect": "Require a decision for a lineage mask."
+        },
+        "history_family_is_control": {
+          "function": "rtdb_history::section_family::SectionFamily::is_control",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "match self {\n            Self::ForkMaterialized | Self::HistoryPin\n",
+          "replace": "match self {\n            Self::ForkMaterialized => false,\n            Self::HistoryPin\n",
+          "defect": "Exclude fork materialization from control records."
+        },
+        "history_family_keeps_metadata": {
+          "function": "rtdb_history::section_family::SectionFamily::keeps_metadata",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::HistoryFloorRaised | Self::Punctured | Self::CatalogPublish | Self::RootPublish",
+          "replace": "Self::HistoryFloorRaised => false,\n            Self::Punctured | Self::CatalogPublish | Self::RootPublish",
+          "defect": "Require a new root after raising the history floor."
+        },
+        "history_family_log_work": {
+          "function": "rtdb_history::section_family::SectionFamily::log_work",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::HistoryWindow => LogWork::Deferrable,",
+          "replace": "Self::HistoryWindow => LogWork::Flush,",
+          "defect": "Charge a history window change as a flush."
+        },
+        "history_family_masks_older_cuts": {
+          "function": "rtdb_history::section_family::SectionFamily::masks_older_cuts",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::Restored | Self::Punctured | Self::LineageMask => true,",
+          "replace": "Self::Restored | Self::Punctured => true,\n            Self::LineageMask => false,",
+          "defect": "Ignore lineage masks when deciding whether older cuts can lose rows."
+        },
+        "history_family_names_stored_objects": {
+          "function": "rtdb_history::section_family::SectionFamily::names_stored_objects",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::CatalogPublish | Self::RootPublish => true,",
+          "replace": "Self::CatalogPublish => false,\n            Self::RootPublish => true,",
+          "defect": "Exempt catalog publication from storage evidence."
+        },
+        "history_family_needs_transaction": {
+          "function": "rtdb_history::section_family::SectionFamily::needs_transaction",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "| Self::OwnerCounterEdit | Self::InstantSeriesDelta => true,",
+          "replace": "| Self::OwnerCounterEdit => true,\n            Self::InstantSeriesDelta => false,",
+          "defect": "Let an index fold an instant series delta without a transaction."
+        },
+        "history_family_qualifies_genesis": {
+          "function": "rtdb_history::section_family::SectionFamily::qualifies_genesis",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::SchemaAdmitted | Self::CensusSnapshot => true,",
+          "replace": "Self::SchemaAdmitted => false,\n            Self::CensusSnapshot => true,",
+          "defect": "Reject an admitted schema beside the database birth."
+        },
+        "history_family_rereads_fold": {
+          "function": "rtdb_history::section_family::SectionFamily::rereads_fold",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::SchemaAdmitted | Self::Restored | Self::LineageMask => true,",
+          "replace": "Self::SchemaAdmitted | Self::Restored => true,\n            Self::LineageMask => false,",
+          "defect": "Skip the fold reread after a lineage mask."
+        },
+        "history_family_stands_beside_payload": {
+          "function": "rtdb_history::section_family::SectionFamily::stands_beside_payload",
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::DecisionBinding => true,\n            Self::SchemaAdmitted | Self::ForkMaterialized",
+          "replace": "Self::DecisionBinding | Self::SchemaAdmitted => true,\n            Self::ForkMaterialized",
+          "defect": "Keep a schema admission beside a transaction payload."
+        },
+        "history_line_reuses_marker": {
+          "function": "rtdb_history::basis::line_start::line_start",
+          "file": "rust/crates/history/src/basis/line_start.rs",
+          "find": "Some(highest) if first <= highest",
+          "replace": "Some(highest) if first < highest",
+          "defect": "Issue the inherited marker itself when it equals the requested start."
+        },
+        "history_head_time_for_future": {
+          "function": "rtdb_history::basis::selection::uses_head_time",
+          "file": "rust/crates/history/src/basis/selection.rs",
+          "find": "\n    selected.0 == head.0\n",
+          "replace": "\n    selected.0 >= head.0\n",
+          "defect": "Reuse the head timestamp for a version above the head."
+        },
+        "history_list_miss": {
+          "function": "rtdb_history::entry::placement::listed",
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "i += 1;\n    }\n    false",
+          "replace": "i += 1;\n    }\n    true",
+          "defect": "Report an absent family as listed after exhausting the names."
+        },
+        "history_singleton_empty": {
+          "function": "rtdb_history::entry::placement::Entry::is_empty",
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "{ self.sections.is_empty() }",
+          "replace": "{ self.sections.len() <= 1 }",
+          "defect": "Treat a single section as an empty entry."
+        },
+        "history_split_reversed": {
+          "function": "rtdb_history::entry::placement::Entry::split",
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "return (Self { sections: other }, Self { sections: named });",
+          "replace": "return (Self { sections: named }, Self { sections: other });",
+          "defect": "Return the named page first."
+        },
+        "history_accept_misplaced": {
+          "function": "rtdb_history::entry::placement::Entry::on_page",
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "if listed(self.sections[i].family(), names) != side { return false; }",
+          "replace": "if listed(self.sections[i].family(), names) != side { return true; }",
+          "defect": "Accept a page as soon as a misplaced section appears."
+        },
+        "history_join_one_valid_page": {
+          "function": "rtdb_history::entry::placement::Entry::join",
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "!self.on_page(names, false) || !named.on_page(names, true)",
+          "replace": "!self.on_page(names, false) && !named.on_page(names, true)",
+          "defect": "Join pages when only one passes its placement check."
+        },
+        "history_point_version": {
+          "function": "rtdb_history::lineage::birth_image::PointRecord::of",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "version: point.cut.basis.version.0, time: point.cut.system_time.0",
+          "replace": "version: 0, time: point.cut.system_time.0",
+          "defect": "Reset the fork point version when building its record."
+        },
+        "history_point_time": {
+          "function": "rtdb_history::lineage::birth_image::PointRecord::point",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "system_time: Timestamp(self.time)",
+          "replace": "system_time: Timestamp(0)",
+          "defect": "Reconstruct a fork point at time zero."
+        },
+        "history_created_audience": {
+          "function": "rtdb_history::lineage::birth_image::BirthRecord::of",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "statement: terms.statement.bytes(), audience: terms.audience.bytes(),\n            }),",
+          "replace": "statement: terms.statement.bytes(), audience: terms.statement.bytes(),\n            }),",
+          "defect": "Store the statement digest in the created record’s audience field."
+        },
+        "history_created_epoch": {
+          "function": "rtdb_history::lineage::birth_image::BirthRecord::birth",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "writer_epoch: WriterEpoch(created.writer_epoch)",
+          "replace": "writer_epoch: WriterEpoch(0)",
+          "defect": "Store the statement digest as the audience of a created database."
+        },
+        "history_origin_tail": {
+          "function": "rtdb_history::lineage::birth_image::OriginRecord::decode",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "Ok((Self::Loss(LossRecord::decode(loss)?), rest))",
+          "replace": "Ok((Self::Loss(LossRecord::decode(loss)?), bytes))",
+          "defect": "Return the consumed loss origin as part of the unread suffix."
+        },
+        "history_fork_self": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::new",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "if of_the_lost || of_the_cut",
+          "replace": "if of_the_lost && of_the_cut",
+          "defect": "Reject a self-fork only when both predecessor identities match."
+        },
+        "history_import_position": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::open_import",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "self.import_cut()?.placed(position, place.home, place.offset, place.ordinal)",
+          "replace": "self.import_cut()?.placed(1, place.home, place.offset, place.ordinal)",
+          "defect": "Open an import at a later log position as if it were the first."
+        },
+        "history_origin_time": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::origin",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "Cut::new(lost, version), system_time: Timestamp(time)",
+          "replace": "Cut::new(lost, version), system_time: Timestamp(0)",
+          "defect": "Discard the imported cut time when recovering the fork origin."
+        },
+        "history_import_databases": {
+          "function": "rtdb_history::lineage::imported::Imported::fields",
+          "file": "rust/crates/history/src/identity/imported.rs",
+          "find": "(self.digest, self.child, self.lost, self.version, self.time)",
+          "replace": "(self.digest, self.lost, self.child, self.version, self.time)",
+          "defect": "Exchange child and lost database identifiers in the imported fields."
+        },
+        "history_import_ordinal": {
+          "function": "rtdb_history::lineage::imported::Imported::placed",
+          "file": "rust/crates/history/src/identity/imported.rs",
+          "find": "position != 1 || !home || ordinal != 0",
+          "replace": "position != 1 || !home || ordinal > 1",
+          "defect": "Admit an imported predecessor at ordinal one."
+        },
+        "history_import_time": {
+          "function": "rtdb_history::lineage::imported::Imported::agrees",
+          "file": "rust/crates/history/src/identity/imported.rs",
+          "find": "&& self.version == version && self.time == time;",
+          "replace": "&& self.version == version && self.time <= time;",
+          "defect": "Accept a later timestamp for an otherwise identical imported cut."
+        },
         "history_report_seal_tie": {
           "function": "rtdb_history::attachment::due::report_step::is_below",
           "file": "rust/crates/history/src/attachment/due/report_step.rs",
