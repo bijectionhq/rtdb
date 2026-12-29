@@ -34,6 +34,38 @@ pub(super) enum AskNext {
     Another,
 }
 
+/// A permanent refusal from one replication policy leaves other nodes eligible.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !never || node_only,
+))]
+pub(super) fn pool_refusal(never: bool, node_only: bool) -> bool {
+    never && !node_only
+}
+
+/// Choose the requested genesis wait before the caller applies the act timeout.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> never && !node_only,
+        out is Some ==> out == if advised is Some { advised } else { Some(default_wait) },
+))]
+pub(super) fn genesis_delay<T>(never: bool, node_only: bool, advised: Option<T>, default_wait: T) -> Option<T> {
+    if pool_refusal(never, node_only) {
+        return None;
+    }
+    match advised {
+        Some(wait) => Some(wait),
+        None => Some(default_wait),
+    }
+}
+
+/// An immediate redirect never consumes the budget for a delayed retry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if later { advised } else { None },
+))]
+pub(super) fn act_delay<T>(later: bool, advised: Option<T>) -> Option<T> {
+    if later { advised } else { None }
+}
+
 /// Only a refusal for good speaks for the whole pool.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is End <==> heard == (Heard::Refused { for_good: true })))]
 pub(super) fn next_ask(heard: Heard) -> AskNext {

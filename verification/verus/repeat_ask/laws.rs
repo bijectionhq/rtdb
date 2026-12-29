@@ -1,7 +1,7 @@
 //! One node that is gone, busy or confused does not speak for its pool. A refusal for good does.
 
 use super::outcome::{Fate, Outcome, Standing, Turn};
-use super::repeat_ask::{ActHeard, AskNext, Heard, act_fate, next_ask};
+use super::repeat_ask::{ActHeard, AskNext, Heard, act_fate, genesis_delay, next_ask, pool_refusal};
 use vstd::prelude::*;
 
 verus! {
@@ -13,9 +13,12 @@ fn a_silent_node_ends_nothing() {
 }
 
 /// ASK-2: a refusal for good is not asked again of the next node.
-fn a_refusal_for_good_ends_the_request() {
-    let next = next_ask(Heard::Refused { for_good: true });
-    assert(next is End);
+fn a_refusal_for_good_ends_the_request(never: bool, node_only: bool, advice: Option<u64>) {
+    let for_good = pool_refusal(never, node_only);
+    let next = next_ask(Heard::Refused { for_good });
+    let delay = genesis_delay(never, node_only, advice, 2u64);
+    assert(next is End <==> never && !node_only);
+    assert(next is Another <==> delay is Some);
 }
 
 /// ASK-3: once a node may have begun the act, no later answer of another node ends the call as if nothing was done.

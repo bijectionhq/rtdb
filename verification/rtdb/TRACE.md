@@ -1489,7 +1489,7 @@ The table says what is registered. A run record says what passed.
 | [`release_run`](../verus/release_run/area.json) | 7 | 7 | `rust/crates/cell/src/lifecycle/region_recovery/release_run.rs` |
 | [`removal_standing`](../verus/removal_standing/area.json) | 4 | 6 | `rust/crates/maintenance/src/jobs/standing_step.rs` |
 | [`renewal_step`](../verus/renewal_step/area.json) | 14 | 13 | `rust/crates/identity/src/renewal_step.rs` |
-| [`repeat_ask`](../verus/repeat_ask/area.json) | 6 | 5 | `rust/crates/cell/src/control/repeat_ask.rs` |
+| [`repeat_ask`](../verus/repeat_ask/area.json) | 9 | 9 | `rust/crates/cell/src/control/repeat_ask.rs` |
 | [`replacement_run`](../verus/replacement_run/area.json) | 6 | 6 | `rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs` |
 | [`replay_kept`](../verus/replay_kept/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/replay/kept.rs` |
 | [`replay_run`](../verus/replay_run/area.json) | 6 | 8 | `rust/crates/cell/src/lifecycle/acts/replay_run.rs` |

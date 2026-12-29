@@ -208,15 +208,19 @@ fn of_one_node(refusal: &Anomaly) -> bool { refusal.is(&rtdb_frame_evidence::err
 
 fn genesis_retry_wait(error: &Anomaly) -> Option<Duration> {
     // The reason says whether another try can help. That an earlier write may stand does not.
-    (error.kind.retry() != Retry::Never || of_one_node(error))
-        .then(|| error.retry_after().unwrap_or(Duration::from_secs(2)).min(ACT_TIMEOUT))
+    repeat_ask::genesis_delay(
+        error.kind.retry() == Retry::Never, of_one_node(error), error.retry_after(), Duration::from_secs(2),
+    ).map(|delay| delay.min(ACT_TIMEOUT))
 }
 
 /// Reads what a node said instead of the answer that was asked for. `unexpected` is the error of an answer to another
 /// request.
 fn unanswered(reply: Result<Answer>, unexpected: impl FnOnce() -> Anomaly) -> (AskNext, Anomaly) {
     let (heard, error) = match reply {
-        Ok(Answer::Refused(refusal)) => (Heard::Refused { for_good: refusal.retry() == Retry::Never && !of_one_node(&refusal) }, refusal),
+        Ok(Answer::Refused(refusal)) => {
+            let for_good = repeat_ask::pool_refusal(refusal.retry() == Retry::Never, of_one_node(&refusal));
+            (Heard::Refused { for_good }, refusal)
+        }
         Ok(_) => (Heard::Other, unexpected()),
         Err(error) => (Heard::Nothing, error),
     };
@@ -308,13 +312,11 @@ impl ControlDispatcher {
 
     async fn wait_act_delay(sends: &ActSends, budget: &DispatchBudget) -> bool {
         // A node that names another candidate asks for no wait.
-        if let Some(error) = sends.last().filter(|error| error.kind.retry() == Retry::Later)
-            && let Some(delay) = error.retry_after()
-            && !budget.retry_after(delay).await
-        {
-            return false;
+        let delay = sends.last().and_then(|error| repeat_ask::act_delay(error.kind.retry() == Retry::Later, error.retry_after()));
+        match delay {
+            Some(wait) => budget.retry_after(wait).await,
+            None => true,
         }
-        true
     }
 
     async fn dispatch_to_targets(&self, targets: Vec<WriterPeer>, request: &peer::Request, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
@@ -1567,6 +1569,20 @@ impl Handler for ControlHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replication_mismatch_allows_another_node_and_caps_the_genesis_wait() {
+        let differs = Anomaly::from_code(rtdb_frame_evidence::errors::REPLICATION_DIFFERS.kind.code(), "");
+        assert_eq!(genesis_retry_wait(&differs), Some(Duration::from_secs(2)));
+        let (next, error) = unanswered(Ok(Answer::Refused(differs)), unexpected_peer_read);
+        assert_eq!(next, AskNext::Another);
+        assert_eq!(genesis_retry_wait(&error.with_retry_after(Duration::MAX)), Some(ACT_TIMEOUT));
+        let denied = Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "");
+        assert_eq!(genesis_retry_wait(&denied), None);
+        assert_eq!(unanswered(Ok(Answer::Refused(denied)), unexpected_peer_read).0, AskNext::End);
+        assert_eq!(repeat_ask::act_delay(false, Some(7)), None);
+        assert_eq!(repeat_ask::act_delay(true, Some(7)), Some(7));
+    }
 
     #[test]
     fn a_request_whose_time_ran_out_does_not_blame_the_node_that_was_asked_last() {

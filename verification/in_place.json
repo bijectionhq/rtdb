@@ -16894,6 +16894,9 @@
         "rtdb_cell::control::reclamation::reclamation_step::wait_for": "rust/crates/cell/src/control/reclamation_step.rs",
         "rtdb_cell::control::repeat_ask::act_fate": "rust/crates/cell/src/control/repeat_ask.rs",
         "rtdb_cell::control::repeat_ask::next_ask": "rust/crates/cell/src/control/repeat_ask.rs",
+        "rtdb_cell::control::repeat_ask::pool_refusal": "rust/crates/cell/src/control/repeat_ask.rs",
+        "rtdb_cell::control::repeat_ask::genesis_delay": "rust/crates/cell/src/control/repeat_ask.rs",
+        "rtdb_cell::control::repeat_ask::act_delay": "rust/crates/cell/src/control/repeat_ask.rs",
         "rtdb_cell::control::revocation_carry::revocation_carry_step::tries_again_first": "rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs",
         "rtdb_cell::control::store_admission::store_admission_step::advance": "rust/crates/cell/src/control/store_admission_step.rs",
         "rtdb_cell::control::store_admission::store_admission_step::bounded_lag": "rust/crates/cell/src/control/store_admission_step.rs",
@@ -18259,6 +18262,27 @@
           "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
           "find": "        Some(last) => last >= asked,",
           "replace": "        Some(_) => true,"
+        },
+        "cell_replication_refuses_pool": {
+          "function": "rtdb_cell::control::repeat_ask::pool_refusal",
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "    never && !node_only",
+          "replace": "    never",
+          "defect": "A permanent replication mismatch at one node ends the request for the entire pool."
+        },
+        "cell_genesis_ignores_advice": {
+          "function": "rtdb_cell::control::repeat_ask::genesis_delay",
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "Some(wait) => Some(wait),",
+          "replace": "Some(wait) => Some(default_wait),",
+          "defect": "Genesis discards the delay requested by a retryable node."
+        },
+        "cell_delays_redirect": {
+          "function": "rtdb_cell::control::repeat_ask::act_delay",
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "    if later { advised } else { None }",
+          "replace": "    advised",
+          "defect": "An immediate redirect consumes the wait from the prior refusal."
         },
         "a_silent_node_ends_the_request": {
           "function": "rtdb_cell::control::repeat_ask::next_ask",

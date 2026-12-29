@@ -5153,7 +5153,7 @@ rust/crates/cell/src/control.rs	admin_accept_quarantine	shell	thin control wrapp
 rust/crates/cell/src/control.rs	admin_declare_loss	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	admin_drop	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	admin_drop_fork_time	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	admin_drop_scope	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	admin_drop_scope	shell	Reads the selected head for DropScope::ordered with the operator’s quarantine digest and returns typed errors for a missing or unexpected answer.
 rust/crates/cell/src/control.rs	admin_fork	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	admin_fork_cut	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	admin_pool_signer	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5187,7 +5187,7 @@ rust/crates/cell/src/control.rs	declared_bound	shell	reads the birth record and 
 rust/crates/cell/src/control.rs	dispatch	shell	asks the ranked nodes of the pool, after commission for a create; an append goes to the leader that is_own names
 rust/crates/cell/src/control.rs	dispatch_placed_create	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	dispatch_to_targets	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	dispose_registers	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	dispose_registers	shell	Supplies the certified peer’s pool and node, current time and local membership to fire_register_disposal.
 rust/crates/cell/src/control.rs	ended_unborn	shell	Builds the typed refusal or reports the fenced result of the cell-wide slot read.
 rust/crates/cell/src/control.rs	execute_admin	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_admin_births	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5202,7 +5202,7 @@ rust/crates/cell/src/control.rs	found	shell	Reopens the founder for a route or a
 rust/crates/cell/src/control.rs	founder_authority	shell	passes the call to member_founder_authority
 rust/crates/cell/src/control.rs	genesis	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	genesis_databases	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	genesis_retry_wait	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	genesis_retry_wait	shell	Passes the reason, node scope, advised delay and two-second default to genesis_delay and caps the wait at ACT_TIMEOUT.
 rust/crates/cell/src/control.rs	grant_root_set	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	handle	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	handle_birth_or_policy	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5240,9 +5240,9 @@ rust/crates/cell/src/control.rs	send_act	shell	passes the act to dispatch_to_tar
 rust/crates/cell/src/control.rs	birth_slot	shell	Reads the birth slot for the cell of the dialer through read_birth_slot.
 rust/crates/cell/src/control.rs	succeed_route	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	targets	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	unanswered	shell	next_ask decides; names the error of a foreign answer
+rust/crates/cell/src/control.rs	unanswered	shell	Passes the effective retry policy and replication mismatch to pool_refusal, then asks next_ask about the reply and preserves its error.
 rust/crates/cell/src/control.rs	unexpected_peer_read	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	wait_act_delay	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	wait_act_delay	shell	Waits against the dispatch budget only for the delay selected by act_delay from the last refusal.
 rust/crates/cell/src/control/accounts.rs	admin_list_accounts	shell	parses the continuation and passes the call to the desk
 rust/crates/cell/src/control/accounts.rs	admin_set_account	shell	parses the account, asks for the permit again and names the outcome of the desk
 rust/crates/cell/src/control/accounts.rs	home_account	shell	refuses a call to a cell without a managing home

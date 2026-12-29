@@ -14,7 +14,10 @@
     "proof::laws::a_silent_node_ends_nothing": "verification/verus/repeat_ask/laws.rs",
     "proof::laws::a_refusal_for_good_ends_the_request": "verification/verus/repeat_ask/laws.rs",
     "proof::laws::a_begun_act_stays_in_doubt": "verification/verus/repeat_ask/laws.rs",
-    "proof::laws::the_next_node_finishes_what_stands": "verification/verus/repeat_ask/laws.rs"
+    "proof::laws::the_next_node_finishes_what_stands": "verification/verus/repeat_ask/laws.rs",
+    "proof::repeat_ask::pool_refusal": "rust/crates/cell/src/control/repeat_ask.rs",
+    "proof::repeat_ask::genesis_delay": "rust/crates/cell/src/control/repeat_ask.rs",
+    "proof::repeat_ask::act_delay": "rust/crates/cell/src/control/repeat_ask.rs"
   },
   "controls": {
     "a_silent_node_ends_the_request": {
@@ -98,6 +101,74 @@
         {
           "file": "rust/crates/cell/src/control/repeat_ask.rs",
           "function": "act_fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_replication_refuses_pool": {
+      "defect": "A permanent replication mismatch at one node ends the request for the entire pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "    never && !node_only",
+          "replace": "    never"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "function": "pool_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_genesis_ignores_advice": {
+      "defect": "Genesis discards the delay requested by a retryable node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "Some(wait) => Some(wait),",
+          "replace": "Some(wait) => Some(default_wait),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "function": "genesis_delay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_delays_redirect": {
+      "defect": "An immediate redirect consumes the wait from the prior refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "    if later { advised } else { None }",
+          "replace": "    advised"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "function": "act_delay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_genesis_retries_permanent": {
+      "defect": "Genesis retries a permanent pool-wide refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "if pool_refusal(never, node_only) {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "function": "genesis_delay",
           "category": "postcondition not satisfied"
         }
       ]
