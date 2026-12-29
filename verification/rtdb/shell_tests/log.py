@@ -581,6 +581,33 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("restorable-floor",
                 'the collection receipt is bounded by the settled segment frontier', original, (mutant,))
 
+    def test_home_packet_reads_preserve_refusals_and_slots(self):
+        for law, original, mutant in (
+            ("a retained packet miss forwards the archive result unchanged",
+             "self.archive(log).cut(at).await", "Ok(self.archive(log).cut(at).await.unwrap_or_default())"),
+            ("Home propagates a refused tip or archived cut",
+             ".home(cut, end).await?", ".home(cut, end).await.unwrap_or_default()"),
+            ("Home searches earlier packs only after an absent packet",
+             "self.source.holding(log, at).await?", "self.source.holding(log, at).await.unwrap_or_default()"),
+            ("Home searches earlier packs only after an absent packet",
+             "packs_through(at).await?.last()", "packs_through(at).await.unwrap_or_default().last()"),
+            ("Home searches earlier packs only after an absent packet",
+             "Some(below) => self.source.holding(log, below).await", "Some(below) => Ok(None)"),
+            ("Home visits every position of the bounded packet in reverse",
+             "self.newest_packet(next).await?", "self.newest_packet(next).await.unwrap_or_default()"),
+            ("Home visits every position of the bounded packet in reverse",
+             ".rev().map(Lsn)", ".rev().skip(1).map(Lsn)"),
+            ("only a missing archive object counts as an absent page",
+             "result => result.map(Some)", "result => Ok(result.ok())"),
+            ("nothing is told as absent after the keepers refused",
+             "packet.verify(self.log).map(drop).map_err(StorageRefusal::anomaly)", "Ok(())"),
+            ("every requested archive slot returns its checked packet or fails the page",
+             "wanted.iter().map(|slot| {", "wanted.iter().skip(1).map(|slot| {"),
+            ("every requested archive slot returns its checked packet or fails the page",
+             "self.verified(&packet)?;", "let _ = self.verified(&packet);"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
+
     def test_archive_creation_and_recovery_skip_nothing_below_the_floor(self):
         for law, original, mutant in (
             ("no floor skips a pack that the archive does not hold",
@@ -589,12 +616,6 @@ class LogShellTests(ShellCase):
             ("archive recovery skips a pack only if it is already present",
              "prefix_run::covered_through(segment.genesis.base.0, end.0, opened.0)",
              "prefix_run::covered_through(segment.genesis.base.0, end.0, segment.genesis.base.0)"),
-            ("nothing is told as absent after the keepers refused",
-             "home_step::archive_page(refused, kept)?", "home_step::archive_page(None::<Anomaly>, kept)?"),
-            ("nothing is told as absent after the keepers refused",
-             "home_step::archive_page(refused, kept)?", "home_step::archive_page(refused, kept).unwrap_or_default()"),
-            ("nothing is told as absent after the keepers refused",
-             "page.iter().map(|batch| batch.witness().clone()).collect()", "page.iter().skip(1).map(|batch| batch.witness().clone()).collect()"),
             ("a pack below the floor stays until every retry in it has expired",
              "lapse::answering(time, RECEIPT_RETENTION, lower)", "lapse::answering(time, std::time::Duration::ZERO, lower)"),
             ("a pack below the floor stays until every retry in it has expired",

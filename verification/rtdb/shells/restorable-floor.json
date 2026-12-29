@@ -80,7 +80,27 @@
         "a way of births names each child and each source from the signed record": "self\\.births\\.push\\(birth\\);[\\s\\S]*?child:\\s+u128::from_be_bytes\\(fork\\.child\\(\\)\\.0\\),\\s+source:\\s+u128::from_be_bytes\\(point\\.cut\\.basis\\.database_id\\(\\)\\),",
         "a source that no record names is told as unknown": "let replaced = birth\\.is_none\\(\\) \\&\\& !replaced_regions\\(\\&self\\.database\\.store, oldest\\)\\.await\\?\\.is_empty\\(\\);\\s+let behind = if evidence_step::unknown_predecessor\\(birth\\.is_some\\(\\), replaced\\) \\{ Behind::Unknown \\} else \\{ Behind::Nobody \\};[\\s\\S]*?holder_step::names\\(found,\\s+listed\\.len\\(\\),\\s+behind,\\s+position\\)",
         "archive recovery skips a pack only if it is already present": "async fn recover_archive_prefix\\((?:(?!\\n    \\})[\\s\\S])*?prefix_run::begin\\(stand\\.tail\\.len\\(\\)\\s+as\\s+u64\\)[\\s\\S]*?prefix_run::covered_through\\(segment\\.genesis\\.base\\.0,\\s+end\\.0,\\s+opened\\.0\\)\\.map\\(Lsn\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(Told::From\\(None\\)\\);\\s+\\};[\\s\\S]*?archive\\.first_unarchived\\(archive_range\\(segment\\.genesis\\.base,\\s+through\\)\\)\\.await\\?",
-        "nothing is told as absent after the keepers refused": "let kept = archive\\.seals_after\\(after, through, max\\)\\.await\\?;\\s*let page = home_step::archive_page\\(refused, kept\\)\\?;\\s*Ok\\(page\\.iter\\(\\)\\.map\\(\\|batch\\| batch\\.witness\\(\\)\\.clone\\(\\)\\)\\.collect\\(\\)\\)"
+        "a retained packet miss forwards the archive result unchanged": "if let Some\\(packet\\) = self\\.kept\\.holding\\(at\\) \\{ return Ok\\(Some\\(packet\\)\\); \\}\\s*self\\.archive\\(log\\)\\.cut\\(at\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
+      ],
+      "require": {
+        "Home propagates a refused tip or archived cut": "let found = match self\\.source\\.kept\\.home\\(cut\\) \\{\\s*Some\\(found\\) => Some\\(found\\),\\s*None => \\{\\s*let end = self\\.log\\.tip\\(self\\.database\\(\\)\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*self\\.source\\.archive\\(self\\.log\\.as_ref\\(\\)\\)\\.home\\(cut, end\\)\\.await\\?\\s*\\}\\s*\\};\\s*let Some\\(\\(at, packet\\)\\) = found else \\{ return Ok\\(None\\) \\};\\s*Ok\\(aligned_frame\\(&packet, at\\)\\?\\.map\\(\\|\\(frame, _\\)\\| frame\\)\\)",
+        "Home searches earlier packs only after an absent packet": "async fn newest_packet\\(&self, at: Lsn\\) -> Result<Option<CommittedPacket>> \\{\\s*let log = self\\.log\\.as_ref\\(\\);\\s*if let Some\\(packet\\) = self\\.source\\.holding\\(log, at\\)\\.await\\? \\{ return Ok\\(Some\\(packet\\)\\); \\}\\s*let below = self\\.source\\.archive\\(log\\)\\.packs_through\\(at\\)\\.await\\?\\.last\\(\\)\\.map\\(\\|pack\\| pack\\.last\\.min\\(at\\)\\);\\s*match below \\{\\s*Some\\(below\\) => self\\.source\\.holding\\(log, below\\)\\.await,\\s*None => Ok\\(None\\),\\s*\\}\\s*\\}",
+        "Home visits every position of the bounded packet in reverse": "let mut next = self\\.log\\.tip\\(self\\.database\\(\\)\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*while let Some\\(packet\\) = self\\.newest_packet\\(next\\)\\.await\\? \\{\\s*for at in \\(packet\\.first\\(\\)\\.0\\.\\.=packet\\.last\\(\\)\\.0\\.min\\(next\\.0\\)\\)\\.rev\\(\\)\\.map\\(Lsn\\) \\{\\s*let version = packet\\.frame\\(at\\)\\.ok_or_else\\(super::invalid_evidence\\)\\?\\.cut\\.version\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/seal_archive.rs"
+      ],
+      "require": {
+        "only a missing archive object counts as an absent page": "async fn page\\([^\\n]*\\{\\s*match self\\.read_page\\(range, key, at, through, max\\)\\.await \\{\\s*Err\\(error\\) if error\\.is\\(&rtdb_blob::error::MISSING_OBJECT\\.kind\\) => Ok\\(None\\),\\s*result => result\\.map\\(Some\\),\\s*\\}\\s*\\}",
+        "nothing is told as absent after the keepers refused": "fn verified\\(&self, packet: &CommittedPacket\\) -> Result<\\(\\)> \\{\\s*if !step::packet_owner\\(packet\\.database\\(\\)\\.uuid\\(\\)\\.as_u128\\(\\), self\\.database\\.as_u128\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*packet\\.verify\\(self\\.log\\)\\.map\\(drop\\)\\.map_err\\(StorageRefusal::anomaly\\)\\s*\\}",
+        "every requested archive slot returns its checked packet or fails the page": "fn page_packets\\([^\\n]*\\{\\s*let mut next = None;\\s*wanted\\.iter\\(\\)\\.map\\(\\|slot\\| \\{\\s*let \\(from, to\\) = step::page_slice\\(start, slot\\.bytes\\.start, slot\\.bytes\\.end, bytes\\.len\\(\\)\\)\\s*\\.ok_or_else\\(malformed\\)\\?;\\s*let packet = CommittedPacket::decode\\(bytes\\.slice\\(from\\.\\.to\\)\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;\\s*if !step::page_packet\\(next, slot\\.first\\.0, packet\\.first\\(\\)\\.0, packet\\.last\\(\\)\\.0, range\\.last\\.0\\) \\{\\s*return Err\\(malformed\\(\\)\\);\\s*\\}\\s*next = Some\\(packet\\.last\\(\\)\\.next\\(\\)\\.map\\(\\|at\\| at\\.0\\)\\);\\s*self\\.verified\\(&packet\\)\\?;\\s*Ok\\(packet\\)\\s*\\}\\)\\.collect\\(\\)"
       }
     },
     {
