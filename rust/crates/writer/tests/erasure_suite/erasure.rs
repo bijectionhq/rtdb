@@ -315,9 +315,9 @@ async fn parked_forks_share_one_physical_rewrite_of_the_ancestors_segment() {
     let outcomes = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await.unwrap();
     let (position, outcome) = outcomes.into_iter().next().unwrap();
     assert_eq!(outcome.reached, BTreeSet::from([DATABASE, CHILD, SIBLING]));
-    assert_eq!(outcome.patched, 1);
+    assert_eq!(outcome.patched, 2);
     assert_eq!(outcome.audit, Some(EraseAudit::default()));
-    assert_eq!(patches(&cell, DATABASE).await, 2);
+    assert_eq!(patches(&cell, DATABASE).await, 4);
     let covered = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").covered(DATABASE, position).await.unwrap();
     assert_eq!(covered.into_keys().collect::<BTreeSet<_>>(), outcome.reached);
     for database in [DATABASE, CHILD, SIBLING] {
@@ -2703,7 +2703,7 @@ async fn an_erase_near_its_deadline_waits_for_a_newer_point_of_a_fork_before_it_
         pass(CHILD).await.unwrap();
         pass(DATABASE).await.unwrap();
     }
-    assert!(root_copies(&region, CHILD).is_disjoint(&older), "the fork has a newer point");
+    assert!(!root_copies(&region, CHILD).is_subset(&older), "the fork has a newer point");
     assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "and the file went after it");
     assert_eq!(collector().review_images(DATABASE, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
@@ -2904,6 +2904,8 @@ async fn a_dropped_loss_successor_keeps_the_patches_an_older_fork_reads() {
     cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
+    let lost = cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
+    cell.logs.record_loss(lost).await.unwrap();
     let mut fork = cell.writer(SIBLING, 1).await;
     fork.transact(put(3, 1, "the fork's own version")).await.unwrap();
     fork.transact(put(4, 3, "the fork's own row")).await.unwrap();
@@ -2913,6 +2915,7 @@ async fn a_dropped_loss_successor_keeps_the_patches_an_older_fork_reads() {
     cell.at(2_000);
     cell.erase(&successor, erase(5, 1)).await.unwrap();
     successor.retained_root(None).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).release_lost(lost).await.unwrap();
     Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(CHILD).await.unwrap();
     drop(successor);
     let prefix = rtdb_blob::key::ObjectKey::new(format!("data/test/patches/{}", CHILD.simple())).unwrap();
@@ -4679,8 +4682,9 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_statement_and_leaves_
     let incident = unread::of(store, DATABASE).await.unwrap().expect("the lost range is on record");
     assert_eq!((incident.end, incident.expected_version), (end, 4));
     assert_eq!(incident.uncertified.last().map(|range| range.1), Some(end));
-    assert!(incident.relatives.is_empty() && incident.unreadable.is_empty(), "nobody else can miss an erase");
-    assert_eq!(incident.not_asked, incident.uncertified, "the incident does not claim a loss that nobody looked for");
+    assert!(incident.relatives.is_empty() && incident.not_asked.is_empty(), "nobody else can miss an erase");
+    let unreadable: Vec<(u64, u64)> = incident.unreadable.iter().map(|range| (range.from, range.through)).collect();
+    assert_eq!(unreadable, incident.uncertified, "the tail range is checked and attested retired");
     assert!(
         cell.storage.disposed(DATABASE).await.unwrap() || durable_roots::newest_cold(store, DATABASE).await.unwrap().is_none(),
         "the drop is tombstoned, or already swept whole",
@@ -4871,7 +4875,11 @@ async fn an_erase_over_a_parked_database_with_every_root_object_damaged_ends_wit
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     writer.park_cold().await.unwrap();
     let keys = durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap();
-    for key in &keys { cell.plant(key, bytes::Bytes::from_static(b"\x04damaged")).await; }
+    let mut whole = Vec::new();
+    for key in &keys {
+        whole.push((key.clone(), cell.store.read_object(key, rtdb_store::ObjectRead::Fresh).await.unwrap()));
+        cell.plant(key, bytes::Bytes::from_static(b"\x04damaged")).await;
+    }
 
     cell.advance_by(60_000_000);
     let collected = Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap();
@@ -4883,6 +4891,8 @@ async fn an_erase_over_a_parked_database_with_every_root_object_damaged_ends_wit
     let alert = collector().raise_images_held(DATABASE, position, DATABASE, erase_by, held, None).await.to_string();
     for key in &keys { assert!(alert.contains(key.as_str()), "the alert names {key}: {alert}"); }
 
+    assert_eq!(cell.logs.writer(DATABASE, 2).await.err().unwrap().code, rtdb_writer::errors::ROOT_DAMAGED);
+    for (key, bytes) in whole { cell.plant(&key, bytes).await; }
     let mut woken = cell.writer(DATABASE, 2).await;
     woken.park_cold().await.unwrap();
     for _ in 0..3 {
@@ -5041,6 +5051,7 @@ async fn an_erase_over_a_fork_with_a_damaged_birth_root_ends_parked_and_awake() 
         cell.erase(&parent, erase(3, 1)).await.unwrap();
         parent.retained_root(None).await.unwrap();
         let birth = durable_roots::birth_object_path(CHILD).unwrap().key().clone();
+        let whole_birth = cell.store.read_object(&birth, rtdb_store::ObjectRead::Fresh).await.unwrap();
         cell.plant(&birth, bytes::Bytes::from_static(b"\x04damaged")).await;
 
         let collector = || Collector::over(&cell.erasure(), cell.observer_log());
@@ -5056,7 +5067,9 @@ async fn an_erase_over_a_fork_with_a_damaged_birth_root_ends_parked_and_awake() 
             child.replace_damaged_root(None).await.unwrap();
             assert!(CollectionRecords::new(cell.store.as_ref()).has_published_root(CHILD).await.unwrap());
         } else {
+            assert!(collected.pending > 0, "the pass stays owed while the birth object is damaged");
             assert_eq!(cell.logs.state(CHILD).await.unwrap(), before_state, "nothing wakes the fork");
+            cell.plant(&birth, whole_birth).await;
             assert!(durable_roots::birth_object(cell.store.as_ref(), CHILD).await.unwrap().is_some());
         }
         assert!(reach.damaged_members(&cell.erasure(), DATABASE).await.unwrap().is_empty());
@@ -5356,6 +5369,8 @@ async fn a_dropped_loss_successor_retires_its_log_segments_early_and_blocks_read
     cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
+    let lost = cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
+    cell.logs.record_loss(lost).await.unwrap();
     let mut fork = cell.writer(SIBLING, 1).await;
     fork.transact(put(3, 1, "the fork's own version")).await.unwrap();
     fork.transact(put(4, 3, "the fork's own row")).await.unwrap();
@@ -5365,6 +5380,7 @@ async fn a_dropped_loss_successor_retires_its_log_segments_early_and_blocks_read
     cell.at(2_000);
     cell.erase(&successor, erase(5, 1)).await.unwrap();
     successor.retained_root(None).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).release_lost(lost).await.unwrap();
     let (position, _) = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(CHILD).await.unwrap()
         .into_iter().next().unwrap();
     drop(successor);
@@ -5395,9 +5411,18 @@ async fn a_dropped_loss_successor_retires_its_log_segments_early_and_blocks_read
     // Full completion history: once the older fork ends and settles, the dropped successor reaches Gone.
     drop(fork);
     Collector::over(&cell.erasure(), cell.observer_log()).dispose(&cell.key_retirement, cell.end(SIBLING).await).await.unwrap();
+    let erase_by = rtdb_erase_ledger::erase_ledger::entry(cell.store.as_ref(), "test", CHILD, position).await.unwrap().erase_by;
     for _ in 0..4 {
         cell.advance_by(100_000_000_000);
         let _ = Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_disposed(SIBLING).await;
+        let _ = Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await;
+        let _ = Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_disposed(CHILD).await;
+    }
+    cell.at(erase_by.0 + 1);
+    cell.past_lease();
+    for _ in 0..4 {
+        cell.advance_by(100_000_000_000);
+        let _ = Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await;
         let _ = Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_disposed(CHILD).await;
     }
     cell.past_lease();

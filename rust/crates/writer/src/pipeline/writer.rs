@@ -1374,38 +1374,52 @@ impl WriterHandle {
         prepared
     }
 
-    /// Publishes an owned root and serves a plan of inherited-file rewrites against it.
+    /// Publishes an owned root and serves plans of inherited-file rewrites against it until none remain.
     pub async fn rewrite_inherited_files(&self, jobs: &rtdb_maintenance::jobs::DomainJobs) -> Result<()> {
         self.retained_root(None).await?;
-        let Some(root) = self.job_root().await? else { return Err(no_writer()); };
         let database = Uuid::from_bytes(self.database_id);
         let cancellation = CancellationToken::new();
-        let plan = jobs.compaction_plan(database, root).await?;
-        // The rewrites of the other tables run all the same.
-        let mut failure = plan.unreadable.into_iter().next().map(|(_, error)| error);
-        for request in plan.requests {
-            // The other files are rewritten all the same. The one an erase waits for can be among them.
-            if let Err(error) = self.rewrite_inherited_file(jobs, &request, &cancellation).await {
-                jobs.note_refusal(&request, &error);
-                failure.get_or_insert(error);
+        let mut failure = None;
+        for _ in 0..16 {
+            let Some(root) = self.job_root().await? else { return Err(no_writer()); };
+            let plan = jobs.compaction_plan(database, root).await?;
+            if failure.is_none() {
+                failure = plan.unreadable.into_iter().next().map(|(_, error)| error);
+            }
+            if plan.requests.is_empty() {
+                break;
+            }
+            let mut applied = false;
+            for request in plan.requests {
+                // The other files are rewritten all the same. The one an erase waits for can be among them.
+                match self.rewrite_inherited_file(jobs, &request, &cancellation).await {
+                    Ok(did_apply) => applied |= did_apply,
+                    Err(error) => {
+                        jobs.note_refusal(&request, &error);
+                        failure.get_or_insert(error);
+                    }
+                }
+            }
+            self.retained_root(None).await?;
+            if !applied {
+                break;
             }
         }
-        self.retained_root(None).await?;
         failure.map_or(Ok(()), Err)
     }
 
     async fn rewrite_inherited_file(
         &self, jobs: &rtdb_maintenance::jobs::DomainJobs, request: &rtdb_maintenance::jobs::JobRequest, cancellation: &CancellationToken,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         use rtdb_maintenance::jobs::JobReply;
 
         let (request, reply) = jobs.build_for(self, request, cancellation).await;
         let reply = match reply {
-            Err(error) if error.has_detail(public::LEDGER_OVERTAKEN) => return Ok(()),
+            Err(error) if error.has_detail(public::LEDGER_OVERTAKEN) => return Ok(false),
             reply => reply?,
         };
-        if !matches!(reply, JobReply::Built(_)) { return Ok(()); }
-        self.accept_job(request, reply).await.map(drop)
+        if !matches!(reply, JobReply::Built(_)) { return Ok(false); }
+        Ok(self.accept_job(request, reply).await? == Some(rtdb_catalog::Decision::Applied))
     }
 
     /// A publisher of what a builder makes over files it read under `planned`.

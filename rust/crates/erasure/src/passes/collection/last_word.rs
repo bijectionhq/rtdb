@@ -168,8 +168,13 @@ impl Reclamation<'_> {
         // A lost region that the family was imported from keeps its own copies until an operator states that its storage is
         // destroyed. The recovery line is no such doubt: it is about copies of keys, and what they opened is gone.
         let mut destroyed = word::issuer_destroyed(gone, missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. })));
+        // A declared-loss predecessor cannot settle disposal until its successor finishes sweeping and unlinks from it;
+        // once the predecessor itself has no remaining roots, row objects, or readable lost log, it no longer holds this erase.
+        let lost_predecessor = self.lost_predecessor(issuer).await?;
         for database in others {
-            destroyed = word::include_relative(destroyed, ledger.disposal_settled(database).await?.is_some());
+            let relative_gone = ledger.disposal_settled(database).await?.is_some()
+                || (lost_predecessor == Some(database) && self.predecessor_destroyed(database).await?);
+            destroyed = word::include_relative(destroyed, relative_gone);
         }
         let said = self.judged(records, issuer, committed, &missing, Remains { held, destroyed, read }).await?;
         if said != Word::Unproven { return Ok(said); }
@@ -210,6 +215,47 @@ impl Reclamation<'_> {
             DisposalEnd::DeclaredLoss => self.lost_log_settled(issuer).await?.map(|(_, deadline)| deadline),
         };
         let Some(leased_until) = leased_until else { return Ok(false) };
+        Ok(leased_until.judge(self.time.observe().await?) == Verdict::Past)
+    }
+
+    /// Whether a declared-loss predecessor has no remaining row-holding objects or readable lost log.
+    /// Once its final retirement settles it has no tombstone until its successor unlinks, and its birth root
+    /// object may stay pinned by that successor's own birth reference until the successor reaches `forget_ended`.
+    async fn predecessor_destroyed(&self, database: Uuid) -> Result<bool> {
+        use rtdb_unit_store::unit_name::KeyFamily;
+
+        let store = self.storage.store().as_ref();
+        let ledger = CollectionRecords::new(store);
+        if ledger.lost_cut(database).await?.is_none() {
+            return Ok(false);
+        }
+        if let Some(final_record) = ledger.final_retirement(database).await? {
+            for key in final_record.retired_keys() {
+                if matches!(
+                    KeyFamily::of(&key)?,
+                    KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch
+                ) {
+                    let missing = matches!(store.head_fresh(&key).await, Err(rtdb_blob::error::Error::MissingObject(_)));
+                    let settled = matches!(
+                        store.retirement_state(&key).await,
+                        Ok(rtdb_unit_store::retirement::RetirementState::Settled)
+                    );
+                    if !missing || !settled {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        let inv = disposal_evidence::inventory(store, self.storage.domain_name(), database).await?;
+        for key in &inv.objects_and_claims {
+            if matches!(
+                KeyFamily::of(key)?,
+                KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch
+            ) {
+                return Ok(false);
+            }
+        }
+        let Some((_, leased_until)) = self.lost_log_settled(database).await? else { return Ok(false) };
         Ok(leased_until.judge(self.time.observe().await?) == Verdict::Past)
     }
 

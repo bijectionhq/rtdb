@@ -662,6 +662,23 @@ pub(super) struct DbRoot {
     root: ObjectRef,
 }
 
+pub(super) async fn live_relative_reads(
+    storage: &ErasureStorage, time: Arc<dyn RtdbLog>, member: Uuid, keys: &[ObjectKey],
+) -> Result<BTreeSet<ObjectKey>> {
+    if keys.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let reclamation = Reclamation::over(storage, time);
+    let mut family = Reachability::of(&reclamation, member).await?;
+    let mut shared = BTreeSet::new();
+    for key in keys {
+        if family.reader(member, key, ReachReaders::Live).await?.is_some_and(|reader| reader != member) {
+            shared.insert(key.clone());
+        }
+    }
+    Ok(shared)
+}
+
 pub(super) async fn reach_catalogs_in(
     storage: &ErasureStorage,
     roots: &[DbRoot],
@@ -3924,7 +3941,50 @@ impl Reclamation<'_> {
             collected.pending += final_collected.pending;
         }
         collected.deleted += self.collect_orphans(family, db_id, None).await?.deleted;
+        if collected.pending > 0 {
+            collected.deleted += self.sweep_unpinned_disposed_roots(family, db_id).await?;
+        }
         Ok(())
+    }
+
+    /// Retires root objects of a disposed database once no fork edge or child birth reference pins any root of it,
+    /// even while shared data files or patches keep `FinalRetirement` pending for living forks.
+    async fn sweep_unpinned_disposed_roots(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<usize> {
+        let store = self.storage.store().as_ref();
+        let (fork_edges, birth_roots) = root_objects::lineage_protected_roots(store, db_id).await?.into_value();
+        if !fork_edges.is_empty() || !birth_roots.is_empty() {
+            return Ok(0);
+        }
+        let collection = CollectionRecords::new(store);
+        let keys = durable_roots::root_keys(store, db_id).await?;
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        let mut probed = Vec::with_capacity(keys.len());
+        for key in keys {
+            let probe = RetirementProbe::begin(store, &key).await?;
+            probed.push((key, probe));
+        }
+        let current_claims = collection.claims_listing(db_id).await?;
+        let no_claims = current_claims.with(Claims::default());
+        family.refresh(db_id).await?;
+        if !collection.is_disposed(db_id).await? {
+            return Ok(0);
+        }
+        let mut deleted = 0;
+        for (key, probe) in probed {
+            if current_claims.contains_key(&key) {
+                continue;
+            }
+            let RemovalDecision::Delete(unneeded) = family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await? else {
+                continue;
+            };
+            if probe.close_after(store, unneeded).await? {
+                self.storage.object_retirement().retire(store, &key).await?;
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
     }
 
     async fn advance_disposal(

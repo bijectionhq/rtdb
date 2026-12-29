@@ -19,7 +19,7 @@ use rtdb_reclaim_ledger::collection::{Claim, DisposalSettled, FinalRetirement};
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_storage_encoding::coord::{Cut as Basis, Lsn, Version};
 
-use super::super::collection::{Covered, MemberRoots, covered_root, current_roots_unbounded, db_root, pending_roots, reach_catalogs_in};
+use super::super::collection::{Covered, MemberRoots, covered_root, current_roots_unbounded, db_root, live_relative_reads, pending_roots, reach_catalogs_in};
 use super::{frames::{Drive, Standing}, holders::RootHolder, retained::{Retained, Root}, upload_claim::{self, Holder}, *};
 use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
 #[path = "images_step.rs"]
@@ -699,12 +699,25 @@ impl Collector {
         // A record at or below the oldest kept root can retire objects of a root from before the erase. Every later one
         // retires objects of a root that reflects it.
         let mut superseded = BTreeSet::new();
+        let mut retired_keys: Vec<ObjectKey> = ended.into_iter().flat_map(FinalRetirement::retired_keys).collect();
         for (_, record) in CollectionRecords::new(self.storage.store().as_ref()).retirements(member).await? {
             if record.retired.is_empty() { continue; }
-            if !bounds.follows(record.at) { return Ok(Err(ImagesHeld::Retired)); }
+            if !bounds.follows(record.at) {
+                if ended.is_some() {
+                    retired_keys.extend(record.retired_keys());
+                    continue;
+                }
+                return Ok(Err(ImagesHeld::Retired));
+            }
             superseded.extend(record.retired_keys());
         }
-        for key in ended.into_iter().flat_map(FinalRetirement::retired_keys) {
+        let row_keys: Vec<ObjectKey> = retired_keys.iter().filter(|key| holds_rows(key).unwrap_or(false)).cloned().collect();
+        let shared = live_relative_reads(&self.storage, self.time.clone(), member, &row_keys).await?;
+        for key in retired_keys {
+            if shared.contains(&key) && self.stores(&key).await? {
+                superseded.insert(key);
+                continue;
+            }
             if holds_rows(&key)? && (self.stores(&key).await? || !self.removal_settled(&key).await?) {
                 return Ok(Err(ImagesHeld::Retired));
             }

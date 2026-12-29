@@ -66,7 +66,10 @@ impl Collector {
         // afterwards names each one that reads its files or a parent that such a one is being born of.
         let now = self.time.observe().await?;
         let claims_closed = is_closed(self.storage.store().as_ref(), issuer, EndMark::Writers).await?;
-        let open_upload = self.images_through(issuer, issuer, position, now, &entry.units).await?.is_err();
+        let open_upload = !matches!(
+            self.images_through(issuer, issuer, position, now, &entry.units).await?,
+            Ok(_) | Err(crate::ImagesHeld::KeyLease)
+        );
         let roots = self.roots_left(issuer).await?;
         if !issuer_is_over(true, claims_closed, open_upload, roots) { return Ok(None); }
 
