@@ -26,6 +26,7 @@
   ],
   "required_functions": {
     "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
     "proof::bound::successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
     "proof::bound::below_successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
@@ -41,6 +42,7 @@
     "proof::field::keys_split": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::field::rows_split": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::field::same_head_keeps_order": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::signed_word::ordered_instant": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::signed_word::signed_order": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::signed_word::signed_words": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::field::split_extends": "rust/crates/storage-encoding/src/index_key/field.rs",
@@ -49,6 +51,7 @@
     "proof::field::wide_split": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::field::wide_words": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::is_nan": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
     "proof::keys::a_decided_comparison_stays": "verification/verus/ordered_selection/keys.rs",
     "proof::keys::a_comparison_reads_the_rows_that_answer_it": "verification/verus/ordered_selection/keys.rs",
@@ -85,6 +88,7 @@
     "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
     "proof::lex::order": "rust/crates/scalar/src/lex.rs",
     "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
+    "proof::lex_native::compare": "rust/crates/scalar/src/lex_native.rs",
     "proof::keys::values_compare_as_their_entries_sort": "verification/verus/ordered_selection/keys.rs",
     "proof::order::compare_scalars": "rust/crates/storage-encoding/src/index_key/order.rs",
     "proof::order::variant": "rust/crates/storage-encoding/src/index_key/order.rs",
@@ -139,6 +143,66 @@
     "proof::laws::a_page_without_an_end_depends_on_its_whole_ranges": "verification/verus/ordered_selection/laws.rs"
   },
   "controls": {
+    "reject_exact_word": {
+      "defect": "A final eight-byte instant is rejected when no suffix follows it.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "if data.len() < 8 { return None; }", "replace": "if data.len() <= 8 { return None; }"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "include_infinity_in_nan": {
+      "defect": "Infinity collapses into the NaN key.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "bits & MAGNITUDE > INFINITE }", "replace": "bits & MAGNITUDE >= INFINITE }"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "is_nan", "category": "postcondition not satisfied"}]
+    },
+    "compare_key_with_itself": {
+      "defect": "The native comparison reports distinct keys as equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex_native.rs", "find": "    left.cmp(right)\n}", "replace": "    left.cmp(left)\n}"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex_native.rs", "function": "compare", "category": "postcondition not satisfied"}]
+    },
+    "reverse_places_with_suffixes": {
+      "defect": "A descending walk reverses the order of places tied on one suffix.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ordered_position(reverse, suffix, place, suffix, later)", "replace": "ordered_position(reverse, suffix, if reverse { later } else { place }, suffix, if reverse { place } else { later })"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "places_ascend_in_both_directions", "category": "assertion failed"}]
+    },
+    "ignore_reverse_walk": {
+      "defect": "The descending walk compares suffixes in ascending order.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ordered_position(true, low, place, high, other)", "replace": "ordered_position(false, low, place, high, other)"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "suffixes_follow_the_direction", "category": "assertion failed"}]
+    },
+    "compare_place_to_suffix": {
+      "defect": "Two copies of the same row can split when the second place is taken from its suffix.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ordered_position(reverse, suffix, place, suffix, place)", "replace": "ordered_position(reverse, suffix, place, suffix, suffix)"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "one_row_in_two_ranges_ties", "category": "assertion failed"}]
+    },
+    "discard_partial_row": {
+      "defect": "Resuming inside a row skips its remaining slices.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "after(range, prefix, place, reverse, (last.0, Some(last.1)), within_row)", "replace": "after(range, prefix, place, reverse, (last.0, Some(last.1)), false)"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "production_resumes_the_candidates_the_law_keeps", "category": "assertion failed"}]
+    },
+    "repeat_observed_boundary": {
+      "defect": "An exclusive continuation includes the last candidate already covered by the footprint.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "after(again, prefix, place, reverse, (last.0, Some(last.1)), false)", "replace": "after(again, prefix, place, reverse, (last.0, Some(last.1)), true)"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "observed_and_remaining_ranges_partition", "category": "assertion failed"}]
+    },
+    "declare_pending_read_drained": {
+      "defect": "A page at its work limit ignores the candidates still pending.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "stops_short(work, work, pending)", "replace": "stops_short(work, work, 0)"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "an_exact_allowance_ends_only_a_drained_read", "category": "assertion failed"}]
+    },
+    "drop_cursor_start": {
+      "defect": "A cursor loses the valid start needed to resume within a row.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "row_follows(values, (row.1, Some(last.1)), (row.2, Some(last.2)))", "replace": "row_follows(values, (row.1, Some(last.1)), (row.2, None))"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "the_row_test_resumes_at_the_next_slice", "category": "assertion failed"}]
+    },
+    "forget_replay_candidate": {
+      "defect": "Replay ignores the candidate it already holds and ends before serving does.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "stops_short(examined, work, 1)", "replace": "stops_short(examined, work, 0)"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "replay_and_serving_stop_together", "category": "assertion failed"}]
+    },
+    "observe_opposite_direction": {
+      "defect": "The footprint covers the wrong side of the final position.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "observed(runs, reverse, Some(end))", "replace": "observed(runs, !reverse, Some(end))"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "a_row_outside_the_footprint_comes_after_the_page", "category": "assertion failed"}]
+    },
     "a_whole_prefix_loses_its_empty_suffix": {
       "defect": "Refuse a key exactly as long as its fixed prefix.",
       "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "find": "if start > key.len()", "replace": "if start >= key.len()"}],
