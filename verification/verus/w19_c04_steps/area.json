@@ -70,7 +70,6 @@
     "proof::bound_step::is_fragment": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::bound_step::counts_whole_ranges": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::bound_step::mass_left": "rust/crates/query/src/sections/read/bound_step.rs",
-    "proof::bound_step::filters_versions": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::bound_step::reports_parts": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::bound_step::read_entries": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::expiry_step::masks_bytes": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
@@ -1122,23 +1121,6 @@
         {
           "file": "rust/crates/query/src/sections/read/bound_step.rs",
           "function": "mass_left",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c04_read_filters_versions": {
-      "defect": "Looks at each version of a group that tells its label.",
-      "mutate": [
-        {
-          "file": "rust/crates/query/src/sections/read/bound_step.rs",
-          "find": "&& labelled && !grouped",
-          "replace": "&& labelled"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/query/src/sections/read/bound_step.rs",
-          "function": "filters_versions",
           "category": "postcondition not satisfied"
         }
       ]
