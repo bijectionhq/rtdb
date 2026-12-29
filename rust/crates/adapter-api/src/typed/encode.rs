@@ -19,7 +19,7 @@ use super::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod encode_step;
 
-use encode_step::{ChangeFields, Continuation, JoinName, StagedForm, join_name_step};
+use encode_step::{ChangeFields, ContinuationFault, JoinName, StagedForm, join_name_step};
 
 fn column_to_wire(column: &Column) -> proto::Column {
     use proto::column::Column as Wire;
@@ -326,15 +326,17 @@ pub(super) fn typed_row_to_wire(row: &rtdb_schema::model::Row) -> proto::query::
     }
 }
 
-/// Refuses a query that goes on from an earlier page without the sealed position of it, and a position that no section takes.
-fn check_continuation(query: &Query, section_after: Option<&SealedSectionCursor>) -> Result<(), Status> {
+/// Return the authenticated cursor admitted for this query.
+fn check_continuation<'a>(
+    query: &Query, section_after: Option<&'a SealedSectionCursor>,
+) -> Result<Option<&'a SealedSectionCursor>, Status> {
     let requested = query.section_after.as_ref().map(|after| (after.cut.database_id(), after.cut.position()));
-    let authenticated = section_after.map(|sealed| (sealed.cut().database_id(), sealed.cut().position()));
-    match encode_step::continuation(requested, authenticated, supports_section_cursor(&query.shape)) {
-        Continuation::Stands => Ok(()),
-        Continuation::Unsealed => Err(invalid("a typed section continuation requires its authenticated position")),
-        Continuation::Unpaged => Err(invalid("the section cursor must accompany a section-paged query")),
-    }
+    let authenticated = section_after.map(|sealed| ((sealed.cut().database_id(), sealed.cut().position()), sealed));
+    encode_step::continuation_step(requested, authenticated, supports_section_cursor(&query.shape))
+        .map_err(|fault| invalid(match fault {
+            ContinuationFault::Unsealed => "a typed section continuation requires its authenticated position",
+            ContinuationFault::Unpaged => "the section cursor must accompany a section-paged query",
+        }))
 }
 
 fn describe_query(query: &Query) -> Result<proto::Query, Status> {
@@ -489,7 +491,7 @@ pub fn query_to_wire(
     query: &Query,
     section_after: Option<&SealedSectionCursor>,
 ) -> Result<proto::Query, Status> {
-    check_continuation(query, section_after)?;
+    let section_after = check_continuation(query, section_after)?;
     if let Some(shape) = row_shape(&query.shape)
         .or_else(|| summary_shape(&query.shape))
         .or_else(|| aggregate_shape(&query.shape))
@@ -752,18 +754,20 @@ mod tests {
 
     #[test]
     fn section_seals_bind_both_cut_coordinates_before_shape_admission() {
-        use encode_step::continuation;
-        let cut = Some(([1; 16], u64::MAX));
-        for other in [None, Some(([2; 16], u64::MAX)), Some(([1; 16], 0))] {
+        use encode_step::continuation_step;
+        let cut = ([1; 16], u64::MAX);
+        let cursor = b"original";
+        let sealed = Some((cut, cursor));
+        for other in [None, Some((([2; 16], u64::MAX), cursor)), Some((([1; 16], 0), cursor))] {
             for paged in [false, true] {
-                assert!(matches!(continuation(cut, other, paged), Continuation::Unsealed));
+                assert!(matches!(continuation_step(Some(cut), other, paged), Err(ContinuationFault::Unsealed)));
             }
         }
-        assert!(matches!(continuation(cut, cut, true), Continuation::Stands));
-        assert!(matches!(continuation(cut, cut, false), Continuation::Unpaged));
-        assert!(matches!(continuation(None, cut, false), Continuation::Unpaged));
-        assert!(matches!(continuation(None, cut, true), Continuation::Stands));
-        assert!(matches!(continuation(None, None, false), Continuation::Stands));
+        for requested in [None, Some(cut)] {
+            assert!(matches!(continuation_step(requested, sealed, true), Ok(Some(value)) if value == cursor));
+            assert!(matches!(continuation_step(requested, sealed, false), Err(ContinuationFault::Unpaged)));
+        }
+        assert!(matches!(continuation_step::<u8>(None, None, false), Ok(None)));
     }
 
     #[test]

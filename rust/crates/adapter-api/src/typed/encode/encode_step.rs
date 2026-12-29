@@ -98,11 +98,10 @@ pub(super) fn join_selection_step<R, K>(
     }
 }
 
-/// Whether a query can go out with the sealed position of an earlier page.
+/// Why a query cannot use a section continuation.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Continuation {
-    Stands,
+pub(super) enum ContinuationFault {
     /// The query goes on from a cut, and no sealed position is of that cut.
     Unsealed,
     /// There is a sealed position, and the answer has no sections to page.
@@ -133,27 +132,37 @@ pub(super) open spec fn unsealed(requested: Option<SectionCut>, authenticated: O
 
 /// A continuation needs a seal for the same database and position.
 /// A mismatched seal takes precedence over an unpaged shape.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Unsealed <==> unsealed(requested, authenticated),
-        out is Unpaged <==> (!unsealed(requested, authenticated) && authenticated is Some && !paged),
-        out is Stands <==> (!unsealed(requested, authenticated) && (authenticated is None || paged)),
+/// A paged query can resume from a supplied seal even without a separate requested cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match authenticated {
+        None => out == if unsealed(requested, None) { Err(ContinuationFault::Unsealed) } else { Ok(None) },
+        Some((cut, cursor)) => out == if unsealed(requested, Some(cut)) {
+            Err(ContinuationFault::Unsealed)
+        } else if !paged {
+            Err(ContinuationFault::Unpaged)
+        } else {
+            Ok(Some(cursor))
+        },
+    },
 ))]
-pub(super) fn continuation(requested: Option<SectionCut>, authenticated: Option<SectionCut>, paged: bool) -> Continuation {
+pub(super) fn continuation_step<S>(
+    requested: Option<SectionCut>, authenticated: Option<(SectionCut, S)>, paged: bool,
+) -> Result<Option<S>, ContinuationFault> {
+    let Some(((sealed_database, sealed_position), cursor)) = authenticated else {
+        return if requested.is_some() { Err(ContinuationFault::Unsealed) } else { Ok(None) };
+    };
     if let Some((database, position)) = requested {
-        let Some((sealed_database, sealed_position)) = authenticated else { return Continuation::Unsealed };
         let same_database = database == sealed_database;
         #[cfg(verus_keep_ghost)]
         proof! { if same_database { assert(database =~= sealed_database); } }
         if !same_database || position != sealed_position {
-            return Continuation::Unsealed;
+            return Err(ContinuationFault::Unsealed);
         }
     }
-    if authenticated.is_some() && !paged {
-        Continuation::Unpaged
-    } else {
-        Continuation::Stands
+    if !paged {
+        return Err(ContinuationFault::Unpaged);
     }
+    Ok(Some(cursor))
 }
 
 /// Whether a description asks for its table and nothing else. The wire has no field for the rest, which would be lost.

@@ -23,7 +23,7 @@
     "proof::encode_step::keyset_bound_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-    "proof::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+    "proof::encode_step::continuation_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::join_key_step::sum_of": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -69,6 +69,23 @@
     "proof::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs"
   },
   "controls": {
+    "section_discards_authenticated_cursor": {
+      "defect": "Drop the admitted cursor and restart the query from its first section.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "\n    Ok(Some(cursor))\n",
+          "replace": "\n    Ok(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "continuation_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_join_continued_rows": {
       "defect": "Allow a join to drop an embedded cursor from its ordered rows.",
       "mutate": [
@@ -523,7 +540,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-          "function": "continuation",
+          "function": "continuation_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -540,7 +557,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-          "function": "continuation",
+          "function": "continuation_step",
           "category": "postcondition not satisfied"
         }
       ]

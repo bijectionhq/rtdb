@@ -673,7 +673,7 @@ rust/crates/adapter-api/src/typed/changes/keyed.rs	lost_history_to_wire	shell	ma
 rust/crates/adapter-api/src/typed/encode.rs	aggregate_shape	shell	Copies aggregate fields, delegates total coordinates to total_frame and direction to series_direction.
 rust/crates/adapter-api/src/typed/encode.rs	aggregate_to_wire	shell	maps each measure
 rust/crates/adapter-api/src/typed/encode.rs	area_to_wire	shell	one wire form for each area
-rust/crates/adapter-api/src/typed/encode.rs	check_continuation	shell	Projects requested and sealed cut coordinates and renders the continuation verdict.
+rust/crates/adapter-api/src/typed/encode.rs	check_continuation	shell	Passes both cuts and the original seal to continuation_step and renders its faults.
 rust/crates/adapter-api/src/typed/encode.rs	column_filter	shell	Uses comparison_step::tag for comparisons, encodes the other column forms and leaves compound forms to compound_filter.
 rust/crates/adapter-api/src/typed/encode.rs	column_to_wire	shell	projects each column variant into the matching protobuf oneof
 rust/crates/adapter-api/src/typed/encode.rs	component_to_wire	shell	maps the parts of a component

@@ -320,7 +320,7 @@
         "rtdb_adapter_api::typed::encode::encode_step::join_name_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::nearest_rows": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-        "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::continuation_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::keyset_bound_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -473,6 +473,13 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "section_discards_authenticated_cursor": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::continuation_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "\n    Ok(Some(cursor))\n",
+          "replace": "\n    Ok(None)\n",
+          "defect": "Drop the admitted cursor and restart the query from its first section."
+        },
         "moved_route_lost_generation": {
           "function": "rtdb_adapter_api::status::anomaly::anomaly_step::early_step",
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -2999,14 +3006,14 @@
           "defect": "Close a key even though a field was unread."
         },
         "w19_c09_encode_continuation": {
-          "function": "rtdb_adapter_api::typed::encode::encode_step::continuation",
+          "function": "rtdb_adapter_api::typed::encode::encode_step::continuation_step",
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
           "find": "if !same_database || position != sealed_position {",
           "replace": "if !same_database {",
           "defect": "Accept a seal for a different position in the requested database."
         },
         "w19_c09_encode_continuation_database": {
-          "function": "rtdb_adapter_api::typed::encode::encode_step::continuation",
+          "function": "rtdb_adapter_api::typed::encode::encode_step::continuation_step",
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
           "find": "if !same_database || position != sealed_position {",
           "replace": "if position != sealed_position {",
