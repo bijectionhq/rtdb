@@ -24,6 +24,7 @@ pub open spec fn over<P, T>(plan: Selected<P, T>, input: P, tests: Seq<T>) -> bo
 }
 
 /// The tests that go to `place`, in their order.
+#[verifier::opaque]
 pub open spec fn going<T>(placed: Seq<(Place, T)>, place: Place) -> Seq<T>
     decreases placed.len(),
 {
@@ -57,6 +58,7 @@ pub proof fn going_binds<T>(placed: Seq<(Place, TestInfo<T>)>)
         all_bind_side(going(placed, Place::Right), Side::Right),
     decreases placed.len(),
 {
+    reveal(going);
     if placed.len() > 0 {
         let before = placed.drop_last();
         assert forall|at: int| 0 <= at < before.len() implies is_bound(#[trigger] before[at]) by {
@@ -76,6 +78,7 @@ pub proof fn going_reads<T>(placed: Seq<(Place, TestInfo<T>)>, place: Place)
         all_bind_input(going(placed, place)),
     decreases placed.len(),
 {
+    reveal(going);
     if placed.len() > 0 {
         let before = placed.drop_last();
         assert forall|at: int| 0 <= at < before.len() implies (#[trigger] before[at]).1.binds_input by {
@@ -115,6 +118,7 @@ pub fn parted<T>(tests: Vec<(Place, T)>) -> Parted<T> {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(all.skip(0) =~= all);
+        reveal(going);
         assert(left@ =~= going(all.take(0), Place::Left));
         assert(right@ =~= going(all.take(0), Place::Right));
         assert(above@ =~= going(all.take(0), Place::Above));
@@ -147,6 +151,7 @@ pub fn parted<T>(tests: Vec<(Place, T)>) -> Parted<T> {
         proof! {
             assert(all.take(count + 1).drop_last() =~= all.take(count));
             assert(all.take(count + 1).last() == all[count]);
+            reveal(going);
             assert(left@ =~= going(all.take(count + 1), Place::Left));
             assert(right@ =~= going(all.take(count + 1), Place::Right));
             assert(above@ =~= going(all.take(count + 1), Place::Above));

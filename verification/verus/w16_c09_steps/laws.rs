@@ -34,6 +34,7 @@ proof fn an_escaped_escape_opens_nothing(before: Seq<bool>)
         can_fail_step::dangling(before.push(true)),
         !can_fail_step::dangling(before.push(true).push(true)),
 {
+    reveal(can_fail_step::dangling);
     let one = before.push(true);
     assert(one.last() && one.drop_last() =~= before);
     assert(can_fail_step::dangling(one));
@@ -45,6 +46,7 @@ proof fn an_escaped_escape_opens_nothing(before: Seq<bool>)
 proof fn a_plain_character_closes_an_escape(before: Seq<bool>)
     ensures !can_fail_step::dangling(before.push(false)),
 {
+    reveal(can_fail_step::dangling);
     assert(before.push(false).last() == false);
 }
 

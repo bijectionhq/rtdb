@@ -60,6 +60,7 @@ pub open spec fn in_stage<T>(stage: usize, tests: Seq<T>) -> Seq<(usize, T)> {
 }
 
 /// The tests of all stages in order, each with its stage.
+#[verifier::opaque]
 pub open spec fn flat<T>(stages: Seq<(usize, Vec<T>)>) -> Seq<(usize, T)>
     decreases stages.len(),
 {
@@ -71,6 +72,7 @@ pub open spec fn flat<T>(stages: Seq<(usize, Vec<T>)>) -> Seq<(usize, T)>
 }
 
 /// How often the first `count` tests are written, each with the ones that it holds.
+#[verifier::opaque]
 pub open spec fn written(held: Seq<usize>, count: nat) -> nat
     decreases count,
 {
@@ -85,6 +87,7 @@ proof fn written_at_most_squared(held: Seq<usize>, count: nat)
         written(held, count) <= count * count,
     decreases count,
 {
+    reveal(written);
     if count > 0 {
         let less = (count - 1) as nat;
         written_at_most_squared(held, less);
@@ -169,9 +172,12 @@ pub fn in_order<T>(tests: Vec<(usize, T)>) -> Option<Ordered<T>> {
     proof! {
         assert(all.take(all.len() as int) =~= all);
         assert(flat(all) == asked);
+        reveal(flat);
         if all.len() > 0 {
             assert(flat(all) =~= flat(all.drop_last()) + in_stage(all.last().0, all.last().1@));
             assert(all[all.len() - 1].1@.len() > 0);
+        } else {
+            assert(flat(all).len() == 0);
         }
     }
     whole
@@ -250,7 +256,7 @@ pub fn by_stage<T>(tests: Vec<(usize, T)>) -> Vec<(usize, Vec<T>)> {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(all.skip(0) =~= all);
-        assert(flat(stages@) + in_stage(current, held@) =~= all.take(0));
+        assert(flat(stages@) + in_stage(current, held@) =~= all.take(0)) by { reveal(flat); }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -289,7 +295,7 @@ pub fn by_stage<T>(tests: Vec<(usize, T)>) -> Vec<(usize, Vec<T>)> {
                 } else {
                     assert(in_stage(its, closed@) =~= Seq::<(usize, T)>::empty());
                 }
-                assert(flat(stages@) =~= flat(before) + in_stage(its, closed@));
+                assert(flat(stages@) =~= flat(before) + in_stage(its, closed@)) by { reveal(flat); }
                 assert(apart(stages@));
             }
             current = stage;
@@ -322,7 +328,7 @@ pub fn by_stage<T>(tests: Vec<(usize, T)>) -> Vec<(usize, Vec<T>)> {
         } else {
             assert(in_stage(current, closed@) =~= Seq::<(usize, T)>::empty());
         }
-        assert(flat(stages@) =~= all);
+        assert(flat(stages@) =~= all) by { reveal(flat); }
         assert(apart(stages@));
     }
     stages

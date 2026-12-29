@@ -21,6 +21,7 @@ pub enum Totality {
 verus! {
 
 /// Whether an escape is still open after the characters that `escapes` stands for, each true where it is the escape.
+#[verifier::opaque]
 pub open spec fn dangling(escapes: Seq<bool>) -> bool
     decreases escapes.len(),
 {
@@ -85,6 +86,7 @@ pub(super) fn escape_open(open: bool, escape: bool) -> bool {
     proof! {
         assert forall|before: Seq<bool>| open == dangling(before)
             implies (escape && !open) == #[trigger] dangling(before.push(escape)) by {
+            reveal(dangling);
             assert(before.push(escape).last() == escape);
             assert(before.push(escape).drop_last() =~= before);
         }

@@ -27,6 +27,7 @@ pub enum Tested {
 }
 
 /// The rows that a selection gives, or none where the query fails. A number stands for a row.
+#[verifier::opaque]
 pub open spec fn selected(rows: Seq<int>, test: spec_fn(int) -> Tested) -> Option<Seq<int>>
     decreases rows.len(),
 {
@@ -42,6 +43,7 @@ pub open spec fn selected(rows: Seq<int>, test: spec_fn(int) -> Tested) -> Optio
 }
 
 /// The rows that the operator beneath the selection gives.
+#[verifier::opaque]
 pub open spec fn given(rows: Seq<int>, gives: spec_fn(int) -> bool) -> Seq<int>
     decreases rows.len(),
 {
@@ -75,6 +77,8 @@ proof fn a_step_keeps_the_answer(can_fail: bool, leaves_out: bool, rows: Seq<int
         keeps_the_answer(rows, gives, test),
     decreases rows.len(),
 {
+    reveal(selected);
+    reveal(given);
     if rows.len() > 0 {
         let (before, row) = (rows.drop_last(), rows.last());
         a_step_keeps_the_answer(can_fail, leaves_out, before, gives, test);

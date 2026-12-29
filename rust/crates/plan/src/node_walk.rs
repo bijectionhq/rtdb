@@ -44,6 +44,7 @@ pub open spec fn within<T: Rooted>(node: T) -> Seq<T>
 }
 
 /// The nodes of the first `end` inputs of `node`.
+#[verifier::opaque]
 pub open spec fn within_first<T: Rooted>(node: T, end: nat) -> Seq<T>
     decreases node.height(), 0int, end as int,
 {
@@ -56,6 +57,7 @@ pub open spec fn within_first<T: Rooted>(node: T, end: nat) -> Seq<T>
 }
 
 /// The nodes that a stack of subtrees still holds, its top first.
+#[verifier::opaque]
 pub open spec fn waiting<T: Rooted>(pending: Seq<&T>) -> Seq<T>
     decreases pending.len(),
 {
@@ -95,6 +97,7 @@ proof fn the_stack_holds_the_inputs<T: Rooted>(before: Seq<&T>, after: Seq<&T>, 
         waiting(after) =~= within_first(node, taken) + waiting(after.take(after.len() - taken)),
     decreases taken,
 {
+    reveal(within_first);
     if taken == 0 {
         assert(after.take(after.len() as int) =~= after);
     } else {
@@ -105,7 +108,7 @@ proof fn the_stack_holds_the_inputs<T: Rooted>(before: Seq<&T>, after: Seq<&T>, 
         assert(rest.last() == after[after.len() - less - 1]);
         assert(*rest.last() == node.inputs()[less as int]);
         assert(rest.drop_last() =~= after.take(after.len() - taken));
-        assert(waiting(rest) == within(*rest.last()) + waiting(rest.drop_last()));
+        assert(waiting(rest) == within(*rest.last()) + waiting(rest.drop_last())) by { reveal(waiting); }
     }
 }
 
@@ -147,6 +150,7 @@ pub fn nodes<'a, T: Inputs>(root: &'a T) -> Vec<&'a T> {
     proof! {
         assert(pending@.last() == root);
         assert(pending@.drop_last() =~= Seq::<&T>::empty());
+        reveal(waiting);
         assert(waiting(pending@.drop_last()) == Seq::<T>::empty());
         assert(waiting(pending@) =~= within(*root));
     }
@@ -172,7 +176,7 @@ pub fn nodes<'a, T: Inputs>(root: &'a T) -> Vec<&'a T> {
         proof! {
             assert(before.last() == node);
             assert(rest =~= before.drop_last());
-            assert(waiting(before) == within(*node) + waiting(rest));
+            assert(waiting(before) == within(*node) + waiting(rest)) by { reveal(waiting); }
         }
         found.push(node);
         node.push_inputs(&mut pending);
@@ -188,6 +192,8 @@ pub fn nodes<'a, T: Inputs>(root: &'a T) -> Vec<&'a T> {
             assert(left.skip(1) =~= within(*root).skip(found@.len() as int));
         }
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(waiting(pending@) == Seq::<T>::empty()) by { reveal(waiting); } }
     found
 }
 
