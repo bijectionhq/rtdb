@@ -1474,8 +1474,7 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
                 assert(children@.subrange(0, at as int) =~= children@.take(at as int));
                 runs_stand(disk, depth as int, first, children@.take(at as int));
                 // A scan that stopped before this child has only points past the end in front of it.
-                assert forall|run: Seq<Point>, n: int| #![trigger reached.passed(run + done.take(n))]
-                    start.passed(run) && in_order(run + all) && 0 <= n < done.len() && reached.stops(done, n) implies reached.is_past(begins) by {
+                assert forall|n: int| 0 <= n < done.len() && #[trigger] reached.stops(done, n) implies reached.is_past(begins) by {
                     assert(reached.is_past(done[n].at));
                     if at > 0 {
                         assert(children@.take(at as int).last() == children@[at - 1]);

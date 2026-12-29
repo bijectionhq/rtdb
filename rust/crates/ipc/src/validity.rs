@@ -80,6 +80,7 @@ proof fn one_byte_more(bitmap: Seq<u8>, byte: int, count: int)
         front(bitmap[byte], count) <= count,
     decreases count,
 {
+    reveal(cleared);
     if count > 0 {
         one_byte_more(bitmap, byte, count - 1);
         let last = 8 * byte + count - 1;
@@ -172,7 +173,10 @@ pub fn null_rows(bitmap: &[u8], rows: usize) -> Option<usize> {
     let mut nulls = 0;
     let mut at = 0;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(flags(bitmap@, 0) =~= Seq::empty()); }
+    proof! {
+        reveal(cleared);
+        assert(flags(bitmap@, 0) =~= Seq::empty());
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= whole <= bitmap@.len(), whole == rows / 8,

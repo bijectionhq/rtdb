@@ -404,6 +404,7 @@ pub fn told(basis: Left, later: Left, now: Left) -> bool {
 }
 
 /// Puts a slice among the ascending ones, none of which it overlaps.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires
         old(spans)@.len() == old(owners)@.len(),

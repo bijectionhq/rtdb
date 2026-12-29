@@ -1225,7 +1225,12 @@ pub proof fn others_below_do_not_matter<C, T, E, L>(level: Level<C, T, E, L>, be
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>> Account<Denied<'a, C, T, E, L>> for Chain<'a, C, T, E, L, B> {
-    fn take(&mut self, bytes: usize) -> Result<(), Denied<'a, C, T, E, L>> { take_at(self.level, &mut self.books, bytes) }
+    fn take(&mut self, bytes: usize) -> Result<(), Denied<'a, C, T, E, L>> {
+        let out = take_at(self.level, &mut self.books, bytes);
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(stands); }
+        out
+    }
     fn give_back(&mut self, bytes: usize) { give_at::<C, T, E, L, B>(self.level, &mut self.books, bytes); }
     fn refuse(&mut self, bytes: usize) -> Denied<'a, C, T, E, L> { Denied::TooLarge { level: self.level, bytes } }
 }
