@@ -104,10 +104,7 @@ fn advise_hugepage(bytes: &mut [u8]) {
     if !step::holds_hugepage(bytes.len()) {
         return;
     }
-    // SAFETY: sysconf takes no pointers.
-    let Ok(page) = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }) else {
-        return;
-    };
+    let Some(page) = query_page_size() else { return };
     if !page.is_power_of_two() {
         return;
     }
@@ -135,14 +132,18 @@ fn hugepage_advice_preserves_all_bytes() {
     assert!(bytes.iter().all(|&b| b == 0x5a));
 }
 
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[allow(unsafe_code)]
+fn query_page_size() -> Option<usize> {
+    // SAFETY: sysconf takes only the platform's page-size selector and returns a scalar.
+    usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|&size| size != 0)
+}
+
 #[allow(clippy::expect_used, reason = "No supported system runs without a page size, and locks need the true one.")]
 fn page_size() -> usize {
     #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     {
-        // SAFETY: this query has no pointer arguments.
-        return usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })
-            .ok().filter(|&size| size != 0).expect("a running system has a page size");
+        return query_page_size().expect("a running system has a page size");
     }
     #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
     4096

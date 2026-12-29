@@ -36575,8 +36575,9 @@ rust/crates/unit-store/src/plaintext_cache.rs	lock	shell	one mlock call
 rust/crates/unit-store/src/plaintext_cache.rs	locked	shell	maps and locks the pages
 rust/crates/unit-store/src/plaintext_cache.rs	make_room	shell	plaintext_cache_step::crowded and released decide
 rust/crates/unit-store/src/plaintext_cache.rs	matches_plaintext	shell	compares the digest that the reader asked for
-rust/crates/unit-store/src/plaintext_cache.rs	page_size	shell	asks the system for its page size
+rust/crates/unit-store/src/plaintext_cache.rs	page_size	shell	requires the system page size for page locks on supported platforms
 rust/crates/unit-store/src/plaintext_cache.rs	pop_oldest	shell	takes the entry of the least age out of both maps
+rust/crates/unit-store/src/plaintext_cache.rs	query_page_size	shell	reads the page size with sysconf and converts a positive result to usize
 rust/crates/unit-store/src/plaintext_cache.rs	read_spilled	shell	reads the file; plaintext_cache_step::still_spilled and cache_step::serves decide after it
 rust/crates/unit-store/src/plaintext_cache.rs	remove	shell	takes an entry out of both maps
 rust/crates/unit-store/src/plaintext_cache.rs	remove_resident	shell	plaintext_cache_step::released counts

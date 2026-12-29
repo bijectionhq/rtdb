@@ -30,4 +30,4 @@ rust/crates/pgwire/src/copy.rs	block=2	unsafe-memory	Lends the COPY decoder the 
 rust/crates/store-fs/src/durability.rs	block=1	unsafe-os	Syncs writes with the calls of macOS.
 rust/crates/store-fs/src/member_directory.rs	block=8 impl=1	unsafe-os	The movable cursor exclusively owns its directory stream, copies the variable-length name before advancing and reads only initialized fields on successful calls.
 rust/crates/store-fs/src/object_metadata.rs	block=2	unsafe-os	Reads and writes an extended attribute of an open file.
-rust/crates/unit-store/src/plaintext_cache.rs	block=5	unsafe-os	Locks the pages of plaintext and advises the kernel on them.
+rust/crates/unit-store/src/plaintext_cache.rs	block=4	unsafe-os	The mapping stays live through unlock. Huge-page advice covers only whole pages within the exclusive slice using the system page size.
