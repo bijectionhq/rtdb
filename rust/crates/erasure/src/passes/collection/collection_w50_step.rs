@@ -145,9 +145,46 @@ pub(super) fn writer_transfer_work(items: usize) -> bool {
     items != 0
 }
 
+/// A final retirement can supply page evidence even after all ordinary records drain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (records > 0 || retired > 0)))]
+pub(super) fn needs_chain_names(records: usize, retired: usize) -> bool {
+    !(records == 0 && retired == 0)
+}
+
+/// The backward walk and the writer claim must accept the same root evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(!known_root && !retired_page)))]
+pub(super) fn landed_root(known_root: bool, retired_page: bool) -> bool {
+    known_root || retired_page
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(!added && !retired)))]
+pub(super) fn landed_object(added: bool, retired: bool) -> bool {
+    added || retired
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn final_retirement_alone_can_establish_a_trimmed_root() {
+        assert!(!needs_chain_names(0, 0));
+        assert!(needs_chain_names(1, 0));
+        assert!(needs_chain_names(0, 1));
+        assert!(needs_chain_names(1, 1));
+        assert!(landed_root(false, true));
+        assert!(landed_root(true, false));
+        assert!(landed_root(true, true));
+        assert!(!landed_root(false, false));
+    }
+
+    #[test]
+    fn only_objects_named_by_the_landed_chain_transfer_directly() {
+        assert!(landed_object(true, false));
+        assert!(landed_object(false, true));
+        assert!(landed_object(true, true));
+        assert!(!landed_object(false, false));
+    }
 
     #[test]
     fn writer_transfer_skips_only_empty_batches() {

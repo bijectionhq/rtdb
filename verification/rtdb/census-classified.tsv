@@ -11023,6 +11023,8 @@ rust/crates/erasure/src/passes/collection.rs	catalog_matches	shell	thin async I/
 rust/crates/erasure/src/passes/collection.rs	catalog_names	shell	thin collection shell; ring_step::catalog_name_budget_exceeded decides
 rust/crates/erasure/src/passes/collection.rs	certified_leaf_birth_release	shell	Reads the evidence for BirthReleaseCheck::may_check_kept, retries the retirements and asks the owner.
 rust/crates/erasure/src/passes/collection.rs	certify_collected	shell	certifies the history, tends the ledger and adds up what is pending
+rust/crates/erasure/src/passes/collection.rs	chain_names	shell	Reads optional naming material under needs_chain_names, leaving page evidence unavailable on failure.
+rust/crates/erasure/src/passes/collection.rs	chain_page	shell	Derives the catalog page key when naming material and page encoding are available.
 rust/crates/erasure/src/passes/collection.rs	check_condemned_key	shell	thin collection shell; disposal_plan::judge_condemned_deadline decides
 rust/crates/erasure/src/passes/collection.rs	claim_evidence	shell	Projects the claim variant, passing nonzero expiries through saturating_micros and lapse::lapsed and writer reach through RootCover.
 rust/crates/erasure/src/passes/collection.rs	claim_lease_scopes	shell	thin collection shell; upload_claim::taken_from decides
@@ -11111,6 +11113,7 @@ rust/crates/erasure/src/passes/collection.rs	include	shell	Tests the target imag
 rust/crates/erasure/src/passes/collection.rs	incoming	shell	passes the call to the probes, which read the birth catalog once; open callees: incoming_birth_catalog (lineage/src/lineage.rs)
 rust/crates/erasure/src/passes/collection.rs	inventory_evidence	shell	gather ring evidence and apply the inventory judgement under leases
 rust/crates/erasure/src/passes/collection.rs	judge_inventory	shell	gather ring evidence and apply the inventory judgement under leases
+rust/crates/erasure/src/passes/collection.rs	landed_chain	shell	Seeds the walk from published roots and final retirement, accumulating each record accepted by landed_root once until stable.
 rust/crates/erasure/src/passes/collection.rs	last_root	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	leaf_objects	shell	Walks the successors of every object that the records of a leaf name.
 rust/crates/erasure/src/passes/collection.rs	leaf_stands	shell	Reads the evidence of a leaf again and compares it with what was read before.
@@ -11209,7 +11212,7 @@ rust/crates/erasure/src/passes/collection.rs	retire_unheld_lost_payloads	shell	t
 rust/crates/erasure/src/passes/collection.rs	retry_leaf_retirements	shell	Settles the records and the final retirement of a leaf once more and adds up both counts.
 rust/crates/erasure/src/passes/collection.rs	ring	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	root_registered	shell	passes the call to registered_root; open callees: registered_root (reclaim-ledger/src/collection.rs)
-rust/crates/erasure/src/passes/collection.rs	rooted_writers	shell	refresh family reach and transfer the covered writer claims
+rust/crates/erasure/src/passes/collection.rs	rooted_writers	shell	Routes writer_keys through writer_root, archive indexing, landed_object and the published catalog walk.
 rust/crates/erasure/src/passes/collection.rs	roots	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	roots_first	shell	thin collection shell; durable_roots::root_key_position decides
 rust/crates/erasure/src/passes/collection.rs	run_erasures	shell	passes the issuer to the collector; open callees: run_erasures (erasure/src/passes/erasure.rs)
@@ -11277,6 +11280,8 @@ rust/crates/erasure/src/passes/collection.rs	without_retirement	shell	thin colle
 rust/crates/erasure/src/passes/collection.rs	witnessed_lower	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	word	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	write	shell	thin collection shell; ring_step::needs_lease_write decides
+rust/crates/erasure/src/passes/collection.rs	writer_keys	shell	Projects keys with a WriterEpoch claimant in claim map order.
+rust/crates/erasure/src/passes/collection.rs	writer_root	shell	Checks current custody first, then passes root identity and retired page evidence to landed_root.
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	accounted_by_log	shell	owes_erase decides; one arm for each answer of the log
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	admission	shell	same_admission and retirement_agrees decide; a tombstone goes before a retirement
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	admitted_unread	shell	of_end decides; copies the stored incident into the evidence

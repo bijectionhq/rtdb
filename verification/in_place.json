@@ -47395,6 +47395,9 @@
         "rtdb_erasure::passes::collection::collection_w50_step::same_parked_root": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::separate_batch": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::warn_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::needs_chain_names": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::landed_root": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::landed_object": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::writer_transfer_work": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w50_step::sweep_phase": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::is_asked": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
@@ -49544,6 +49547,27 @@
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
           "find": "    late && waiting && !released\n",
           "replace": "    late && !released\n"
+        },
+        "w50-a01-needs-chain-names": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::needs_chain_names",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    !(records == 0 && retired == 0)\n",
+          "replace": "    records != 0\n",
+          "defect": "Skips page naming when only the final retirement remains."
+        },
+        "w50-a01-landed-root": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::landed_root",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    known_root || retired_page\n",
+          "replace": "    known_root && retired_page\n",
+          "defect": "Requires a trimmed root to remain registered despite its retired page."
+        },
+        "w50-a01-landed-object": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::landed_object",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    added || retired\n",
+          "replace": "    added || !retired\n",
+          "defect": "Transfers an upload absent from both sets of landed objects."
         },
         "w50-a01-writer-transfer-work": {
           "function": "rtdb_erasure::passes::collection::collection_w50_step::writer_transfer_work",

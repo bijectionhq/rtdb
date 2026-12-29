@@ -2444,30 +2444,51 @@ impl Reclamation<'_> {
         self.settle_batches(family, db, records, &claims).await
     }
 
+    async fn chain_names(&self, db: Uuid, records: usize, retired: usize) -> Option<rtdb_keys::lineage::ObjectNameKey> {
+        if collection_w50_step::needs_chain_names(records, retired) {
+            self.storage.object_names(db).await.ok()
+        } else {
+            None
+        }
+    }
+
+    fn chain_page(db: Uuid, (at, digest): RegisteredRoot, names: Option<&rtdb_keys::lineage::ObjectNameKey>) -> Option<ObjectKey> {
+        names.and_then(|names| rtdb_catalog::page_names::root_key(&root_ref(db, Lsn(at), digest), names).ok())
+    }
+
+    async fn writer_root(
+        &self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey, names: Option<&rtdb_keys::lineage::ObjectNameKey>,
+        landed: &BTreeSet<RegisteredRoot>, retired: &BTreeSet<ObjectKey>,
+    ) -> Result<Option<Rooted>> {
+        if let RootCustody::Covered(held) = self.root_custody(family, db, key).await? {
+            return Ok(Some(held));
+        }
+        let Some(root) = durable_roots::root_key_identity(db, key) else { return Ok(None) };
+        let by_page = Self::chain_page(db, root, names).is_some_and(|page| retired.contains(&page));
+        Ok(collection_w50_step::landed_root(landed.contains(&root), by_page).then(|| Rooted::landed(key.clone())))
+    }
+
+    fn writer_keys(claims: &BTreeMap<ObjectKey, Vec<Claim>>) -> impl Iterator<Item = &ObjectKey> {
+        claims.iter().filter_map(|(key, owners)| {
+            owners.iter().any(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. })).then_some(key)
+        })
+    }
+
     /// Walks backward from `family.root_set.published` (and any `FinalRetirement`) through `records` so roots and
     /// objects that landed in the published chain and were later trimmed out of `RootRegister::published` still
     /// transfer their `WriterEpoch` upload claims to reachability, without untagging unpublished uploads.
     async fn landed_chain(
         &self, family: &Reachability<'_>, db: Uuid, records: &[(ObjectKey, Retirement)],
-    ) -> Result<(BTreeSet<RegisteredRoot>, BTreeSet<ObjectKey>, BTreeSet<ObjectKey>, Option<rtdb_keys::names::ObjectNameKey>)> {
+    ) -> Result<(BTreeSet<RegisteredRoot>, BTreeSet<ObjectKey>, BTreeSet<ObjectKey>, Option<rtdb_keys::lineage::ObjectNameKey>)> {
         let mut landed: BTreeSet<RegisteredRoot> = family.root_set.published.clone();
         let mut landed_added = BTreeSet::new();
         let mut landed_retired = BTreeSet::new();
         if let Some(final_record) = CollectionRecords::new(self.storage.store().as_ref()).final_retirement(db).await? {
             landed_retired.extend(final_record.retired_keys());
         }
-        let names = if records.is_empty() && landed_retired.is_empty() {
-            None
-        } else {
-            self.storage.object_names(db).await.ok()
-        };
-        let record_pages: Vec<Option<ObjectKey>> = records.iter().map(|(_, record)| {
-            names.as_ref().and_then(|names| {
-                rtdb_catalog::page_names::root_key(
-                    &root_ref(db, rtdb_storage_encoding::coord::Lsn(record.at), record.root),
-                    names,
-                ).ok()
-            })
+        let names = self.chain_names(db, records.len(), landed_retired.len()).await;
+        let record_pages: Vec<_> = records.iter().map(|(_, record)| {
+            Self::chain_page(db, (record.at, record.root), names.as_ref())
         }).collect();
         let mut included = vec![false; records.len()];
         loop {
@@ -2476,7 +2497,7 @@ impl Reclamation<'_> {
                 if included[i] { continue; }
                 let by_root = landed.contains(&(record.at, record.root));
                 let by_page = record_pages[i].as_ref().is_some_and(|page| landed_retired.contains(page));
-                if by_root || by_page {
+                if collection_w50_step::landed_root(by_root, by_page) {
                     included[i] = true;
                     landed.insert((record.at, record.root));
                     landed_added.extend(record.added_keys());
@@ -2494,33 +2515,18 @@ impl Reclamation<'_> {
     ) -> Result<Vec<Rooted>> {
         // A delta can already have drained before coverage lands. Start from outstanding
         // writer claims, then authenticate membership against this cut alone.
-        let has_writer_claim = claims.values().any(|owners| {
-            owners.iter().any(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
-        });
-        if !has_writer_claim { return Ok(Vec::new()); }
+        let mut writers = Self::writer_keys(claims).peekable();
+        if writers.peek().is_none() { return Ok(Vec::new()); }
         let (landed, landed_added, landed_retired, names) = self.landed_chain(family, db, records).await?;
         let mut candidates = BTreeSet::new();
         let mut archive_candidates = Vec::new();
         let mut rooted = Vec::new();
-        for (key, owners) in claims {
-            if !owners.iter().any(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. })) { continue; }
+        for key in writers {
             if durable_roots::root_key_position(db, key).is_some() {
-                if let RootCustody::Covered(held) = self.root_custody(family, db, key).await? {
-                    rooted.push(held);
-                } else if let Some((at, digest)) = durable_roots::root_key_identity(db, key) {
-                    let retired_top = names.as_ref().and_then(|names| {
-                        rtdb_catalog::page_names::root_key(
-                            &root_ref(db, rtdb_storage_encoding::coord::Lsn(at), digest),
-                            names,
-                        ).ok()
-                    }).is_some_and(|page| landed_retired.contains(&page));
-                    if landed.contains(&(at, digest)) || retired_top {
-                        rooted.push(Rooted::landed(key.clone()));
-                    }
-                }
+                rooted.extend(self.writer_root(family, db, key, names.as_ref(), &landed, &landed_retired).await?);
             } else if rtdb_reclaim_ledger::receipt_seals::owns(self.storage.domain_name(), db, key) {
                 archive_candidates.push(key.clone());
-            } else if landed_added.contains(key) || landed_retired.contains(key) {
+            } else if collection_w50_step::landed_object(landed_added.contains(key), landed_retired.contains(key)) {
                 rooted.push(Rooted::landed(key.clone()));
             } else {
                 candidates.insert(key.clone());
