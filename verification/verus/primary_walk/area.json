@@ -177,6 +177,186 @@
     "proof::live_runs::Charged::of": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs"
   },
   "controls": {
+    "tag-reverses-payload-order": {
+      "defect": "Reverse the order of two payloads under a shared tag.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures comes(reverse, a, b),", "replace": "ensures comes(reverse, a, b), comes(reverse, b, a),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "payloads_order_their_keys", "category": "postcondition not satisfied"}]
+    },
+    "exclude-equal-predecessor": {
+      "defect": "Require the first two keys to differ even when they may tie.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures comes(reverse, a, c),", "replace": "ensures comes(reverse, a, c), comes(reverse, a, b),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "no_later_than_what_comes", "category": "postcondition not satisfied"}]
+    },
+    "self-precedes-in-reverse": {
+      "defect": "Allow a reverse scan to revisit its cursor key.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures !comes(reverse, key, key),", "replace": "ensures !comes(reverse, key, key), reverse ==> comes(reverse, key, key),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "no_key_leads_itself", "category": "postcondition not satisfied"}]
+    },
+    "order-rows-by-identity": {
+      "defect": "Require row identities to follow key order even for distinct keys.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures comes(reverse, a.0@, b.0@), a.1 != b.1,", "replace": "ensures comes(reverse, a.0@, b.0@), a.1 != b.1, comes(reverse, a.1@, b.1@),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "the_nearer_key_comes_first", "category": "postcondition not satisfied"}]
+    },
+    "ignore-live-head": {
+      "defect": "Settle a key using only the page and stop bounds, skipping the first live key.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures is_settled(self.reverse, key, following, live, end) == self.settles(key),", "replace": "ensures is_settled(self.reverse, key, following, live, end) == self.settles(key), is_settled(self.reverse, key, following, None, end) == self.settles(key),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "the_least_live_key_speaks_for_all", "category": "postcondition not satisfied"}]
+    },
+    "unread-row-before-settled": {
+      "defect": "Put an unread row before a settled key in a reverse walk.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures comes(self.reverse, key, (t.key)(iid)),", "replace": "ensures comes(self.reverse, key, (t.key)(iid)), self.reverse ==> comes(self.reverse, (t.key)(iid), key),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "a_settled_key_comes_first", "category": "postcondition not satisfied"}]
+    },
+    "strict-settlement-prefix": {
+      "defect": "Exclude the settled endpoint from its own prefix.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures self.settles(sooner),", "replace": "ensures self.settles(sooner), comes(self.reverse, sooner, key),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "a_key_up_to_a_settled_one_is_settled", "category": "postcondition not satisfied"}]
+    },
+    "forget-given-rows": {
+      "defect": "Keep the resolved set unchanged after giving out rows.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures after.stands(t),\n    {\n        let none = Seq::<Named>::empty();\n        let (all, rest)", "replace": "ensures after.stands(t), after.resolved@ == self.resolved@,\n    {\n        let none = Seq::<Named>::empty();\n        let (all, rest)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "a_walk_stands_without_the_keys_it_gave", "category": "postcondition not satisfied"}]
+    },
+    "repeat-given-rows": {
+      "defect": "Require the next batch to consist of previously resolved rows.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "            keyed(t, out),", "replace": "            keyed(t, out), forall|k: int| 0 <= k < out.len() ==> self.resolved@.contains((#[trigger] out[k]).1),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "the_next_keys_are_new_and_in_order", "category": "postcondition not satisfied"}]
+    },
+    "ignore-new-names": {
+      "defect": "Keep the named set unchanged when new rows join the walk.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures after.stands(t),\n    {\n        let none = Seq::<Named>::empty();\n        let (all, joined)", "replace": "ensures after.stands(t), after.named@ == self.named@,\n    {\n        let none = Seq::<Named>::empty();\n        let (all, joined)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "a_walk_stands_with_the_keys_that_joined", "category": "postcondition not satisfied"}]
+    },
+    "lose-live-row-in-transit": {
+      "defect": "Claim complete coverage before the detached live key joins the waiting list.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures after.stands_beside(t, aside.push(key)), !self.resolved@.contains(key.1),", "replace": "ensures after.stands_beside(t, aside.push(key)), !self.resolved@.contains(key.1), after.stands_beside(t, aside),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "a_walk_stands_with_a_live_key_aside", "category": "postcondition not satisfied"}]
+    },
+    "require-rows-past-stop": {
+      "defect": "Require the walk to return even rows beyond its stop key.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "find": "ensures self.is_done(t),", "replace": "ensures self.is_done(t), forall|iid: [u8; 16]| #[trigger] (t.stored)(iid) ==> self.given().contains(iid),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs", "function": "a_walk_without_settled_keys_is_done", "category": "postcondition not satisfied"}]
+    },
+    "require-strict-trailing-key": {
+      "defect": "Disallow a trailing key equal to the middle key.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs", "find": "ensures comes(reverse, a, c),", "replace": "ensures comes(reverse, a, c), comes(reverse, b, c),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs", "function": "comes_before_what_does_not", "category": "postcondition not satisfied"}]
+    },
+    "join-only-common-rows": {
+      "defect": "Require each joined row to occur in both inputs.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs", "find": "ensures forall|iid: [u8; 16]| #[trigger] waits(after, iid) <==> waits(before, iid) || waits(incoming, iid),", "replace": "ensures forall|iid: [u8; 16]| #[trigger] waits(after, iid) <==> waits(before, iid) || waits(incoming, iid), forall|iid: [u8; 16]| #[trigger] waits(after, iid) ==> waits(before, iid) && waits(incoming, iid),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs", "function": "the_rows_of_a_join", "category": "postcondition not satisfied"}]
+    },
+    "ignore-walk-direction": {
+      "defect": "Require the same waiting order in both scan directions.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs", "find": "ensures orders(ahead(reverse)),", "replace": "ensures orders(ahead(reverse)), forall|a: Named, b: Named| #[trigger] near_list::leads(ahead(reverse), a, b) ==> near_list::leads(ahead(!reverse), a, b),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs", "function": "a_walk_orders_its_keys", "category": "postcondition not satisfied"}]
+    },
+    "skip-unbounded-pages": {
+      "defect": "Require a leading page to have a known bound.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs", "find": "sooner(reverse, a, b) ==> !sooner(reverse, b, a),", "replace": "sooner(reverse, a, b) ==> !sooner(reverse, b, a), sooner(reverse, a, b) ==> a is Some,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs", "function": "sooner_is_an_order", "category": "postcondition not satisfied"}]
+    },
+    "order-pages-only-by-bound": {
+      "defect": "Require a strict bound difference even for pages ordered by row or position.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs", "find": "ensures orders(by_bound(reverse)), orders(reads_first(reverse)),", "replace": "ensures orders(by_bound(reverse)), orders(reads_first(reverse)), forall|a: NominationPage, b: NominationPage| #[trigger] leads(reads_first(reverse), a, b) ==> leads(by_bound(reverse), a, b),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs", "function": "pages_are_ordered", "category": "postcondition not satisfied"}]
+    },
+    "confuse-trie-and-page": {
+      "defect": "Match the trie identifier to the page number on a tie.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs", "find": "ensures a.trie == b.trie, a.page == b.page,", "replace": "ensures a.trie == b.trie, a.page == b.page, a.trie == b.page,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs", "function": "pages_that_tie_are_one", "category": "postcondition not satisfied"}]
+    },
+    "ignore-changed-run": {
+      "defect": "Keep the total unchanged when an in-range run advances.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs", "find": "!(0 <= at < count) ==> total(count, after) == total(count, before),", "replace": "!(0 <= at < count) ==> total(count, after) == total(count, before), 0 <= at < count ==> total(count, after) == total(count, before),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs", "function": "one_part_changes_a_total", "category": "postcondition not satisfied"}]
+    },
+    "reverse-transitive-order": {
+      "defect": "Place the last of three ordered items before the first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "find": "ensures leads(ahead, a, c),", "replace": "ensures leads(ahead, a, c), leads(ahead, c, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "function": "through", "category": "postcondition not satisfied"}]
+    },
+    "split-a-tie": {
+      "defect": "Place a third item between two tied items.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "find": "leads(ahead, twin, c) ==> leads(ahead, a, c),", "replace": "leads(ahead, twin, c) ==> leads(ahead, a, c), leads(ahead, twin, c) ==> leads(ahead, c, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "function": "a_tie_leads_as_its_twin", "category": "postcondition not satisfied"}]
+    },
+    "equate-tied-items": {
+      "defect": "Infer identical items from chained comparison ties.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "find": "ensures tie(ahead, a, c),", "replace": "ensures tie(ahead, a, c), a == c,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "function": "ties_chain", "category": "postcondition not satisfied"}]
+    },
+    "let-secondary-order-override": {
+      "defect": "Apply the secondary order even when the primary order differs.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "find": "ensures orders(one_then(first, then)),", "replace": "ensures orders(one_then(first, then)), forall|a: T, b: T| #[trigger] leads(then, a, b) ==> leads(one_then(first, then), a, b),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "function": "one_order_then_another", "category": "postcondition not satisfied"}]
+    },
+    "require-every-item-in-prefix": {
+      "defect": "Claim that the prefix preceding an item already holds it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "find": "ensures held(items, ahead, items[i]),", "replace": "ensures held(items, ahead, items[i]), held(items.take(i), ahead, items[i]),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "function": "an_item_is_held", "category": "postcondition not satisfied"}]
+    },
+    "drop-sole-match": {
+      "defect": "Claim that dropping the last item always preserves a match.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "find": "ensures held(items.drop_last(), ahead, item) || tie(ahead, items.last(), item),", "replace": "ensures held(items.drop_last(), ahead, item) || tie(ahead, items.last(), item), held(items.drop_last(), ahead, item),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "function": "held_but_the_last", "category": "postcondition not satisfied"}]
+    },
+    "ignore-appended-match": {
+      "defect": "Require every match after appending to have been present before.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "find": "ensures held(items, ahead, item) || tie(ahead, more, item) ==> held(items.push(more), ahead, item),", "replace": "ensures held(items, ahead, item) || tie(ahead, more, item) ==> held(items.push(more), ahead, item), held(items.push(more), ahead, item) ==> held(items, ahead, item),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/near_list.rs", "function": "held_with_one_more", "category": "postcondition not satisfied"}]
+    },
+    "reverse-cut-order": {
+      "defect": "Reverse the full key order when truncated prefixes differ.",
+      "mutate": [{"file": "rust/crates/format/src/key_bound.rs", "find": "ensures lex::before(a, b),", "replace": "ensures lex::before(a, b), lex::before(b, a),"}],
+      "expect": [{"file": "rust/crates/format/src/key_bound.rs", "function": "cuts_order", "category": "postcondition not satisfied"}]
+    },
+    "always-shorten-bound": {
+      "defect": "Require truncation to shorten even a short value.",
+      "mutate": [{"file": "rust/crates/format/src/key_bound.rs", "find": "ensures !lex::before(value, cut(value)),", "replace": "ensures !lex::before(value, cut(value)), lex::before(cut(value), value),"}],
+      "expect": [{"file": "rust/crates/format/src/key_bound.rs", "function": "cut_leads", "category": "postcondition not satisfied"}]
+    },
+    "prune-at-inclusive-start": {
+      "defect": "Require a page maximum strictly above the inclusive lower bound.",
+      "mutate": [{"file": "rust/crates/format/src/key_bound.rs", "find": "ensures overlaps(bounds, lo, hi),", "replace": "ensures overlaps(bounds, lo, hi), lex::before(cut(lo), bounds.1),"}],
+      "expect": [{"file": "rust/crates/format/src/key_bound.rs", "function": "a_key_in_range_keeps_its_page", "category": "postcondition not satisfied"}]
+    },
+    "always-trail-forward": {
+      "defect": "Use forward order for trailing pages in a reverse walk.",
+      "mutate": [{"file": "rust/crates/format/src/key_bound.rs", "find": "ensures if reverse { lex::before(value, key) } else { lex::before(key, value) },", "replace": "ensures if reverse { lex::before(value, key) } else { lex::before(key, value) }, lex::before(key, value),"}],
+      "expect": [{"file": "rust/crates/format/src/key_bound.rs", "function": "trailing_page_holds_later_keys", "category": "postcondition not satisfied"}]
+    },
+    "use-first-page-bounds": {
+      "defect": "Claim the first value's bounds cover all later additions.",
+      "mutate": [{"file": "rust/crates/format/src/key_bound.rs", "find": "ensures encloses(after[n], values[i]),", "replace": "ensures encloses(after[n], values[i]), encloses(after[0], values[i]),"}],
+      "expect": [{"file": "rust/crates/format/src/key_bound.rs", "function": "a_page_encloses_its_keys", "category": "postcondition not satisfied"}]
+    },
+    "narrow-without-loss": {
+      "defect": "Assume widening a page cannot add any candidate values.",
+      "mutate": [{"file": "rust/crates/format/src/key_bound.rs", "find": "ensures forall|value: Seq<u8>| #[trigger] encloses(inner, value) ==> encloses(outer, value),", "replace": "ensures forall|value: Seq<u8>| #[trigger] encloses(inner, value) ==> encloses(outer, value), forall|value: Seq<u8>| #[trigger] encloses(outer, value) ==> encloses(inner, value),"}],
+      "expect": [{"file": "rust/crates/format/src/key_bound.rs", "function": "wider", "category": "postcondition not satisfied"}]
+    },
+    "require-probe-in-page": {
+      "defect": "Require a page matching an inequality to enclose the comparison operand.",
+      "mutate": [{"file": "rust/crates/format/src/key_bound.rs", "find": "ensures admits(bounds, relation, named),", "replace": "ensures admits(bounds, relation, named), encloses(bounds, named),"}],
+      "expect": [{"file": "rust/crates/format/src/key_bound.rs", "function": "an_accepted_value_keeps_its_page", "category": "postcondition not satisfied"}]
+    },
+    "require-bounded-payload": {
+      "defect": "Reject a single-type range that ends at the next type tag.",
+      "mutate": [{"file": "rust/crates/format/src/key_bound.rs", "find": "ensures is_payload(start, end, binary, lo, hi),", "replace": "ensures is_payload(start, end, binary, lo, hi), end is Some ==> hi.len() > 0,"}],
+      "expect": [{"file": "rust/crates/format/src/key_bound.rs", "function": "a_range_of_one_type", "category": "postcondition not satisfied"}]
+    },
+    "exclude-exact-key": {
+      "defect": "Exclude the key itself from the range below its zero-byte extension.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/key_span.rs", "find": "ensures lex::before(held, key.push(0u8)) == (held == key || lex::before(held, key)),", "replace": "ensures lex::before(held, key.push(0u8)) == (held == key || lex::before(held, key)), lex::before(held, key.push(0u8)) ==> lex::before(held, key),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/key_span.rs", "function": "below_next", "category": "postcondition not satisfied"}]
+    },
+    "swap-nearer-bound": {
+      "defect": "Claim every key below the larger bound lies below the smaller one.",
+      "mutate": [{"file": "rust/crates/query/src/sections/key_walk.rs", "find": "lex::before(a, b) ==> forall|key: Seq<u8>| #[trigger] lex::before(key, a) ==> lex::before(key, b),", "replace": "lex::before(a, b) ==> forall|key: Seq<u8>| #[trigger] lex::before(key, a) ==> lex::before(key, b), lex::before(a, b) ==> forall|key: Seq<u8>| #[trigger] lex::before(key, b) ==> lex::before(key, a),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/key_walk.rs", "function": "nearer", "category": "postcondition not satisfied"}]
+    },
     "reverse-separated-keys": {
       "defect": "Place the key of the second disjoint range before the first.",
       "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "holds(second, b),\n    ensures leads(reverse, a, b),", "replace": "holds(second, b),\n    ensures leads(reverse, b, a),"}],
