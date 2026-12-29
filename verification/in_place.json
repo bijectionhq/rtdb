@@ -69909,6 +69909,293 @@
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "listed_double_payload": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Listed::commit",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "put_items(self.0.as_slice(), out);",
+          "replace": "put_items(self.0.as_slice(), out); put_items(self.0.as_slice(), out);",
+          "defect": "Writes the list twice behind a single count."
+        },
+        "listed_lost_items": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Listed::into_items",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "fn into_items(self) -> Vec<T> { self.0 }",
+          "replace": "fn into_items(self) -> Vec<T> { Vec::new() }",
+          "defect": "Drops every item when unpacking a list."
+        },
+        "listed_full_refused": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Listed::new",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "if items.len() > limit::<W>()",
+          "replace": "if items.len() >= limit::<W>()",
+          "defect": "Refuses a list at the largest representable count."
+        },
+        "listed_replays_body": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Listed::restore",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "Ok((items, rest)) => Ok((Self(items), rest))",
+          "replace": "Ok((items, _rest)) => Ok((Self(items), body))",
+          "defect": "Leaves the decoded items in the unread suffix."
+        },
+        "rounds_exclude_asked": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Rounds::commit",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "put_count::<4>(out, self.appends.len() + 1);",
+          "replace": "put_count::<4>(out, self.appends.len());",
+          "defect": "Omits the final asked round from the stored count."
+        },
+        "rounds_drop_appends": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Rounds::into_parts",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "{ (self.appends, self.asked) }",
+          "replace": "{ (Vec::new(), self.asked) }",
+          "defect": "Discards every append round when splitting a beacon."
+        },
+        "rounds_require_append": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Rounds::new",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "if appends.len() >= limit::<4>()",
+          "replace": "if appends.is_empty() || appends.len() >= limit::<4>()",
+          "defect": "Refuses a beacon consisting solely of the asked round."
+        },
+        "rounds_replay_asked": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Rounds::restore",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "Ok((asked, rest)) => Ok((Self { appends, asked }, rest))",
+          "replace": "Ok((asked, _rest)) => Ok((Self { appends, asked }, last))",
+          "defect": "Returns the asked round as part of the unread suffix."
+        },
+        "text_extra_terminator": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Text::commit",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "out.fixed(self.0.as_slice());",
+          "replace": "out.fixed(self.0.as_slice()); out.tag(0);",
+          "defect": "Appends an uncounted zero byte to the text."
+        },
+        "text_lost_bytes": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Text::into_bytes",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "fn into_bytes(self) -> Vec<u8> { self.0 }",
+          "replace": "fn into_bytes(self) -> Vec<u8> { Vec::new() }",
+          "defect": "Returns empty bytes for nonempty text."
+        },
+        "text_forbid_empty": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Text::new",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "if bytes.len() > limit::<W>()",
+          "replace": "if bytes.is_empty() || bytes.len() > limit::<W>()",
+          "defect": "Rejects a representable zero-length string."
+        },
+        "text_exact_fit_truncated": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::Text::restore",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "if body.len() < count {",
+          "replace": "if body.len() <= count {",
+          "defect": "Treats a string ending at the input boundary as truncated."
+        },
+        "count_short_byte": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::limit",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "if W == 1 { 255 }",
+          "replace": "if W == 1 { 254 }",
+          "defect": "Understates the largest single-byte count by one."
+        },
+        "count_wide_word": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::put_count",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "(n as u16).commit(out);",
+          "replace": "(n as u32).commit(out);",
+          "defect": "Writes four bytes for a two-byte count."
+        },
+        "items_repeat_first": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::put_items",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "items[at].commit(out);",
+          "replace": "items[0].commit(out);",
+          "defect": "Encodes the first item in every list position."
+        },
+        "count_keep_prefix": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::take_count",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "Some((n, rest)) => Ok((n as usize, rest))",
+          "replace": "Some((n, _rest)) => Ok((n as usize, bytes))",
+          "defect": "Decodes a single-byte count without consuming it."
+        },
+        "items_reset_cursor": {
+          "function": "rtdb_frame_evidence::frame_header::idle::stored::take_items",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+          "find": "    Ok((items, rest))",
+          "replace": "    Ok((items, bytes))",
+          "defect": "Resets the input cursor after decoding the items."
+        },
+        "crossing_swapped_indices": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::crossing",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "return Some((i, j));",
+          "replace": "return Some((j, i));",
+          "defect": "Assigns each conflicting vote index to the opposite round."
+        },
+        "append_exclude_endpoint": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::is_append",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "if vote.accepted.0 < round.through.0",
+          "replace": "if vote.accepted.0 <= round.through.0",
+          "defect": "Rejects a vote accepted exactly through the append position."
+        },
+        "fresh_accept_at_beacon": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::is_fresh",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "if votes[i].accepted.0 >= at.0",
+          "replace": "if votes[i].accepted.0 > at.0",
+          "defect": "Accepts a fresh vote that already reached the beacon position."
+        },
+        "named_skip_first": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::is_named",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "if among[i].0 == segment.0",
+          "replace": "if i > 0 && among[i].0 == segment.0",
+          "defect": "Misses a segment named only in the first slot."
+        },
+        "needed_own_segment": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::is_needed",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "if segment.0 == own.0 { return false; }",
+          "replace": "if segment.0 == own.0 { return true; }",
+          "defect": "Requires predecessor membership for the current segment."
+        },
+        "unasked_invert_nonce": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::is_unasked",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "Some(nonce) => same(nonce, &ZERO_NONCE)",
+          "replace": "Some(nonce) => !same(nonce, &ZERO_NONCE)",
+          "defect": "Treats a nonzero challenge as an unasked round."
+        },
+        "whole_empty_beacon": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::is_whole",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "if rounds.len() == 0 { return false; }",
+          "replace": "if rounds.len() == 0 { return true; }",
+          "defect": "Accepts a beacon with no fresh round."
+        },
+        "floor_without_headroom": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::lower_bound",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "if proven >= i64::MAX - 1",
+          "replace": "if proven > i64::MAX - 1",
+          "defect": "Allows a floor of i64::MAX minus one without room for a commit."
+        },
+        "idle_inverted_equality": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::same",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "let same = *one == *other;",
+          "replace": "let same = !(*one == *other);",
+          "defect": "Reports identical byte arrays as distinct."
+        },
+        "unsigned_floor": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::signed_bounds",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "if signed { Some(under) } else { None }",
+          "replace": "if signed { Some(under) } else { Some(floor) }",
+          "defect": "Returns the clock floor without a single signed vote."
+        },
+        "segment_repeat": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::strictly_ascending_segment",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "        Some(prev) => prev < next,",
+          "replace": "        Some(prev) => prev <= next,",
+          "defect": "Allows consecutive duplicate predecessor segments."
+        },
+        "histories_skip_self": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::two_histories",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "while b <= a {",
+          "replace": "while b < a {",
+          "defect": "Misses conflicting votes within a single round."
+        },
+        "votes_exclude_quota": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::vote_count_valid",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "    1 <= count && count <= max_members",
+          "replace": "    1 <= count && count < max_members",
+          "defect": "Rejects a valid round at the membership limit."
+        },
+        "sheet_forbid_zero_offset": {
+          "function": "rtdb_frame_evidence::frame_header::layout::Sheet::is_admitted",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "self.offset >= 0 && match self.body",
+          "replace": "self.offset > 0 && match self.body",
+          "defect": "Refuses an otherwise valid sheet at offset zero."
+        },
+        "sheet_restore_as_decision": {
+          "function": "rtdb_frame_evidence::frame_header::layout::Sheet::write",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "out.tag(HEADER_RESTORE);",
+          "replace": "out.tag(HEADER_DECISION);",
+          "defect": "Writes a decision marker before a restore digest."
+        },
+        "extension_accept_genesis": {
+          "function": "rtdb_frame_evidence::frame_header::layout::is_extension",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "if front.variant == PLACED_CONTINUING { return true; }",
+          "replace": "if front.variant == GENESIS { return true; }",
+          "defect": "Classifies a genesis front as an extension."
+        },
+        "plain_drop_timed_offset": {
+          "function": "rtdb_frame_evidence::frame_header::layout::is_plain",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "fn is_plain(tag: u8) -> bool { tag == 0 || tag == TIMED || tag == OFFSET || tag == TIMED_OFFSET }",
+          "replace": "fn is_plain(tag: u8) -> bool { tag == 0 || tag == TIMED || tag == OFFSET }",
+          "defect": "Excludes the combined time and offset tag from plain headers."
+        },
+        "extension_over_limit": {
+          "function": "rtdb_frame_evidence::frame_header::layout::read",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "is_extension(&front, inner) && bytes.len() <= limit",
+          "replace": "is_extension(&front, inner) && bytes.len() >= limit",
+          "defect": "Admits an extension larger than the byte limit."
+        },
+        "body_timed_genesis": {
+          "function": "rtdb_frame_evidence::frame_header::layout::read_body",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "if time.is_none() { Some(Body::Genesis(bytes)) }",
+          "replace": "if time.is_some() { Some(Body::Genesis(bytes)) }",
+          "defect": "Accepts a genesis body only when it carries a time."
+        },
+        "front_swap_tags": {
+          "function": "rtdb_frame_evidence::frame_header::layout::read_front",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "Some((Front { variant, segment, digest, tag }, rest))",
+          "replace": "Some((Front { variant: tag, segment, digest, tag: variant }, rest))",
+          "defect": "Exchanges the variant byte and the placement tag."
+        },
+        "places_zero_offset": {
+          "function": "rtdb_frame_evidence::frame_header::layout::read_places",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "if offset != 0 && offset <= i64::MAX as u64",
+          "replace": "if offset <= i64::MAX as u64",
+          "defect": "Accepts an explicit zero offset under a nonzero offset tag."
+        },
+        "sheet_erase_segment": {
+          "function": "rtdb_frame_evidence::frame_header::layout::read_sheet",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "Some(Sheet { segment: front.segment, digest: front.digest, time, offset, body })",
+          "replace": "Some(Sheet { segment: 0, digest: front.digest, time, offset, body })",
+          "defect": "Decodes every sheet as belonging to segment zero."
+        },
+        "local_opening_zero_only": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalPlace::admits",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "Self::Opening => true,",
+          "replace": "Self::Opening => ordinal == 0,",
+          "defect": "Rejects a segment opening that continues a nonzero ordinal."
+        },
+        "local_witness_as_publication": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalPlace::tag",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "Self::Decision(DecisionKind::Witness) => 6,",
+          "replace": "Self::Decision(DecisionKind::Witness) => 7,",
+          "defect": "Labels a local witness as a publication."
+        },
         "row_starts_at_wrong_version": {
           "function": "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::new",
           "file": "rust/crates/frame-evidence/src/audit/row.rs",
