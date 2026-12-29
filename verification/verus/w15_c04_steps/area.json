@@ -108,6 +108,56 @@
     "proof::balancer_step::read_servers": "rust/crates/cell/src/control/balancer/balancer_step.rs"
   },
   "controls": {
+    "w15_c04_zero_based_bin": {
+      "defect": "Decode the sixteenth without skipping the zero bin.",
+      "mutate": [{"file": "verification/verus/w15_c04_steps/laws.rs", "find": "(histogram_step::bin_of(exponent, minimum, sixteenth) - 1) % 16 == sixteenth,", "replace": "histogram_step::bin_of(exponent, minimum, sixteenth) % 16 == sixteenth,"}],
+      "expect": [{"file": "verification/verus/w15_c04_steps/laws.rs", "function": "a_bin_gives_its_value_back", "category": "postcondition not satisfied"}]
+    },
+    "w15_c04_omit_last_bin": {
+      "defect": "Exclude the last sixteenth of the highest exponent.",
+      "mutate": [{"file": "verification/verus/w15_c04_steps/laws.rs", "find": "histogram_step::bin_of(exponent, low, sixteenth) <= 16 * width,", "replace": "histogram_step::bin_of(exponent, low, sixteenth) < 16 * width,"}],
+      "expect": [{"file": "verification/verus/w15_c04_steps/laws.rs", "function": "a_held_exponent_has_its_bins", "category": "postcondition not satisfied"}]
+    },
+    "w15_c04_divergent_decodings": {
+      "defect": "Require different byte sequences for the same hexadecimal name.",
+      "mutate": [{"file": "verification/verus/w15_c04_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w15_c04_steps/laws.rs", "function": "a_name_spells_one_key", "category": "postcondition not satisfied"}]
+    },
+    "w15_c04_unknown_claim_tag": {
+      "defect": "Treat the tag emitted for a claim as unknown.",
+      "mutate": [{"file": "verification/verus/w15_c04_steps/laws.rs", "find": "common_step::form_of(common_step::tag_of(form)) == Some(form),", "replace": "common_step::form_of(common_step::tag_of(form)) is None,"}],
+      "expect": [{"file": "verification/verus/w15_c04_steps/laws.rs", "function": "a_claim_gives_its_form_back", "category": "postcondition not satisfied"}]
+    },
+    "w15_c04_reverse_charge": {
+      "defect": "Credit growth and charge shrinkage on key replacement.",
+      "mutate": [{"file": "verification/verus/w15_c04_steps/laws.rs", "find": "common_step::grown(prior, key) == key - prior,", "replace": "common_step::grown(prior, key) == prior - key,"}],
+      "expect": [{"file": "verification/verus/w15_c04_steps/laws.rs", "function": "a_replaced_key_settles_its_charge", "category": "postcondition not satisfied"}]
+    },
+    "w15_c04_uncapped_total": {
+      "defect": "Leave the combined row and key charge uncapped.",
+      "mutate": [{"file": "verification/verus/w15_c04_steps/laws.rs", "find": "== common_step::capped(row + key),", "replace": "== row + key,"}],
+      "expect": [{"file": "verification/verus/w15_c04_steps/laws.rs", "function": "a_charge_is_capped_once", "category": "postcondition not satisfied"}]
+    },
+    "w15_c04_forget_issuer": {
+      "defect": "Require an issuer to cover its own earlier version through a fork.",
+      "mutate": [{"file": "verification/verus/w15_c04_steps/laws.rs", "find": "ensures ordered_reads_step::on_line(own, through, earlier),", "replace": "ensures ordered_reads_step::on_line(false, through, earlier),"}],
+      "expect": [{"file": "verification/verus/w15_c04_steps/laws.rs", "function": "a_line_reaches_back", "category": "postcondition not satisfied"}]
+    },
+    "w15_c04_forget_fork": {
+      "defect": "Drop the fork boundary when checking an inherited batch.",
+      "mutate": [{"file": "verification/verus/w15_c04_steps/laws.rs", "find": "ordered_reads_step::on_line(false, Some(fork), tx as u64),", "replace": "ordered_reads_step::on_line(false, None, tx as u64),"}],
+      "expect": [{"file": "verification/verus/w15_c04_steps/laws.rs", "function": "a_batch_before_the_fork_is_on_its_line", "category": "postcondition not satisfied"}]
+    },
+    "w15_c04_stand_before_position": {
+      "defect": "Extend batch visibility backwards to positions before the transaction.",
+      "mutate": [{"file": "verification/verus/w15_c04_steps/laws.rs", "find": "footprint_step::stands_through(tx, position), position <= later,", "replace": "footprint_step::stands_through(tx, position), later <= position,"}],
+      "expect": [{"file": "verification/verus/w15_c04_steps/laws.rs", "function": "a_batch_stands_from_its_position_on", "category": "postcondition not satisfied"}]
+    },
+    "w15_c04_restart_failure_clock": {
+      "defect": "Restart the failure timer at the current observation.",
+      "mutate": [{"file": "verification/verus/w15_c04_steps/laws.rs", "find": "ensures balancer_step::passed(since, later, after),", "replace": "ensures balancer_step::passed(now, later, after),"}],
+      "expect": [{"file": "verification/verus/w15_c04_steps/laws.rs", "function": "an_overdue_failure_stays_overdue", "category": "postcondition not satisfied"}]
+    },
     "w15_c04_footprint_changes_everything": {
       "defect": "Forgets that a changed side index may have changed every read.",
       "mutate": [

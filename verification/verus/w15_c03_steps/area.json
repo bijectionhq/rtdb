@@ -95,6 +95,61 @@
     "proof::expressions_step::constructor_step": "rust/crates/query-operators/src/expressions/expressions_step.rs"
   },
   "controls": {
+    "w15_c03_index_accepts_deletes": {
+      "defect": "Require an index to accept every deletion that a data table accepts.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "staged::moves(act, false) ==> staged::moves(act, true),", "replace": "staged::moves(act, true) ==> staged::moves(act, false),"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "a_data_table_takes_what_an_index_takes", "category": "postcondition not satisfied"}]
+    },
+    "w15_c03_double_count_other": {
+      "defect": "Count the second table twice when reversing the order.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "== staged::capped(staged::capped(total + other, most) + one, most),", "replace": "== staged::capped(staged::capped(total + other, most) + other, most),"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "kept_bytes_ignore_the_order", "category": "postcondition not satisfied"}]
+    },
+    "w15_c03_create_can_delete": {
+      "defect": "Grant deletion to a role restricted to creating absent objects.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "Some(iam::PutTag::Absent) ==> !iam::deletes(form),", "replace": "Some(iam::PutTag::Absent) ==> iam::deletes(form),"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "an_untagged_put_belongs_to_one_that_deletes", "category": "postcondition not satisfied"}]
+    },
+    "w15_c03_follower_writes_heads": {
+      "defect": "Assign head writes to followers.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "iam::right(principal) is Write <==> principal is Node,", "replace": "iam::right(principal) is Write <==> principal is Follower,"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "only_a_node_writes_heads", "category": "postcondition not satisfied"}]
+    },
+    "w15_c03_validity_always_has_slack": {
+      "defect": "Require a spare bit even for a full byte of rows.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "rows <= expressions::blocks(rows) * 8 < rows + 8,", "replace": "rows < expressions::blocks(rows) * 8 < rows + 8,"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "validity_covers_every_row", "category": "postcondition not satisfied"}]
+    },
+    "w15_c03_filter_incident": {
+      "defect": "Apply the ordinary level filter to incidents.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "logging::written(logging::incident(event, target, error), event, admitted),", "replace": "logging::written(false, event, admitted),"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "an_incident_is_always_written", "category": "postcondition not satisfied"}]
+    },
+    "w15_c03_inherit_upward": {
+      "defect": "Propagate a child logger level to its ancestor.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "ensures logging::above(top, logger),", "replace": "ensures logging::above(logger, top),"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "a_level_reaches_through_the_hierarchy", "category": "postcondition not satisfied"}]
+    },
+    "w15_c03_both_line_forms": {
+      "defect": "Require a line to spell both text and JSON.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "!(logging::spells_text(value) && logging::spells_json(value)),", "replace": "logging::spells_text(value) && logging::spells_json(value),"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "a_line_has_one_form", "category": "postcondition not satisfied"}]
+    },
+    "w15_c03_bucket_is_account": {
+      "defect": "Allow bucket separators in account names.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "deployment::has(deployment::Alphabet::Account, byte) ==> deployment::has(deployment::Alphabet::Bucket, byte),", "replace": "deployment::has(deployment::Alphabet::Bucket, byte) ==> deployment::has(deployment::Alphabet::Account, byte),"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "the_alphabets_grow", "category": "postcondition not satisfied"}]
+    },
+    "w15_c03_exclude_short_account": {
+      "defect": "Exclude a three-character account from container names.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "deployment::spelled(deployment::Alphabet::Bucket, name, 1, usize::MAX),", "replace": "deployment::spelled(deployment::Alphabet::Bucket, name, 4, usize::MAX),"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "an_account_names_a_container", "category": "postcondition not satisfied"}]
+    },
+    "w15_c03_component_is_account": {
+      "defect": "Require logger components with hyphens to fit the account alphabet.",
+      "mutate": [{"file": "verification/verus/w15_c03_steps/laws.rs", "find": "logging::letter(byte) ==> deployment::has(deployment::Alphabet::Bucket, byte),", "replace": "logging::letter(byte) ==> deployment::has(deployment::Alphabet::Account, byte),"}],
+      "expect": [{"file": "verification/verus/w15_c03_steps/laws.rs", "function": "a_component_is_spelled_as_a_bucket", "category": "postcondition not satisfied"}]
+    },
     "object_arn_prefix": {
       "defect": "Prefix bare object paths with the bucket ARN and omit it from ARN lists.",
       "mutate": [
