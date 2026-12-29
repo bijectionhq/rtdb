@@ -8,11 +8,8 @@ use std::collections::BTreeSet;
 
 use super::register::{CoveredRoot, RegisteredEntry, RegisteredRoot, RootRegister};
 use super::validation::before;
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::root_history::RootHistory;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::{coverage::{self, RootHistory}, projection};
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 use crate::root_history::{coverage, projection};
 #[cfg(verus_keep_ghost)]
 use super::{validation::{self, ascending, precedes}, winners::positions};

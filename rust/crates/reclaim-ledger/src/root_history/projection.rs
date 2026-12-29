@@ -7,10 +7,7 @@ use std::collections::BTreeSet;
 
 use super::coverage::{self, RootCheckpoint, RootHistory};
 use super::publication;
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::collection::CoveredRoot;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::register::CoveredRoot;
 #[cfg(verus_keep_ghost)]
 use vstd::{
     laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq},

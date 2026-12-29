@@ -3,10 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::collection::RegisteredRoot;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::register::RegisteredRoot;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]

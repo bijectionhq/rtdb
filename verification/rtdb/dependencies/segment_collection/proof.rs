@@ -155,8 +155,16 @@ mod visit;
 #[path = "../../../../rust/crates/reclaim-ledger/src/root_history/projection.rs"]
 mod projection;
 
+// Keep the ledger's public paths while the area mounts each leaf beside its laws.
+mod collection {
+    pub(crate) use crate::{edit::ParkAdmission, register::{Coverage, CoveredRoot, RegisteredRoot}};
+}
+mod root_history {
+    pub(crate) use crate::{coverage, coverage::RootHistory, projection, search};
+}
+
 use publication::Publication;
-use register::{Coverage, CoveredRoot, RegisteredRoot};
+use collection::{Coverage, CoveredRoot, RegisteredRoot};
 use timestamp::Timestamp;
 use vstd::prelude::*;
 

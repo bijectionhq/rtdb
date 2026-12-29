@@ -9,11 +9,8 @@
 use std::collections::BTreeSet;
 
 use super::register::{CoveredRoot, RegisteredRoot, RootRegister};
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::root_history::RootHistory;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::coverage::{self, RootHistory};
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 use crate::root_history::coverage;
 #[cfg(verus_keep_ghost)]
 use super::{

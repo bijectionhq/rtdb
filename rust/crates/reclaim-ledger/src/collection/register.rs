@@ -5,12 +5,9 @@
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::root_history::coverage::names_root;
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 use crate::root_history::coverage::NO_ROOT;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::coverage::{NO_ROOT, names_root};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

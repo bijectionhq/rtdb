@@ -5,10 +5,7 @@
 
 use rtdb_log::DurableRoot;
 use rtdb_storage_encoding::coord::DatabaseId;
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::register::{Coverage, CoveredRoot, RegisteredRoot};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
