@@ -69633,6 +69633,181 @@
           "replace": "{ self.tag() != other.tag() }",
           "defect": "Calls two different columns equal."
         },
+        "format_bloom_container_holds": {
+          "function": "rtdb_format::bloom::container::holds",
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "find": "Kind::Bits(bits) => is_marked(bits, low),",
+          "replace": "Kind::Bits(bits) => is_marked(bits, 0),",
+          "defect": "Check bit zero for every lookup in a dense container."
+        },
+        "format_bloom_container_of_list": {
+          "function": "rtdb_format::bloom::container::of_list",
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "find": "match Lows::admit(values) {",
+          "replace": "if values.is_empty() { return None; }\n    match Lows::admit(values) {",
+          "defect": "Reject the empty list even though it is strictly ordered."
+        },
+        "format_bloom_container_of_runs": {
+          "function": "rtdb_format::bloom::container::of_runs",
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "find": "match Runs::admit(runs, cardinality) {",
+          "replace": "match Runs::admit(runs, runs.len()) {",
+          "defect": "Use the number of runs in place of the declared value count."
+        },
+        "format_bloom_layout_count": {
+          "function": "rtdb_format::bloom::layout::Layout::count",
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "pub fn count(&self) -> usize { self.count }",
+          "replace": "pub fn count(&self) -> usize { self.descriptions.len() }",
+          "defect": "Report the description table size in bytes as the container count."
+        },
+        "format_bloom_layout_described": {
+          "function": "rtdb_format::bloom::layout::Layout::described",
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "cardinality: number16_at(self.descriptions, 4 * at + 2) as usize + 1,",
+          "replace": "cardinality: number16_at(self.descriptions, 4 * at + 2) as usize,",
+          "defect": "Read the encoded cardinality without restoring the implicit first value."
+        },
+        "format_bloom_layout_read": {
+          "function": "rtdb_format::bloom::layout::Layout::read",
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "let offsets = if flags.is_none() || count >= OFFSETS_FROM {",
+          "replace": "let offsets = if flags.is_none() || count > OFFSETS_FROM {",
+          "defect": "Skip the offset table for a bitmap with runs and exactly four containers."
+        },
+        "format_bloom_layout_number16_at": {
+          "function": "rtdb_format::bloom::layout::number16_at",
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "((bytes[at + 1] as u16) << 8u16)",
+          "replace": "((bytes[at] as u16) << 8u16)",
+          "defect": "Repeat the low byte in the high byte of a 16-bit field."
+        },
+        "format_bloom_layout_number32_at": {
+          "function": "rtdb_format::bloom::layout::number32_at",
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "((bytes[at + 3] as u32) << 24u32)",
+          "replace": "((bytes[at + 3] as u32) << 16u32)",
+          "defect": "Overlay the fourth offset byte on the third."
+        },
+        "format_bloom_layout_ones": {
+          "function": "rtdb_format::bloom::layout::ones",
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "while word < 1024 {",
+          "replace": "while word < 1023 {",
+          "defect": "Omit the last 64 bits from the population count."
+        },
+        "format_bloom_layout_take_body": {
+          "function": "rtdb_format::bloom::layout::take_body",
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "field::take(input, 4 * count)",
+          "replace": "field::take(input, 2 * count)",
+          "defect": "Consume only two bytes per four-byte run."
+        },
+        "format_bloom_lows_admit": {
+          "function": "rtdb_format::bloom::low_values::Lows::admit",
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "find": "if read(&values[at]) <= read(&values[at - 1]) {",
+          "replace": "if read(&values[at]) < read(&values[at - 1]) {",
+          "defect": "Admit adjacent duplicate low values."
+        },
+        "format_bloom_lows_holds": {
+          "function": "rtdb_format::bloom::low_values::Lows::holds",
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "find": "at < values.len() && read(&values[at]) == wanted",
+          "replace": "at < values.len() && read(&values[at]) >= wanted",
+          "defect": "Accept the next greater list entry as an exact match."
+        },
+        "format_bloom_lows_is_marked": {
+          "function": "rtdb_format::bloom::low_values::is_marked",
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "find": "(bitmap[wanted as usize / 8] >> ((wanted % 8) as u8)) & 1 == 1",
+          "replace": "(bitmap[wanted as usize / 8] >> ((wanted % 8) as u8)) & 1 == 0",
+          "defect": "Report a clear bit as marked."
+        },
+        "format_bloom_lows_read": {
+          "function": "rtdb_format::bloom::low_values::read",
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "find": "u16::from_le_bytes(*value)",
+          "replace": "u16::from_le_bytes([value[1], value[0]])",
+          "defect": "Swap the bytes of a listed low value."
+        },
+        "format_bloom_walk_all": {
+          "function": "rtdb_format::bloom::place_walk::PlaceWalk::all",
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "find": "proof! { assert(!self.met(i as int)); }\n                return false;",
+          "replace": "proof! { assert(!self.met(i as int)); }\n                return true;",
+          "defect": "Declare the walk complete on the first missing place."
+        },
+        "format_bloom_walk_over": {
+          "function": "rtdb_format::bloom::place_walk::PlaceWalk::over",
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "find": "Self { places, found: [false; K], last: None }",
+          "replace": "Self { places, found: [false; K], last: Some(0) }",
+          "defect": "Record key zero as visited before the first container."
+        },
+        "format_bloom_walk_take": {
+          "function": "rtdb_format::bloom::place_walk::PlaceWalk::take",
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "find": "if last >= key { return false; }",
+          "replace": "if last > key { return false; }",
+          "defect": "Accept a second container under the same key."
+        },
+        "format_bloom_mark_new": {
+          "function": "rtdb_format::bloom::probe_step::MarkStep::new",
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "find": "Self { index: 0 }",
+          "replace": "Self { index: 1 }",
+          "defect": "Start marking at the second probe."
+        },
+        "format_bloom_mark_next_place": {
+          "function": "rtdb_format::bloom::probe_step::MarkStep::next_place",
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "find": "let place = places[self.index];",
+          "replace": "let place = places[0];",
+          "defect": "Yield the first probe again as the cursor advances."
+        },
+        "format_bloom_all_marked": {
+          "function": "rtdb_format::bloom::probe_step::all_marked",
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "find": "if !is_marked(places[i]) { return false; }",
+          "replace": "if !is_marked(places[i]) { return true; }",
+          "defect": "Report success when a probe finds an unmarked place."
+        },
+        "format_bloom_hashes": {
+          "function": "rtdb_format::bloom::probe_step::hashes",
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "find": "place(hash1, hash2, 4)]",
+          "replace": "PLACES]",
+          "defect": "Return the exclusive upper bound as the fifth probe."
+        },
+        "format_bloom_runs_admit": {
+          "function": "rtdb_format::bloom::run_step::Runs::admit",
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "find": "if are_apart(runs, cardinality) {",
+          "replace": "if cardinality > 0 && are_apart(runs, cardinality) {",
+          "defect": "Reject a valid empty set of runs with zero cardinality."
+        },
+        "format_bloom_runs_holds": {
+          "function": "rtdb_format::bloom::run_step::Runs::holds",
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "find": "low as u32 <= bounds(&runs[at - 1]).1",
+          "replace": "(low as u32) < bounds(&runs[at - 1]).1",
+          "defect": "Exclude the last value of each run."
+        },
+        "format_bloom_runs_are_apart": {
+          "function": "rtdb_format::bloom::run_step::are_apart",
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "find": "held as usize == cardinality",
+          "replace": "held as usize <= cardinality",
+          "defect": "Accept a run header that overstates the number of values."
+        },
+        "format_bloom_runs_bounds": {
+          "function": "rtdb_format::bloom::run_step::bounds",
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "find": "(start, start + u16::from_le_bytes(more) as u32)",
+          "replace": "(start, start + u16::from_le_bytes(more) as u32 + 1)",
+          "defect": "Return the exclusive end as the last covered value."
+        },
         "format_bloom_place_past_the_filter": {
           "function": "rtdb_format::bloom::probe_step::place",
           "file": "rust/crates/format/src/bloom/probe_step.rs",
