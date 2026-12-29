@@ -775,7 +775,7 @@ The table says what is registered. A run record says what passed.
 | [`answer_evidence`](../verus/answer_evidence/area.json) | 6 | 13 | `rust/crates/adapter-api/src/evidence/cut/judge.rs` |
 | [`answer_fit`](../verus/answer_fit/area.json) | 21 | 19 | `rust/crates/adapter-api/src/evidence/floors/admission_step.rs`, `rust/crates/adapter-services/src/verbs/answer_step.rs` |
 | [`answer_footprint`](../verus/answer_footprint/area.json) | 33 | 32 | `rust/crates/index-witness/src/witness/parts.rs`, `rust/crates/index/src/section/key.rs` |
-| [`append_send`](../verus/append_send/area.json) | 8 | 7 | `rust/crates/writer/src/pipeline/writer/append/send_step.rs` |
+| [`append_send`](../verus/append_send/area.json) | 10 | 13 | `rust/crates/writer/src/pipeline/writer/append/send_step.rs` |
 | [`apply_before_observe`](../verus/apply_before_observe/area.json) | 5 | 5 | `rust/crates/tx/src/transact/publication.rs` |
 | [`apply_push`](../verus/apply_push/area.json) | 2 | 3 | `rust/crates/plan/src/apply_push.rs` |
 | [`apply_shapes`](../verus/apply_shapes/area.json) | 8 | 13 | `rust/crates/plan/src/apply_shapes.rs` |

@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_new_writer_reseals": "verification/verus/append_send/laws.rs",
+    "proof::laws::a_late_reservation_end_reports_expiry": "verification/verus/append_send/laws.rs",
     "proof::send_step::needs_reseal": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::send_step::send_timing": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
@@ -17,6 +19,92 @@
     "proof::send_step::ticket_step": "rust/crates/writer/src/pipeline/writer/append/send_step.rs"
   },
   "controls": {
+    "writer_reuses_seal_across_epochs": {
+      "defect": "Matching generation bytes let another writer reuse the seal.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "find": "sealed_epoch != held_epoch || !same_id",
+        "replace": "!same_id"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "function": "needs_reseal",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "seal_contract_forgets_writer_epoch": {
+      "defect": "Both the seal check and its contract accept generation bytes alone.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "find": "sealed_epoch != held_epoch || !same_id",
+        "replace": "!same_id"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "find": "!out <==> sealed_epoch == held_epoch && same_id,",
+        "replace": "!out <==> same_id,"
+      }],
+      "expect": [{
+        "file": "verification/verus/append_send/laws.rs",
+        "function": "a_new_writer_reseals",
+        "category": "assertion failed"
+      }]
+    },
+    "reservation_expiry_becomes_a_deadline_miss": {
+      "defect": "The timing decision and its contract lose the reservation expiry refusal.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "find": "Timely::Late if ending => SendTiming::ExpiredReservation,",
+        "replace": "Timely::Late if ending => SendTiming::MissedDeadline,"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "find": "out is ExpiredReservation <==> sends is Late && ending,\n    out is MissedDeadline <==> sends is Late && !ending,",
+        "replace": "out is ExpiredReservation <==> false,\n    out is MissedDeadline <==> sends is Late,"
+      }],
+      "expect": [{
+        "file": "verification/verus/append_send/laws.rs",
+        "function": "a_late_reservation_end_reports_expiry",
+        "category": "assertion failed"
+      }]
+    },
+    "settled_decision_is_sent": {
+      "defect": "The writer dispatches a group after its key has settled.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "find": "Timely::Settled => SendTiming::Withdrawn,",
+        "replace": "Timely::Settled => SendTiming::Ready,"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "function": "send_timing",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "claim_ignores_elapsed_time": {
+      "defect": "A claim that expired during preparation still authorizes the append.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "find": "(upper as i128) + (passed as i128) < end as i128",
+        "replace": "upper < end"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "function": "claim_holds",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "refused_ticket_is_exempt": {
+      "defect": "A refused handoff leaves its held ticket uncancelled.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "find": "Some(held) => TicketAction::Cancel(held),",
+        "replace": "Some(_) => TicketAction::Exempt,"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "function": "ticket_step",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_claim_holds_at_its_end": {
       "defect": "A claim holds at the instant from which a collector may take its objects.",
       "mutate": [
