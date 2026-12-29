@@ -1,4 +1,5 @@
 use std::alloc::Layout;
+use std::any::Any;
 use std::cell::RefCell;
 use std::mem::needs_drop;
 use std::ptr::NonNull;
@@ -53,14 +54,9 @@ impl Drop for Chunk {
     }
 }
 
-struct DropEntry {
-    ptr: *mut u8,
-    drop_fn: unsafe fn(*mut u8),
-}
-
 struct ArenaState {
     chunks: FundedVec<Chunk>,
-    drops: FundedVec<DropEntry>,
+    drops: FundedVec<NonNull<dyn Any>>,
     allocated_bytes: usize,
     chunk_bytes: usize,
     next_chunk_bytes: usize,
@@ -180,10 +176,7 @@ impl FundedArena {
     pub fn alloc<T: 'static>(&self, value: T) -> Result<&T> {
         let ptr = self.alloc_layout(Layout::new::<T>())?.cast::<T>();
         if needs_drop::<T>() {
-            let entry = DropEntry {
-                ptr: ptr.as_ptr().cast::<u8>(),
-                drop_fn: drop_in_place_erased::<T>,
-            };
+            let entry: NonNull<dyn Any> = ptr;
             let mut state = self.state.borrow_mut();
             if let Err(error) = try_push(&mut state.drops, entry) {
                 drop(value);
@@ -226,9 +219,10 @@ impl FundedArena {
     pub fn reset(&mut self) {
         let state = self.state.get_mut();
         while let Some(entry) = state.drops.pop() {
-            // SAFETY: alloc paired this pointer with its T's destructor. Exclusive access
-            // ends all loans, pop consumes the entry once, and the chunks are still live.
-            unsafe { (entry.drop_fn)(entry.ptr) };
+            // SAFETY: alloc unsized the aligned pointer to T and initialized it before
+            // returning. Exclusive access ends all loans, pop consumes this entry once,
+            // and the chunks stay live while the vtable dispatches T's drop glue.
+            unsafe { std::ptr::drop_in_place(entry.as_ptr()) };
         }
         state.chunks.clear();
         state.allocated_bytes = 0;
@@ -241,16 +235,6 @@ impl Drop for FundedArena {
     fn drop(&mut self) {
         self.reset();
     }
-}
-
-/// Drops the `T` at `ptr`, whose type a [`DropEntry`] has erased.
-///
-/// # Safety
-/// `ptr` points to an aligned, initialized `T` that nothing else refers to, and no one uses or drops that value again.
-#[allow(unsafe_code)]
-unsafe fn drop_in_place_erased<T>(ptr: *mut u8) {
-    // SAFETY: the caller's contract.
-    unsafe { std::ptr::drop_in_place(ptr.cast::<T>()) };
 }
 
 fn arena_overflow() -> Anomaly {
@@ -367,6 +351,28 @@ mod tests {
 
     #[test]
     fn arena_runs_destructors_in_reverse_order() {
+        use std::rc::Rc;
+
+        struct Record<const ID: usize>(Rc<RefCell<Vec<usize>>>);
+        impl<const ID: usize> Drop for Record<ID> {
+            fn drop(&mut self) { self.0.borrow_mut().push(ID); }
+        }
+
+        let budget = MemoryBudget::new(8192);
+        let mut arena = FundedArena::new(Credit::new(&budget));
+        let order = Rc::new(RefCell::new(Vec::new()));
+        arena.alloc(Record::<1>(Rc::clone(&order))).unwrap();
+        arena.alloc(Record::<2>(Rc::clone(&order))).unwrap();
+        arena.alloc(Record::<3>(Rc::clone(&order))).unwrap();
+        assert!(order.borrow().is_empty());
+        arena.reset();
+        assert_eq!(*order.borrow(), [3, 2, 1]);
+        drop(arena);
+        assert_eq!(*order.borrow(), [3, 2, 1]);
+    }
+
+    #[test]
+    fn arena_runs_destructors_on_drop() {
         let budget = MemoryBudget::new(8192);
         let drops = Arc::new(AtomicUsize::new(0));
         {
