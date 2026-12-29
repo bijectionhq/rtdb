@@ -513,6 +513,14 @@ Only an absent standing leaves the id free.
 `route-journal` checks the slot before arming a birth and `founder-authority` checks that a route takes precedence over a fresh slot read.
 A sealed or lost database keeps its founder, a dropped database also spends its fork id, and an unborn fence refuses a fresh birth.
 
+## Route changes at the observed standing
+
+`route-journal` follows a Drop without an order from the unbound standing check to the conditional End at the same revision.
+It follows a quarantine from the evidence digest and writer epoch to the mark on the observed standing.
+Move refusal reads the selection and whether the source has been left, checks the adoption guard, and writes retirement only on the retire branch of `move_refusal`.
+That decision is linked to `RTDB.System.Multi.Succession.moveRefusal`.
+Disposal arms the late-birth timer before clearing the attempt's marker.
+
 ## Terminal operations on the scoped log
 
 The cutover in 78767b8ebc7 removed the hidden restore head and the separate Drop over that head.

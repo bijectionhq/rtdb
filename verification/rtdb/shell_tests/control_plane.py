@@ -1680,7 +1680,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the unbound timer ends no published birth",
              "terminal_w50_step::head_state(view.standing.is_ended(), view.standing.is_unbound())", ("terminal_w50_step::head_state(view.standing.is_ended(), true)",)),
             ("an End without an order compares a head that nobody was told of",
-             "return if committed.standing.is_unbound() { Ok(()) }", ("return if true { Ok(()) }",)),
+             "return if observed.standing.is_unbound() { Ok(()) }", ("return if true { Ok(()) }",)),
             ("a birth that finds its database ended frees the name only after a drop",
              "NameNext::Serves | NameNext::Keep => {}\n            NameNext::Free => self", ("NameNext::Serves | NameNext::Keep | NameNext::Free => self",)),
             ("an anomaly alone never tells that another birth holds an id",
@@ -1825,16 +1825,18 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("route-journal", law, original, (mutant,))
 
-    def test_quarantine_cancels_only_the_unadopted_move(self):
-        law = "an authenticated quarantine clears only the unadopted Move and preserves the adopted digest"
+    def test_quarantine_and_move_refusal_compare_the_observed_standing(self):
+        law = "quarantine marks the observed standing and Move refusal preserves an adopted move"
         for original, mutant in (
-            ("let incident = self.records.read_quarantine_evidence(&self.cell, db, &mark.evidence_digest).await?;",
-             ""),
-            ("|| excludes_dispute(&observed.head.value, incident, local.verifier.as_ref())", "|| true"),
-            ("owner.finish_move(&observed, id, fence.standing.encode()?).await",
-             "owner.compare_control_annex(observed.head.clone(), fence.standing.encode()?).await"),
-            ('fence.original_digest = Some(selected);',
-             "fence.original_digest = None;"),
+            ("let incident = self.records.read_quarantine_evidence(&self.cell, db, &mark.evidence_digest).await?;", ""),
+            ("incident_stands(observed.standing.is_ended(), incident.writer_epoch, last)",
+             "incident_stands(false, last, last)"),
+            ("self.records.replace_standing(&self.cell, &observed.record, &next)",
+             "self.records.replace_standing(&self.cell, &observed.record, &observed.standing)"),
+            ("refusal_selection_step(held, observed.left())", "refusal_selection_step(held, false)"),
+            ("standing.retired_move(id), standing.is_quarantined(), selected)",
+             "standing.retired_move(id), standing.is_quarantined(), None)"),
+            ("self.records.refuse_move(&self.cell, &observed.record, id)", "Ok(())"),
         ):
             self.check_rejected_replacements("route-journal", law, original, (mutant,))
 
