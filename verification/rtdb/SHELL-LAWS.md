@@ -565,6 +565,15 @@ Even a retry that finds the log parked stages the parked report and index activa
 The source checks the selected move before clearing the generations it handed over.
 Due execution uses the observed log and route, and a relative asking for work must pass the standing and pool check before the family comparison.
 
+## Writes counted by lifecycle receipts
+
+`lifecycle-receipts` follows Drop and successor orders through the same conditional End write.
+Suspend either replaces the standing of a parked database or writes the suspension as it vacates the writer's seat.
+Move counts the writes that begin and finish the move separately.
+Only a confirmed conflict retracts the corresponding standing write from the count.
+The seated writer's restore counts unless its refusal says `NotApplied`, and a successful restore returns the recorded marker position.
+Logkeeper mutations retract their count only on `MutationError::Refused`.
+
 ## Drop and Loss at the observed standing
 
 `lifecycle-receipts` checks that Drop judges the order before marking a suspension as relied on.

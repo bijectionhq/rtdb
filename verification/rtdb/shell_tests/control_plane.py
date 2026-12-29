@@ -3709,14 +3709,35 @@ class ControlPlaneShellTests(ShellCase):
             ("a begun act neither polls the departed caller nor stops for it",
              "if !goes_on(begun, asked)", "if !asked"),
             ("only a definite refusal takes a write to Logkeeper back",
-             "matches!(answer, Err(WriteFailure::Definite(_)))", "answer.is_err()"),
+             "matches!(answer, Err(MutationError::Refused(_)))", "answer.is_err()"),
             ("an End counts as sent until every send of it is refused",
-             "Ok((Err(end_run::Unfinished::Refused(_) | end_run::Unfinished::Passed(_)), _))", "Ok((Err(_), _))"),
-            ("the park of a Suspend and of a Move counts as a write of the order",
-             "if matches!(purpose, ParkPurpose::Suspend { .. } | ParkPurpose::Move { .. }) { crate::lifecycle::may_stand(); }",
-             "if matches!(purpose, ParkPurpose::Move { .. }) { crate::lifecycle::may_stand(); }"),
+             "matches!(answer, Ok(CasOutcome::Conflict))", "matches!(answer, Ok(CasOutcome::Conflict) | Err(_))"),
+            ("an End counts as sent until every send of it is refused",
+             "Err(error) => Err(Unsealed::Unknown(error)),", "Err(error) => Err(Unsealed::NotWritten(error)),"),
+            ("an End counts as sent until every send of it is refused",
+             "settle(observed.db, self.records.end_at(&self.cell, &observed.record, through.0, order)).await?;",
+             "self.records.end_at(&self.cell, &observed.record, through.0, order).await?;"),
+            ("a suspension on a parked log counts the standing replacement until a conflict",
+             "own_write(self.records.replace_standing(&self.cell, prior, next),\n"
+             "            |answer| matches!(answer, Ok(CasOutcome::Conflict))).await",
+             "self.records.replace_standing(&self.cell, prior, next).await"),
+            ("a suspension that parks a writer counts the write that vacates its seat",
+             "let sent = if matches!(change, ParkChange::Suspend { .. })", "let sent = if matches!(change, ParkChange::Idle)"),
+            ("a suspension that parks a writer counts the write that vacates its seat",
+             "own_write(self.send_end(prior, ending), |answer| matches!(answer, Ok(CasOutcome::Conflict)))",
+             "own_write(self.send_end(prior, ending), |answer| answer.is_err())"),
+            ("beginning and finishing a move count until the corresponding write conflicts",
+             "own_write(self.records.begin_move(&self.cell, &parked.record, order_of(guard, through.0)),\n"
+             "            |answer| matches!(answer, Ok(Recorded::Written(CasOutcome::Conflict))))",
+             "self.records.begin_move(&self.cell, &parked.record, order_of(guard, through.0))"),
+            ("beginning and finishing a move count until the corresponding write conflicts",
+             "own_write(self.records.finish_move(&self.cell, &observed.record, asked.id()),\n"
+             "                    |answer| matches!(answer, Ok(Recorded::Written(CasOutcome::Conflict))))",
+             "own_write(self.records.finish_move(&self.cell, &observed.record, asked.id()), |answer| answer.is_err())"),
             ("a restore may stand unless the writer refused it as not applied",
              "Err(refused) if refused.effect() == OutcomeEffect::NotApplied", "Err(_)"),
+            ("a restore may stand unless the writer refused it as not applied",
+             "recorded.marker_position()", "Ok(Lsn(target.position))"),
             ("a second attempt marks the receipt before it acts",
              "self.records.order_again(pool, receipt_key, fingerprint).await?", "self.records.receipts().read(&key).await?"),
             ("the first attempt looks for a second one after its refusal",
@@ -3727,7 +3748,16 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
             shell, "no shipped line sends a write of an order to Logkeeper without counting it",
-            "log.suspend_parked(before, standing.encode()?).ours().await", ("log.suspend_parked(before, standing.encode()?).await",))
+            "log.adopt(DatabaseId::from(db.0)).ours().await", ("log.adopt(DatabaseId::from(db.0)).await",))
+        self.check_forbidden_replacements(
+            shell, "no shipped line sends a write of an order to Logkeeper without counting it",
+            "writer.park(through, root.digest()).ours().await", ("writer.park(through, root.digest()).await",))
+        self.check_forbidden_replacements(
+            shell, "no shipped line sends a write of an order to Logkeeper without counting it",
+            "log.open_writer(DatabaseId::from(db.0)).ours().await", ("log.open_writer(DatabaseId::from(db.0)).await",))
+        self.check_forbidden_replacements(
+            shell, "no shipped line sends a write of an order to Logkeeper without counting it",
+            "super::take_log(&self.own, &observed).ours().await", ("super::take_log(&self.own, &observed).await",))
 
     def test_lifecycle_nonce_width(self):
         self.check_rejected_replacements(

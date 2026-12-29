@@ -334,7 +334,7 @@
         "what a failed act tells comes from the writes that it sent": "let act = async \\{ told\\(unless_left\\(act, left\\)\\.await\\) \\};\\s*BEGUN\\.scope\\(Cell::new\\(false\\), STANDING\\.scope\\(Cell::new\\(0\\), act\\)\\)\\.await",
         "an act with a write that can stand is told as open": "if left_open\\(STANDING\\.with\\(Cell::get\\)\\) \\{ ended\\.map_err\\(Anomaly::with_prior_use_unknown\\) \\} else \\{ ended \\}",
         "a write of the order counts before it is sent": "async fn own_write<T>\\([^{]*\\{\\s*may_stand\\(\\);\\s*let answer = write\\.await;\\s*let definite = unwrote\\(&answer\\);\\s*let _ = STANDING\\.try_with\\(\\|standing\\| standing\\.set\\(after_reply\\(standing\\.get\\(\\), definite\\)\\)\\);\\s*answer\\s*\\}",
-        "only a definite refusal takes a write to Logkeeper back": "own_write\\(self, \\|answer\\| matches!\\(answer, Err\\(WriteFailure::Definite\\(_\\)\\)\\)\\)\\.await",
+        "only a definite refusal takes a write to Logkeeper back": "async move \\{ own_write\\(self, \\|answer\\| matches!\\(answer, Err\\(MutationError::Refused\\(_\\)\\)\\)\\)\\.await \\}",
         "the order counts sends and isolates work done for other orders": "(?s)fn may_stand\\(\\) \\{ let _ = STANDING\\.try_with\\(\\|standing\\| standing\\.set\\(sent\\(standing\\.get\\(\\)\\)\\)\\); \\}.*?fn nothing_stands\\(\\) \\{ let _ = STANDING\\.try_with\\(\\|standing\\| standing\\.set\\(0\\)\\); \\}.*?fn aside<T>[^{}]+\\{ STANDING\\.scope\\(Cell::new\\(0\\), work\\)\\.await \\}",
         "a begun act neither polls the departed caller nor stops for it": "let begun = BEGUN\\.with\\(Cell::get\\);\\s*let asked = begun \\|\\| left\\.as_mut\\(\\)\\.poll\\(cx\\)\\.is_pending\\(\\);\\s*if !goes_on\\(begun, asked\\) \\{\\s*return Poll::Ready\\(Err\\(dispatch_unavailable\\(\\)\\)\\);\\s*\\}\\s*act\\.as_mut\\(\\)\\.poll\\(cx\\)"
       }
@@ -344,7 +344,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "an End counts as sent until every send of it is refused": "let Ok\\(\\(end, _\\)\\) = own_write\\(sealing, \\|ended\\| matches!\\(ended,\\s*Ok\\(\\(Err\\(end_run::Unfinished::Refused\\(_\\) \\| end_run::Unfinished::Passed\\(_\\)\\), _\\)\\)\\)\\)\\.await;"
+        "an End counts as sent until every send of it is refused": "async fn settle\\(db: Db, write: impl Future<Output = Result<CasOutcome>>\\) -> std::result::Result<\\(\\), Unsealed> \\{\\s+match own_write\\(write, \\|answer\\| matches!\\(answer, Ok\\(CasOutcome::Conflict\\)\\)\\)\\.await \\{\\s+Ok\\(CasOutcome::Applied\\(_\\)\\) => Ok\\(\\(\\)\\),\\s+Ok\\(CasOutcome::Conflict\\) => Err\\(Unsealed::NotWritten\\(head_moved\\(db, \"another write won\"\\)\\)\\),\\s+Err\\(error\\) => Err\\(Unsealed::Unknown\\(error\\)\\),\\s+\\}\\s+\\}[\\s\\S]*?self\\.end_at\\(&observed, through, recorded\\(evidence, last_masking\\)\\)\\.await\\s+\\}\\s+async fn end_at\\(&self, observed: &Observed, through: Lsn, order: EndingOrder\\) -> Result<SealOutcome> \\{\\s+settle\\(observed\\.db, self\\.records\\.end_at\\(&self\\.cell, &observed\\.record, through\\.0, order\\)\\)\\.await\\?;\\s+Self::after\\(observed, through\\)\\s+\\}[\\s\\S]*?self\\.end_at\\(&observed, through, EndingOrder::Successor\\(evidence\\)\\)\\.await"
       }
     },
     {
@@ -352,7 +352,16 @@
         "rust/crates/cell/src/lifecycle/seats/parking.rs"
       ],
       "require": {
-        "the park of a Suspend and of a Move counts as a write of the order": "if matches!\\(purpose, ParkPurpose::Suspend \\{ \\.\\. \\} \\| ParkPurpose::Move \\{ \\.\\. \\}\\) \\{ crate::lifecycle::may_stand\\(\\); \\}\\s*let sealed = serving\\.writer\\(\\)\\.seal_parked_under\\("
+        "a suspension on a parked log counts the standing replacement until a conflict": "let next = before\\.standing\\.suspend_at\\(identity\\.clone\\(\\), cut, sealed\\)\\?;\\s+let Some\\(version\\) = self\\.write_suspension\\(before, &mut prior, &next, successor\\)\\.await\\? else \\{ continue \\};[\\s\\S]*?async fn write_suspension\\([^{]*\\{\\s+let sent = own_write\\(self\\.records\\.replace_standing\\(&self\\.cell, prior, next\\),\\s+\\|answer\\| matches!\\(answer, Ok\\(CasOutcome::Conflict\\)\\)\\)\\.await;\\s+if matches!\\(sent, Ok\\(CasOutcome::Applied\\(_\\)\\)\\) \\{ return Ok\\(Some\\(successor\\)\\); \\}",
+        "a suspension that parks a writer counts the write that vacates its seat": "ParkPurpose::Suspend \\{ identity, standing, \\.\\. \\} => ParkChange::Suspend \\{\\s+standing, identity, sealed, record: self\\.end_frame\\(db, end\\)\\.await\\?,\\s+\\},[\\s\\S]*?let version = self\\.commit_park\\(db, &judged, epoch, end, &change\\)\\.await\\?;[\\s\\S]*?async fn commit_park\\([^{]*\\{[\\s\\S]*?let next = self\\.park_standing\\(change, Lsn\\(end\\.through\\), epoch, successor\\)\\?;\\s+let ending = Ending \\{ epoch: WriterEpoch\\(epoch\\), end, next \\};\\s+if self\\.applied_end\\(&prior, &ending, change\\)\\.await \\{ return Ok\\(successor\\); \\}[\\s\\S]*?async fn applied_end\\([^{]*\\{\\s+let sent = if matches!\\(change, ParkChange::Suspend \\{ \\.\\. \\}\\) \\{\\s+own_write\\(self\\.send_end\\(prior, ending\\), \\|answer\\| matches!\\(answer, Ok\\(CasOutcome::Conflict\\)\\)\\)\\.await\\s+\\} else \\{\\s+self\\.send_end\\(prior, ending\\)\\.await\\s+\\};\\s+matches!\\(sent, Ok\\(CasOutcome::Applied\\(_\\)\\)\\)\\s+\\}\\s+async fn send_end\\([^{]*\\{\\s+match &ending\\.next \\{\\s+Some\\(next\\) => self\\.records\\.vacate_standing\\(&self\\.cell, prior, ending\\.epoch, ending\\.end, next\\)\\.await,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/movement.rs"
+      ],
+      "require": {
+        "beginning and finishing a move count until the corresponding write conflicts": "let sent = own_write\\(self\\.records\\.begin_move\\(&self\\.cell, &parked\\.record, order_of\\(guard, through\\.0\\)\\),\\s+\\|answer\\| matches!\\(answer, Ok\\(Recorded::Written\\(CasOutcome::Conflict\\)\\)\\)\\)\\.await\\?;[\\s\\S]*?Act::Release\\(observed\\) => \\{\\s+let sent = own_write\\(self\\.records\\.finish_move\\(&self\\.cell, &observed\\.record, asked\\.id\\(\\)\\),\\s+\\|answer\\| matches!\\(answer, Ok\\(Recorded::Written\\(CasOutcome::Conflict\\)\\)\\)\\)\\.await\\?;"
       }
     },
     {
@@ -360,7 +369,7 @@
         "rust/crates/cell/src/lifecycle/seats/restore.rs"
       ],
       "require": {
-        "a restore may stand unless the writer refused it as not applied": "crate::lifecycle::own_write\\(\\s*reader\\.restore_cold_cut\\([^;]*?\\|answer\\| matches!\\(answer, Err\\(refused\\) if refused\\.effect\\(\\) == OutcomeEffect::NotApplied\\),\\s*\\)\\.await\\?;"
+        "a restore may stand unless the writer refused it as not applied": "let recorded = own_write\\(seat\\.writer\\(\\)\\.restore_cut\\(target, scope\\),\\s+\\|answer\\| matches!\\(answer, Err\\(refused\\) if refused\\.effect\\(\\) == OutcomeEffect::NotApplied\\)\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*recorded\\.marker_position\\(\\)"
       }
     },
     {
@@ -382,7 +391,7 @@
         "rust/crates/cell/src/lifecycle/seats/quarantine.rs"
       ],
       "forbid": {
-        "no shipped line sends a write of an order to Logkeeper without counting it": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub\\([^)\\n]*\\) )?mod )[\\s\\S])*?\\blog\\.(?:begin_resume|complete_resume|quarantine_resume|compare_control_annex|finish_move|fence_parked_for_move|suspend_parked|recover_hot_at|adopt_move_at|adopt_fork_with_feed_key|adopt_fork_with_deadlines|create_with_deadlines)\\((?:(?!\\.ours\\(\\))[^;{])*?\\)\\.await"
+        "no shipped line sends a write of an order to Logkeeper without counting it": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub\\([^)\\n]*\\) )?mod )[\\s\\S])*?\\b(?:log\\.(?:begin_resume|complete_resume|quarantine_resume|compare_control_annex|finish_move|fence_parked_for_move|suspend_parked|recover_hot_at|adopt_move_at|adopt_fork_with_feed_key|adopt_fork_with_deadlines|create_with_deadlines|open_writer|adopt)|writer\\.park|super::take_log)\\((?:(?!\\.ours\\(\\))[^;{])*?\\)\\.await"
       }
     },
     {
