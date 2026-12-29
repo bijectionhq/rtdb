@@ -19051,6 +19051,7 @@ rust/crates/grpc/src/admission.rs	memory_refused	shell	names the refusal of the 
 rust/crates/grpc/src/admission.rs	nameless	shell	tries the public semaphore and reports its connection overload
 rust/crates/grpc/src/admission.rs	nameless_place	shell	takes a place of the public calls where is_stranger says so
 rust/crates/grpc/src/admission.rs	new	shell	builds the places, shares and memory scopes of one listener; nameless_places sizes the public ones
+rust/crates/grpc-transport/src/client.rs	channel	shell	Samples the connection fault, locks the slot for take_stream and maps the result to TokioIo or NotConnected for tonic.
 rust/crates/grpc-transport/src/request_body.rs	of	shell	Clones the admission decoder or creates an independent budget when absent.
 rust/crates/grpc/src/admission.rs	of	shell	Admitted and PublicCall read their own tonic extension and render require_admission failure as an internal wiring error.
 rust/crates/grpc/src/admission.rs	origin_for	shell	Renders the refusals from accepted_origin, cross_pool_refused, stray_member and relay_refused before cloning the accepted origin.
