@@ -7,6 +7,8 @@
     "rust/crates/columnar/src/lib.rs",
     "rust/crates/grpc-flight/src/flight.rs",
     "rust/crates/ipc/src/read.rs",
+    "rust/crates/ipc/src/file.rs",
+    "rust/crates/ipc/src/column_projection.rs",
     "rust/crates/ipc/src/admission.rs",
     "rust/crates/format/src/ipc/file.rs",
     "rust/crates/format/src/metadata.rs",
@@ -133,6 +135,51 @@
     "proof::laws::appended_slot_index_in_bounds": "verification/verus/format_col_engine_steps/laws.rs"
   },
   "controls": {
+    "law_adjacent_rows_repeat_first": {
+      "defect": "The reader reuses the first row when looking for its successor.",
+      "mutate": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "find": "rows_of(offsets, row + 1)", "replace": "rows_of(offsets, row)"}],
+      "expect": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "function": "adjacent_rows_share_one_offset", "category": "assertion failed"}]
+    },
+    "law_sparse_range_ignores_start": {
+      "defect": "Sparse coverage is measured from the beginning of the file.",
+      "mutate": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "find": "sparse_range_covers(start, range_len, position)", "replace": "sparse_range_covers(0, range_len, position)"}],
+      "expect": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "function": "sparse_range_never_covers_before_start", "category": "postcondition not satisfied"}]
+    },
+    "law_projection_skips_selection": {
+      "defect": "Every projected page takes the identity route.",
+      "mutate": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "find": "file_page_decode_route(has_event_projection, non_identity_projection)", "replace": "file_page_decode_route(has_event_projection, false)"}],
+      "expect": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "function": "file_page_routes_partition", "category": "postcondition not satisfied"}]
+    },
+    "law_end_marker_drops_high_byte": {
+      "defect": "The continuation marker reader ignores the high byte of the length.",
+      "mutate": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "find": "is_stream_end_marker(len, b0, b1, b2, b3, b4, b5, b6, b7)", "replace": "is_stream_end_marker(len, b0, b1, b2, b3, b4, b5, b6, 0)"}],
+      "expect": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "function": "stream_end_marker_has_zero_length_word", "category": "postcondition not satisfied"}]
+    },
+    "law_layout_drops_types": {
+      "defect": "The layout receives the full budget after types have consumed part of it.",
+      "mutate": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "find": "layout_fits_budget(types_bytes, layout_bytes, max_bytes)", "replace": "layout_fits_budget(0, layout_bytes, max_bytes)"}],
+      "expect": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "function": "layout_budget_bounds_both_parts", "category": "postcondition not satisfied"}]
+    },
+    "law_layout_discards_declaration": {
+      "defect": "The row scan overrides an explicit position layout.",
+      "mutate": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "find": "resolve_position_layout(declared, all_none)", "replace": "resolve_position_layout(None, all_none)"}],
+      "expect": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "function": "position_layout_actions_partition", "category": "postcondition not satisfied"}]
+    },
+    "law_metadata_reverses_edge": {
+      "defect": "Post-order validation checks the parent as the child.",
+      "mutate": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "find": "child_precedes_parent(child, parent)", "replace": "child_precedes_parent(parent, child)"}],
+      "expect": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "function": "metadata_child_strictly_precedes_parent", "category": "postcondition not satisfied"}]
+    },
+    "law_statistics_ignore_absences": {
+      "defect": "Statistics with absent values use the non-nullable copy path.",
+      "mutate": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "find": "statistics_assembly_mode(source_count, total_len, has_absences)", "replace": "statistics_assembly_mode(source_count, total_len, false)"}],
+      "expect": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "function": "statistics_assembly_modes_partition", "category": "postcondition not satisfied"}]
+    },
+    "law_appended_slot_uses_full_width": {
+      "defect": "The appended reservation is indexed as though it covered all columns.",
+      "mutate": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "find": "appended_slot_index(position, columns_len, appended_len)", "replace": "appended_slot_index(position, columns_len, columns_len)"}],
+      "expect": [{"file": "verification/verus/format_col_engine_steps/laws.rs", "function": "appended_slot_index_in_bounds", "category": "postcondition not satisfied"}]
+    },
     "format_ipc_file_step_advance_page": {
       "defect": "Claims a page at the end of the inventory.",
       "mutate": [

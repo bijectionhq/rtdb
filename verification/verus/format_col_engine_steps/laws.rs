@@ -32,27 +32,26 @@ fn adjacent_rows_share_one_offset(offsets: &[i32], row: usize)
     }
 }
 
-/// Sparse-file range coverage never wraps around: a position before `start` is never covered.
-proof fn sparse_range_never_covers_before_start(start: u64, range_len: u64, position: u64)
-    requires
-        position < start,
-    ensures
-        !(position >= start && (position - start) < range_len),
+/// A sparse range cannot cover a position before its first byte, even if its end would overflow.
+fn sparse_range_never_covers_before_start(start: u64, range_len: u64, position: u64) -> (covered: bool)
+    requires position < start,
+    ensures !covered,
 {
+    sparse_range_covers(start, range_len, position)
 }
 
-/// File-page decode routing partitions the event-projection and identity-projection states cleanly.
-proof fn file_page_routes_partition(has_event_projection: bool, non_identity_projection: bool)
+/// A projected page needs selection exactly when its projection changes the columns.
+fn file_page_routes_partition(has_event_projection: bool, non_identity_projection: bool) -> (route: FilePageRoute)
     ensures
-        !(!has_event_projection && (has_event_projection && non_identity_projection)),
-        !(!has_event_projection && (has_event_projection && !non_identity_projection)),
-        !((has_event_projection && non_identity_projection)
-            && (has_event_projection && !non_identity_projection)),
+        route is FullPage <==> !has_event_projection,
+        route is SelectDecoded <==> has_event_projection && non_identity_projection,
+        route is DirectProjected <==> has_event_projection && !non_identity_projection,
 {
+    file_page_decode_route(has_event_projection, non_identity_projection)
 }
 
-/// A valid 4-byte or 8-byte IPC stream EOS marker is never empty and never admits a non-zero length.
-proof fn stream_end_marker_has_zero_length_word(
+/// Every accepted end marker has a zero length word, including after a continuation marker.
+fn stream_end_marker_has_zero_length_word(
     len: usize,
     b0: u8,
     b1: u8,
@@ -62,75 +61,73 @@ proof fn stream_end_marker_has_zero_length_word(
     b5: u8,
     b6: u8,
     b7: u8,
-)
-    requires
-        (len == 4 && b0 == 0 && b1 == 0 && b2 == 0 && b3 == 0)
+) -> (accepted: bool)
+    ensures
+        accepted <==> (len == 4 && b0 == 0 && b1 == 0 && b2 == 0 && b3 == 0)
             || (len == 8
                 && b0 == 255 && b1 == 255 && b2 == 255 && b3 == 255
                 && b4 == 0 && b5 == 0 && b6 == 0 && b7 == 0),
-    ensures
-        len == 4 || len == 8,
-        len == 4 ==> (b0 == 0 && b1 == 0 && b2 == 0 && b3 == 0),
-        len == 8 ==> (b4 == 0 && b5 == 0 && b6 == 0 && b7 == 0),
 {
+    is_stream_end_marker(len, b0, b1, b2, b3, b4, b5, b6, b7)
 }
 
-/// Put-batch layout budget is symmetric in remaining headroom: fitting `layout <= max - types`
-/// implies `layout <= max` and `types + layout <= max`.
-proof fn layout_budget_bounds_both_parts(types_bytes: usize, layout_bytes: usize, max_bytes: usize)
-    requires
-        types_bytes <= max_bytes,
-        layout_bytes <= max_bytes - types_bytes,
+/// The mathematical sum determines admission, including when the machine sum would overflow.
+fn layout_budget_bounds_both_parts(types_bytes: usize, layout_bytes: usize, max_bytes: usize) -> (fits: bool)
     ensures
-        layout_bytes <= max_bytes,
-        (types_bytes as int) + (layout_bytes as int) <= max_bytes as int,
+        fits <==> types_bytes + layout_bytes <= max_bytes,
+        fits ==> layout_bytes <= max_bytes && types_bytes <= max_bytes,
 {
+    layout_fits_budget(types_bytes, layout_bytes, max_bytes)
 }
 
-/// Position-layout resolution covers all four actions mutually exclusively without gaps.
-proof fn position_layout_actions_partition(declared: Option<PositionLayoutTag>, all_none: bool)
+/// The row scan decides the action only when the layout is undeclared.
+fn position_layout_actions_partition(declared: Option<PositionLayoutTag>, all_none: bool) -> (action: PositionLayoutAction)
     ensures
-        !((declared is None && all_none) && (declared matches Some(PositionLayoutTag::Unpositioned))),
-        !((declared is None && all_none) && (declared matches Some(PositionLayoutTag::Mixed))),
-        !((declared matches Some(PositionLayoutTag::Positioned))
-            && (declared matches Some(PositionLayoutTag::Mixed))),
+        action is Omit <==> declared is None && all_none,
+        action is CheckUnpositioned <==> (declared matches Some(PositionLayoutTag::Unpositioned)),
+        action is EncodePositioned <==> (declared matches Some(PositionLayoutTag::Positioned))
+            || (declared is None && !all_none),
+        action is EncodeMixed <==> (declared matches Some(PositionLayoutTag::Mixed)),
 {
+    resolve_position_layout(declared, all_none)
 }
 
-/// Metadata post-order parenting is strictly irreflexive and acyclic: no node can parent itself.
-proof fn metadata_child_strictly_precedes_parent(node: usize)
-    ensures
-        !(node < node && node <= i32::MAX as usize),
+/// Every admitted edge goes forward in post-order, ruling out self-parenting and cycles.
+fn metadata_child_strictly_precedes_parent(child: usize, parent: usize) -> (allowed: bool)
+    ensures allowed <==> child < parent && child <= i32::MAX as usize,
 {
+    child_precedes_parent(child, parent)
 }
 
-/// Statistics assembly dispatch modes partition source count, total length, and absence flags cleanly.
-proof fn statistics_assembly_modes_partition(
+/// Absences affect the copy path only when there are sources and rows to assemble.
+fn statistics_assembly_modes_partition(
     source_count: usize,
     total_len: usize,
     has_absences: bool,
-)
+) -> (mode: AssemblyMode)
     ensures
-        !(source_count == 0 && source_count > 0),
-        !(total_len == 0 && total_len > 0),
-        !((source_count > 0 && total_len > 0 && has_absences)
-            && (source_count > 0 && total_len > 0 && !has_absences)),
+        mode is AllNull <==> source_count == 0,
+        mode is Empty <==> source_count > 0 && total_len == 0,
+        mode is Nullable <==> source_count > 0 && total_len > 0 && has_absences,
+        mode is Selected <==> source_count > 0 && total_len > 0 && !has_absences,
 {
+    statistics_assembly_mode(source_count, total_len, has_absences)
 }
 
-/// Appended column slot indexing maps every trailing position strictly inside `[0, appended_len)`.
-proof fn appended_slot_index_in_bounds(
+/// Every trailing column maps to its own slot inside the appended reservation.
+fn appended_slot_index_in_bounds(
     position: usize,
     columns_len: usize,
     appended_len: usize,
-)
+) -> (slot: Option<usize>)
     requires
         appended_len <= columns_len,
         position < columns_len,
         position >= columns_len - appended_len,
     ensures
-        position - (columns_len - appended_len) < appended_len,
+        slot matches Some(index) && index == position - (columns_len - appended_len) && index < appended_len,
 {
+    appended_slot_index(position, columns_len, appended_len)
 }
 
 }
