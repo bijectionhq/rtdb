@@ -158293,8 +158293,8 @@
         "keyed_oracle_third_hit": {
           "function": "rtdb_storage_encoding::keyed::oracle::third_hit",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "range_progress(second, third)\n}",
-          "replace": "range_progress(first, third)\n}",
+          "find": "pub(super) fn third_hit(\n    first: Option<(u32, u32)>, second: Option<(u32, u32)>, third: Option<(u32, u32)>,\n) -> bool {\n    range_progress(first, second) && range_progress(second, third)\n}",
+          "replace": "pub(super) fn third_hit(\n    first: Option<(u32, u32)>, second: Option<(u32, u32)>, third: Option<(u32, u32)>,\n) -> bool {\n    range_progress(first, second) && range_progress(first, third)\n}",
           "defect": "Allows a repeated second key on the third page."
         },
         "keyed_oracle_reused_group": {
