@@ -11,9 +11,8 @@ use vstd::prelude::*;
 pub use crate::stage::Stage;
 
 /// Where a head leaves an act of one node.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_ownership
 pub enum Stand {
     /// Another pool holds the head.
@@ -49,9 +48,8 @@ pub fn stand(in_pool: bool, stage: Stage, mine: bool) -> Stand {
 }
 
 /// How an `End` may be sealed over a head.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_ownership
 pub enum EndRoute {
     /// Over the parked root.
@@ -123,9 +121,8 @@ pub fn loss_can_land(stage: Stage, version: u64, seals_at: Option<u64>) -> bool 
 }
 
 /// What the record of an operator's retry key says to one call that declares a loss under it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_ownership
 pub enum LossRecord {
     Absent,
@@ -138,9 +135,8 @@ pub enum LossRecord {
 }
 
 /// What a call knows of the lost database's head.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_ownership
 pub enum LostHead {
     /// The control process has not asked. The node that runs the act reads it.
@@ -154,9 +150,8 @@ pub enum LostHead {
 }
 
 /// The one next step of a call that declares a loss.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_ownership
 pub enum LossCall {
     /// Record a plan with a fresh successor, create-only, and judge again.
@@ -243,9 +238,8 @@ pub(crate) const fn loss_budget_fits(wait_us: u128, call_us: u128) -> bool {
 }
 
 /// How far the question to the ranked successor has come, for a writer whose node cannot use its log keys.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_ownership
 pub enum KeyQuestion {
     /// No question is open. The last one began `since_us` ago, or there was none.
@@ -255,9 +249,8 @@ pub enum KeyQuestion {
     Answered { proved: bool, age_us: u64 },
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_ownership
 pub enum KeyAct {
     /// The writer stays, and nothing is asked.
@@ -305,9 +298,8 @@ pub fn key_act(unread_us: Option<u64>, question: KeyQuestion, wait_us: u64, good
 }
 
 /// How far a pool move whose control the head selects has come.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_ownership
 pub enum MoveStep {
     /// The source cut is selected and the destination has not sealed.
@@ -355,9 +347,8 @@ pub(crate) fn retire_selection_step(selected: Option<bool>, absent: bool) -> Res
 }
 
 /// What a desk may do with an admitted move whose source act failed.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_ownership
 pub enum MoveRefusal {
     /// No fence of this move can take the head any more, so the desk may record the refusal and release the route.

@@ -10,9 +10,8 @@
 use vstd::{arithmetic::mul::{lemma_mul_nonnegative, lemma_mul_upper_bound}, prelude::*};
 
 /// What a seat is used for right now.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SeatUse {
     /// Requests run on it, or a park does.
     Busy,
@@ -21,9 +20,8 @@ pub(crate) enum SeatUse {
 }
 
 /// The pauses of the writer tick.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Pauses {
     /// Before any visit that is not a park.
     pub(crate) least: i64,
@@ -32,9 +30,8 @@ pub(crate) struct Pauses {
 }
 
 /// What asks for the next visit of a seat.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Owed {
     pub(crate) park: Option<i64>,
     /// When the head is due to be read again, and when it was read last.
