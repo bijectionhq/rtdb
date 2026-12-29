@@ -38,12 +38,53 @@
     "proof::laws::an_ordinary_read_finds_no_erased_posting": "verification/verus/resolved_posting/laws.rs",
     "proof::taken_step::waits_for": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::taken_step::may_take": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "proof::taken_step::posting_relative": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::carried_step::takes": "rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs",
     "proof::laws::a_version_that_a_pass_emptied_is_still_named": "verification/verus/resolved_posting/laws.rs",
     "proof::laws::no_part_names_an_emptied_version_twice": "verification/verus/resolved_posting/laws.rs",
     "proof::laws::a_posting_goes_only_after_every_version_is_named": "verification/verus/resolved_posting/laws.rs"
   },
   "controls": {
+    "one_reading_clears_the_image": {
+      "defect": "Check a single resolution against a count of one regardless of the outstanding entries.",
+      "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "resolution_left(before, reading)", "replace": "resolution_left(1, reading)"}],
+      "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "one_reading_only_clears_its_own_erase", "category": "assertion failed"}]
+    },
+    "reuse_retirement_for_missing_resolution": {
+      "defect": "Use the first retirement again when the second entry has no reflected resolution.",
+      "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "resolution_left(left, ResolutionReading::Current(false))", "replace": "resolution_left(left, ResolutionReading::Retired)"}],
+      "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "a_retirement_cannot_cover_a_missing_resolution", "category": "assertion failed"}]
+    },
+    "one_waiter_lost_at_swap": {
+      "defect": "Allow a posting-removing swap when one newly discovered member still waits.",
+      "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "crate::taken_step::clear_to_write(waiting)", "replace": "crate::taken_step::clear_to_write(if waiting == 1 { 0 } else { waiting })"}],
+      "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "late_member_veto", "category": "assertion failed"}]
+    },
+    "reverse_erase_precedence_after_eviction": {
+      "defect": "Mark a truncated read short for an older erase and miss a newer one.",
+      "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "crate::later::is_later(Some(floor), erase)", "replace": "crate::later::is_later(Some(erase), floor)"}],
+      "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "erase_after_eviction", "category": "assertion failed"}]
+    },
+    "resolution_uses_ordinary_visibility": {
+      "defect": "Hide a posting during resolution even when the reader has no entry naming the version.",
+      "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "under_erase(true, shared, erased_at)", "replace": "under_erase(false, shared, erased_at)"}],
+      "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "a_hidden_posting_has_its_version_named", "category": "assertion failed"}]
+    },
+    "fork_inherits_later_erase": {
+      "defect": "Extend the fork's shared history through the issuer's later erase and lose version seven.",
+      "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "under_erase(true, Some(8), 12)", "replace": "under_erase(true, Some(12), 12)"}],
+      "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "a_version_that_a_restore_undid_in_the_issuer_is_found", "category": "assertion failed"}]
+    },
+    "ordinary_read_uses_resolution_visibility": {
+      "defect": "Expose an erased posting to an ordinary reader outside the issuer's history.",
+      "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "under_erase(false, shared, erased_at)", "replace": "under_erase(true, shared, erased_at)"}],
+      "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "an_ordinary_read_finds_no_erased_posting", "category": "assertion failed"}]
+    },
+    "forget_prior_name_on_empty_version": {
+      "defect": "Let another part take an emptied version that an earlier entry already named.",
+      "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "takes(Listed::Nothing, emptied, true)", "replace": "takes(Listed::Nothing, emptied, false)"}],
+      "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "no_part_names_an_emptied_version_twice", "category": "assertion failed"}]
+    },
     "a_version_is_already_omitted": {
       "defect": "An erase forces a reread even though no version has been omitted.",
       "mutate": [
