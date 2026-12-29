@@ -9309,10 +9309,8 @@ rust/crates/crypto/src/evidence.rs	decode_cbor	shell	Passes only the statement s
 rust/crates/crypto/src/evidence.rs	encode_cbor	shell	Passes the statement codec output and attestation fields to evidence_step::encode.
 rust/crates/crypto/src/evidence.rs	invalid_attestation	shell	Constructs the SIGNATURE anomaly for invalid pool attestations.
 rust/crates/crypto/src/evidence.rs	new	shell	PoolSignerSlot delegates to checked. PoolSigner binds the supplied version to the provider key from the seed.
-rust/crates/crypto/src/evidence.rs	public_key	shell	Borrows the signing provider’s public key.
 rust/crates/crypto/src/evidence.rs	sign	shell	Forwards the message to SigningKey::sign.
 rust/crates/crypto/src/evidence.rs	sign_cose	shell	Forwards the message to SigningKey::sign_cose.
-rust/crates/crypto/src/evidence.rs	slot	shell	Pairs the signer version with a copy of the provider’s public key.
 rust/crates/crypto/src/evidence.rs	valid	shell	Passes the version and provider algorithm to evidence_step::valid_slot.
 rust/crates/crypto/src/evidence.rs	verify_at	shell	Checks slot validity before Signed::verify and maps a failed evidence_step::current check to the signature anomaly.
 rust/crates/crypto/src/keyed_hmac.rs	begin	shell	Calls HmacSha256::context to start an independent stream under the supplied key.
@@ -9990,7 +9988,6 @@ rust/crates/domain/src/retry_identity.rs	lifecycle_parts	shell	big_endian::split
 rust/crates/domain/src/retry_identity.rs	new	shell	Forwards the borrowed bytes to checked_payload or the horizon and borrowed bytes to checked_nonce.
 rust/crates/domain/src/retry_identity.rs	partial_cmp	shell	hands on cmp
 rust/crates/domain/src/retry_identity.rs	perpetual	shell	hands the payload to PerpetualIdentity::new
-rust/crates/domain/src/retry_identity.rs	receipt	shell	Forwards the key, domain and principal to reply_inputs receipt::derived and maps ledger errors through invalid.
 rust/crates/domain/src/retry_identity.rs	serialize	shell	writes the fields of each class
 rust/crates/domain/src/retry_identity/idempotency.rs	keyed	shell	hands the key to the class that its horizon names
 rust/crates/domain/src/retry_identity/idempotency.rs	new	shell	idempotency_step::is_key decides
@@ -10077,7 +10074,6 @@ rust/crates/dr-export/src/image_export.rs	through	shell	Projects the last suffix
 rust/crates/dr-export/src/image_export.rs	uncommitted	shell	constructs the typed refusal for a position above the committed head
 rust/crates/dr-export/src/image_export.rs	unreached_cut	shell	Constructs the typed unreachable-cut anomaly for incomplete history.
 rust/crates/dr-export/src/image_export.rs	unreadable_cut	shell	Maps trimmed history to the unreachable-cut anomaly and forwards other storage refusals.
-rust/crates/dr-export/src/image_export.rs	unrooted	shell	Constructs the typed missing-root anomaly with the supplied context.
 rust/crates/dr-recovery/src/family_head.rs	commit	shell	prepares both copies only for a pending outcome, then passes the compare reply and fresh journal outcome to after_advance
 rust/crates/dr-recovery/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes
 rust/crates/dr-recovery/src/family_head.rs	header_bytes	shell	Serializes the selected revision and the predecessor variant of the header with both roots under the family-head encoding rule.
@@ -10523,7 +10519,6 @@ rust/crates/embedded/src/engine.rs	verify	shell	Opens the claim through the stor
 rust/crates/embedded/src/engine.rs	watch	shell	Opens the query replay and checks its erasure and scope context before returning the live witness.
 rust/crates/embedded/src/erased.rs	in_image	shell	Copies the full erase, just its unit closures and times, or nothing as selected by erase_image.
 rust/crates/embedded/src/erased.rs	mask	shell	Groups erased rows and versions by table and identity and records boundaries, closure times, deadlines and the read position on the lineage.
-rust/crates/embedded/src/erased.rs	of	shell	Copies the times, erased rows, versions and unit digests from the owed notice.
 rust/crates/embedded/src/feeds.rs	action	shell	Translates adapter edits into native actions, decoding put cells against the supplied definition.
 rust/crates/embedded/src/feeds.rs	change_page	shell	Reads the selection from page_selection over scan_window, forwards restore and expiration markers and assembles receipts from complete adapter pages.
 rust/crates/embedded/src/feeds.rs	changes	shell	Drives the embedded change page on the calling thread.
@@ -18268,7 +18263,6 @@ rust/crates/geometry/src/extent.rs	absorb	shell	joins the latitudes, the pole, t
 rust/crates/geometry/src/extent.rs	add	shell	validates the geometry space and extends Cartesian or geographic extent state
 rust/crates/geometry/src/extent.rs	add_cartesian	shell	updates Cartesian min/max bounds over all positions of a geometry
 rust/crates/geometry/src/extent.rs	add_geographic	shell	holds a sole drawn band as a fixed point and joins the reach of any other member, with that of a held band
-rust/crates/geometry/src/extent.rs	band_candidates	shell	Projects ring endpoints for cover_bands_step and box latitudes for band_of_rings.
 rust/crates/geometry/src/extent.rs	band_of_rings	shell	reads where the first and the last ring start and asks drawn_band which band they draw
 rust/crates/geometry/src/extent.rs	bounds	shell	reads the bounds that the longitudes rule names and applies seam_endpoint to both ends
 rust/crates/geometry/src/extent.rs	cartesian_box_geometry	shell	constructs an admissible Point, LineString, or Polygon from Cartesian bounds
@@ -18735,7 +18729,6 @@ rust/crates/geometry/src/predicates.rs	classify	shell	asks the proved rules of a
 rust/crates/geometry/src/predicates.rs	classify_box	shell	asks the proved rules of answers and places, and measures the sides they name
 rust/crates/geometry/src/predicates.rs	classify_circle	shell	asks the proved rules of answers and places, and measures the sides they name
 rust/crates/geometry/src/predicates.rs	closed	shell	writes the box that predicates_step chose
-rust/crates/geometry/src/predicates.rs	cover	shell	Draws the exact, padded or bounded geometry selected by cover_step.
 rust/crates/geometry/src/predicates.rs	covered_by	shell	passes the call to the exact topology
 rust/crates/geometry/src/predicates.rs	distance	shell	validates and passes the pair to the metric of its frame
 rust/crates/geometry/src/predicates.rs	distance_lower_bound	shell	measures the boxes by the metric of the frame; predicates_w35_step::apart, widest_parallel, measured_on and at_least_nothing decide
@@ -20769,7 +20762,6 @@ rust/crates/index/src/total.rs	admits_carry	shell	Combines needs_label with RowA
 rust/crates/index/src/total.rs	answer	shell	finishes the single owner partial once
 rust/crates/index/src/total.rs	combine	shell	adds owner summaries in wide form
 rust/crates/index/src/total.rs	finish	shell	maps count and coefficient refusals to the public anomalies
-rust/crates/index/src/total.rs	group_rows	shell	scans ranges and decodes each selected row key
 rust/crates/index/src/total.rs	kept_total	shell	folds admitted counts and pending times through the window steps
 rust/crates/index/src/total.rs	observed_sum	shell	projects the wide value and policy into the signed boundary step
 rust/crates/index/src/total.rs	partial	shell	projects the wide partial without its evidence
@@ -23636,7 +23628,6 @@ rust/crates/plan/src/patch.rs	invalid_endpoint	shell	Builds the fixed PATCH_ENDP
 rust/crates/plan/src/patch.rs	resolve	shell	Dispatches dates and local datetimes to the session zone, passing absolute instants through
 rust/crates/plan/src/patch.rs	to_expr	shell	Renders date_literal and clock results or projects the parameter and delegates microsecond conversion to Instant
 rust/crates/plan/src/physical.rs	bind	shell	Passes scalar metadata to layout_step or numeric_storage_step and supplies order columns for numeric_order
-rust/crates/plan/src/physical.rs	children	shell	Exposes the ordered input slice selected by children_step.
 rust/crates/plan/src/physical.rs	field_type	shell	Forwards the declared type or asks the columnar layer for its execution type according to emission mode
 rust/crates/plan/src/physical.rs	literal_rows	shell	Reads the literal status of every cell in a row or page sequence
 rust/crates/plan/src/physical.rs	lower	shell	Uses ScanPath::planned as the scan selector for lower_with_scan_paths.
@@ -23673,7 +23664,6 @@ rust/crates/plan/src/relation.rs	default	shell	thin planner relation shell deleg
 rust/crates/plan/src/relation.rs	dependencies	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	deserialize	shell	Serde adapters decode the analyzer, exact fraction bits and relation parts, delegating validation of each relation to its TryFrom implementation.
 rust/crates/plan/src/relation.rs	effect	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
-rust/crates/plan/src/relation.rs	empty	shell	Pairs the supplied schema with RelationNode::empty_values.
 rust/crates/plan/src/relation.rs	eq	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	expressions	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	extend	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
@@ -23687,7 +23677,6 @@ rust/crates/plan/src/relation.rs	for_each_ordering_or_limit_expr	shell	thin plan
 rust/crates/plan/src/relation.rs	for_each_relational_expr	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	for_each_scan_expr	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	from_points	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
-rust/crates/plan/src/relation.rs	invalid_relation	shell	Wraps the supplied diagnostic in the fixed INVALID_RELATION anomaly.
 rust/crates/plan/src/relation.rs	is_drawn	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	is_plain	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	is_positional	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
@@ -23695,7 +23684,6 @@ rust/crates/plan/src/relation.rs	is_volatile	shell	thin planner relation shell d
 rust/crates/plan/src/relation.rs	join	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	limit	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	new	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
-rust/crates/plan/src/relation.rs	nodes	shell	Forwards the relation root to node_walk::nodes without changing traversal order.
 rust/crates/plan/src/relation.rs	parameter_count	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	parameter_indices	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	points	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
@@ -23711,7 +23699,6 @@ rust/crates/plan/src/relation.rs	scan	shell	thin planner relation shell delegati
 rust/crates/plan/src/relation.rs	serialize	shell	Serde adapters write analyzer data, fraction bits, literal rows and relation parts through the supplied serializer.
 rust/crates/plan/src/relation.rs	set_claim	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	sort	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
-rust/crates/plan/src/relation.rs	source	shell	Borrows the literal page source through Arc::as_ref without reading any pages.
 rust/crates/plan/src/relation.rs	spatial	shell	identifies the spatial group reducer of a planned function
 rust/crates/plan/src/relation.rs	supports_iid_scan_confinement	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	try_from	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
@@ -26845,7 +26832,6 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	packs_through	shell	takes the pre
 rust/crates/reclaim-ledger/src/seal_archive.rs	page	shell	maps a missing pack to an absent page
 rust/crates/reclaim-ledger/src/seal_archive.rs	parse	shell	parses the key and checks canonical spelling and bounds
 rust/crates/reclaim-ledger/src/seal_archive.rs	publish	shell	passes the entry to index; open callees: index (this file)
-rust/crates/reclaim-ledger/src/seal_archive.rs	read_page	shell	Reads the header, index and selected byte range, checking page_packet and log proof for each decoded packet.
 rust/crates/reclaim-ledger/src/seal_archive.rs	replace_manifest	shell	creates or conditionally replaces the tagged manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	retired	shell	returns keys selected by the inclusive retention floor
 rust/crates/reclaim-ledger/src/seal_archive.rs	verified	shell	Checks packet_owner before asking the log to verify the packet.
@@ -31573,7 +31559,6 @@ rust/crates/tx/src/log_entry.rs	hold_writes	shell	Projects each mask into hold_m
 rust/crates/tx/src/log_entry.rs	invalid_genesis	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	masking	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	mixed_entry	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
-rust/crates/tx/src/log_entry.rs	new	shell	Allocates an empty schema registry and shared emitted-schema set.
 rust/crates/tx/src/log_entry.rs	payload_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	posted_changes	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	projected_transactions_beyond_erasure	shell	Decode every carried transaction and accumulate the tx_commits_beyond_erasure answers without skipping later decode failures.
@@ -31635,10 +31620,8 @@ rust/crates/tx/src/publication.rs	with_expected_incarnation	shell	projects part 
 rust/crates/tx/src/publication/stored_body.rs	seal	shell	read_back decides; encodes the part, decodes its bytes and compares the two
 rust/crates/tx/src/publication/stored_body.rs	units	shell	asks the part for its units
 rust/crates/tx/src/record_codec.rs	anomaly	shell	Maps each extension kind to its owning codec refusal.
-rust/crates/tx/src/record_codec.rs	charge	shell	Charges the stored body length through retained_charge.
 rust/crates/tx/src/record_codec.rs	compress	shell	Calls the level-one compressor and maps its error to the compression anomaly.
 rust/crates/tx/src/record_codec.rs	coordinates	shell	Dispatches the coordinate_reader result to the idle refusal, protection provider or header decoder.
-rust/crates/tx/src/record_codec.rs	corrupted	shell	Attaches the supplied reason to the log corruption anomaly.
 rust/crates/tx/src/record_codec.rs	erased	shell	Locks the plain record fixture's set of punctured positions and returns its membership result for the supplied LSN.
 rust/crates/tx/src/record_codec.rs	frame_digest	shell	Decodes the stored frame and reads its header digest.
 rust/crates/tx/src/record_codec.rs	frame_payload	shell	Applies payload_plan before encoding the witnesses and body, then checks the encoded size with within_room.
@@ -31657,7 +31640,6 @@ rust/crates/tx/src/record_codec.rs	sampled	shell	Projects the sampled bounds int
 rust/crates/tx/src/record_codec.rs	seal	shell	Frames the payload, refuses keeper-only idle input and passes the header encoder to the protection port.
 rust/crates/tx/src/record_codec.rs	stored	shell	Decodes the header and derives a version only for the local database before checking placed_at.
 rust/crates/tx/src/record_codec.rs	take	shell	Maps a rejected budget spend to the decoded size refusal.
-rust/crates/tx/src/record_codec.rs	too_large	shell	Formats the applicable byte limit in the record size anomaly.
 rust/crates/tx/src/record_codec.rs	under	shell	Passes database identity and cursor positions to releases_record.
 rust/crates/tx/src/record_codec.rs	unframe_payload	shell	Supplies clock and decompression callbacks to record_frame and maps its two refusal kinds.
 rust/crates/tx/src/record_codec.rs	validate_retained_operation	shell	Requires extension support and forwards the retained operation to the protection provider.
@@ -31762,7 +31744,6 @@ rust/crates/tx/src/replay.rs	misplaced_cut	shell	Carries segment replay and seal
 rust/crates/tx/src/replay.rs	missing_census_snapshot	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	name_erase	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	names_newest_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	new	shell	Snapshots the tentative fold fields for rollback before applying a candidate.
 rust/crates/tx/src/replay.rs	newest_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	next_frame	shell	Polls once and uses read_position to distinguish the requested frame from a gap.
 rust/crates/tx/src/replay.rs	no_retained_admission_basis	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -35743,7 +35724,6 @@ rust/crates/lang/src/functions/spatial/execution.rs	evaluate_region	shell	reserv
 rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	adds a member to the extent state of the geometry crate, widens the latitudes of its positions and updates the samples
 rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	returns the retained band, or hands the reduction to the finishing function of its variant
 rust/crates/lang/src/functions/spatial/execution.rs	finish_collect	shell	charges, encodes and admits the collected members
-rust/crates/lang/src/functions/spatial/execution.rs	finish_extent_bounds	shell	Projects endpoint directions for extent_longitudes_step and draws the shape and meridian midpoint chosen by envelope_step.
 rust/crates/lang/src/functions/spatial/execution.rs	finish_makeline	shell	returns LineString EMPTY for fewer than two distinct positions or admits the assembled LineString under LARGE
 rust/crates/lang/src/functions/spatial/execution.rs	finish_streaming	shell	finalizes StreamingExtent from rtdb_geometry::extent::State bounds and validates the resulting envelope under LARGE
 rust/crates/lang/src/functions/spatial/execution.rs	finish_union	shell	dissolves a single value that is no point or polygon against nothing
@@ -35919,7 +35899,6 @@ rust/crates/log/src/writer.rs	from	shell	exhaustively maps each backend verdict 
 rust/crates/log/src/writer.rs	generation	shell	copies the held generation
 rust/crates/log/src/writer.rs	leads	shell	asks the backend's writer
 rust/crates/log/src/writer.rs	park	shell	parkable and parked_as_asked of the verified adapter_step decide around one park call
-rust/crates/log/src/writer.rs	segment	shell	converts the suffix selected by segment_bytes from network byte order into a SegmentId
 rust/crates/log/src/writer.rs	settle	shell	one settle call; maps the verdict
 rust/crates/log/src/writer.rs	through	shell	projects the claim's last position
 rust/crates/query/src/scan_admission/identity.rs	array	shell	Reads the Arrow validity bit for array_source and lends the selected list iterator without decoding its cells.
@@ -37530,8 +37509,6 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	try_restore_party	shell	Attempts
 rust/crates/writer/src/pipeline/erasure/hold.rs	unit_erased	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	wake_hold_issuer	shell	Attempts to settle an ended issuer before asking the due reporter to wake it and logs failures.
 rust/crates/writer/src/pipeline/errors.rs	not_seat	shell	builds one fixed refusal, the NotSeat route
-rust/crates/writer/src/pipeline/errors.rs	order_error	shell	Attaches the supplied message to TRANSACTION_ORDER.
-rust/crates/writer/src/pipeline/errors.rs	records_kept	shell	Renders each TrimRefusal variant with PARK_TAIL_RETAINED.
 rust/crates/writer/src/pipeline/expiry.rs	expiry_indexes	shell	holds_rows decides; walks the tables of the head
 rust/crates/writer/src/pipeline/expiry.rs	holds_rows	shell	holds_rows of expiry_w35_step decides; asks memory and the catalog
 rust/crates/writer/src/pipeline/expiry/invitation.rs	answered	shell	Consumes the guard and releases its pending invitation without writing over a concurrent fire.
@@ -37837,7 +37814,6 @@ rust/crates/writer/src/pipeline/kept_evidence.rs	floor_raised	shell	Forwards onl
 rust/crates/writer/src/pipeline/kept_evidence.rs	get	shell	Reads the shared erasure reserve count with a relaxed atomic load
 rust/crates/writer/src/pipeline/kept_evidence.rs	measure_evidence	shell	Uses can_measure to start a single archive scan and installs successful measurements through measured under the stock lock.
 rust/crates/writer/src/pipeline/kept_evidence.rs	set	shell	Stores the append authority’s erasure reserve count with a relaxed atomic store
-rust/crates/writer/src/pipeline/kept_evidence.rs	stock	shell	Copies the stock under its mutex, recovering the inner guard on poison.
 rust/crates/writer/src/pipeline/lineage_masks.rs	apply_lineage_mask_part	shell	Opens one family reading after closure, uses resolved_mark to select the prefix and forwards only the unchanged prefix from after_models to record_lineage_mask.
 rust/crates/writer/src/pipeline/lineage_masks.rs	apply_lineage_masks	shell	makes mask records until there is none to make
 rust/crates/writer/src/pipeline/lineage_masks.rs	confirm_recorded_masks	shell	refreshes the ledgers between begin_refresh and confirms on the captured mark
@@ -38241,7 +38217,6 @@ rust/crates/writer/src/pipeline/writer.rs	end	shell	marks the handle ended and s
 rust/crates/writer/src/pipeline/writer.rs	end_by_panic	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	end_idle_hold	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	end_relief	shell	records how a relief act ended and recovers the writer where it failed
-rust/crates/writer/src/pipeline/writer.rs	enrolled_at	shell	passes values on without a branch of its own
 rust/crates/writer/src/pipeline/writer.rs	ensure_horizon_published	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	exact_mirror	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	expire_page	shell	passes values on without a branch of its own

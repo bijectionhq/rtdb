@@ -520,7 +520,9 @@ class LogShellTests(ShellCase):
         check = next(check for check in json.loads(manifest.read_text())["checks"] if "forbid" in check)
         relative, = check["paths"]
         source = (ROOT / relative).read_text()
-        opening = ") -> std::result::Result<(), LossReleaseRefusal> {"
+        opening = """    async fn admit_loss(
+        &self, lost: ContinuedLoss, successor_ended: Option<EndedDatabase>,
+    ) -> std::result::Result<(), LossReleaseRefusal> {"""
         self.assertEqual(source.count(opening), 1)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1187,7 +1189,8 @@ class LogShellTests(ShellCase):
             (".verify_kept(&SegmentRef::new(genesis.clone()), round, verifier)",),
         )
         for path, original, mutant in (
-            ("dr-recovery/src/family_head/recovery/witness/tenure.rs", "evidence.verify_now(self.verifier.now())", "evidence.verify(self.verifier.as_ref())"),
+            ("dr-recovery/src/family_head/recovery/witness/tenure.rs", "statement.check(domain, database, epoch, through)?;\n        Ok((statement, key))",
+             "checkpoint.verify_evidence(self.verifier.as_ref())?;\n        Ok((statement, key))"),
         ):
             self.check_forbidden_replacements(
                 shell, f"no other function of `{path}` judges by the anchors of kept evidence", original, (mutant,),

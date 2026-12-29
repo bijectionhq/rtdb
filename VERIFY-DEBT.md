@@ -13624,3 +13624,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the ten areas with their controls, first `w24_c12_steps` and `w29_c07_steps`.
   - [ ] Run `python3 verification/rtdb/check_verus_bindings.py`.
   - [ ] Run `python3 verification/rtdb/census.py`.
+- **tidy(geometry,lang,reclaim-ledger): split four shells above the audit ceiling, and repair seven shell selftests (2026-12-29, by reading).** `band_candidates`, `BoxRegion::cover`, `finish_extent_bounds` and `Archive::read_page` hand a part of their body to `covers_of_rings`, `cover_drawing`, `drawn_extent` and `page_packets`; the contracted steps that decide are unchanged.
+  The seven selftests named laws, RPCs or text that no longer ship. They passed under `shell_gate.py`'s own test case; nothing was compiled or proved.
+  - [ ] Run `cargo test --locked -p rtdb-geometry extent`, `cargo test --locked -p rtdb-geometry predicates`, `cargo test --locked -p rtdb-lang spatial` and `cargo test --locked -p rtdb-reclaim-ledger seal_archive`.
+  - [ ] Run `python3 verification/rtdb/shell_gate.py --selftest`; the laws that the scoped-log cutover broke still fail there.

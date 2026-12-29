@@ -3812,7 +3812,7 @@ class WriterShellTests(ShellCase):
         )
         relative, = forbid_check["paths"]
         source = (ROOT / relative).read_text()
-        anchor = "fn render_terminal_replay("
+        anchor = "fn desk_refusal("
         self.assertEqual(source.count(anchor), 1)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

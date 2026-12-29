@@ -1991,11 +1991,10 @@ class ProtocolsShellTests(ShellCase):
              ('GuardedWrite::adapter(principal, submit)',)),
         ):
             self.check_rejected_replacements("submit-reader-scope", law, original, mutants)
-        for verb, tag in (("Submit", 16), ("Stage", 6), ("Publish", 5)):
-            self.check_rejected_replacements(
-                "submit-reader-scope", f"{verb} reserves the retired assertion number and name (P11)",
-                f'reserved {tag};\n  reserved "reader_scope_token";', ('',),
-            )
+        self.check_rejected_replacements(
+            "submit-reader-scope", "Submit reserves the retired assertion number and name (P11)",
+            'reserved 16;\n  reserved "reader_scope_token";', ('',),
+        )
 
     def test_read_refusals_keep_admitted_work_but_no_returned_rows(self):
         for law, original in (

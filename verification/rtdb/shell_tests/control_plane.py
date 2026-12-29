@@ -113,7 +113,6 @@ class ControlPlaneShellTests(ShellCase):
         )
 
     def test_scoped_text_corpus_mutants(self):
-        rule = json.loads((RULES / "scoped-text-corpus.json").read_text())
         for law, original, mutant in (
             ("SQL ranking excludes an expired document from exact scores and counts it before expiry",
              "assert_eq!(query(&expired, rank).await?, expected);", "assert_eq!(expected, expected);"),
@@ -149,18 +148,12 @@ class ControlPlaneShellTests(ShellCase):
              "let (places, ranked) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);",
              "let (places, ranked) = (places.clone(), RankedAccess::Unrestricted);"),
             ("typed corpus funds document keys before retaining them",
-             "charge(entry.key.len().saturating_mul(3).saturating_add(128) as u64)?;", ""),
+             "charge(text_w35_step::lookup_charge(entry.key.len()))?;", ""),
             ("an unfunded or incomplete scoped corpus refuses with row visibility",
              '.with_context("feature", "row-visibility".into())', ''),
         ):
             with self.subTest(law=law):
-                check = next(check for check in rule["checks"] if law in check["require"])
-                path, = check["paths"]
-                source = (ROOT / path).read_text()
-                self.assertEqual(source.count(original), 1)
-                regex = re.compile(check["require"][law], re.MULTILINE)
-                self.assertRegex(source, regex)
-                self.assertNotRegex(source.replace(original, mutant, 1), regex)
+                self.check_rejected_replacements("scoped-text-corpus", law, original, (mutant,))
 
     def test_retired_scope_mail_cannot_enter_the_due_queue(self):
         malformed = "DueMarker::from_index(pool, id, &format!(\"{time}/{kind}\")).ok_or_else(|| invalid_key(key))?;"
@@ -763,24 +756,25 @@ class ControlPlaneShellTests(ShellCase):
             return set(re.findall(r"^\s*rpc (\w+)\(", schema, re.M))
 
         commands = methods("operator")
-        self.assertTrue({
-            "Admin", "Move", "Drain", "RetirePool", "RevokePrincipal", "FinishBlock", "SetReservationLimits",
-            "GrantRoots", "RotateGrantRoot", "ReadGrantRoots", "RegisterGrantRoot", "RemoveGrantRoot", "WidenGrantRoot",
-        } <= commands)
-        self.assertEqual(commands & (methods("admin") | methods("data") | methods("cell")), set())
-        self.assertEqual(methods("admin"), {"ApplyAssignment", "CreateDatabase", "DeleteDatabase", "ForkDatabase",
-                                            "RestoreDatabase", "SuspendDatabase", "ResumeDatabase", "FailoverRegion"})
+        self.assertTrue({"Create", "Drop", "Fork", "Restore", "Move", "Drain", "RetirePool", "FinishBlock"} <= commands)
+        self.assertEqual(commands & (methods("admin") | methods("maintenance")), set())
+        self.assertEqual(methods("admin"), {"DatabaseStatus", "AdvanceRetentionFloor", "CreateDatabase", "DeleteDatabase",
+                                            "ForkDatabase", "RestoreDatabase", "SuspendDatabase", "ResumeDatabase",
+                                            "FailoverRegion"})
         self.assertEqual(methods("peer"), {"Mark", "PoolWatch", "FeedPosition", "Route", "RouteChanges",
                                            "RouteSnapshot", "PoolEnvelope"})
-        self.assertEqual(methods("cell"), {"WatchSession", "Heads", "SealsAfter", "RestoreChain",
-                                           "ServingScope", "WriterContinuation",
-                                           "DatabaseEnd", "ConfirmScopes", "ReadSuspension", "ListForks"})
         client = (ROOT / "rust/crates/adapter-api/src/client.rs").read_text()
-        routes = dict(re.findall(r'pub const (\w+): &str = "/rtdb\.operator\.v1\.Operator/(\w+)";', client))
-        server = (ROOT / "rust/crates/adapter-services/src/admin/operator.rs").read_text()
+        listed = client.split("macro_rules! control_methods {", 1)[1].split("\n}\n", 1)[0]
+        controls = dict(re.findall(r"^ +\w+ ([A-Z_]+) (\w+)\(\w+\) -> \w+,$", listed, re.M))
+        self.assertIn("    control_methods!(paths);", client)
+        self.assertIn("    control_methods!(control_clients);", client)
+        alone = dict(re.findall(r'pub const (\w+): &str = "/rtdb\.operator\.v1\.Operator/(\w+)";', client))
+        self.assertEqual(set(alone), set(re.findall(r'unary!\(\w+, operator_paths::(\w+),', client)))
+        self.assertEqual(set(controls) & set(alone), set())
+        routes = controls | alone
         self.assertEqual(set(routes.values()), commands)
-        self.assertEqual(set(routes), set(re.findall(r'path::(\w+) =>', server)))
-        self.assertEqual(set(routes), set(re.findall(r'unary!\(\w+, operator_paths::(\w+),', client)))
+        server = (ROOT / "rust/crates/adapter-services/src/admin/operator.rs").read_text()
+        self.assertEqual(sorted(routes), sorted(re.findall(r"^    \(path::(\w+), (?:command|authorized)!", server, re.M)))
 
     def test_operator_authority_mutants(self):
         for law, original, mutant in (
