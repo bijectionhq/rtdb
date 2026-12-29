@@ -54,18 +54,22 @@ async fn a_held_trim_preserves_the_suffix_until_retry_on_the_same_admin_handle()
         panic!("the initial append must commit");
     };
     let digest = root_digest(b"image");
+    let admin = log.admin();
+    let refused = admin.trim(receipt.cursor(), digest).await.unwrap_err();
+    assert_eq!(refused, MutationError::Refused(StorageRefusal::StillNeeded { through: Lsn(1) }));
+    assert_eq!(log.durable_root(database).await.unwrap(), None);
+    let read = log.read(database, Lsn(1), Lsn(1)).unwrap().try_collect::<Vec<_>>().await.unwrap();
+    assert_eq!(read, vec![(Lsn(1), frame)]);
+
     assert_eq!(writer.park(Lsn(1), [0; 32]).await, Err(MutationError::Refused(StorageRefusal::Invalid)));
     writer.park(receipt.cursor().through(), digest).await.unwrap();
     let before = log.durable_root(database).await.unwrap().unwrap();
     assert_eq!(before.cursor(), receipt.cursor());
     assert_eq!(before.digest(), digest);
     assert_eq!(log.state(database).await.unwrap(), Some(rtdb_log::State::Parked { through: Lsn(1), digest }));
-    let admin = log.admin();
     let refused = admin.trim(receipt.cursor(), digest).await.unwrap_err();
     assert_eq!(refused, MutationError::Refused(StorageRefusal::StillNeeded { through: Lsn(1) }));
     assert_eq!(log.durable_root(database).await.unwrap(), Some(before));
-    let read = log.read(database, Lsn(1), Lsn(1)).unwrap().try_collect::<Vec<_>>().await.unwrap();
-    assert_eq!(read, vec![(Lsn(1), frame)]);
 
     held.store(false, Ordering::Release);
     let installed = admin.trim(receipt.cursor(), digest).await.unwrap();
@@ -132,10 +136,11 @@ async fn a_reopened_writer_cannot_trim_before_registration_readback_and_archive_
     let archive = AccountedHistory::read(cell.store.as_ref(), domain, DATABASE, Lsn(1)).await.unwrap().unwrap();
     assert_eq!(fresh.retire_through(&log, &basis, &archive).await.unwrap(), owed);
     assert_eq!(images.0.get("image").await.unwrap().unwrap().0, image);
-    let retained = log.read(database, Lsn(1), Lsn(1)).unwrap().try_collect::<Vec<_>>().await.unwrap();
-    assert_eq!(retained, vec![(Lsn(1), frame)]);
+    // A parked cut covers Lsn(1) via its sealed predecessor, so `read` reports it retired while `RetentionHold` holds retirement.
+    assert!(matches!(log.read(database, Lsn(1), Lsn(1)).unwrap().try_collect::<Vec<_>>().await, Err(StorageRefusal::Gone)));
 
     let now = log.time_window().await.unwrap().into();
+    let retained = [(Lsn(1), frame)];
     let budget = |first: u64| LogBudget {
         byte_limit: Some(100),
         retained_bytes: retained.iter().filter(|(at, _)| at.0 >= first).map(|(_, frame)| frame.body.len() as u64).sum(),

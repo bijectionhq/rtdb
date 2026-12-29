@@ -236,13 +236,23 @@ impl CellLogs {
         self.end_retained(db, None).await
     }
 
+    /// Closes the log of `db` at its committed tip while keeping its segment keys readable until disposal calls `retire_log`.
+    pub async fn close_log(&self, db: Uuid) -> Result<()> {
+        let client = self.keepers.cluster().log(Node(usize::from(OBSERVER)));
+        let name = client.log_ref_of(LogId(db.as_u128()));
+        let writer = client.writer().open(&name).await.map_err(|e| rtdb_log::MutationError::from(e).anomaly())?;
+        let through = client.reader().tip(&name).await.map_err(|e| StorageRefusal::from(e).anomaly())?;
+        writer.end(through, bytes::Bytes::new()).await.map_err(|e| rtdb_log::MutationError::from(e).anomaly())?;
+        Ok(())
+    }
+
     pub async fn end_retained(&self, db: Uuid, retain_until: Option<rtdb_value::timestamp::Timestamp>) -> Result<EndedDatabase> {
         if let State::Writing(_) = self.state(db).await? {
             self.park_for_end(db, ENDING_NODE).await?;
         }
         let last_masking = self.storage.newest_root(db).await?.map_or(Lsn(0), |image| image.last_masking);
         if !matches!(self.state(db).await?, State::Closed { .. }) {
-            self.observer.admin().retire_log(DatabaseId::from_uuid(db)).await.map_err(rtdb_log::MutationError::anomaly)?;
+            self.close_log(db).await?;
         }
         self.standings.end(db, End::Dropped);
         let state = self.state(db).await?;

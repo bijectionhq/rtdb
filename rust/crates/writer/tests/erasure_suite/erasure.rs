@@ -2171,7 +2171,8 @@ async fn a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(put(3, 3, "second segment")).await.unwrap();
 
-    cell.at(2_000);
+    cell.time.store(2_000, Ordering::SeqCst);
+    cell.set_keeper_interval(2_000, 2_000);
     erase_unit(&cell, &mut parent, DATABASE, &[0x11; 16]).await;
     parent.retained_root(None).await.unwrap();
     let collector = || Collector::over(&cell.erasure(), cell.observer_log());
@@ -4137,7 +4138,7 @@ async fn dropped_with_an_owed_erase_above_a_root(forked: bool)
     cell.marks.failing.store(false, Ordering::SeqCst);
     drop(parent);
 
-    cell.observer_log().admin().retire_log(DatabaseId::from_uuid(DATABASE)).await.unwrap();
+    cell.logs.close_log(DATABASE).await.unwrap();
     cell.logs.standings().end(DATABASE, rtdb_writer_retention::standing::End::Dropped);
     let state = cell.logs.state(DATABASE).await.unwrap();
     let rtdb_log::State::Closed { through } = state else { panic!("retired log is closed: {state:?}") };
