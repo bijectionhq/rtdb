@@ -9122,3 +9122,142 @@ pub(super) fn transfer_reversal(
 pub(super) fn transfer_restored(before: usize, sizes: (usize, usize, usize), same: (bool, bool, bool)) -> bool {
     same.0 && same.1 && same.2 && sizes.0 == before && sizes.1 == sizes.0 && sizes.2 == sizes.1
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(source).held(key), old(target).held(key)),
+        forall|k: u32| #[trigger] final(source).held(k) == (if k == key { None } else { old(source).held(k) }),
+        forall|k: u32| #[trigger] final(target).held(k) ==
+            (if k == key && out.0 is Some { out.0 } else { old(target).held(k) }),
+))]
+pub(super) fn drain_row<M: Rows<u32, u32>>(
+    source: &mut M, target: &mut M, key: u32,
+) -> (Option<u32>, Option<u32>) {
+    let prior = read_value(target, key);
+    let moved = source.take(&key);
+    seed_row(target, key, moved);
+    (moved, prior)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(source).has(key), old(source).has(key) && !old(target).has(key)),
+        forall|k: u32| #[trigger] final(source).has(k) == (old(source).has(k) && k != key),
+        forall|k: u32| #[trigger] final(target).has(k) == (old(target).has(k) || (k == key && out.0)),
+))]
+pub(super) fn drain_member<S: Members<u32>>(source: &mut S, target: &mut S, key: u32) -> (bool, bool) {
+    let removed = source.leave(&key);
+    let added = removed && target.enter(key);
+    (removed, added)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows.0, if cut >= 1 { rows.1 } else { None }, if cut == u32::MAX { rows.2 } else { None }),
+))]
+pub(super) fn drain_prefix(rows: Slots, cut: u32) -> Slots {
+    (rows.0, if cut == 0 { None } else { rows.1 }, if cut < u32::MAX { None } else { rows.2 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (None::<u32>, if cut < 1 { rows.1 } else { None }, if cut < u32::MAX { rows.2 } else { None }),
+))]
+pub(super) fn drain_suffix(rows: Slots, cut: u32) -> Slots {
+    (None, if cut == 0 { rows.1 } else { None }, if cut == u32::MAX { None } else { rows.2 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if moved is Some { moved } else { prior }),
+))]
+pub(super) fn drain_value(moved: Option<u32>, prior: Option<u32>) -> Option<u32> {
+    match moved { Some(_) => moved, None => prior }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if moved.0 is Some { moved.0 } else { base.0 },
+            if moved.1 is Some { moved.1 } else { base.1 },
+            if moved.2 is Some { moved.2 } else { base.2 }),
+))]
+pub(super) fn drain_overlay(base: Slots, moved: Slots) -> Slots {
+    (drain_value(moved.0, base.0), drain_value(moved.1, base.1), drain_value(moved.2, base.2))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == expected && replay.0 is None
+        && replay.1 == (if expected.0 is Some { expected.0 } else { expected.1 })),
+))]
+pub(super) fn drain_record(
+    expected: (Option<u32>, Option<u32>), observed: (Option<u32>, Option<u32>), replay: (Option<u32>, Option<u32>),
+) -> bool {
+    observed == expected && replay.0.is_none() && replay.1 == drain_value(observed.0, observed.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (local == (record.0 is Some, record.0 is Some && record.1 is None) && shared == local),
+))]
+pub(super) fn drain_flags(
+    record: (Option<u32>, Option<u32>), local: (bool, bool), shared: (bool, bool),
+) -> bool {
+    local == shared && local.0 == record.0.is_some() && local.1 == (local.0 && record.1.is_none())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((flags.1 ==> flags.0) && before.0 == after.0 + (if flags.0 { 1int } else { 0int })
+        && after.1 == before.1 + (if flags.1 { 1int } else { 0int })),
+))]
+pub(super) fn drain_sizes(before: (usize, usize), after: (usize, usize), flags: (bool, bool)) -> bool {
+    let shrank = if flags.0 { before.0 > 0 && before.0 - 1 == after.0 } else { before.0 == after.0 };
+    let grew = if flags.1 { after.1 > 0 && after.1 - 1 == before.1 } else { before.1 == after.1 };
+    shrank && grew && (!flags.1 || flags.0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(key) == expected && local.has(key) == (expected is Some) && shared == (expected is Some)),
+))]
+pub(super) fn drain_probe<M: Tables<u32, u32>, S: super::Asked<u32>>(
+    map: &M, local: &S, key: u32, shared: bool, expected: Option<u32>,
+) -> bool {
+    let value = read_value(map, key);
+    value == expected && local.holds(&key) == shared && shared == value.is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (next == first && match next {
+        None => index is None,
+        Some((k, _)) => k > cut && index == Some(k),
+    }),
+))]
+pub(super) fn drain_frontier(cut: u32, next: SlotHit, first: SlotHit, index: Option<u32>) -> bool {
+    next == first && match first {
+        Some((key, _)) => index == Some(key) && cut < key,
+        None => index.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows == members && ((rows == 0) <==> (forall|k: u32| !#[trigger] group.has(k)))),
+))]
+pub(super) fn drain_empty<S: EmptyGroup<u32>>(group: &S, rows: usize, members: usize) -> bool {
+    let empty = group.is_none();
+    members == rows && empty == (members == 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved.held(key) == prior && original.held(key) == prior
+        && saved_member == (prior is Some) && original_member == (prior is Some)),
+))]
+pub(super) fn drain_snapshot<M: Tables<u32, u32>, N: Tables<u32, u32>>(
+    saved: &M, original: &N, key: u32, prior: Option<u32>, saved_member: bool, original_member: bool,
+) -> bool {
+    let value = read_value(saved, key);
+    value == prior && read_value(original, key) == value && saved_member == original_member
+        && original_member == value.is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rows.0 is Some { Some(10u32) } else { None },
+            if rows.1 is Some { Some(11u32) } else { None },
+            if rows.2 is Some { Some(12u32) } else { None }),
+))]
+pub(super) fn drain_base(rows: Slots) -> Slots {
+    (if rows.0.is_some() { Some(10) } else { None },
+     if rows.1.is_some() { Some(11) } else { None },
+     if rows.2.is_some() { Some(12) } else { None })
+}

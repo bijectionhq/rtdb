@@ -1453,6 +1453,81 @@ mod tests {
     }
 
     #[test]
+    fn draining_sparse_maps_preserves_collisions_on_replay_and_isolates_snapshots() {
+        assert!(!oracle::drain_record((Some(7), Some(10)), (Some(7), Some(10)), (None, Some(10))));
+        assert!(!oracle::drain_flags((Some(7), Some(10)), (true, true), (true, true)));
+        assert!(!oracle::drain_sizes((1, usize::MAX), (0, 0), (true, true)));
+        assert!(!oracle::drain_frontier(1, Some((1, 8)), Some((1, 8)), Some(1)));
+        for rows in oracle::slot_cases() {
+            for shape in oracle::slot_cases() {
+                let base = oracle::drain_base(shape);
+                let mut source = imbl::OrdMap::<u32, u32>::new();
+                let mut target = imbl::OrdMap::<u32, u32>::new();
+                let mut local = BTreeSet::<u32>::new();
+                let mut received = BTreeSet::<u32>::new();
+                let (mut index, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
+                let (mut destination, vacant) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
+                assert!(empty);
+                assert!(vacant);
+                for key in oracle::slot_keys() {
+                    oracle::seed_transfer(&mut source, &mut local, &mut index, key, oracle::slot_value(rows, key));
+                    oracle::seed_transfer(&mut target, &mut received, &mut destination, key, oracle::slot_value(base, key));
+                }
+                let saved = source.clone();
+                let saved_index = index.clone();
+                let original: BTreeMap<_, _> = saved.iter().map(oracle::copy_row).collect();
+                let original_members = local.clone();
+                let prior_target = target.clone();
+                let prior_index = destination.clone();
+                for key in oracle::slot_keys() {
+                    let before = (source.len(), target.len());
+                    let record = oracle::drain_row(&mut source, &mut target, key);
+                    let flags = oracle::drain_member(&mut local, &mut received, key);
+                    let shared = oracle::drain_member(&mut index, &mut destination, key);
+                    assert!(oracle::drain_flags(record, flags, shared));
+                    assert!(oracle::drain_sizes(before, (source.len(), target.len()), flags));
+                    let replay = oracle::drain_row(&mut source, &mut target, key);
+                    assert!(oracle::drain_record(
+                        (oracle::slot_value(rows, key), oracle::slot_value(base, key)), record, replay,
+                    ));
+                    assert!(oracle::drain_flags(
+                        replay, oracle::drain_member(&mut local, &mut received, key),
+                        oracle::drain_member(&mut index, &mut destination, key),
+                    ));
+                    let remaining = oracle::drain_suffix(rows, key);
+                    let merged = oracle::drain_overlay(base, oracle::drain_prefix(rows, key));
+                    assert!(oracle::slot_map_state(&source, remaining, source.len()));
+                    assert!(oracle::slot_map_state(&target, merged, target.len()));
+                    assert!(oracle::standard_members(&local, remaining, local.len()));
+                    assert!(oracle::standard_members(&received, merged, received.len()));
+                    assert!(oracle::drain_empty(&index, source.len(), index.len()));
+                    assert!(oracle::drain_empty(&destination, target.len(), destination.len()));
+                    assert!(oracle::drain_frontier(
+                        key, oracle::copy_hit(original.first_where(Some(&key), None, |_, _| true)),
+                        oracle::copy_hit(source.iter().next()), index.iter().next().copied(),
+                    ));
+                    for probe in oracle::slot_keys() {
+                        assert!(oracle::drain_probe(
+                            &source, &local, probe, index.contains(&probe), oracle::slot_value(remaining, probe),
+                        ));
+                        assert!(oracle::drain_probe(
+                            &target, &received, probe, destination.contains(&probe), oracle::slot_value(merged, probe),
+                        ));
+                        assert!(oracle::drain_snapshot(
+                            &saved, &original, probe, oracle::slot_value(rows, probe),
+                            saved_index.contains(&probe), original_members.holds(&probe),
+                        ));
+                    }
+                    assert!(oracle::slot_map_state(&prior_target, base, prior_target.len()));
+                    assert!(oracle::slot_group(base, prior_index.len(), (
+                        prior_index.contains(&0), prior_index.contains(&1), prior_index.contains(&u32::MAX),
+                    ), EmptyGroup::<u32>::is_none(&prior_index)));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn moving_a_row_keeps_both_membership_indexes_in_step() {
         assert!(!oracle::transfer_sizes(usize::MAX, usize::MAX, usize::MAX, true, false));
         assert!(!oracle::transfer_sizes(1, 1, 1, false, true));

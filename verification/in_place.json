@@ -154849,6 +154849,20 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_suffix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_overlay": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_record": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_flags": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_sizes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_frontier": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_base": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::transfer_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::transfer_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::transfer_cell": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162599,6 +162613,104 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_drain_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_row",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_row<M: Rows<u32, u32>>(\n    source: &mut M, target: &mut M, key: u32,\n) -> (Option<u32>, Option<u32>) {\n    let prior = read_value(target, key);\n    let moved = source.take(&key);\n    seed_row(target, key, moved);\n    (moved, prior)\n}",
+          "replace": "pub(super) fn drain_row<M: Rows<u32, u32>>(\n    source: &mut M, target: &mut M, key: u32,\n) -> (Option<u32>, Option<u32>) {\n    let prior = read_value(target, key);\n    let moved = source.take(&key);\n    seed_row(target, key, moved);\n    (prior, moved)\n}",
+          "defect": "Reverses the source and destination payloads."
+        },
+        "keyed_oracle_drain_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_member<S: Members<u32>>(source: &mut S, target: &mut S, key: u32) -> (bool, bool) {\n    let removed = source.leave(&key);\n    let added = removed && target.enter(key);\n    (removed, added)\n}",
+          "replace": "pub(super) fn drain_member<S: Members<u32>>(source: &mut S, target: &mut S, key: u32) -> (bool, bool) {\n    let removed = source.leave(&key);\n    let added = removed || target.enter(key);\n    (removed, added)\n}",
+          "defect": "Skips destination insertion after a successful removal."
+        },
+        "keyed_oracle_drain_prefix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_prefix",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_prefix(rows: Slots, cut: u32) -> Slots {\n    (rows.0, if cut == 0 { None } else { rows.1 }, if cut < u32::MAX { None } else { rows.2 })\n}",
+          "replace": "pub(super) fn drain_prefix(rows: Slots, cut: u32) -> Slots {\n    (rows.0, if cut <= 1 { None } else { rows.1 }, if cut < u32::MAX { None } else { rows.2 })\n}",
+          "defect": "Drops the middle row at its inclusive cut."
+        },
+        "keyed_oracle_drain_suffix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_suffix",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_suffix(rows: Slots, cut: u32) -> Slots {\n    (None, if cut == 0 { rows.1 } else { None }, if cut == u32::MAX { None } else { rows.2 })\n}",
+          "replace": "pub(super) fn drain_suffix(rows: Slots, cut: u32) -> Slots {\n    (None, if cut == 0 { rows.1 } else { None }, if cut == 1 { None } else { rows.2 })\n}",
+          "defect": "Drains the maximum key at the middle cut."
+        },
+        "keyed_oracle_drain_value": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_value",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_value(moved: Option<u32>, prior: Option<u32>) -> Option<u32> {\n    match moved { Some(_) => moved, None => prior }\n}",
+          "replace": "pub(super) fn drain_value(moved: Option<u32>, prior: Option<u32>) -> Option<u32> {\n    match moved { Some(_) => moved, None => moved }\n}",
+          "defect": "Erases a destination value on a source miss."
+        },
+        "keyed_oracle_drain_overlay": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_overlay",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_overlay(base: Slots, moved: Slots) -> Slots {\n    (drain_value(moved.0, base.0), drain_value(moved.1, base.1), drain_value(moved.2, base.2))\n}",
+          "replace": "pub(super) fn drain_overlay(base: Slots, moved: Slots) -> Slots {\n    (drain_value(moved.0, base.0), drain_value(base.1, moved.1), drain_value(moved.2, base.2))\n}",
+          "defect": "Retains a displaced middle payload."
+        },
+        "keyed_oracle_drain_record": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_record",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_record(\n    expected: (Option<u32>, Option<u32>), observed: (Option<u32>, Option<u32>), replay: (Option<u32>, Option<u32>),\n) -> bool {\n    observed == expected && replay.0.is_none() && replay.1 == drain_value(observed.0, observed.1)\n}",
+          "replace": "pub(super) fn drain_record(\n    expected: (Option<u32>, Option<u32>), observed: (Option<u32>, Option<u32>), replay: (Option<u32>, Option<u32>),\n) -> bool {\n    observed == expected && replay.0.is_some() && replay.1 == drain_value(observed.0, observed.1)\n}",
+          "defect": "Requires the source row to reappear on replay."
+        },
+        "keyed_oracle_drain_flags": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_flags",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_flags(\n    record: (Option<u32>, Option<u32>), local: (bool, bool), shared: (bool, bool),\n) -> bool {\n    local == shared && local.0 == record.0.is_some() && local.1 == (local.0 && record.1.is_none())\n}",
+          "replace": "pub(super) fn drain_flags(\n    record: (Option<u32>, Option<u32>), local: (bool, bool), shared: (bool, bool),\n) -> bool {\n    local == shared && local.0 == record.0.is_some() && local.1 == (local.0 && record.1.is_some())\n}",
+          "defect": "Counts replacement as growth."
+        },
+        "keyed_oracle_drain_sizes": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_sizes",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_sizes(before: (usize, usize), after: (usize, usize), flags: (bool, bool)) -> bool {\n    let shrank = if flags.0 { before.0 > 0 && before.0 - 1 == after.0 } else { before.0 == after.0 };\n    let grew = if flags.1 { after.1 > 0 && after.1 - 1 == before.1 } else { before.1 == after.1 };\n    shrank && grew && (!flags.1 || flags.0)\n}",
+          "replace": "pub(super) fn drain_sizes(before: (usize, usize), after: (usize, usize), flags: (bool, bool)) -> bool {\n    let shrank = if flags.0 { before.0 > 0 && before.0 - 1 == after.0 } else { before.0 == after.0 };\n    let grew = if flags.1 { after.1 > 0 && after.1 - 1 == before.1 } else { before.1 == after.1 };\n    shrank && grew && (!flags.0 || flags.1)\n}",
+          "defect": "Rejects a collision that only shrinks the source."
+        },
+        "keyed_oracle_drain_probe": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_probe",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_probe<M: Tables<u32, u32>, S: super::Asked<u32>>(\n    map: &M, local: &S, key: u32, shared: bool, expected: Option<u32>,\n) -> bool {\n    let value = read_value(map, key);\n    value == expected && local.holds(&key) == shared && shared == value.is_some()\n}",
+          "replace": "pub(super) fn drain_probe<M: Tables<u32, u32>, S: super::Asked<u32>>(\n    map: &M, local: &S, key: u32, shared: bool, expected: Option<u32>,\n) -> bool {\n    let value = read_value(map, key);\n    value == expected && local.holds(&key) != shared && shared == value.is_some()\n}",
+          "defect": "Accepts disagreement between the membership indexes."
+        },
+        "keyed_oracle_drain_frontier": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_frontier",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_frontier(cut: u32, next: SlotHit, first: SlotHit, index: Option<u32>) -> bool {\n    next == first && match first {\n        Some((key, _)) => index == Some(key) && cut < key,\n        None => index.is_none(),\n    }\n}",
+          "replace": "pub(super) fn drain_frontier(cut: u32, next: SlotHit, first: SlotHit, index: Option<u32>) -> bool {\n    next == first && match first {\n        Some((key, _)) => index == Some(key) && cut <= key,\n        None => index.is_none(),\n    }\n}",
+          "defect": "Allows the drained key to remain at the front."
+        },
+        "keyed_oracle_drain_empty": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_empty<S: EmptyGroup<u32>>(group: &S, rows: usize, members: usize) -> bool {\n    let empty = group.is_none();\n    members == rows && empty == (members == 0)\n}",
+          "replace": "pub(super) fn drain_empty<S: EmptyGroup<u32>>(group: &S, rows: usize, members: usize) -> bool {\n    let empty = group.is_none();\n    members <= rows && empty == (members == 0)\n}",
+          "defect": "Allows a missing member in a nonempty index."
+        },
+        "keyed_oracle_drain_snapshot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_snapshot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_snapshot<M: Tables<u32, u32>, N: Tables<u32, u32>>(\n    saved: &M, original: &N, key: u32, prior: Option<u32>, saved_member: bool, original_member: bool,\n) -> bool {\n    let value = read_value(saved, key);\n    value == prior && read_value(original, key) == value && saved_member == original_member\n        && original_member == value.is_some()\n}",
+          "replace": "pub(super) fn drain_snapshot<M: Tables<u32, u32>, N: Tables<u32, u32>>(\n    saved: &M, original: &N, key: u32, prior: Option<u32>, saved_member: bool, original_member: bool,\n) -> bool {\n    let value = read_value(saved, key);\n    value == prior && read_value(original, key) == value && saved_member != original_member\n        && original_member == value.is_some()\n}",
+          "defect": "Accepts a changed snapshot index."
+        },
+        "keyed_oracle_drain_base": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_base",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_base(rows: Slots) -> Slots {\n    (if rows.0.is_some() { Some(10) } else { None },\n     if rows.1.is_some() { Some(11) } else { None },\n     if rows.2.is_some() { Some(12) } else { None })\n}",
+          "replace": "pub(super) fn drain_base(rows: Slots) -> Slots {\n    (if rows.0.is_some() { Some(10) } else { None },\n     if rows.1.is_some() { Some(11) } else { None },\n     if rows.1.is_some() { Some(12) } else { None })\n}",
+          "defect": "Seeds the maximum key from the middle slot."
         },
         "keyed_oracle_transfer_row": {
           "function": "rtdb_storage_encoding::keyed::oracle::transfer_row",
