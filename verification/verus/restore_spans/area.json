@@ -158,6 +158,161 @@
     "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
+    "proof_lose_commit": {
+      "defect": "Discard the marker commit when rebuilding the link.",
+      "mutate": [{"file": "verification/verus/restore_spans/proof.rs", "find": "let again = opened.link(commit);", "replace": "let again = opened.link(None);"}],
+      "expect": [{"file": "verification/verus/restore_spans/proof.rs", "function": "projected_time", "category": "assertion failed"}]
+    },
+    "proof_empty_spans_distinct": {
+      "defect": "Require identical endpoints even for indistinguishable empty spans.",
+      "mutate": [{"file": "verification/verus/restore_spans/proof.rs", "find": "(a == b || (a.cap + 1 == a.marker && b.cap + 1 == b.marker)),", "replace": "(a == b),"}],
+      "expect": [{"file": "verification/verus/restore_spans/proof.rs", "function": "exact_span", "category": "postcondition not satisfied"}]
+    },
+    "proof_omit_predecessor": {
+      "defect": "Skip the adjacent predecessor in the intact chain.",
+      "mutate": [{"file": "verification/verus/restore_spans/proof.rs", "find": "let intact = third.follows(Some(second), Some(2));", "replace": "let intact = third.follows(Some(first), Some(2));"}],
+      "expect": [{"file": "verification/verus/restore_spans/proof.rs", "function": "adjacent_marker", "category": "assertion failed"}]
+    },
+    "proof_older_wins": {
+      "defect": "Give the older restore priority inside overlapping spans.",
+      "mutate": [{"file": "verification/verus/restore_spans/proof.rs", "find": "assert(winner == Some(b));", "replace": "assert(winner == Some(a));"}],
+      "expect": [{"file": "verification/verus/restore_spans/proof.rs", "function": "nested_intervals", "category": "assertion failed"}]
+    },
+    "proof_accept_noncanonical": {
+      "defect": "Treat successful admission after normalization as admission of the original link.",
+      "mutate": [{"file": "verification/verus/restore_spans/proof.rs", "find": "assert(allowed <==> inserted && live == stored);", "replace": "assert(allowed <==> inserted);"}],
+      "expect": [{"file": "verification/verus/restore_spans/proof.rs", "function": "cap_round_trip", "category": "assertion failed"}]
+    },
+    "proof_reopen_timed_genesis": {
+      "defect": "Validate the original genesis instead of the altered record.",
+      "mutate": [{"file": "verification/verus/restore_spans/proof.rs", "find": "let reopened = altered.follows(None, None);", "replace": "let reopened = saved.follows(None, None);"}],
+      "expect": [{"file": "verification/verus/restore_spans/proof.rs", "function": "impossible_genesis", "category": "assertion failed"}]
+    },
+    "admission_mask_cap": {
+      "defect": "Hide the cap itself when appending a restore.",
+      "mutate": [{"file": "verification/verus/restore_spans/admission.rs", "find": "ensures available(rows.push(edge), p) == (available(rows, p) && !(edge.cap.0 < p < edge.marker.0)),", "replace": "ensures available(rows.push(edge), p) == (available(rows, p) && !(edge.cap.0 <= p < edge.marker.0)),"}],
+      "expect": [{"file": "verification/verus/restore_spans/admission.rs", "function": "added", "category": "postcondition not satisfied"}]
+    },
+    "admission_extra_reply": {
+      "defect": "Append a spurious rejection to one continuation.",
+      "mutate": [{"file": "verification/verus/restore_spans/admission.rs", "find": "ensures replies(a, future) == replies(b, future),", "replace": "ensures replies(a, future) == replies(b, future).push(false),"}],
+      "expect": [{"file": "verification/verus/restore_spans/admission.rs", "function": "suffix", "category": "postcondition not satisfied"}]
+    },
+    "admission_reverse_witness": {
+      "defect": "Use the other history to predict the distinguishing reply.",
+      "mutate": [{"file": "verification/verus/restore_spans/admission.rs", "find": "assert(replies(a, one)[0] == attempt(a, edge));", "replace": "assert(replies(a, one)[0] == attempt(b, edge));"}],
+      "expect": [{"file": "verification/verus/restore_spans/admission.rs", "function": "exact_state", "category": "assertion failed"}]
+    },
+    "admission_invert_mask": {
+      "defect": "Invert the checkpoint survival mask.",
+      "mutate": [{"file": "verification/verus/restore_spans/admission.rs", "find": "assert(crate::chain::survives(stack, p) == available(x, p));", "replace": "assert(crate::chain::survives(stack, p) != available(x, p));"}],
+      "expect": [{"file": "verification/verus/restore_spans/admission.rs", "function": "checkpoint", "category": "assertion failed"}]
+    },
+    "admission_hide_last_cap": {
+      "defect": "Classify the last surviving cap as hidden in the equivalent stack.",
+      "mutate": [{"file": "verification/verus/restore_spans/admission.rs", "find": "assert(survives(a, other.cap));", "replace": "assert(!survives(a, other.cap));"}],
+      "expect": [{"file": "verification/verus/restore_spans/admission.rs", "function": "canonical_stack", "category": "assertion failed"}]
+    },
+    "pages_skip_predecessor": {
+      "defect": "Treat a noninitial row as a birth without a predecessor.",
+      "mutate": [{"file": "verification/verus/restore_spans/pages.rs", "find": "assert(row(h, slots, i - 1));", "replace": "assert(h[i].0 == None);"}],
+      "expect": [{"file": "verification/verus/restore_spans/pages.rs", "function": "directions", "category": "assertion failed"}]
+    },
+    "pages_recover_prefix": {
+      "defect": "Infer readiness of the skipped prefix from a ready suffix.",
+      "mutate": [{"file": "verification/verus/restore_spans/pages.rs", "find": "ensures ready(h, slots, i),", "replace": "ensures ready(h, slots, 0),"}],
+      "expect": [{"file": "verification/verus/restore_spans/pages.rs", "function": "suffix", "category": "postcondition not satisfied"}]
+    },
+    "settle_hide_available_cap": {
+      "defect": "Treat an available cap as hidden.",
+      "mutate": [{"file": "verification/verus/restore_spans/settle.rs", "find": "ensures !hidden(old, row.link.cap.0),", "replace": "ensures hidden(old, row.link.cap.0),"}],
+      "expect": [{"file": "verification/verus/restore_spans/settle.rs", "function": "unhidden", "category": "postcondition not satisfied"}]
+    },
+    "settle_retain_extra_row": {
+      "defect": "Keep the next row while deriving the shorter prefix.",
+      "mutate": [{"file": "verification/verus/restore_spans/settle.rs", "find": "assert(rows.take(n + 1).drop_last() =~= rows.take(n));", "replace": "assert(rows.take(n + 1) =~= rows.take(n));"}],
+      "expect": [{"file": "verification/verus/restore_spans/settle.rs", "function": "upto", "category": "assertion failed"}]
+    },
+    "reclaim_marker_gap": {
+      "defect": "Rule out consecutive restore markers.",
+      "mutate": [{"file": "verification/verus/restore_spans/reclaim.rs", "find": "ensures rows[i].link.marker.0 < rows.last().link.marker.0,", "replace": "ensures rows[i].link.marker.0 + 1 < rows.last().link.marker.0,"}],
+      "expect": [{"file": "verification/verus/restore_spans/reclaim.rs", "function": "increasing", "category": "postcondition not satisfied"}]
+    },
+    "reclaim_drop_landed": {
+      "defect": "Omit the newly landed row from the retained suffix.",
+      "mutate": [{"file": "verification/verus/restore_spans/reclaim.rs", "find": "assert(rows.skip(n) =~= old.skip(n).push(row));", "replace": "assert(rows.skip(n) =~= old.skip(n));"}],
+      "expect": [{"file": "verification/verus/restore_spans/reclaim.rs", "function": "landed", "category": "assertion failed"}]
+    },
+    "reclaim_skip_pending": {
+      "defect": "Require another pending row even when the previous log was fully applied.",
+      "mutate": [{"file": "verification/verus/restore_spans/reclaim.rs", "find": "ensures 0 <= n < old.push(row).len(),", "replace": "ensures 0 <= n + 1 < old.push(row).len(),"}],
+      "expect": [{"file": "verification/verus/restore_spans/reclaim.rs", "function": "held_back", "category": "postcondition not satisfied"}]
+    },
+    "reclaim_slot_gap": {
+      "defect": "Require a vacant slot between successive log rows.",
+      "mutate": [{"file": "verification/verus/restore_spans/reclaim.rs", "find": "assert(rows[j - 1].slot < rows[j].slot);", "replace": "assert(rows[j - 1].slot + 1 < rows[j].slot);"}],
+      "expect": [{"file": "verification/verus/restore_spans/reclaim.rs", "function": "ascending", "category": "assertion failed"}]
+    },
+    "reclaim_exclude_end": {
+      "defect": "Exclude a row applied exactly at the recovery endpoint.",
+      "mutate": [{"file": "verification/verus/restore_spans/reclaim.rs", "find": "0 <= i < rows.len() implies (#[trigger] rows[i]).slot <= end by {", "replace": "0 <= i < rows.len() implies (#[trigger] rows[i]).slot < end by {"}],
+      "expect": [{"file": "verification/verus/restore_spans/reclaim.rs", "function": "applied", "category": "assertion failed"}]
+    },
+    "storage_following_wins": {
+      "defect": "Select the following mark outside the query interval.",
+      "mutate": [{"file": "verification/verus/restore_spans/storage.rs", "find": "assert(wins(spans, query(), 0));", "replace": "assert(wins(spans, query(), 1));"}],
+      "expect": [{"file": "verification/verus/restore_spans/storage.rs", "function": "isolate", "category": "assertion failed"}]
+    },
+    "storage_undersized_population": {
+      "defect": "Count only the shorter strings and lose the strict population gap.",
+      "mutate": [{"file": "verification/verus/restore_spans/storage.rs", "find": "lower_bound(population(timed), width(timed), code);", "replace": "lower_bound(shorter(width(timed)), width(timed), code);"}],
+      "expect": [{"file": "verification/verus/restore_spans/storage.rs", "function": "minimum_width", "category": "precondition not satisfied"}]
+    },
+    "width_exclude_zero": {
+      "defect": "Exclude the rank of the empty string.",
+      "mutate": [{"file": "verification/verus/restore_spans/width.rs", "find": "ensures 0 <= rank(raw) < shorter(n),", "replace": "ensures 0 < rank(raw) < shorter(n),"}],
+      "expect": [{"file": "verification/verus/restore_spans/width.rs", "function": "rank_bound", "category": "postcondition not satisfied"}]
+    },
+    "width_different_leading_bytes": {
+      "defect": "Claim equal ranks have distinct leading bytes.",
+      "mutate": [{"file": "verification/verus/restore_spans/width.rs", "find": "assert(b.len() > 0 && a[0] == b[0]);", "replace": "assert(b.len() > 0 && a[0] != b[0]);"}],
+      "expect": [{"file": "verification/verus/restore_spans/width.rs", "function": "faithful", "category": "assertion failed"}]
+    },
+    "width_extra_byte": {
+      "defect": "Require an encoding longer than the sharp width bound.",
+      "mutate": [{"file": "verification/verus/restore_spans/width.rs", "find": "0 <= i < population && #[trigger] encode(i).len() >= n,", "replace": "0 <= i < population && #[trigger] encode(i).len() > n,"}],
+      "expect": [{"file": "verification/verus/restore_spans/width.rs", "function": "lower_bound", "category": "postcondition not satisfied"}]
+    },
+    "feed_page_pick_out_of_reach": {
+      "defect": "Choose the current row even when it fails the reach test.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs", "find": "assert(nearest(all, from, below, p, i));", "replace": "assert(nearest(all, from, below, p, p));"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs", "function": "one_more", "category": "assertion failed"}]
+    },
+    "feed_page_past_pick": {
+      "defect": "Return the index after the last matching restore.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs", "find": "if asked.picks(history[end - 1]) {\n        end - 1", "replace": "if asked.picks(history[end - 1]) {\n        end"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs", "function": "last_picked", "category": "postcondition not satisfied"}]
+    },
+    "feed_page_wrong_predecessor": {
+      "defect": "Treat any earlier row as the immediate predecessor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs", "find": "assert(before.last() == rows[j - 1].1);", "replace": "assert(before.last() == rows[i].1);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs", "function": "in_order", "category": "assertion failed"}]
+    },
+    "feed_page_ignore_stop": {
+      "defect": "Allow reads past the next restore cap.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs", "find": "start(after, restored) < version <= match stop { Some(link) => link.cap.0, None => upper },", "replace": "start(after, restored) < version <= upper,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs", "function": "reads_nothing_undone", "category": "assertion failed"}]
+    },
+    "lookup_forget_offset": {
+      "defect": "Use a global index inside the trailing page.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/lookup.rs", "find": "chosen(spans(last), asked, i - first.len())", "replace": "chosen(spans(last), asked, i)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/lookup.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "lookup_use_cap_lookup": {
+      "defect": "Search for a restore cap instead of a masked version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/lookup.rs", "find": "let asked = Asked::Undone(version);", "replace": "let asked = Asked::RestoredTo(version);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/lookup.rs", "function": "undone_is_covered", "category": "assertion failed"}]
+    },
     "restore_excludes_exact_image": {
       "defect": "An image at the first retained boundary cannot open.",
       "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "if image < start {", "replace": "if image <= start {"}],
