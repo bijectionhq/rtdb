@@ -2260,7 +2260,11 @@ fn kept_totals_from_effects(after: &DbHead, effects: &[Effect]) -> BTreeSet<rtdb
             _ => (None, None),
         };
         table.into_iter().zip(counts).flat_map(|(table, counts)| {
-            let generation = after.table(table).map_or(0, |definition| definition.generation);
+            let generation = after.table(table)
+                .map(|definition| definition.generation)
+                .filter(|&generation| generation > 0)
+                .or_else(|| after.defined_at(table).map(|basis| basis.position()))
+                .unwrap_or(0);
             counts.iter().map(move |count| rtdb_index::kept_total::KeptTotalIdentity {
                 database: after.head().basis.database_id(), table: table.clone(),
                 index: count.index.clone(), generation, projection: count.projection,

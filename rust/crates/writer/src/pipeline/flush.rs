@@ -532,10 +532,12 @@ impl TrimPlan {
         Ok(PreparedTrim { published: self.published, cut })
     }
 
-    /// Archives the log through `through`, and answers its verified end there. `None` where the archive lacks a packet that
-    /// this writer never held: the log is then the only place its proof is, and it stays.
+    /// Archives the log through `through` (and the root publication above it, if this writer holds it), and answers its
+    /// verified end at `through`. `None` where the archive lacks a packet that this writer never held: the log is then the
+    /// only place its proof is, and it stays.
     async fn archived_end(&self, through: Lsn) -> Result<Option<LogCursor>> {
-        self.feed.archive(through).await?;
+        let archive_through = self.published.map_or(through, |(at, _)| at.max(through));
+        self.feed.archive(archive_through).await?;
         if let Some(at) = self.source.first_unarchived(self.log.as_ref(), through).await? {
             self.feed.report_gap(at);
             return Ok(None);
@@ -2087,7 +2089,12 @@ impl FlushWriter<'_> {
         if !drop_scope::within_limit(through, self.database.drop_limit()?.0) { return Ok(()); }
         let row = CollectionRecords::new(self.database.store.as_ref()).log_retirement(self.database.options.database).await?;
         if !owes_retirement(row.is_owed(), Some(through), row.through().0) { return Ok(()); }
-        self.retire_below(TrimEvidence::Parked(root)).await
+        match self.retire_below(TrimEvidence::Parked(root)).await {
+            Ok(()) => Ok(()),
+            // An earlier writer may have stopped before archiving a packet; keep the parked log rather than blocking wake.
+            Err(error) if error.code == crate::errors::PARK_TAIL_RETAINED => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     async fn retire_below(&self, evidence: TrimEvidence) -> Result<()> {
