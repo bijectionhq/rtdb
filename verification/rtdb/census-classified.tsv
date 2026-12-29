@@ -17732,10 +17732,8 @@ rust/crates/frame-evidence/src/historical_cut.rs	recorded_fork	shell	birth_is_pl
 rust/crates/frame-evidence/src/historical_cut.rs	restore	shell	loss_restores decides over a declared loss; one arm for each kind of restore
 rust/crates/frame-evidence/src/historical_cut.rs	restored_branch	shell	begins_past decides; takes the origin of a branch alone
 rust/crates/frame-evidence/src/historical_cut.rs	restored_record	shell	record_restores decides over the committed frame
-rust/crates/frame-evidence/src/retained.rs	admits	shell	Projects the signed birth and marker coordinates to retained_step.
 rust/crates/frame-evidence/src/retained.rs	discontinuous	shell	Returns the typed invalid-restore anomaly after a failed ChainPage operation.
 rust/crates/frame-evidence/src/retained.rs	terminal	shell	Names the claim carried by the authenticated end. ChainPage::finish admits it.
-rust/crates/frame-evidence/src/retained.rs	tip	shell	Projects the current head and frame to retained_step::marker_observed and tip_agrees.
 rust/crates/frame-evidence/src/retained.rs	verify_page	shell	Forwards authentication and maps the error and end from ChainPage.
 rust/crates/frame-evidence/src/retained.rs	verify_retained	shell	Supplies nonempty retained evidence to ChainPage under a verified tip.
 rust/crates/frame-evidence/src/retained.rs	walk	shell	Starts from ClaimedEnd::after_head, bounds each fetched page and submits it to ChainPage with the issued continuation.

@@ -4,58 +4,16 @@
 
 use std::future::Future;
 
-use rtdb_storage_encoding::coord::Lsn;
-use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{chain_page::{ChainPage, ClaimedEnd, Refused, RestoreChainStart, VerifiedChainEnd}, retained_step as step};
+use crate::chain_page::{ChainPage, ClaimedEnd, Refused, RestoreChainStart, VerifiedChainEnd};
 use crate::frame_header::RestoredControlFields as Fields;
 
 /// Both ends of the restore protocol bound the number of openings before decoding them.
 pub const PAGE_RESTORES: usize = 32;
 
-/// Coordinates from the authenticated head and its immutable birth.
-pub struct Anchor {
-    pub birth_position: Lsn,
-    pub birth_version: Version,
-    pub recorded: Lsn,
-    pub floor: Version,
-}
-
-impl Anchor {
-    pub fn admits(&self, fields: &Fields, same_cell: bool, same_feed: bool) -> bool {
-        step::binds_birth(same_cell, same_feed, fields.marker_position.0, self.birth_position.0)
-            && step::versions_follow_birth(fields.marker_version.0, fields.previous_marker.map(|v| v.0), self.birth_version.0)
-    }
-
-    pub fn tip(&self, fields: &Fields, awake: bool, same_time: bool, digest: Option<[u8; 32]>, actual: [u8; 32]) -> bool {
-        let marker = fields.marker_position.0;
-        step::marker_observed(marker, self.recorded.0, awake)
-            && step::tip_agrees(marker, self.recorded.0, same_time, digest.is_some(), digest == Some(actual))
-    }
-
-    pub fn retained(&self, fields: &Fields) -> bool {
-        step::above_floor(fields.marker_version.0, self.floor.0)
-    }
-
-    pub fn keeps_floor(&self, at: Version, same_cut: bool) -> bool {
-        step::keeps_floor(at.0, self.floor.0, same_cut)
-    }
-}
-
-/// One incarnation in an authenticated floor inventory. A linked target can
-/// still promote a cut even when the database has moved past the retired cap.
-pub struct Incarnation {
-    pub targets: usize,
-    pub own: u64,
-    pub floor: u64,
-    pub retired_cap: Option<u64>,
-}
-
-impl Incarnation {
-    pub fn expired(&self) -> bool { step::floor_expired(self.targets, self.retired_cap, self.own) }
-    pub fn coverage(&self) -> u64 { step::covering_floor(self.expired(), self.own, self.floor) }
-}
+pub use crate::retained_step::{Anchor, Incarnation};
 
 /// The terminal evidence stays in the transport's original representation.
 pub enum PageEnd<B> {
@@ -136,6 +94,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_storage_encoding::coord::{Lsn, Version};
 
     fn marker(version: u64, cap: u64, previous: Option<u64>) -> Fields {
         Fields {
@@ -143,6 +102,40 @@ mod tests {
             cap_position: Version(cap), cap_time_micros: None, previous_marker: previous.map(Version),
             restore_time_micros: Some(version as i64),
         }
+    }
+
+    #[test]
+    fn birth_bounds_the_physical_marker_and_both_logical_versions() {
+        let anchor = Anchor { birth_position: Lsn(102), birth_version: Version(4), recorded: Lsn(110), floor: Version(7) };
+        let mut row = marker(7, 5, Some(5));
+        assert!(anchor.admits(&row, true, true));
+        assert!(!anchor.admits(&row, false, true));
+        assert!(!anchor.admits(&row, true, false));
+        row.previous_marker = Some(Version(4));
+        assert!(!anchor.admits(&row, true, true));
+        row.previous_marker = None;
+        assert!(anchor.admits(&row, true, true));
+        assert!(!anchor.admits(&Fields { marker_version: Version(4), ..row }, true, true));
+        assert!(!anchor.admits(&Fields { marker_position: Lsn(102), ..row }, true, true));
+        assert!(anchor.retained(&row));
+        assert!(!anchor.retained(&marker(6, 5, None)));
+        assert!(!anchor.keeps_floor(Version(6), true));
+        assert!(!anchor.keeps_floor(Version(7), false));
+        assert!(anchor.keeps_floor(Version(7), true));
+        assert!(anchor.keeps_floor(Version(8), false));
+    }
+
+    #[test]
+    fn only_the_recorded_tip_binds_time_and_an_optional_digest() {
+        let anchor = Anchor { birth_position: Lsn(1), birth_version: Version(1), recorded: Lsn(110), floor: Version(7) };
+        let at = marker(10, 5, None);
+        assert!(anchor.tip(&marker(9, 5, None), false, false, Some([1; 32]), [2; 32]));
+        assert!(anchor.tip(&at, false, true, None, [2; 32]));
+        assert!(anchor.tip(&at, false, true, Some([2; 32]), [2; 32]));
+        assert!(!anchor.tip(&at, true, true, Some([1; 32]), [2; 32]));
+        assert!(!anchor.tip(&at, true, false, None, [2; 32]));
+        assert!(!anchor.tip(&marker(11, 5, None), false, true, None, [2; 32]));
+        assert!(anchor.tip(&marker(11, 5, None), true, false, Some([1; 32]), [2; 32]));
     }
 
     #[test]

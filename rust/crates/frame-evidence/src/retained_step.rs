@@ -3,114 +3,111 @@
 #![allow(unexpected_cfgs)]
 #![cfg_attr(any(not(verus_keep_ghost), feature = "verus"), forbid(unsafe_code))]
 
+use crate::frame_header::RestoredControlFields as Fields;
+use rtdb_storage_encoding::coord::{Lsn, Version};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Coordinates from the authenticated head and its immutable birth.
+pub struct Anchor {
+    pub birth_position: Lsn,
+    pub birth_version: Version,
+    pub recorded: Lsn,
+    pub floor: Version,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Anchor {
+    /// The marker belongs to the birth log and both named versions follow birth.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (same_cell && same_feed && self.birth_position.0 < fields.marker_position.0
+            && self.birth_version.0 < fields.marker_version.0
+            && match fields.previous_marker {
+                Some(previous) => self.birth_version.0 < previous.0,
+                None => true,
+            }),
+    ))]
+    pub fn admits(&self, fields: &Fields, same_cell: bool, same_feed: bool) -> bool {
+        if !same_cell || !same_feed || fields.marker_position.0 <= self.birth_position.0 { return false; }
+        if fields.marker_version.0 <= self.birth_version.0 { return false; }
+        match fields.previous_marker {
+            Some(previous) => previous.0 > self.birth_version.0,
+            None => true,
+        }
+    }
+
+    /// Beyond the recorded cut only the awake segment can supply the tip.
+    /// At the cut both the time and any named digest must agree.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == ((fields.marker_position.0 > self.recorded.0 ==> awake)
+            && (fields.marker_position.0 == self.recorded.0 ==> same_time && (digest is None || digest == Some(actual)))),
+    ))]
+    pub fn tip(&self, fields: &Fields, awake: bool, same_time: bool, digest: Option<[u8; 32]>, actual: [u8; 32]) -> bool {
+        let marker = fields.marker_position.0;
+        if marker > self.recorded.0 { return awake; }
+        if marker < self.recorded.0 { return true; }
+        if !same_time { return false; }
+        match digest {
+            None => true,
+            Some(expected) => {
+                let same = expected == actual;
+                #[cfg(verus_keep_ghost)]
+                proof! { if same { assert(expected =~= actual); } }
+                same
+            }
+        }
+    }
+
+    /// A marker exactly at the observed floor is retained.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.floor.0 <= fields.marker_version.0)))]
+    pub fn retained(&self, fields: &Fields) -> bool {
+        fields.marker_version.0 >= self.floor.0
+    }
+
+    /// The terminal floor may advance or name the same cut at the observed version.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.floor.0 < at.0 || (self.floor.0 == at.0 && same_cut)),
+    ))]
+    pub fn keeps_floor(&self, at: Version, same_cut: bool) -> bool {
+        at.0 > self.floor.0 || (at.0 == self.floor.0 && same_cut)
+    }
+}
+
+/// One incarnation in an authenticated floor inventory.
+/// A linked target can still promote a cut after the database passes the retired cap.
+pub struct Incarnation {
+    pub targets: usize,
+    pub own: u64,
+    pub floor: u64,
+    pub retired_cap: Option<u64>,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
-
-pub(super) open spec fn tip_agrees_spec(
-    marker: u64, recorded: u64, same_time: bool, digest_named: bool, same_digest: bool,
-) -> bool {
-    marker == recorded ==> same_time && (digest_named ==> same_digest)
-}
-
-pub(super) open spec fn versions_follow_birth_spec(marker: u64, previous: Option<u64>, birth: u64) -> bool {
-    &&& birth < marker
-    &&& match previous {
-        Some(previous) => birth < previous,
-        None => true,
+impl Incarnation {
+    pub open spec fn expired_spec(self) -> bool {
+        self.targets == 0 && match self.retired_cap {
+            Some(cap) => cap < self.own,
+            None => false,
+        }
     }
 }
+}
 
-pub(super) open spec fn floor_expired_spec(targets: usize, cap: Option<u64>, own: u64) -> bool {
-    targets == 0 && match cap {
-        Some(cap) => cap < own,
-        None => false,
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Incarnation {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.expired_spec()))]
+    pub fn expired(&self) -> bool {
+        match self.retired_cap {
+            Some(cap) => self.targets == 0 && cap < self.own,
+            None => false,
+        }
     }
-}
 
-pub(super) open spec fn covering_floor_spec(expired: bool, own: u64, floor: u64) -> u64 {
-    if expired { own } else { floor }
-}
-
-} // verus!
-
-/// Whether the latest marker lies within the observed log. One beyond the
-/// recorded cut must belong to the segment that is awake.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (marker <= recorded || in_awake_segment),
-    marker > recorded && !in_awake_segment ==> !out,
-))]
-pub(super) fn marker_observed(marker: u64, recorded: u64, in_awake_segment: bool) -> bool {
-    marker <= recorded || in_awake_segment
-}
-
-/// Whether the head's cut tells the same time and digest as a marker that stands exactly at it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == tip_agrees_spec(marker, recorded, same_time, digest_named, same_digest),
-    marker == recorded && !same_time ==> !out,
-))]
-pub(super) fn tip_agrees(marker: u64, recorded: u64, same_time: bool, digest_named: bool, same_digest: bool) -> bool {
-    marker != recorded || (same_time && (!digest_named || same_digest))
-}
-
-/// Whether an older Restore is still restorable: its version is not below the observed floor.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (floor <= marker_version),
-))]
-pub(super) fn above_floor(marker_version: u64, floor: u64) -> bool {
-    marker_version >= floor
-}
-
-/// Whether a marker is on the log of the database's birth, and after it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (same_cell && same_feed && birth_position < position),
-    position <= birth_position ==> !out,
-))]
-pub(super) fn binds_birth(same_cell: bool, same_feed: bool, position: u64, birth_position: u64) -> bool {
-    same_cell && same_feed && position > birth_position
-}
-
-/// Whether the versions of a marker and of the Restore before it follow the birth.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == versions_follow_birth_spec(marker, previous, birth),
-    marker <= birth ==> !out,
-))]
-pub(super) fn versions_follow_birth(marker: u64, previous: Option<u64>, birth: u64) -> bool {
-    let previous_follows = match previous {
-        Some(previous) => previous > birth,
-        None => true,
-    };
-    marker > birth && previous_follows
-}
-
-/// Whether the floor that ends a chain keeps the head's floor: it is above it, or the same cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (sampled < position || (sampled == position && same_cut)),
-    position < sampled && !same_cut ==> !out,
-))]
-pub(super) fn keeps_floor(position: u64, sampled: u64, same_cut: bool) -> bool {
-    position > sampled || (position == sampled && same_cut)
-}
-
-/// Whether an incarnation has no restore point left: it is retired below the database's own
-/// floor, and no linked child could promote a cut from it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == floor_expired_spec(targets, cap, own),
-    cap is None ==> !out,
-))]
-pub(super) fn floor_expired(targets: usize, cap: Option<u64>, own: u64) -> bool {
-    match cap {
-        Some(cap) => targets == 0 && cap < own,
-        None => false,
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.expired_spec() { self.own } else { self.floor },
+    ))]
+    pub fn coverage(&self) -> u64 {
+        if self.expired() { self.own } else { self.floor }
     }
-}
-
-/// The floor that covers an incarnation: the database's own once the incarnation has expired.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == covering_floor_spec(expired, own, floor),
-))]
-pub(super) fn covering_floor(expired: bool, own: u64, floor: u64) -> u64 {
-    if expired { own } else { floor }
 }

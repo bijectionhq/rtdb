@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as logkeeper_contract;
+extern crate self as rtdb_frame_evidence;
 extern crate self as rtdb_history;
 extern crate self as rtdb_value;
 
@@ -28,8 +29,8 @@ mod line;
 mod cut;
 
 pub mod coord {
-    pub use crate::database::DatabaseId;
-    pub use crate::line::Lsn, database::Version;
+    pub use crate::database::{DatabaseId, Version};
+    pub use crate::line::Lsn;
 }
 
 #[path = "../../../../rust/crates/storage-encoding/src/restore_interval.rs"]

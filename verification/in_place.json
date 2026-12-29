@@ -70450,14 +70450,12 @@
         "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::restore_is_asked": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
         "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::stands_alone": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
         "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::version_is_asked": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
-        "rtdb_frame_evidence::retained_step::above_floor": "rust/crates/frame-evidence/src/retained_step.rs",
-        "rtdb_frame_evidence::retained_step::binds_birth": "rust/crates/frame-evidence/src/retained_step.rs",
-        "rtdb_frame_evidence::retained_step::covering_floor": "rust/crates/frame-evidence/src/retained_step.rs",
-        "rtdb_frame_evidence::retained_step::floor_expired": "rust/crates/frame-evidence/src/retained_step.rs",
-        "rtdb_frame_evidence::retained_step::keeps_floor": "rust/crates/frame-evidence/src/retained_step.rs",
-        "rtdb_frame_evidence::retained_step::marker_observed": "rust/crates/frame-evidence/src/retained_step.rs",
-        "rtdb_frame_evidence::retained_step::tip_agrees": "rust/crates/frame-evidence/src/retained_step.rs",
-        "rtdb_frame_evidence::retained_step::versions_follow_birth": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::Anchor::admits": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::Anchor::tip": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::Anchor::retained": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::Anchor::keeps_floor": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::Incarnation::expired": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::Incarnation::coverage": "rust/crates/frame-evidence/src/retained_step.rs",
         "rtdb_frame_evidence::stored_frame::record_step::frame_bytes": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
         "rtdb_frame_evidence::stored_frame::record_step::frame_header_fits": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
         "rtdb_frame_evidence::stored_frame::record_step::opening_length": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
@@ -71085,53 +71083,82 @@
           "find": "Some(marker) => Self::More(marker.0),",
           "replace": "Some(marker) => Self::Birth,"
         },
-        "retained_ancestry_policy__covering_floor_keeps_the_floor_of_an_expired_incarnation": {
-          "function": "rtdb_frame_evidence::retained_step::covering_floor",
+        "retained_foreign_feed": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::admits",
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "find": "pub(super) fn covering_floor(expired: bool, own: u64, floor: u64) -> u64 {\n    if expired { own } else { floor }",
-          "replace": "pub(super) fn covering_floor(expired: bool, own: u64, floor: u64) -> u64 {\n    if expired { floor } else { floor }"
+          "find": "!same_cell || !same_feed ||",
+          "replace": "!same_cell ||",
+          "defect": "A marker of another feed counts as a restore."
         },
-        "retained_ancestry_policy__floor_expired_expires_a_floor_with_a_linked_child": {
-          "function": "rtdb_frame_evidence::retained_step::floor_expired",
+        "retained_birth_position": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::admits",
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "find": "targets == 0 && cap < own",
-          "replace": "cap < own"
+          "find": "fields.marker_position.0 <= self.birth_position.0",
+          "replace": "fields.marker_position.0 < self.birth_position.0",
+          "defect": "A marker can occupy the birth position."
         },
-        "retained_evidence_ancestry_policy__above_floor_restores_below_the_floor": {
-          "function": "rtdb_frame_evidence::retained_step::above_floor",
+        "retained_birth_version": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::admits",
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "find": "{\n    marker_version >= floor\n}",
-          "replace": "{\n    marker_version <= floor\n}"
+          "find": "fields.marker_version.0 <= self.birth_version.0",
+          "replace": "fields.marker_version.0 < self.birth_version.0",
+          "defect": "A marker at the birth version is admitted."
         },
-        "retained_evidence_ancestry_policy__binds_birth_admits_a_marker_at_the_birth": {
-          "function": "rtdb_frame_evidence::retained_step::binds_birth",
+        "retained_previous_at_birth": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::admits",
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "find": "position > birth_position",
-          "replace": "position >= birth_position"
+          "find": "previous.0 > self.birth_version.0",
+          "replace": "previous.0 >= self.birth_version.0",
+          "defect": "The predecessor may name the birth version."
         },
-        "retained_evidence_ancestry_policy__keeps_floor_same_position_of_another_cut": {
-          "function": "rtdb_frame_evidence::retained_step::keeps_floor",
+        "retained_parked_tip": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::tip",
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "find": "{\n    position > sampled || (position == sampled && same_cut)\n}",
-          "replace": "{\n    position >= sampled || (position == sampled && same_cut)\n}"
+          "find": "return awake;",
+          "replace": "return true;",
+          "defect": "A parked segment may supply a marker beyond the observed cut."
         },
-        "retained_evidence_ancestry_policy__marker_observed_marker_beyond_the_cut_of_a_parked_head": {
-          "function": "rtdb_frame_evidence::retained_step::marker_observed",
+        "retained_tip_time": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::tip",
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "find": "{\n    marker <= recorded || in_awake_segment\n}",
-          "replace": "{\n    marker >= recorded || in_awake_segment\n}"
+          "find": "if !same_time { return false; }",
+          "replace": "if !same_time { return true; }",
+          "defect": "A marker at the cut can disagree with its time."
         },
-        "retained_evidence_ancestry_policy__tip_agrees_named_digest_may_differ": {
-          "function": "rtdb_frame_evidence::retained_step::tip_agrees",
+        "retained_tip_digest": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::tip",
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "find": "(!digest_named || same_digest)",
-          "replace": "(digest_named || same_digest)"
+          "find": "                same\n",
+          "replace": "                true\n",
+          "defect": "The marker at the cut may carry a different digest."
         },
-        "retained_evidence_ancestry_policy__versions_follow_birth_previous_at_the_birth": {
-          "function": "rtdb_frame_evidence::retained_step::versions_follow_birth",
+        "retained_below_floor": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::retained",
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "find": "previous > birth",
-          "replace": "previous >= birth"
+          "find": "fields.marker_version.0 >= self.floor.0",
+          "replace": "fields.marker_version.0 <= self.floor.0",
+          "defect": "A marker below the retained floor is kept."
+        },
+        "retained_different_cut": {
+          "function": "rtdb_frame_evidence::retained_step::Anchor::keeps_floor",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "at.0 > self.floor.0 ||",
+          "replace": "at.0 >= self.floor.0 ||",
+          "defect": "A different cut at the observed floor passes."
+        },
+        "retained_live_target": {
+          "function": "rtdb_frame_evidence::retained_step::Incarnation::expired",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "self.targets == 0 && cap < self.own",
+          "replace": "cap < self.own",
+          "defect": "The database floor displaces the child’s floor before unlink."
+        },
+        "retained_expired_floor": {
+          "function": "rtdb_frame_evidence::retained_step::Incarnation::coverage",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "if self.expired() { self.own }",
+          "replace": "if self.expired() { self.floor }",
+          "defect": "An expired incarnation retains its historical floor."
         },
         "the_largest_forward_offset_is_refused": {
           "function": "rtdb_frame_evidence::frame_header::local::distance",

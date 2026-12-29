@@ -21,14 +21,12 @@
     "rust/crates/storage-encoding/src/coord.rs"
   ],
   "required_functions": {
-    "proof::retained_step::above_floor": "rust/crates/frame-evidence/src/retained_step.rs",
-    "proof::retained_step::binds_birth": "rust/crates/frame-evidence/src/retained_step.rs",
-    "proof::retained_step::covering_floor": "rust/crates/frame-evidence/src/retained_step.rs",
-    "proof::retained_step::floor_expired": "rust/crates/frame-evidence/src/retained_step.rs",
-    "proof::retained_step::keeps_floor": "rust/crates/frame-evidence/src/retained_step.rs",
-    "proof::retained_step::marker_observed": "rust/crates/frame-evidence/src/retained_step.rs",
-    "proof::retained_step::tip_agrees": "rust/crates/frame-evidence/src/retained_step.rs",
-    "proof::retained_step::versions_follow_birth": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::Anchor::admits": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::Anchor::tip": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::Anchor::retained": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::Anchor::keeps_floor": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::Incarnation::expired": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::Incarnation::coverage": "rust/crates/frame-evidence/src/retained_step.rs",
     "proof::restored::RestoredControlFields::predecessor": "rust/crates/frame-evidence/src/frame_header/restored.rs",
     "proof::restored::RestoredControlFields::valid": "rust/crates/frame-evidence/src/frame_header/restored.rs",
     "proof::restored::RestoredControlFields::timestamp": "rust/crates/frame-evidence/src/frame_header/restored.rs",
@@ -86,13 +84,149 @@
         }
       ]
     },
-    "equal_floor_does_not_bind_cut": {
+    "retained_foreign_feed": {
+      "defect": "A marker of another feed counts as a restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "!same_cell || !same_feed ||",
+          "replace": "!same_cell ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_birth_position": {
+      "defect": "A marker can occupy the birth position.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "fields.marker_position.0 <= self.birth_position.0",
+          "replace": "fields.marker_position.0 < self.birth_position.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_birth_version": {
+      "defect": "A marker at the birth version is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "fields.marker_version.0 <= self.birth_version.0",
+          "replace": "fields.marker_version.0 < self.birth_version.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_previous_at_birth": {
+      "defect": "The predecessor may name the birth version.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "previous.0 > self.birth_version.0",
+          "replace": "previous.0 >= self.birth_version.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_parked_tip": {
+      "defect": "A parked segment may supply a marker beyond the observed cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "return awake;",
+          "replace": "return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "function": "tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_tip_time": {
+      "defect": "A marker at the cut can disagree with its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "if !same_time { return false; }",
+          "replace": "if !same_time { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "function": "tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_tip_digest": {
+      "defect": "The marker at the cut may carry a different digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "                same\n",
+          "replace": "                true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "function": "tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_below_floor": {
+      "defect": "A marker below the retained floor is kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "fields.marker_version.0 >= self.floor.0",
+          "replace": "fields.marker_version.0 <= self.floor.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "function": "retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_different_cut": {
       "defect": "A different cut at the observed floor passes.",
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "find": "    position > sampled || (position == sampled && same_cut)",
-          "replace": "    position >= sampled || (position == sampled && same_cut)"
+          "find": "at.0 > self.floor.0 ||",
+          "replace": "at.0 >= self.floor.0 ||"
         }
       ],
       "expect": [
@@ -103,19 +237,36 @@
         }
       ]
     },
-    "a_live_target_is_forgotten": {
-      "defect": "The database floor displaces the child's floor before unlink.",
+    "retained_live_target": {
+      "defect": "The database floor displaces the child’s floor before unlink.",
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "find": "Some(cap) => targets == 0 && cap < own,",
-          "replace": "Some(cap) => cap < own,"
+          "find": "self.targets == 0 && cap < self.own",
+          "replace": "cap < self.own"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
-          "function": "floor_expired",
+          "function": "expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_expired_floor": {
+      "defect": "An expired incarnation retains its historical floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "if self.expired() { self.own }",
+          "replace": "if self.expired() { self.floor }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "function": "coverage",
           "category": "postcondition not satisfied"
         }
       ]
