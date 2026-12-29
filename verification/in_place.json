@@ -65379,6 +65379,244 @@
           "replace": "total(count, after) + after(at) == total(count, before) + before(at),",
           "defect": "Takes from the total what the changed part added."
         },
+        "fold_series_accept_bad_origin": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::block_dates::all_fit",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "find": "return false;",
+          "replace": "return true;",
+          "defect": "Accept the block as soon as a sample fails its origin check."
+        },
+        "fold_series_allow_past_last_row": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::block_dates::mask_refusal",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "find": "Some(row) if row as usize >= row_count",
+          "replace": "Some(row) if row as usize > row_count",
+          "defect": "Allow a mask to name the first row beyond the block."
+        },
+        "fold_series_exclude_floor": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::block_dates::origin_fits",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "find": "origin.0 == created_at.0 || created_at.0 <= retained_floor",
+          "replace": "origin.0 == created_at.0 || created_at.0 < retained_floor",
+          "defect": "Reject older samples packed exactly at the retained floor."
+        },
+        "fold_series_require_predecessor": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::block_dates::succeeds",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "find": "match before_hidden { Some(hidden) => hidden, None => true }",
+          "replace": "match before_hidden { Some(hidden) => hidden, None => false }",
+          "defect": "Reject the first sample at an instant."
+        },
+        "fold_series_allow_understated_rows": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::block_entry::agrees",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+          "find": "stated.rows == rows && match span {",
+          "replace": "stated.rows <= rows && match span {",
+          "defect": "Accept an entry that understates the row count."
+        },
+        "fold_series_reject_equal_bounds": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::block_entry::is_sound",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+          "find": "(stated.empty || stated.first <= stated.end)",
+          "replace": "(stated.empty || stated.first < stated.end)",
+          "defect": "Reject a nonempty block whose first and last instants both equal the maximum instant."
+        },
+        "fold_series_skip_right_endpoint": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::block_entry::passed",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+          "find": "else if stated.first > to ||",
+          "replace": "else if stated.first >= to ||",
+          "defect": "Skip a block starting at the inclusive upper bound of a read."
+        },
+        "fold_series_require_owed_end": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::owed_end::ends_with",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+          "find": "match owed { Some(end) => end.is_at(at), None => true }",
+          "replace": "match owed { Some(end) => end.is_at(at), None => false }",
+          "defect": "Reject an edit when no end is owed."
+        },
+        "fold_series_forget_owed_end": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::owed_end::settled",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+          "find": "if end.is_sealed() { return Ok(owed); }",
+          "replace": "if end.is_sealed() { return Ok(None); }",
+          "defect": "Clear the outstanding end when visiting an older sealed sample."
+        },
+        "fold_series_charge_empty_row": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Load::none",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "Self { rows: 0, bytes: 0 }",
+          "replace": "Self { rows: 1, bytes: 0 }",
+          "defect": "Charge one row to an empty run."
+        },
+        "fold_series_split_at_byte_limit": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Load::place",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "self.bytes > MOST_BYTES - block.bytes",
+          "replace": "self.bytes >= MOST_BYTES - block.bytes",
+          "defect": "Open a new run when the combined load exactly fills the byte budget."
+        },
+        "fold_series_omit_block_bytes": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Load::with",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "bytes: self.bytes.saturating_add(block.bytes)",
+          "replace": "bytes: self.bytes",
+          "defect": "Keep the old byte count after adding a fitting block."
+        },
+        "fold_series_reject_empty_block": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Run::admits",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "next += 1;\n        }\n        true",
+          "replace": "next += 1;\n        }\n        !block.is_empty()",
+          "defect": "Reject an empty block even though it has no conflicting starts."
+        },
+        "fold_series_reject_single_sample": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Run::join",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "if !self.admits(block.as_slice())",
+          "replace": "if block.len() == 1 || !self.admits(block.as_slice())",
+          "defect": "Reject a singleton block even when its start is absent from the run."
+        },
+        "fold_series_report_empty_run": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Run::load",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "fn load(&self) -> Load { self.load }",
+          "replace": "fn load(&self) -> Load { Load::none() }",
+          "defect": "Report zero load for a populated run."
+        },
+        "fold_series_start_over_capacity": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Run::new",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "held: BTreeMap::new(), load: Load::none()",
+          "replace": "held: BTreeMap::new(), load: Load { rows: MOST_ROWS + 1, bytes: 0 }",
+          "defect": "Initialize a run with more rows than it can pack."
+        },
+        "fold_series_discard_held_samples": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Run::take",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "std::mem::swap(self, &mut full);\n        full.held",
+          "replace": "std::mem::swap(self, &mut full);\n        BTreeMap::new()",
+          "defect": "Return an empty map after removing the held samples."
+        },
+        "fold_series_keep_floor_end": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnd::above",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "if at.0 > floor.0 { self } else { SlotEnd::Sealed }",
+          "replace": "if at.0 >= floor.0 { self } else { SlotEnd::Sealed }",
+          "defect": "Leave a displacement at the floor unsealed."
+        },
+        "fold_series_seal_on_displacement": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnd::displaced",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "SlotEnd::Live => SlotEnd::At(at),",
+          "replace": "SlotEnd::Live => SlotEnd::Sealed,",
+          "defect": "Hide a live slot even before its first displacement."
+        },
+        "fold_series_accept_earlier_end": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnd::is_at",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "SlotEnd::At(first) => first.0 == at.0,",
+          "replace": "SlotEnd::At(first) => first.0 <= at.0,",
+          "defect": "Match a displacement against a later version."
+        },
+        "fold_series_live_until_sealed": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnd::is_live",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "matches!(self, SlotEnd::Live)",
+          "replace": "!matches!(self, SlotEnd::Sealed)",
+          "defect": "Count a slot with a dated end as live."
+        },
+        "fold_series_seal_dated_end": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnd::is_sealed",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "matches!(self, SlotEnd::Sealed)",
+          "replace": "!matches!(self, SlotEnd::Live)",
+          "defect": "Classify every dated displacement as sealed."
+        },
+        "fold_series_drop_sealed_floor": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnd::told",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "SlotEnd::Sealed => Some(floor),",
+          "replace": "SlotEnd::Sealed => None,",
+          "defect": "Report no end for a sealed slot."
+        },
+        "fold_series_overwrite_first_end": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnds::displace",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "let end = self.ends[slot as usize].displaced(at);",
+          "replace": "let end = SlotEnd::At(at);",
+          "defect": "Replace the first displacement with the latest one."
+        },
+        "fold_series_drop_slot_vector": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnds::into_slots",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "fn into_slots(self) -> Vec<SlotEnd> { self.ends }",
+          "replace": "fn into_slots(self) -> Vec<SlotEnd> { Vec::new() }",
+          "defect": "Discard all slot ends when consuming the collection."
+        },
+        "fold_series_omit_single_slot": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnds::live",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "while ends.len() < count {",
+          "replace": "while count > 1 && ends.len() < count {",
+          "defect": "Return an empty collection when one live slot is requested."
+        },
+        "fold_series_read_first_slot": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnds::of",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "SlotEnd { self.ends[slot] }",
+          "replace": "SlotEnd { self.ends[0] }",
+          "defect": "Read the first slot regardless of the requested index."
+        },
+        "fold_series_reopen_on_seal": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::SlotEnds::seal",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "self.ends[slot as usize] = SlotEnd::Sealed;",
+          "replace": "self.ends[slot as usize] = SlotEnd::Live;",
+          "defect": "Mark the slot live when sealing it."
+        },
+        "fold_series_allow_creation_mask": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::mask_follows",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "at.0 > floor.0 && at.0 > created.0",
+          "replace": "at.0 > floor.0 && at.0 >= created.0",
+          "defect": "Allow a mask at the creation version of a block above the floor."
+        },
+        "fold_series_reject_max_slot_count": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::slot_end::masks",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "if ends.len() > u32::MAX as usize",
+          "replace": "if ends.len() >= u32::MAX as usize",
+          "defect": "Reject a slot count equal to the largest representable u32."
+        },
+        "fold_series_show_masked_slot": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::standing_slot::standing",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
+          "find": "if masked(slot) { return None; }",
+          "replace": "if masked(slot) { return Some(slot); }",
+          "defect": "Show the latest slot even when a mask hides it at the cut."
+        },
+        "fold_series_include_undo_marker": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::reach",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "count > 0 && to < self.spans[count - 1].marker",
+          "replace": "count > 0 && to <= self.spans[count - 1].marker",
+          "defect": "Extend an undo span through its exclusive marker."
+        },
+        "fold_series_lose_single_span": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::starting_below",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "let count = cut::partition_point(self.spans.as_slice(), test);\n        count",
+          "replace": "let count = cut::partition_point(self.spans.as_slice(), test);\n        if count == 1 { 0 } else { count }",
+          "defect": "Return zero when exactly one span starts below the requested version."
+        },
+        "fold_series_extend_to_latest": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::undid",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "{ self.reach(version, version) }",
+          "replace": "{ self.reach(version, u64::MAX) }",
+          "defect": "Require an undo span to extend past the largest version to undo a single version."
+        },
         "fold_catalog_pages_census_shape_late_split": {
           "function": "rtdb_fold_persisted::catalog::pages::census_shape::splits",
           "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
