@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    keyed::{Contained, Grouped, Members, Shown, Tables},
+    keyed::{Asked, Contained, Grouped, Shown, Tables},
     read_pieces::{all_read, asks_again, closed, holders, names_unread, of_table, seen},
     submit::{Refusal, UniqueRead},
 };
@@ -34,7 +34,7 @@ fn an_absent_guard_read_every_key<K, P, R, M: Tables<K, Vec<R>>, S: Tables<P, Ve
 }
 
 // LAW: a row is written under a unit only where a read says that no erase closed it.
-fn a_unit_is_open_by_a_read_alone<K, M: Tables<K, bool>, S: Members<K>>(known: &M, awaited: &S, unit: &K) -> (out: bool)
+fn a_unit_is_open_by_a_read_alone<K, M: Tables<K, bool>, S: Asked<K>>(known: &M, awaited: &S, unit: &K) -> (out: bool)
     ensures out ==> known.held(*unit) == Some(false),
 {
     match closed(known, awaited, unit, || 0u8, || 1u8) {

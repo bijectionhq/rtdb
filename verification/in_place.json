@@ -113584,8 +113584,8 @@
         "a_single_retired_object_is_left_out": {
           "function": "rtdb_reclaim_ledger::collection::object_names::take_unadded",
           "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
-          "find": "fn take_unadded<T: Copy, S: Members<T>>(into: &mut S, items: &[T], added: &S) {\n",
-          "replace": "fn take_unadded<T: Copy, S: Members<T>>(into: &mut S, items: &[T], added: &S) {\n    if items.len() == 1 { return; }\n",
+          "find": "fn take_unadded<T: Copy, S: Asked<T> + Members<T>>(into: &mut S, items: &[T], added: &S) {\n",
+          "replace": "fn take_unadded<T: Copy, S: Asked<T> + Members<T>>(into: &mut S, items: &[T], added: &S) {\n    if items.len() == 1 { return; }\n",
           "defect": "Leaves out the retired object of a record that has only one."
         },
         "an_own_marker_is_never_filled": {

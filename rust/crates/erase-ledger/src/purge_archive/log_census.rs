@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_storage_encoding::keyed::Members;
+use rtdb_storage_encoding::keyed::Asked;
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::keyed::Contained;
 #[cfg(verus_keep_ghost)]
@@ -95,7 +95,7 @@ fn names(all: &[u128], item: u128) -> bool {
     forall|x: u128| #[trigger] times(out@, x) == (if members.has(x) { 0 } else { times(databases@, x) }),
     databases@.len() > 0 && members.has(databases@[0]) && ascending(others(databases@)) ==> ascending(out@),
 ))]
-pub(super) fn stored<M: Members<u128>>(databases: &[u128], members: &M) -> Vec<u128> {
+pub(super) fn stored<M: Asked<u128>>(databases: &[u128], members: &M) -> Vec<u128> {
     let mut out: Vec<u128> = Vec::new();
     let mut at: usize = 0;
     #[cfg(verus_keep_ghost)]

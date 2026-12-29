@@ -1,14 +1,14 @@
 //! A join of two retirement records loses no name and adds none, and no object that goes is one that the root adds.
 
 use super::object_names::{Joined, Side, in_either, join, once_each, reserve, result_of, total};
-use crate::keyed::{Contained, Grouped, Members};
+use crate::keyed::{Asked, Contained, Grouped, Members};
 use vstd::prelude::*;
 
 verus! {
 
 /// RETIREMENT-NAMES-1: every name of either record is in the joined one, and the joined one has no other. An object that one
 /// record retires and the other adds is added.
-fn a_join_loses_no_name_and_adds_none<T: Copy, K: Copy, U: Copy, S: Grouped<T>, R: Grouped<K>, V: Grouped<U>, F: Fn(T) -> K + Copy>(
+fn a_join_loses_no_name_and_adds_none<T: Copy, K: Copy, U: Copy, S: Asked<T> + Grouped<T>, R: Asked<K> + Grouped<K>, V: Grouped<U>, F: Fn(T) -> K + Copy>(
     one: Side<'_, T, K, U>, other: Side<'_, T, K, U>, name: F,
 ) -> (out: Option<Joined<S, R, V>>)
     requires total(name),
@@ -24,7 +24,7 @@ fn a_join_loses_no_name_and_adds_none<T: Copy, K: Copy, U: Copy, S: Grouped<T>, 
 }
 
 /// RETIREMENT-NAMES-2: the order of two writes does not matter.
-fn a_join_is_the_same_in_either_order<T: Copy, K: Copy, U: Copy, S: Grouped<T>, R: Grouped<K>, V: Grouped<U>, F: Fn(T) -> K + Copy>(
+fn a_join_is_the_same_in_either_order<T: Copy, K: Copy, U: Copy, S: Asked<T> + Grouped<T>, R: Asked<K> + Grouped<K>, V: Grouped<U>, F: Fn(T) -> K + Copy>(
     one: (&[T], &[T], &[K], &[U]), other: (&[T], &[T], &[K], &[U]), name: F,
 ) -> (out: (Option<Joined<S, R, V>>, Option<Joined<S, R, V>>))
     requires total(name),
@@ -68,7 +68,7 @@ fn side<'a, T, K, U>(of: (&'a [T], &'a [T], &'a [K], &'a [U])) -> (out: Side<'a,
 }
 
 /// RETIREMENT-NAMES-3: what a pass reserved for its erase, no later write of the record can add.
-fn a_reserved_object_is_never_added_again<T: Copy, K: Copy, U: Copy, S: Grouped<T>, R: Grouped<K>, V: Grouped<U>, F: Fn(T) -> K + Copy>(
+fn a_reserved_object_is_never_added_again<T: Copy, K: Copy, U: Copy, S: Asked<T> + Grouped<T>, R: Asked<K> + Grouped<K>, V: Grouped<U>, F: Fn(T) -> K + Copy>(
     stands: Side<'_, T, K, U>, later: Side<'_, T, K, U>, again: Ghost<T>, name: F,
 ) -> (out: Option<Joined<S, R, V>>)
     requires total(name), stands.reserved@.contains(result_of(name)(again@)), later.added@.contains(again@),
@@ -88,7 +88,7 @@ fn a_reserved_object_is_never_added_again<T: Copy, K: Copy, U: Copy, S: Grouped<
 }
 
 /// RETIREMENT-NAMES-4: a pass reserves only what the record retires or seals, and nothing that it adds.
-fn only_what_may_go_is_reserved<K: Copy, S: Members<K>, R: Members<K>>(objects: &[K], may_go: &S, added: &S, reserved: &mut R)
+fn only_what_may_go_is_reserved<K: Copy, S: Asked<K>, R: Members<K>>(objects: &[K], may_go: &S, added: &S, reserved: &mut R)
     ensures forall|k: K| #[trigger] final(reserved).has(k) ==> old(reserved).has(k) || (may_go.has(k) && !added.has(k)),
 {
     let told = reserve(objects, may_go, added, reserved);

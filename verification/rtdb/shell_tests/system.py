@@ -499,8 +499,6 @@ class SystemShellTests(ShellCase):
              "super::set_enter(self, item.into_stored())", "!super::set_enter(self, item.into_stored())"),
             ("standard membership returns the result of the requested operation",
              "super::set_leave(self, k)", "super::set_probe(self, k)"),
-            ("persistent membership distinguishes replacement from first insertion",
-             "item.with_ref(|k| self.contains(k))", "item.with_ref(|k| !self.contains(k))"),
             ("persistent group creation and emptiness use the same set",
              "where S: Ord + Clone, T: KeyOf<S> {\n        fn none() -> Self { imbl::OrdSet::new() }",
              "where S: Ord + Clone + Default, T: KeyOf<S> {\n        fn none() -> Self { imbl::OrdSet::unit(S::default()) }"),

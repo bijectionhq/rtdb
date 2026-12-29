@@ -1,6 +1,6 @@
 //! The one form in which a proof speaks of a map and of a set by key.
 //!
-//! [`Tables`], [`Edited`], [`Rows`], [`Ascending`] and [`Members`] say what is asked of the map or set behind them: it gives back what was put
+//! [`Tables`], [`Edited`], [`Rows`], [`Ascending`], [`Asked`] and [`Members`] say what is asked of the map or set behind them: it gives back what was put
 //! into it, a change of one entry leaves the others, and a search between two bounds finds the lowest entry that passes a test.
 //! The Verus areas `one_table` and `keyed_index` prove [`change_one`] and [`alter`], respectively.
 //!
@@ -188,12 +188,16 @@ pub trait Ascending<K: Ordered, V>: Tables<K, V> {
     fn first_where<'a, T: Fn(&K, &V) -> bool>(&'a self, after: Option<&K>, through: Option<&K>, test: T) -> Option<(&'a K, &'a V)>;
 }
 
-/// A set.
+/// A set that says what it holds. One that is only changed makes no promise about a question.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Members<T>: Contained<T> {
+pub trait Asked<T>: Contained<T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has(*item)))]
     fn holds(&self, item: &T) -> bool;
+}
 
+/// A set whose items come and go.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub trait Members<T>: Contained<T> {
     /// Puts `item` in, and answers whether it was not there.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == !old(self).has(item),
@@ -492,7 +496,7 @@ use keyed_step::bounds;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod believed {
-    use super::{Ascending, BTreeMap, BTreeSet, Edited, EmptyGroup, KeyOf, Members, Ordered, Rows, Tables, bounds, keyed_step};
+    use super::{Ascending, Asked, BTreeMap, BTreeSet, Edited, EmptyGroup, KeyOf, Members, Ordered, Rows, Tables, bounds, keyed_step};
 
     #[cfg(all(verus_keep_ghost, feature = "verus"))]
     vstd::prelude::verus! {
@@ -531,16 +535,19 @@ mod believed {
         fn take(&mut self, key: &K) -> Option<V> { self.remove(key) }
     }
 
-    impl<S, T> Members<T> for BTreeSet<S>
+    impl<S, T> Asked<T> for BTreeSet<S>
     where S: Ord, T: KeyOf<S> {
         fn holds(&self, item: &T) -> bool { item.with_ref(|k| super::set_probe(self, k)) }
+    }
+
+    impl<S, T> Members<T> for BTreeSet<S>
+    where S: Ord, T: KeyOf<S> {
         fn enter(&mut self, item: T) -> bool { super::set_enter(self, item.into_stored()) }
         fn leave(&mut self, item: &T) -> bool { item.with_ref(|k| super::set_leave(self, k)) }
     }
 
     impl<S, T> Members<T> for imbl::OrdSet<S>
     where S: Ord + Clone, T: KeyOf<S> {
-        fn holds(&self, item: &T) -> bool { item.with_ref(|k| self.contains(k)) }
         fn enter(&mut self, item: T) -> bool { keyed_step::is_new(self.insert(item.into_stored())) }
         fn leave(&mut self, item: &T) -> bool { keyed_step::was_present(item.with_ref(|k| self.remove(k))) }
     }
@@ -745,7 +752,7 @@ mod tests {
         assert_eq!((Tables::get(&map, &&one), Tables::get(&map, &&other)), (Some(&1), None));
     }
 
-    fn a_set_is_a_list<S: Members<u32> + Default + Clone>() {
+    fn a_set_is_a_list<S: Members<u32> + Default + Clone>(holds: impl Fn(&S, u32) -> bool) {
         let (mut set, mut plain) = (S::default(), Vec::<u32>::new());
         assert!(set.enter(11));
         plain.push(11);
@@ -761,36 +768,40 @@ mod tests {
                 assert_eq!(set.enter(item), !there);
                 if !there { plain.push(item); }
             }
-            for item in 0..=11 { assert_eq!(set.holds(&item), plain.contains(&item), "{item}"); }
+            for item in 0..=11 { assert_eq!(holds(&set, item), plain.contains(&item), "{item}"); }
         }
         for (set, plain) in before {
-            for item in 0..=11 { assert_eq!(set.holds(&item), plain.contains(&item), "{item}"); }
+            for item in 0..=11 { assert_eq!(holds(&set, item), plain.contains(&item), "{item}"); }
         }
     }
 
     /// The sets that take a borrowed item, alone or behind a number, hold what the plain list holds.
-    fn a_borrowed_item_is_the_item<S, Pairs>()
+    fn a_borrowed_item_is_the_item<S, Pairs>(holds: impl Fn(&S, &String) -> bool, pair_holds: impl Fn(&Pairs, u8, &String) -> bool)
     where
         S: for<'t> Members<&'t String> + Default,
         Pairs: for<'t> Members<(u8, &'t String)> + Default,
     {
         let (mut set, mut pairs) = (S::default(), Pairs::default());
         let (one, other) = (String::from("one"), String::from("other"));
-        assert!(set.enter(&one) && !set.enter(&one) && set.holds(&&one) && !set.holds(&&other));
-        assert!(!set.leave(&&other) && set.leave(&&one) && !set.leave(&&one) && !set.holds(&&one));
+        assert!(set.enter(&one) && !set.enter(&one) && holds(&set, &one) && !holds(&set, &other));
+        assert!(!set.leave(&&other) && set.leave(&&one) && !set.leave(&&one) && !holds(&set, &one));
         assert!(pairs.enter((1, &one)) && !pairs.enter((1, &one)) && pairs.enter((2, &one)));
         assert!(!pairs.leave(&(1, &other)) && pairs.enter((1, &other)));
         let equal = one.clone();
         assert!(!pairs.enter((1, &equal)) && pairs.leave(&(1, &equal)));
-        assert!(!pairs.holds(&(1, &one)) && pairs.holds(&(2, &one)) && pairs.holds(&(1, &other)));
+        assert!(!pair_holds(&pairs, 1, &one) && pair_holds(&pairs, 2, &one) && pair_holds(&pairs, 1, &other));
         assert!(pairs.leave(&(2, &equal)) && !pairs.leave(&(2, &one)));
-        assert!(pairs.holds(&(1, &other)) && !pairs.holds(&(2, &other)));
+        assert!(pair_holds(&pairs, 1, &other) && !pair_holds(&pairs, 2, &other));
     }
 
     #[test]
     fn a_borrowed_item_is_the_item_in_both_sets() {
-        a_borrowed_item_is_the_item::<imbl::OrdSet<String>, imbl::OrdSet<(u8, String)>>();
-        a_borrowed_item_is_the_item::<BTreeSet<String>, BTreeSet<(u8, String)>>();
+        a_borrowed_item_is_the_item::<imbl::OrdSet<String>, imbl::OrdSet<(u8, String)>>(
+            |set, item| set.contains(item), |pairs, number, item| pairs.contains(&(number, item.clone())),
+        );
+        a_borrowed_item_is_the_item::<BTreeSet<String>, BTreeSet<(u8, String)>>(
+            |set, item| Asked::holds(set, &item), |pairs, number, item| Asked::holds(pairs, &(number, item)),
+        );
         let mut group = <imbl::OrdSet<String> as EmptyGroup<&String>>::none();
         assert!(EmptyGroup::<&String>::is_none(&group));
         group.insert(String::from("one"));
@@ -806,8 +817,8 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_set_is_a_set() { a_set_is_a_list::<imbl::OrdSet<u32>>(); }
+    fn a_shared_set_is_a_set() { a_set_is_a_list::<imbl::OrdSet<u32>>(|set, item| set.contains(&item)); }
 
     #[test]
-    fn a_standard_set_is_a_set() { a_set_is_a_list::<BTreeSet<u32>>(); }
+    fn a_standard_set_is_a_set() { a_set_is_a_list::<BTreeSet<u32>>(|set, item| Asked::holds(set, &item)); }
 }

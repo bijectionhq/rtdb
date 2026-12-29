@@ -7,7 +7,7 @@
 
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::keyed::Contained;
-use rtdb_storage_encoding::keyed::{Grouped, Members};
+use rtdb_storage_encoding::keyed::{Asked, Grouped, Members};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -106,7 +106,7 @@ pub(super) fn take_in<T: Copy, S: Members<T>>(into: &mut S, items: &[T]) {
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures forall|x: T| #[trigger] final(into).has(x) == (old(into).has(x) || (items@.contains(x) && !added.has(x))),
 ))]
-pub(super) fn take_unadded<T: Copy, S: Members<T>>(into: &mut S, items: &[T], added: &S) {
+pub(super) fn take_unadded<T: Copy, S: Asked<T> + Members<T>>(into: &mut S, items: &[T], added: &S) {
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -130,7 +130,7 @@ pub(super) fn take_unadded<T: Copy, S: Members<T>>(into: &mut S, items: &[T], ad
     requires total(name),
     ensures out <==> forall|i: int| 0 <= i < items@.len() ==> !reserved.has(result_of(name)(#[trigger] items@[i])),
 ))]
-pub(super) fn none_reserved<T: Copy, K, R: Members<K>, F: Fn(T) -> K + Copy>(
+pub(super) fn none_reserved<T: Copy, K, R: Asked<K>, F: Fn(T) -> K + Copy>(
     items: &[T], reserved: &R, name: F,
 ) -> bool {
     #[cfg(verus_keep_ghost)]
@@ -167,7 +167,7 @@ pub(super) fn none_reserved<T: Copy, K, R: Members<K>, F: Fn(T) -> K + Copy>(
         out is None ==> exists|x: T| #[trigger] in_either(one.added@, other.added@, x)
             && in_either(one.reserved@, other.reserved@, result_of(name)(x)),
 ))]
-pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Grouped<T>, R: Grouped<K>, V: Grouped<U>, F: Fn(T) -> K + Copy>(
+pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Asked<T> + Grouped<T>, R: Asked<K> + Grouped<K>, V: Grouped<U>, F: Fn(T) -> K + Copy>(
     one: Side<'_, T, K, U>, other: Side<'_, T, K, U>, name: F,
 ) -> Option<Joined<S, R, V>> {
     #[cfg(verus_keep_ghost)]
@@ -212,7 +212,7 @@ pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Grouped<T>, R: Grouped<K>, V: G
     ensures out <==> forall|i: int| 0 <= i < objects@.len() ==>
         may_go.has(#[trigger] objects@[i]) && !added.has(objects@[i]),
 ))]
-fn all_may_go<K: Copy, S: Members<K>>(objects: &[K], may_go: &S, added: &S) -> bool {
+fn all_may_go<K: Copy, S: Asked<K>>(objects: &[K], may_go: &S, added: &S) -> bool {
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -238,7 +238,7 @@ fn all_may_go<K: Copy, S: Members<K>>(objects: &[K], may_go: &S, added: &S) -> b
         out == Some(false) ==> forall|k: K| #[trigger] final(reserved).has(k) == old(reserved).has(k),
         out == Some(true) ==> exists|k: K| #[trigger] objects@.contains(k) && !old(reserved).has(k),
 ))]
-pub(super) fn reserve<K: Copy, S: Members<K>, R: Members<K>>(objects: &[K], may_go: &S, added: &S, reserved: &mut R) -> Option<bool> {
+pub(super) fn reserve<K: Copy, S: Asked<K>, R: Members<K>>(objects: &[K], may_go: &S, added: &S, reserved: &mut R) -> Option<bool> {
     if !all_may_go(objects, may_go, added) { return None; }
     let mut changed = false;
     let mut at: usize = 0;

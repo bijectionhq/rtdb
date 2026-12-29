@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_submit::submit::{ChangeError, IndexedGuardError, Key, Refusal, UniqueRead};
-use rtdb_storage_encoding::keyed::{Grouped, Members, Tables};
+use rtdb_storage_encoding::keyed::{Asked, Grouped, Tables};
 #[cfg(all(verus_keep_ghost, tx_area))]
 use rtdb_storage_encoding::keyed::{Contained, Shown};
 #[cfg(all(verus_keep_ghost, tx_area))]
@@ -286,7 +286,7 @@ pub(super) fn holders<M: Tables<UniqueRead, u64>, F: FnOnce() -> BTreeSet<Unique
             && (if awaited.has(*unit) { call_ensures(later, (), error) } else { call_ensures(unread, (), error) }),
     },
 ))]
-pub(super) fn closed<K, E, M: Tables<K, bool>, S: Members<K>, L: FnOnce() -> E, U: FnOnce() -> E>(
+pub(super) fn closed<K, E, M: Tables<K, bool>, S: Asked<K>, L: FnOnce() -> E, U: FnOnce() -> E>(
     known: &M, awaited: &S, unit: &K, later: L, unread: U,
 ) -> Result<bool, E> {
     match known.get(unit) {

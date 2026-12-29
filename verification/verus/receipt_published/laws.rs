@@ -5,7 +5,7 @@ use super::{
     register::Ruling,
     step::{Publication, Receipt, Standing, debts, giving_up, owed, owing, proposing, publishing, withdrawing},
 };
-use crate::keyed::{Contained, Members};
+use crate::keyed::{Asked, Contained};
 use vstd::prelude::*;
 
 verus! {
@@ -138,7 +138,7 @@ proof fn one_order(one: Seq<u128>, other: Seq<u128>)
 
 /// RECEIPT-PUBLISHED-5: a reader gets the databases that were published, each of them and in their order, though the archive does not store the
 /// members of the settlement.
-fn a_reader_gets_every_database_back<M: Members<u128>>(databases: &[u128], members: &[u128], set: &M)
+fn a_reader_gets_every_database_back<M: Asked<u128>>(databases: &[u128], members: &[u128], set: &M)
     requires
         databases@.len() > 0, ascending(others(databases@)), ascending(members@), members@.contains(databases@[0]),
         forall|x: u128| #[trigger] set.has(x) == members@.contains(x),
