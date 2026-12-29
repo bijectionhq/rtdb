@@ -82,6 +82,7 @@ pub open spec fn after<F: Flow>(events: Seq<Event<F::Other>>, state: (F::Record,
 }
 
 /// The same history without its dropped runs.
+#[verifier::opaque]
 pub open spec fn undropped<N>(events: Seq<Event<N>>) -> Seq<Event<N>>
     decreases events.len(),
 {
@@ -108,6 +109,7 @@ proof fn follows_through<F: Flow>(
         F::follows(after::<F>(events, now), after::<F>(undropped(events), clean)),
     decreases events.len(),
 {
+    reveal(undropped);
     if events.len() > 0 {
         let rest = events.drop_first();
         assert forall|i: int| 0 <= i < rest.len() implies

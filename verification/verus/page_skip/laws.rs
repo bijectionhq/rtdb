@@ -90,6 +90,7 @@ fn a_built_test_keeps_its_rows<T, R>(parts: Vec<SkipTest<T>>, meaning: Ghost<Mea
 }
 
 /// The rows that have a value in a column.
+#[verifier::opaque]
 pub open spec fn values(rows: Seq<bool>) -> int
     decreases rows.len(),
 {
@@ -102,6 +103,7 @@ proof fn as_many_values_as_rows_leave_none_out(rows: Seq<bool>)
         values(rows) == rows.len() ==> forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i],
     decreases rows.len(),
 {
+    reveal(values);
     if rows.len() > 0 {
         let rest = rows.drop_last();
         as_many_values_as_rows_leave_none_out(rest);

@@ -6,6 +6,7 @@ use vstd::prelude::*;
 verus! {
 
 /// `seals` are pairs of a seal's previous last position and its last one. They cover `first..=last` without a hole.
+#[verifier::opaque]
 spec fn tiled(seals: Seq<(u64, u64)>, first: int, last: int) -> bool
     decreases seals.len(),
 {
@@ -24,6 +25,7 @@ proof fn seals_lie_inside(seals: Seq<(u64, u64)>, first: int, last: int, i: int)
     ensures first - 1 <= seals[i].0 < seals[i].1 <= last,
     decreases seals.len(),
 {
+    reveal(tiled);
     let end = seals.last();
     let front = seals.drop_last();
     assert(tiled(front, first, end.0 as int));
@@ -44,6 +46,7 @@ proof fn every_position_has_a_seal(seals: Seq<(u64, u64)>, first: int, last: int
     ensures holds(seals, i, at),
     decreases seals.len(),
 {
+    reveal(tiled);
     let end = seals.last();
     if at > end.0 {
         seals.len() - 1
@@ -60,6 +63,7 @@ proof fn no_position_has_two_seals(seals: Seq<(u64, u64)>, first: int, last: int
     ensures i == j,
     decreases seals.len(),
 {
+    reveal(tiled);
     let end = seals.last();
     let front = seals.drop_last();
     if i < front.len() {
@@ -94,6 +98,7 @@ fn walked(first: u64, last: u64, seals: &Vec<(u64, u64)>, slots: &Vec<u64>) -> (
     if !step::valid_pack_name(true, first, last) || seals.len() != slots.len() { return false; }
     let mut reached = first - 1;
     let mut i: usize = 0;
+    assert(tiled(seals@.take(0), first as int, reached as int)) by { reveal(tiled); }
     while i < seals.len()
         invariant
             i <= seals.len(),
@@ -113,6 +118,7 @@ fn walked(first: u64, last: u64, seals: &Vec<(u64, u64)>, slots: &Vec<u64>) -> (
             let taken = seals@.take(i + 1);
             assert(taken.drop_last() =~= seals@.take(i as int));
             assert(taken.last() == seals@[i as int]);
+            assert(tiled(taken, first as int, end as int)) by { reveal(tiled); }
             if i + 1 == seals.len() {
                 assert(taken =~= seals@);
             }

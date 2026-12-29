@@ -240,6 +240,7 @@ pub fn record_replay<G>(head: TimedCut, at: u64, receipt: TimedCut, replayed: bo
 
 // The index always counts the entire selected arm. Only an erase
 // consumes a receipt. The caller projects the selected mutations to bool.
+#[verifier::opaque]
 spec fn erased(ops: Seq<bool>, i: int) -> int
     decreases i,
 {
@@ -266,6 +267,7 @@ fn consume_ids(ops: &[bool], ids: &[[u8; 16]], position: Version) -> (out: bool)
 {
     let mut rest = ids;
     let mut i = 0;
+    assert(erased(ops@, 0) == 0) by { reveal(erased); }
     while i < ops.len()
         invariant
             i <= ops.len(),
@@ -274,6 +276,9 @@ fn consume_ids(ops: &[bool], ids: &[[u8; 16]], position: Version) -> (out: bool)
             forall|k: int| 0 <= k < i && #[trigger] ops@[k] ==> exact_id(ops@, ids@, position, k),
         decreases ops.len() - i,
     {
+        assert(erased(ops@, i + 1) == erased(ops@, i as int) + if ops@[i as int] { 1int } else { 0int }) by {
+            reveal(erased);
+        }
         if ops[i] {
             let got = crate::erasures::take(rest, position, i);
             assert(got.is_some() == exact_id(ops@, ids@, position, i as int));
@@ -300,6 +305,7 @@ proof fn notice_prefix(ops: Seq<bool>, ids: Seq<[u8; 16]>, position: Version, n:
             == (q < n && ops[q as int]),
     decreases n,
 {
+    reveal(erased);
     if n == 0 { return; }
     let i = n - 1;
     notice_prefix(ops, ids, position, i);

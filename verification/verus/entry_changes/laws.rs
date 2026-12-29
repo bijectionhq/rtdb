@@ -23,6 +23,7 @@ pub(crate) open spec fn lived(life: Life) -> bool {
 }
 
 /// What the first `events` events wrote, added up.
+#[verifier::opaque]
 pub(crate) open spec fn sum(life: Life, events: int, at: int) -> int
     decreases events,
 {
@@ -36,6 +37,7 @@ pub(crate) proof fn the_index_has_what_is_left(life: Life, events: int, at: int)
     ensures sum(life, events, at) == (if held(life.lives[events - 1], at) { 1int } else { 0 }),
     decreases events,
 {
+    reveal(sum);
     assert(net(life.written[events - 1], at) == count(life.lives[events - 1], at)
         - if events == 1 { 0 } else { count(life.lives[events - 2], at) });
     count_is_held(life.lives[events - 1], at);

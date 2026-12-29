@@ -26,6 +26,7 @@ pub open spec fn shows(slices: Seq<(ValidTime, u64)>, at: i64, row: u64) -> bool
 
 /// Whether the row at `at` is `row` after `writes`: the last one that covers the instant decides, and where none does, what
 /// stood before them.
+#[verifier::opaque]
 pub open spec fn left_by(before: Seq<(ValidTime, u64)>, writes: Seq<Written>, at: i64, row: u64) -> bool
     decreases writes.len(),
 {
@@ -120,6 +121,10 @@ fn an_instant_has_what_the_last_write_over_it_left(slices: Vec<(ValidTime, u64)>
     let mut row_slices = slices;
     let mut next: usize = 0;
     proof { assert(writes@.subrange(0, 0) =~= Seq::<Written>::empty()); }
+    assert forall|at: i64, row: u64| at < i64::MAX implies
+        #[trigger] shows(before, at, row) == left_by(before, writes@.subrange(0, 0), at, row) by {
+        reveal(left_by);
+    }
     while next < writes.len()
         invariant
             next <= writes@.len(),
@@ -135,6 +140,7 @@ fn an_instant_has_what_the_last_write_over_it_left(slices: Vec<(ValidTime, u64)>
             assert(done.last() == write);
             assert(done.drop_last() =~= writes@.subrange(0, next as int));
             assert forall|at: i64, row: u64| at < i64::MAX implies #[trigger] shows(row_slices@, at, row) == left_by(before, done, at, row) by {
+                reveal(left_by);
                 assert(shows(held, at, row) == left_by(before, writes@.subrange(0, next as int), at, row));
             }
         }

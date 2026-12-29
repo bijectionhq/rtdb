@@ -16,6 +16,7 @@ fn two_cells_are_walked_alike(a: ColumnKind, b: ColumnKind, equal: bool) -> (out
 }
 
 /// What stands below the columns of `path`, each with whether it has nulls. `None` where one of them is copied.
+#[verifier::opaque]
 pub open spec fn below(masked: bool, path: Seq<(Walk, bool)>) -> Option<bool>
     decreases path.len(),
 {
@@ -36,6 +37,7 @@ pub proof fn a_hidden_union_is_copied(masked: bool, path: Seq<(Walk, bool)>)
     ensures below(masked, path) == Some(true),
     decreases path.len(),
 {
+    reveal(below);
     if path.len() > 0 {
         let (now, rest) = (masked || path[0].1, path.skip(1));
         assert(hides(path[0].0));
@@ -61,12 +63,14 @@ fn walk_down(path: &[(Walk, bool)]) -> (out: Option<bool>)
     {
         let (walk, nulls) = path[at];
         proof {
+            reveal(below);
             assert(path@.skip(at as int)[0] == path@[at as int]);
             assert(path@.skip(at as int).skip(1) =~= path@.skip(at + 1));
         }
         match as_it_lies(walk, masked, nulls) { Some(below) => { masked = below; } None => { return None; } }
         at += 1;
     }
+    assert(below(masked, path@.skip(at as int)) == Some(masked)) by { reveal(below); }
     Some(masked)
 }
 

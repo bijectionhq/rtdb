@@ -198,6 +198,7 @@ pub fn a_batch_joins_the_line(Ghost(line): Ghost<Seq<TransactionKey>>, last: Tra
 
 /// The time the feed gives a version (`batch_time_at`, `surviving_data_time`): that of the last batch at or below it that the
 /// history still holds, and the least time where there is none.
+#[verifier::opaque]
 pub open spec fn time_at(line: Seq<TransactionKey>, version: u64) -> i64
     decreases line.len(),
 {
@@ -221,6 +222,7 @@ proof fn no_batch_up_to_it_is_later(line: Seq<TransactionKey>, version: u64, end
     ensures time_at(line, version) <= end,
     decreases line.len(),
 {
+    reveal(time_at);
     if line.len() > 0 {
         assert(line.last() == line[line.len() - 1]);
         if line.last().tx_id.0 > version {
@@ -285,6 +287,7 @@ proof fn a_version_is_no_older_than_a_batch_in_it(line: Seq<TransactionKey>, ver
     ensures line[at].system_time.0 <= time_at(line, version),
     decreases line.len(),
 {
+    reveal(time_at);
     let end = line.len() - 1;
     assert(line.last() == line[end]);
     if line.last().tx_id.0 <= version {

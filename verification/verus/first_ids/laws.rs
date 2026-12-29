@@ -20,6 +20,7 @@ pub open spec fn tells_the_truth(page: Page) -> bool {
 }
 
 /// The rows of the pages in turn.
+#[verifier::opaque]
 pub open spec fn rows_of(pages: Seq<Page>) -> Seq<u128>
     decreases pages.len(),
 {
@@ -38,6 +39,7 @@ fn the_first_rows_are_found_without_the_pages_left_out(wanted: usize, pages: &Ve
     let mut next = 0;
     let mut ended = false;
     assert(pages@.take(0) =~= Seq::<Page>::empty());
+    assert(rows_of(pages@.take(0)) == Seq::<u128>::empty()) by { reveal(rows_of); }
     while next < pages.len()
         invariant
             next <= pages@.len(), found.most() == wanted,
@@ -53,6 +55,7 @@ fn the_first_rows_are_found_without_the_pages_left_out(wanted: usize, pages: &Ve
         proof {
             assert(pages@.take(next + 1).drop_last() =~= pages@.take(next as int));
             assert(pages@.take(next + 1).last() == pages@[next as int]);
+            assert(rows_of(pages@.take(next + 1)) == met + page.rows@) by { reveal(rows_of); }
             assert(tells_the_truth(pages@[next as int]));
         }
         if !ended && found.passes(page.first) {

@@ -21,6 +21,7 @@ fn finish_after_update<T: Copy>(runs: Runs<T>, at: usize, item: T) -> (rows: Vec
 }
 
 /// The rows of `key` in input order, where row `i` has the key `keys[i]`.
+#[verifier::opaque]
 pub open spec fn rows_of<K>(keys: Seq<K>, key: K) -> Seq<int>
     decreases keys.len(),
 {
@@ -53,6 +54,7 @@ pub proof fn a_key_leads_to_exactly_its_rows<K>(keys: Seq<K>, key: K)
         forall|row: int| 0 <= row < keys.len() && #[trigger] keys[row] == key ==> rows_of(keys, key).contains(row),
     decreases keys.len(),
 {
+    reveal(rows_of);
     if keys.len() > 0 {
         let rest = keys.drop_last();
         let (before, rows) = (rows_of(rest, key), rows_of(keys, key));
@@ -94,6 +96,7 @@ pub fn a_new_key_starts_its_rows<T: Copy, K>(
     let out = runs.start(item);
     proof {
         if let Some(row) = out {
+            reveal(rows_of);
             let more = keys@.push(key@);
             assert(more.drop_last() =~= keys@);
             a_key_leads_to_exactly_its_rows(keys@, key@);
@@ -140,6 +143,7 @@ pub fn a_known_key_grows_by_its_row<T: Copy, K>(
     let out = runs.extend(first, item);
     proof {
         if let Some(row) = out {
+            reveal(rows_of);
             let more = keys@.push(key@);
             assert(more.drop_last() =~= keys@);
             assert(rows_of(more, key@) == rows_of(keys@, key@).push(row as int));

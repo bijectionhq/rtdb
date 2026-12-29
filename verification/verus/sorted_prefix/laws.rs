@@ -6,6 +6,7 @@ use vstd::prelude::*;
 verus! {
 
 /// How two rows stand by their first `to` keys: below 0 where the first row comes first. `keys` compares them by one key.
+#[verifier::opaque]
 spec fn compared(keys: spec_fn(int) -> int, to: nat) -> int
     decreases to,
 {
@@ -21,6 +22,7 @@ proof fn sorted_by_a_prefix(keys: spec_fn(int) -> int, short: nat, long: nat)
     ensures compared(keys, short) <= 0,
     decreases long,
 {
+    reveal(compared);
     if short < long { sorted_by_a_prefix(keys, short, (long - 1) as nat); }
 }
 
@@ -52,6 +54,7 @@ proof fn equal_keys_compare_alike(keys: spec_fn(int) -> int, others: spec_fn(int
     ensures compared(keys, to) == compared(others, to),
     decreases to,
 {
+    reveal(compared);
     if to > 0 { equal_keys_compare_alike(keys, others, (to - 1) as nat); }
 }
 
@@ -71,6 +74,7 @@ proof fn a_row_between_equal_ones_is_equal(
         compared(to_last, to) == 0,
     decreases to,
 {
+    reveal(compared);
     if to > 0 {
         a_row_between_equal_ones_is_equal(sorted, first, middle, last, to_middle, to_last, (to - 1) as nat);
         sorted_by_a_prefix(to_middle, to, sorted.len());

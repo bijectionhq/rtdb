@@ -4,6 +4,7 @@ use crate::variance_places::*;
 
 verus! {
 
+#[verifier::opaque]
 pub open spec fn two(power: nat) -> int
     decreases power,
 {
@@ -14,6 +15,7 @@ proof fn two_adds(left: nat, right: nat)
     ensures two(left + right) == two(left) * two(right),
     decreases left,
 {
+    reveal(two);
     if left == 0 {
         assert(two(left) * two(right) == two(right)) by (nonlinear_arith) requires two(left) == 1;
     } else {

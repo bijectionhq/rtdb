@@ -53,6 +53,7 @@ fn a_run_ends_only_at_a_limit(run: Load, block: Load) -> (place: Place)
 }
 
 /// The versions of the sample at `start` that `blocks` wrote, in the order of the blocks.
+#[verifier::opaque]
 spec fn written_by<T>(blocks: Seq<(Load, Vec<(i64, T)>)>, start: i64) -> Seq<T>
     decreases blocks.len(),
 {
@@ -64,6 +65,7 @@ spec fn written_by<T>(blocks: Seq<(Load, Vec<(i64, T)>)>, start: i64) -> Seq<T>
 }
 
 /// The versions of the sample at `start` that the packed blocks hold, in their order.
+#[verifier::opaque]
 spec fn packed_by<T>(packed: Seq<BTreeMap<i64, T>>, start: i64) -> Seq<T>
     decreases packed.len(),
 {
@@ -79,6 +81,7 @@ fn end_run<T>(packed: &mut Vec<BTreeMap<i64, T>>, run: &mut Run<T>)
 {
     packed.push(run.take());
     proof {
+        reveal(packed_by);
         assert(packed@.drop_last() =~= old(packed)@);
         assert forall|start: i64| #[trigger] kept(run.view(), start) == Seq::<T>::empty() by {
             assert(kept(run.view(), start) =~= Seq::<T>::empty());
@@ -102,6 +105,8 @@ fn no_version_of_a_sample_is_lost_or_doubled<T>(blocks: Vec<(Load, Vec<(i64, T)>
     let mut packed: Vec<BTreeMap<i64, T>> = Vec::new();
     let mut run = Run::new();
     proof {
+        reveal(packed_by);
+        reveal(written_by);
         assert(done + left@ =~= all);
         assert forall|start: i64| #[trigger] packed_by(packed@, start) + kept(run.view(), start) == written_by(done, start) by {
             assert(packed_by(packed@, start) + kept(run.view(), start) =~= Seq::<T>::empty());
@@ -129,6 +134,7 @@ fn no_version_of_a_sample_is_lost_or_doubled<T>(blocks: Vec<(Load, Vec<(i64, T)>
             }
         }
         proof {
+            reveal(written_by);
             assert(before[0] == (load, block));
             assert(next.drop_last() =~= done);
             assert(next + left@ =~= done + before);
