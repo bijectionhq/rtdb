@@ -378,17 +378,8 @@ impl RootWrite {
 
     /// Sends the scheduled bytes once. Only a provider error that may have applied leaves the outcome unknown.
     async fn send(&self, store: &UnitStore, key: &ObjectKey) -> Result<RootSend> {
-        let (ok_applied, unknown_write, err) = match self.send_raw(store, key).await {
-            Ok(applied) => (Some(applied), false, None),
-            Err(error) => (None, error.is_unknown_write(), Some(error)),
-        };
-        match (key_step::classify_root_send(ok_applied, unknown_write), err) {
-            (key_step::RootSendReply::Applied, _) => Ok(RootSend::Applied),
-            (key_step::RootSendReply::Refused, _) => Ok(RootSend::Refused),
-            (key_step::RootSendReply::Unknown, _) => Ok(RootSend::Unknown),
-            (key_step::RootSendReply::Fatal, Some(error)) => Err(error.into()),
-            (key_step::RootSendReply::Fatal, None) => Err(malformed_retirement()),
-        }
+        let reply = self.send_raw(store, key).await.map_err(|error| (error.is_unknown_write(), error));
+        key_step::root_send_step(reply).map_err(Anomaly::from)
     }
 
     fn settle(&self, observed: Option<&ObservedRoot>) -> TaggedSettlement {

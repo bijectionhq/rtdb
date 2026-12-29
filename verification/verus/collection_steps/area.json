@@ -13,6 +13,7 @@
     "proof::key_step::is_record_empty": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::keep_recorded_seal": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::root_reply_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::root_send_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_commit_log_tail": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_retire_disposed_payloads": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_delete_before_install": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
@@ -20,7 +21,6 @@
     "proof::key_step::has_retired_leases_to_write": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::unit_key_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-    "proof::key_step::classify_root_send": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::reservation_revision_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
@@ -267,19 +267,19 @@
         }
       ]
     },
-    "classify_root_send_drops_unknown": {
+    "root_send_step_drops_unknown": {
       "defect": "An unknown-write provider error is misclassified as a definite fatal error.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "find": "            if is_unknown_write {\n                RootSendReply::Unknown\n            } else {\n                RootSendReply::Fatal\n            }",
-          "replace": "            if is_unknown_write {\n                RootSendReply::Fatal\n            } else {\n                RootSendReply::Fatal\n            }"
+          "find": "Err((true, _)) => Ok(RootSend::Unknown),",
+          "replace": "Err((true, error)) => Err(error),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "function": "classify_root_send",
+          "function": "root_send_step",
           "category": "postcondition not satisfied"
         }
       ]

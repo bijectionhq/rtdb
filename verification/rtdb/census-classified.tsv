@@ -26444,7 +26444,7 @@ rust/crates/reclaim-ledger/src/collection.rs	schedule	shell	thin collection shel
 rust/crates/reclaim-ledger/src/collection.rs	seal_disposal_leases	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	sealed_by	shell	thin collection shell; key_step::keep_recorded_seal decides
 rust/crates/reclaim-ledger/src/collection.rs	sealed_root	shell	thin collection projection or adapter over verified steps
-rust/crates/reclaim-ledger/src/collection.rs	send	shell	thin collection shell; key_step::classify_root_send decides
+rust/crates/reclaim-ledger/src/collection.rs	send	shell	thin collection shell; key_step::root_send_step decides
 rust/crates/reclaim-ledger/src/collection.rs	send_raw	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	send_root_edit	shell	Applies the epoch-checked edit and sends only a changed register. root_reply_step decides the answer and pending write.
 rust/crates/reclaim-ledger/src/collection.rs	show_successor	shell	reads the root first and the disposal last

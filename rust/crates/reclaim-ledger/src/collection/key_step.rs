@@ -6,17 +6,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The outcome of sending a scheduled root-register CAS write.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum RootSendReply {
-    Applied,
-    Refused,
-    Unknown,
-    Fatal,
-}
-
 /// The answer of one send of a scheduled root write.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RootSend {
@@ -146,23 +135,19 @@ pub(crate) fn write_id_collides(same_as_observed: bool) -> bool {
     same_as_observed
 }
 
-/// Classifies the provider reply to a single scheduled root-register create or replace.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    RootSendReply::Applied => ok_applied == Some(true),
-    RootSendReply::Refused => ok_applied == Some(false),
-    RootSendReply::Unknown => ok_applied is None && is_unknown_write,
-    RootSendReply::Fatal => ok_applied is None && !is_unknown_write,
+/// Keep the provider error with its uncertainty bit until the send is classified.
+/// A definite failure returns the same error to the edit that issued the write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match reply {
+    Ok(true) => out == Ok(RootSend::Applied),
+    Ok(false) => out == Ok(RootSend::Refused),
+    Err((true, _)) => out == Ok(RootSend::Unknown),
+    Err((false, error)) => out == Err(error),
 }))]
-pub(crate) fn classify_root_send(ok_applied: Option<bool>, is_unknown_write: bool) -> RootSendReply {
-    match ok_applied {
-        Some(true) => RootSendReply::Applied,
-        Some(false) => RootSendReply::Refused,
-        None => {
-            if is_unknown_write {
-                RootSendReply::Unknown
-            } else {
-                RootSendReply::Fatal
-            }
-        }
+pub(super) fn root_send_step<E>(reply: Result<bool, (bool, E)>) -> Result<RootSend, E> {
+    match reply {
+        Ok(true) => Ok(RootSend::Applied),
+        Ok(false) => Ok(RootSend::Refused),
+        Err((true, _)) => Ok(RootSend::Unknown),
+        Err((false, error)) => Err(error),
     }
 }

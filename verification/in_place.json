@@ -121942,12 +121942,12 @@
         "rtdb_reclaim_ledger::collection::key_leases::merged": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
         "rtdb_reclaim_ledger::collection::key_leases::place": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
         "rtdb_reclaim_ledger::collection::key_step::belongs_to_database": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-        "rtdb_reclaim_ledger::collection::key_step::classify_root_send": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::format_matches": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::has_retired_leases_to_write": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::is_record_empty": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::keep_recorded_seal": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::root_reply_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+        "rtdb_reclaim_ledger::collection::key_step::root_send_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_commit_log_tail": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_delete_before_install": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_retire_disposed_payloads": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
@@ -123715,11 +123715,18 @@
           "replace": "if held.0 == asked.0 { return (i, true); }",
           "defect": "Finds a scope where one of the same kind stands at another position."
         },
-        "a_refused_send_is_unknown": {
-          "function": "rtdb_reclaim_ledger::collection::key_step::classify_root_send",
+        "a_definite_send_failure_is_unknown": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::root_send_step",
           "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "find": "        Some(false) => RootSendReply::Refused,\n",
-          "replace": "        Some(false) => RootSendReply::Unknown,\n",
+          "find": "Err((false, error)) => Err(error),",
+          "replace": "Err((false, _)) => Ok(RootSend::Unknown),",
+          "defect": "Discards a definite provider failure and leaves the root write in doubt."
+        },
+        "a_refused_send_is_unknown": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::root_send_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "        Ok(false) => Ok(RootSend::Refused),\n",
+          "replace": "        Ok(false) => Ok(RootSend::Unknown),\n",
           "defect": "Treats a refused root write as one that could still land."
         },
         "no_leases_are_written_too": {

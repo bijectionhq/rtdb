@@ -8,8 +8,8 @@ use crate::disposal_plan::{
 };
 use crate::drop_step::{RecordAttempt, retirement_cas_step, seals_require_replace};
 use crate::key_step::{
-    RootSendReply, classify_root_send, format_matches, has_retired_leases_to_write, is_record_empty,
-    keep_recorded_seal, should_commit_log_tail,
+    RootSend, format_matches, has_retired_leases_to_write, is_record_empty,
+    keep_recorded_seal, root_send_step, should_commit_log_tail,
     should_delete_before_install, should_retire_disposed_payloads, write_id_collides, writer_claim_older,
 };
 use crate::ring_step::{
@@ -42,10 +42,14 @@ fn ledger_key_and_format_guards(found: u8, expected: u8, epoch: u64, claimed: u6
     assert(hrl == false);
     let wic = write_id_collides(true);
     assert(wic == true);
-    let crs1 = classify_root_send(Some(true), false);
-    assert(crs1 is Applied);
-    let crs2 = classify_root_send(None, true);
-    assert(crs2 is Unknown);
+    let applied = root_send_step::<u8>(Ok(true));
+    assert(applied == Ok(RootSend::Applied));
+    let refused = root_send_step::<u8>(Ok(false));
+    assert(refused == Ok(RootSend::Refused));
+    let lost = root_send_step(Err((true, found)));
+    assert(lost == Ok(RootSend::Unknown));
+    let failed = root_send_step(Err((false, found)));
+    assert(failed == Err(found));
 }
 
 /// COLLECTION-STEPS-2: a retirement that cannot join its stored row conflicts.

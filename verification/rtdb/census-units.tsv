@@ -95,7 +95,7 @@ rust/crates/read	kernel	1682	423	104	49	0	0	1	655	322	128	46.75	527	42.78	0
 rust/crates/read-tiers	kernel	221	67	0	14	0	0	2	115	15	8	40.91	67	33.84	0
 rust/crates/read-token	kernel	19	5	0	3	0	0	0	5	6	0	61.54	5	38.46	0
 rust/crates/reclaim	kernel	412	120	16	27	0	0	0	69	126	54	70.26	136	58.62	0
-rust/crates/reclaim-ledger	kernel	816	220	24	60	0	6	0	302	150	54	49.67	241	39.38	0
+rust/crates/reclaim-ledger	kernel	815	220	24	60	0	6	0	302	150	53	49.67	241	39.38	0
 rust/crates/record-payload	kernel	55	11	0	1	0	0	0	28	14	1	30.00	11	27.50	0
 rust/crates/recovery-proof	kernel	268	72	16	29	0	0	0	112	23	16	51.09	88	38.43	0
 rust/crates/register-schema	kernel	69	30	0	25	0	0	0	4	6	4	93.22	30	50.85	0
