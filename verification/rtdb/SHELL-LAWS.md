@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Fallback roots and descendants born during erasure
+
+After `277880251bb`, `registered-retained-roots` requires the writer to observe the installed seal only for its own image at the installed log position.
+The controls drop each guard independently.
+`erase-shards` requires the outside reader walk to exclude a newly opened descendant when any ancestor belongs to the erase subtree.
+The controls check only the database itself or skip every outside reader.
+
 ## Retirement records after a transfer
 
 After `08cd3e45d5c`, `shared-reach` and `reclaim-wiring` keep transferred objects out of the deletion list.

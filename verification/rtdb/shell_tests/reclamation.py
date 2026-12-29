@@ -991,6 +991,10 @@ class ReclamationShellTests(ShellCase):
     def test_the_erase_job_plans_each_retained_family_member_catalog(self):
         for law, original, replacement in (
             ("outside reach protects files named by another reader's retained roots",
+             "member.chain.iter().any(|ancestor| self.subtree.contains(ancestor))", "self.subtree.contains(&database)"),
+            ("outside reach protects files named by another reader's retained roots",
+             "member.chain.iter().any(|ancestor| self.subtree.contains(ancestor))", "true"),
+            ("outside reach protects files named by another reader's retained roots",
              "for catalog in self.plan.retained_catalogs(&member).await? {", "for catalog in [Arc::clone(&member.catalog)] {"),
             ("only a passed audit names the roots it judged, and only those each of its readings opened",
              "joins::audit_judged(read.opened.contains(root), root.0, read.newest)", "joins::audit_judged(true, root.0, read.newest)"),
