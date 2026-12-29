@@ -1247,6 +1247,10 @@ mod tests {
 
     #[test]
     fn every_endpoint_subset_selects_the_first_eligible_payload() {
+        let hit = Some((1, 7));
+        assert!(!oracle::slot_order((hit, hit, None)));
+        assert!(!oracle::clipped_slot(hit, hit, Some(1), None, true));
+        assert!(!oracle::resumed_slots((None, hit, None), (hit, None, None)));
         let cuts = oracle::slot_cuts();
         for rows in oracle::slot_cases() {
             let mut tree = BTreeMap::new();
@@ -1260,7 +1264,8 @@ mod tests {
             for after in cuts {
                 for through in cuts {
                     for odd in [false, true] {
-                        let expected = oracle::slot_page(oracle::eligible_slots(rows, after, through, odd));
+                        let eligible = oracle::eligible_slots(rows, after, through, odd);
+                        let expected = oracle::slot_page(eligible);
                         let first = |cut: Option<u32>| {
                             oracle::copy_hit(tree.first_where(cut.as_ref(), through.as_ref(), |_, v| {
                                 oracle::passes_filter(*v, odd)
@@ -1272,15 +1277,18 @@ mod tests {
                         let third_cut = oracle::resume_key(second_cut, two);
                         let three = first(third_cut);
                         let fourth = first(oracle::resume_key(third_cut, three));
-                        assert!(oracle::complete_slot_page(expected, (one, two, three), fourth),
+                        let page = (one, two, three);
+                        assert!(oracle::slot_order(page));
+                        assert_eq!(oracle::slot_hit_count(page), oracle::slot_hit_count(eligible));
+                        assert!(oracle::complete_slot_page(expected, page, fourth),
                             "{rows:?} {after:?} {through:?} {odd} {expected:?} {one:?} {two:?} {three:?} {fourth:?}");
                         let resumed = oracle::eligible_slots(rows, second_cut, through, odd);
-                        assert_eq!(oracle::slot_page(resumed), oracle::slot_tail(expected));
+                        assert!(oracle::resumed_slots(page, oracle::slot_page(resumed)));
                         for (cut, hit) in [(after, one), (second_cut, two), (third_cut, three)] {
                             assert!(oracle::slot_payload(&tree, hit));
-                            let end = oracle::row_key(hit).or(through);
+                            let end = oracle::resume_key(through, hit);
                             let clipped = tree.first_where(cut.as_ref(), end.as_ref(), |_, v| oracle::passes_filter(*v, odd));
-                            assert_eq!(oracle::copy_hit(clipped), hit);
+                            assert!(oracle::clipped_slot(hit, oracle::copy_hit(clipped), cut, through, odd));
                         }
                     }
                 }
@@ -1311,7 +1319,10 @@ mod tests {
                     let mut take_first = saved.clone();
                     let left = oracle::write_then_take(&mut put_first, key, other, 0);
                     let right = oracle::take_then_write(&mut take_first, key, other, 0);
-                    assert_eq!((left, right), oracle::paired_removals(key, other, 0, oracle::slot_value(rows, other)));
+                    assert!(oracle::removal_pair_matches(key, other, 0, oracle::slot_value(rows, other), (left, right)));
+                    assert!(oracle::map_edit_order(
+                        key, other, oracle::read_slots(&put_first), oracle::read_slots(&take_first),
+                    ));
                     assert!(oracle::slot_map_state(
                         &put_first, oracle::slots_after_take(rows, key, other, 0), put_first.len(),
                     ));
@@ -1326,6 +1337,8 @@ mod tests {
 
     #[test]
     fn endpoint_set_edits_agree_on_membership_change_and_emptiness() {
+        assert!(!oracle::reversed_changes((1, false), (1, true), (true, true), (true, true)));
+        assert!(!oracle::set_edit_order((1, false), (1, true), true));
         for rows in oracle::slot_cases() {
             let mut tree = BTreeSet::<u32>::new();
             let (mut saved, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
@@ -1333,7 +1346,7 @@ mod tests {
                 saved.contains(&0), saved.contains(&1), saved.contains(&u32::MAX),
             )));
             for key in oracle::slot_keys() {
-                if oracle::slot_value(rows, key).is_some() {
+                if oracle::slot_present(rows, key) {
                     tree.insert(key);
                     saved.insert(key);
                 }
@@ -1357,13 +1370,17 @@ mod tests {
                         for clearing in [false, true] {
                             let first = (key, removing);
                             let second = (other, clearing);
-                            let present = (oracle::slot_value(rows, key).is_some(), oracle::slot_value(rows, other).is_some());
-                            let changes = oracle::paired_changes(present, first, second);
+                            let changes = oracle::slot_changes(rows, first, second);
                             let (final_rows, _) = oracle::slot_member_plan(expected, other, clearing);
                             let mut both = tree.clone();
                             let mut fork = saved.clone();
-                            assert_eq!(oracle::paired_membership(&mut both, first, second), changes);
-                            assert_eq!(oracle::paired_membership(&mut fork, first, second), changes);
+                            let forward = oracle::paired_membership(&mut both, first, second);
+                            let shared_changes = oracle::paired_membership(&mut fork, first, second);
+                            assert!(oracle::paired_set_result(changes, forward, shared_changes));
+                            let mut reversed = tree.clone();
+                            let reverse = oracle::paired_membership(&mut reversed, second, first);
+                            assert!(oracle::reversed_changes(first, second, forward, reverse));
+                            assert!(oracle::set_edit_order(first, second, both == reversed));
                             assert!(oracle::standard_members(&both, final_rows, both.len()));
                             assert!(oracle::slot_group(final_rows, fork.len(), (
                                 fork.contains(&0), fork.contains(&1), fork.contains(&u32::MAX),
@@ -2339,7 +2356,8 @@ mod tests {
         let union = single.clone().union(saved.clone()).len();
         assert!(oracle::fork_counts(single.len(), saved.len(), live_only, saved_only, common, union));
         assert!(oracle::group_difference(single == saved, live_only, saved_only));
-        let distinct = single.iter().chain(saved.iter()).filter(|k| single.contains(*k) != saved.contains(*k)).count();
+        let distinct = single.iter().chain(saved.iter())
+            .filter(|k| oracle::exclusive_member(single.contains(*k), saved.contains(*k))).count();
         assert!(oracle::fork_symmetric_difference(single.len(), saved.len(), common, distinct));
         let removed = Members::leave(&mut saved, &&other);
         assert!(oracle::group_rejoined(
@@ -2351,7 +2369,8 @@ mod tests {
         let union = single.clone().union(saved.clone()).len();
         assert!(oracle::fork_counts(single.len(), saved.len(), live_only, saved_only, common, union));
         assert!(oracle::group_reunion(single == saved, live_only, saved_only, common));
-        let distinct = single.iter().chain(saved.iter()).filter(|k| single.contains(*k) != saved.contains(*k)).count();
+        let distinct = single.iter().chain(saved.iter())
+            .filter(|k| oracle::exclusive_member(single.contains(*k), saved.contains(*k))).count();
         assert!(oracle::fork_symmetric_difference(single.len(), saved.len(), common, distinct));
         let removed = Members::leave(&mut single, &&one);
         assert!(oracle::group_redetached(removed, single.len(), saved.len(), saved.contains(&one)));

@@ -7292,3 +7292,118 @@ pub(super) fn complete_slot_page(expected: SlotHits, actual: SlotHits, fourth: S
     actual == expected && fourth.is_none()
         && (actual.0.is_some() || actual.1.is_none()) && (actual.1.is_some() || actual.2.is_none())
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if page.0 is Some { 1int } else { 0int })
+        + (if page.1 is Some { 1int } else { 0int })
+        + (if page.2 is Some { 1int } else { 0int }),
+))]
+pub(super) fn slot_hit_count(page: SlotHits) -> usize {
+    slot_count((row_key(page.0), row_key(page.1), row_key(page.2)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((page.1 is Some ==> page.0 is Some && page.0->Some_0.0 < page.1->Some_0.0)
+        && (page.2 is Some ==> page.1 is Some && page.1->Some_0.0 < page.2->Some_0.0)),
+))]
+pub(super) fn slot_order(page: SlotHits) -> bool {
+    range_progress(page.0, page.1) && range_progress(page.1, page.2)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (clipped == hit && match hit {
+        Some(row) => (after is Some ==> after->Some_0 < row.0)
+            && (through is Some ==> row.0 <= through->Some_0) && (!odd || row.1 % 2 == 1),
+        None => true,
+    }),
+))]
+pub(super) fn clipped_slot(hit: SlotHit, clipped: SlotHit, after: Option<u32>, through: Option<u32>, odd: bool) -> bool {
+    clipped == hit && match hit {
+        Some(row) => page_member(row, after, through, odd),
+        None => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (resumed == (page.1, page.2, None)
+        && (page.0 is None ==> page.1 is None && page.2 is None)),
+))]
+pub(super) fn resumed_slots(page: SlotHits, resumed: SlotHits) -> bool {
+    resumed == slot_tail(page) && (page.0.is_some() || resumed == (None, None, None))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((key == 0 && rows.0 is Some) || (key == 1 && rows.1 is Some)
+        || (key == u32::MAX && rows.2 is Some)),
+))]
+pub(super) fn slot_present(rows: Slots, key: u32) -> bool {
+    slot_value(rows, key).is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed.0 == (if put == take { Some(value) } else { prior })
+        && observed.1 == prior),
+))]
+pub(super) fn removal_pair_matches(
+    put: u32, take: u32, value: u32, prior: Option<u32>, observed: (Option<u32>, Option<u32>),
+) -> bool {
+    observed == paired_removals(put, take, value, prior)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((left == right) == (put != take)),
+))]
+pub(super) fn map_edit_order(put: u32, take: u32, left: Slots, right: Slots) -> bool {
+    if put == take { left != right } else { left == right }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (((first.0 == 0 && rows.0 is Some) || (first.0 == 1 && rows.1 is Some)
+        || (first.0 == u32::MAX && rows.2 is Some)) == first.1),
+        out.1 == ((if first.0 == second.0 { !first.1 } else {
+            (second.0 == 0 && rows.0 is Some) || (second.0 == 1 && rows.1 is Some)
+                || (second.0 == u32::MAX && rows.2 is Some)
+        }) == second.1),
+))]
+pub(super) fn slot_changes(rows: Slots, first: (u32, bool), second: (u32, bool)) -> (bool, bool) {
+    paired_changes((slot_present(rows, first.0), slot_present(rows, second.0)), first, second)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tree.0 == expected.0 && tree.1 == expected.1
+        && shared.0 == expected.0 && shared.1 == expected.1),
+))]
+pub(super) fn paired_set_result(expected: (bool, bool), tree: (bool, bool), shared: (bool, bool)) -> bool {
+    tree == expected && shared == tree
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same == (first.0 != second.0 || first.1 == second.1)),
+))]
+pub(super) fn set_edit_order(first: (u32, bool), second: (u32, bool), same: bool) -> bool {
+    if first.0 == second.0 && first.1 != second.1 { !same } else { same }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if first.0 != second.0 { forward == (reverse.1, reverse.0) }
+        else if first.1 == second.1 { forward == reverse && !forward.1 }
+        else { forward.0 != reverse.0 && forward.1 && reverse.1 }),
+))]
+pub(super) fn reversed_changes(
+    first: (u32, bool), second: (u32, bool), forward: (bool, bool), reverse: (bool, bool),
+) -> bool {
+    if first.0 != second.0 {
+        forward.0 == reverse.1 && forward.1 == reverse.0
+    } else if first.1 == second.1 {
+        forward == reverse && !reverse.1
+    } else {
+        forward.0 != reverse.0 && forward.1 && reverse.1
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((live || saved) && !(live && saved)),
+))]
+pub(super) fn exclusive_member(live: bool, saved: bool) -> bool {
+    live != saved
+}
