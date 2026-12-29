@@ -85,6 +85,7 @@ pub open spec fn whole(rounds: Seq<IdleRound>, at: Lsn) -> bool {
 }
 
 /// The latest time that the fresh round and the first `n` append rounds prove.
+#[verifier::opaque]
 pub open spec fn latest(asked: SafeLowerBound, rounds: Seq<Folded>, n: nat) -> i64
     decreases n,
 {
@@ -97,6 +98,7 @@ pub open spec fn latest(asked: SafeLowerBound, rounds: Seq<Folded>, n: nat) -> i
 }
 
 /// The bounds that cover those of the same rounds, and no more.
+#[verifier::opaque]
 pub open spec fn widest(asked: SafeLowerBound, rounds: Seq<Folded>, n: nat) -> ClockBounds
     decreases n,
 {
@@ -128,12 +130,14 @@ pub open spec fn of_keeper(bounds: logkeeper_law::ClockBounds) -> ClockBounds {
 }
 
 /// The bounds of the first `n` votes, joined to `floor`.
+#[verifier::opaque]
 pub open spec fn votes_widen(floor: ClockBounds, votes: Seq<SignedPosition>, n: nat) -> ClockBounds
     decreases n,
 {
     if n == 0 { floor } else { votes_widen(floor, votes, (n - 1) as nat).joined(of_keeper(votes[n - 1].clock_bounds)) }
 }
 
+#[verifier::opaque]
 pub open spec fn rounds_widen(floor: ClockBounds, rounds: Seq<IdleRound>, n: nat) -> ClockBounds
     decreases n,
 {
@@ -421,6 +425,11 @@ pub(super) fn lower_bound(
     let mut proven = asked.as_micros();
     let mut under = asked.clock_bounds();
     if !under.is_valid() { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(latest(asked, rounds@, 0) == asked.floor()) by { reveal(latest); }
+        assert(widest(asked, rounds@, 0) == asked.policy()) by { reveal(widest); }
+    }
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -443,8 +452,16 @@ pub(super) fn lower_bound(
             proof! { assert(!stands(rounds@, i as int, own, at, older@)); }
             return None;
         };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(widest(asked, rounds@, (i + 1) as nat) == under.joined(round.bound.policy())) by { reveal(widest); }
+        }
         under = wider;
         let low = round.bound.as_micros();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(latest(asked, rounds@, (i + 1) as nat) == (if low > proven { low } else { proven })) by { reveal(latest); }
+        }
         if low > proven { proven = low; }
         i += 1;
     }
@@ -481,6 +498,8 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
     if !floor.is_valid() { return None; }
     let mut under = floor;
     let mut signed = false;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(rounds_widen(floor, rounds@, 0) == floor) by { reveal(rounds_widen); } }
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -494,6 +513,8 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
         let votes = &rounds[i].stamps.stamps;
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost start = under; }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(votes_widen(start, votes@, 0) == start) by { reveal(votes_widen); } }
         let mut k = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -508,13 +529,19 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
                 proof! { assert(!of_keeper(rounds@[i as int].stamps.stamps@[k as int].clock_bounds).stands()); }
                 return None;
             };
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(votes_widen(start, votes@, (k + 1) as nat) == under.joined(of_keeper(votes@[k as int].clock_bounds))) by {
+                    reveal(votes_widen);
+                }
+            }
             under = wider;
             k += 1;
         }
         #[cfg(verus_keep_ghost)]
         proof! {
             if votes@.len() > 0 { assert(rounds@[i as int].stamps.stamps@.len() > 0); }
-            assert(under == rounds_widen(floor, rounds@, (i + 1) as nat));
+            assert(under == rounds_widen(floor, rounds@, (i + 1) as nat)) by { reveal(rounds_widen); }
         }
         if !votes.is_empty() { signed = true; }
         i += 1;

@@ -146,6 +146,8 @@ proof fn none_is_later(asked: SafeLowerBound, rounds: Seq<Folded>, n: nat, i: in
         covers(widest(asked, rounds, n), asked.policy()), covers(widest(asked, rounds, n), rounds[i].bound.policy()),
     decreases n,
 {
+    reveal(latest);
+    reveal(widest);
     if n > 1 {
         none_is_later(asked, rounds, (n - 1) as nat, if i == n - 1 { 0 } else { i });
     } else {
@@ -160,6 +162,7 @@ proof fn one_of_them_proves_it(asked: SafeLowerBound, rounds: Seq<Folded>, n: na
             || exists|i: int| 0 <= i < n && latest(asked, rounds, n) == (#[trigger] rounds[i]).bound.floor(),
     decreases n,
 {
+    reveal(latest);
     if n > 0 {
         one_of_them_proves_it(asked, rounds, (n - 1) as nat);
         assert(rounds[n - 1].bound.floor() == rounds[n - 1].bound.floor());
@@ -209,6 +212,7 @@ proof fn votes_are_covered(floor: ClockBounds, votes: Seq<SignedPosition>, n: na
         forall|k: int| 0 <= k < n ==> covers(votes_widen(floor, votes, n), of_keeper((#[trigger] votes[k]).clock_bounds)),
     decreases n,
 {
+    reveal(votes_widen);
     if n > 0 { votes_are_covered(floor, votes, (n - 1) as nat); }
 }
 
@@ -217,6 +221,7 @@ proof fn rounds_are_covered(floor: ClockBounds, rounds: Seq<IdleRound>, n: nat, 
     ensures covers(rounds_widen(floor, rounds, n), of_keeper(rounds[i].stamps.stamps@[k].clock_bounds)),
     decreases n,
 {
+    reveal(rounds_widen);
     let votes = rounds[n - 1].stamps.stamps@;
     votes_are_covered(rounds_widen(floor, rounds, (n - 1) as nat), votes, votes.len());
     if i < n - 1 { rounds_are_covered(floor, rounds, (n - 1) as nat, i, k); }
