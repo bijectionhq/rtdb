@@ -222,6 +222,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_missing_witness_fence_admits_position_zero_in_generation_zero() {
+        let key = WitnessFence::key(Uuid::nil()).unwrap();
+        let fence = WitnessFence::decode(&key, None).unwrap();
+        assert!(fence.admits(WitnessFence { floor: 0, generation: 0 }, 0));
+    }
+
+    #[test]
     fn a_witness_fence_of_another_version_is_refused() {
         let key = WitnessFence::key(Uuid::nil()).unwrap();
         let fence = WitnessFence { floor: 7, generation: 2 };

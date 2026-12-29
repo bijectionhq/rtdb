@@ -10,13 +10,21 @@ use vstd::prelude::*;
 
 /// What the records of one successor show.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ChildShown {
     /// The newest cut that a covered root of the successor's own register holds. A pending root covers nothing.
     pub own_root: Option<u64>,
     /// The disposal of the successor was admitted, or its birth was refused for good.
     pub disposed: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ChildShown {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.own_root is None, !out.disposed))]
+    fn default() -> Self {
+        Self { own_root: None, disposed: false }
+    }
 }
 
 /// How one successor stands to the log that ended.

@@ -168098,6 +168098,7 @@
         "rtdb_unit_store::ephemeral::ephemeral_step::reads_register": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
         "rtdb_unit_store::ephemeral::fence_step::WitnessFence::admits": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
         "rtdb_unit_store::ephemeral::fence_step::WitnessFence::changed": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+        "rtdb_unit_store::ephemeral::fence_step::WitnessFence::default": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
         "rtdb_unit_store::input_io::input_step::after_part": "rust/crates/unit-store/src/input_io/input_step.rs",
         "rtdb_unit_store::input_io::input_step::length_matches": "rust/crates/unit-store/src/input_io/input_step.rs",
         "rtdb_unit_store::input_io::input_step::needs_part": "rust/crates/unit-store/src/input_io/input_step.rs",
@@ -168261,6 +168262,7 @@
         "rtdb_unit_store::lineage::owed_erase::owed_erase_step::record_matches": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
         "rtdb_unit_store::lineage::owed_erase::owed_erase_step::record_value": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
         "rtdb_unit_store::lineage::owed_erase::owed_erase_step::unversioned": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+        "rtdb_unit_store::lineage::settled_children::settled_children_step::ChildShown::default": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
         "rtdb_unit_store::lineage::settled_children::settled_children_step::standing": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
         "rtdb_unit_store::lineage::split_history::split_history_step::database_matches": "rust/crates/unit-store/src/lineage/split_history_step.rs",
         "rtdb_unit_store::lineage::split_history::split_history_step::high_digits": "rust/crates/unit-store/src/lineage/split_history_step.rs",
@@ -170388,6 +170390,13 @@
           "replace": "    if page_end > range_end { page_end }",
           "defect": "Reads a part past the end of its range."
         },
+        "empty_successor_claims_a_root": {
+          "function": "rtdb_unit_store::lineage::settled_children::settled_children_step::ChildShown::default",
+          "file": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
+          "find": "Self { own_root: None, disposed: false }",
+          "replace": "Self { own_root: Some(0), disposed: false }",
+          "defect": "A successor without evidence releases the ended log by claiming a covered root at zero."
+        },
         "w39_c03_settled_standing": {
           "function": "rtdb_unit_store::lineage::settled_children::settled_children_step::standing",
           "file": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
@@ -170904,6 +170913,13 @@
           "find": "    if let Err(why) = in_order(entries.as_slice(), patches.len()) { return Err(why); }\n",
           "replace": "",
           "defect": "Accepts an overlay whose entries are not in the one order."
+        },
+        "missing_fence_refuses_genesis": {
+          "function": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::default",
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "Self { floor: 0, generation: 0 }",
+          "replace": "Self { floor: 1, generation: 0 }",
+          "defect": "An absent register refuses answers at position zero."
         },
         "a_raised_floor_resets_the_generation": {
           "function": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::changed",

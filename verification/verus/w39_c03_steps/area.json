@@ -13,6 +13,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::settled_children_step::ChildShown::default": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
     "proof::settled_children_step::standing": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
     "proof::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
     "proof::submit_stream_w40_step::fields_fit": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
@@ -28,6 +29,23 @@
     "proof::laws::an_early_decision_is_not_late": "verification/verus/w39_c03_steps/laws.rs"
   },
   "controls": {
+    "empty_successor_claims_a_root": {
+      "defect": "A successor without evidence releases the ended log by claiming a covered root at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
+          "find": "Self { own_root: None, disposed: false }",
+          "replace": "Self { own_root: Some(0), disposed: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w39_c03_settled_standing": {
       "defect": "Keeps the log for a successor that was disposed of.",
       "mutate": [

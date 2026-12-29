@@ -10,11 +10,19 @@ use vstd::prelude::*;
 
 /// The one durable register controlling publication and lapse. Neither coordinate may roll back.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct WitnessFence {
     pub floor: u64,
     pub generation: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for WitnessFence {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.floor == 0, out.generation == 0))]
+    fn default() -> Self {
+        Self { floor: 0, generation: 0 }
+    }
 }
 
 /// Only the durable store can advance the fence. No transition can reset either coordinate.

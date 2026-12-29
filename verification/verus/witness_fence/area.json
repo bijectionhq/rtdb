@@ -12,6 +12,7 @@
     "rust/crates/reclaim-ledger/src/held_answers/recording.rs"
   ],
   "required_functions": {
+    "proof::fence_step::WitnessFence::default": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
     "proof::fence_step::WitnessFence::changed": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
     "proof::fence_step::WitnessFence::admits": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
     "proof::laws::a_purge_ends_every_reading_of_before": "verification/verus/witness_fence/laws.rs",
@@ -27,6 +28,23 @@
     "proof::laws::no_answer_is_recorded_after_its_purge": "verification/verus/witness_fence/laws.rs"
   },
   "controls": {
+    "missing_fence_refuses_genesis": {
+      "defect": "An absent register refuses answers at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "Self { floor: 0, generation: 0 }",
+          "replace": "Self { floor: 1, generation: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lower_floor_is_written": {
       "defect": "A late raise takes the floor back.",
       "mutate": [
