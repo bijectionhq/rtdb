@@ -74,7 +74,8 @@ fn borrowed(bytes: &[u8]) -> RtdbSlice { RtdbSlice { data: bytes.as_ptr(), lengt
 pub(crate) struct HostKey<'a> { pub id: &'a [u8], pub algorithm: u32 }
 
 /// Ownership begins before the remaining callbacks are validated.
-struct HostContext {
+struct HostContext<'call> {
+    _scope: crate::boundary::CallScope<'call>,
     ctx: *mut c_void,
     release: Release,
 }
@@ -84,30 +85,26 @@ enum Request<'a> {
     Unwrap { wrapped: &'a [u8], out: &'a mut [u8; 32] },
 }
 
-pub(crate) struct Bridge {
-    host: HostContext,
+pub(crate) struct Bridge<'call> {
+    host: HostContext<'call>,
     wrap: Wrap,
     unwrap: Unwrap,
     /// The host answers one call at a time.
     calling: Mutex<()>,
 }
 
-impl Bridge {
-    /// Copies the struct at `keys` and assumes ownership of the context once a release callback is present.
-    ///
-    /// # Safety
-    /// A non-null, aligned `keys` must have a readable size field.
-    /// If the size matches, the entire initialized `RtdbKeystore` must be readable for the copy.
-    /// The host must keep the callbacks and context valid through release and respect the bounds
-    /// and lifetimes of the buffers lent to each callback.
+impl<'call> Bridge<'call> {
+    /// Consumes the call's one offer of a host context before validating callbacks.
     #[allow(unsafe_code)]
-    pub(crate) unsafe fn adopt(keys: *const RtdbKeystore) -> Answer<Self> {
+    pub(crate) fn adopt(argument: crate::boundary::Argument<'call, *const RtdbKeystore>) -> Answer<Self> {
+        let (keys, scope) = argument.into_keystore();
         let invalid = |message: &'static str| Fault::refused(errors::INVALID_KEYSTORE, message);
         if keys.is_null() || !keys.is_aligned() {
             return Err(invalid("The keystore is null or not aligned"));
         }
-        // SAFETY: only the leading size word is guaranteed readable until it
-        // matches. Then the host lends the entire initialized table for the copy.
+        // SAFETY: CallScope binds the original pointer once. The host lends the
+        // size word and, on a match, the whole initialized table for this copy.
+        // Its callbacks and context stay valid through the single release.
         let RtdbKeystore { ctx, release, sign, agree, wrap, unwrap, .. } = unsafe {
             if keys.cast::<usize>().read() != size_of::<RtdbKeystore>() {
                 return Err(invalid("The keystore has another size than sizeof(RtdbKeystore)"));
@@ -115,7 +112,7 @@ impl Bridge {
             keys.read()
         };
         let release = release.ok_or_else(|| invalid("The keystore has no release"))?;
-        let host = HostContext { ctx, release };
+        let host = HostContext { _scope: scope, ctx, release };
         let (Some(_), Some(_), Some(wrap), Some(unwrap)) = (sign, agree, wrap, unwrap) else {
             return Err(invalid("Only destroy may be null"));
         };
@@ -167,7 +164,7 @@ impl Bridge {
     }
 }
 
-impl Drop for HostContext {
+impl Drop for HostContext<'_> {
     #[allow(unsafe_code)]
     fn drop(&mut self) {
         // SAFETY: adoption acquired this context once. Exclusive drop follows
@@ -217,23 +214,41 @@ mod tests {
         }
     }
 
+    /// # Safety
+    /// Supply the same size word, table and callback lifetime as database_open.
+    unsafe fn with_keys<R>(keys: *const RtdbKeystore, work: impl for<'a> FnOnce(Answer<Bridge<'a>>) -> R) -> R {
+        let mut result = None;
+        // SAFETY: each test lends its size word and any matching table, and
+        // keeps Seen live through release. No diagnostic slot is requested.
+        let status = unsafe {
+            crate::call::<crate::RtdbEmbeddedAbi>(std::ptr::null_mut(), |_, scope| {
+                result = Some(work(Bridge::adopt(scope.argument(keys))));
+                Ok(())
+            })
+        };
+        assert_eq!(status, 0);
+        result.unwrap()
+    }
+
     #[test]
     fn a_keystore_answers_and_is_released_once() {
         let seen = Seen::default();
         let keys = callbacks(&seen);
-        // SAFETY: the struct is whole.
-        let bridge = unsafe { Bridge::adopt(&keys) }.unwrap();
-        let key = HostKey { id: b"host", algorithm: WRAP_AES_256_GCM };
-        let wrapped = bridge.wrap(&key, b"context", &[7; 32]).unwrap();
-        assert_eq!(wrapped, [7; 32]);
-        assert_eq!(*bridge.unwrap(&key, b"context", &wrapped).unwrap(), [7; 32]);
-        let other = HostKey { id: b"host", algorithm: WRAP_CHACHA20_POLY1305 };
-        assert_eq!(bridge.wrap(&other, b"context", &[7; 32]).unwrap_err().anomaly.code, errors::KEYSTORE_FAILED);
-        assert_eq!(bridge.unwrap(&other, b"context", &wrapped).unwrap_err().anomaly.code, errors::KEYSTORE_REFUSED);
-        assert_eq!(seen.reentered.load(Ordering::Relaxed), 2, "a callback may not call the library");
-        assert!(refuse_reentry().is_ok(), "and its thread may, afterwards");
-        assert_eq!(seen.released.load(Ordering::Relaxed), 0);
-        drop(bridge);
+        let exercise = |result: Answer<Bridge<'_>>| {
+            let bridge = result.unwrap();
+            let key = HostKey { id: b"host", algorithm: WRAP_AES_256_GCM };
+            let wrapped = bridge.wrap(&key, b"context", &[7; 32]).unwrap();
+            assert_eq!(wrapped, [7; 32]);
+            assert_eq!(*bridge.unwrap(&key, b"context", &wrapped).unwrap(), [7; 32]);
+            let other = HostKey { id: b"host", algorithm: WRAP_CHACHA20_POLY1305 };
+            assert_eq!(bridge.wrap(&other, b"context", &[7; 32]).unwrap_err().anomaly.code, errors::KEYSTORE_FAILED);
+            assert_eq!(bridge.unwrap(&other, b"context", &wrapped).unwrap_err().anomaly.code, errors::KEYSTORE_REFUSED);
+            assert_eq!(seen.reentered.load(Ordering::Relaxed), 2, "a callback may not call the library");
+            assert!(refuse_reentry().is_ok(), "and its thread may, afterwards");
+            assert_eq!(seen.released.load(Ordering::Relaxed), 0);
+        };
+        // SAFETY: the whole table and Seen outlive the call.
+        unsafe { with_keys(&keys, exercise) };
         assert_eq!(seen.released.load(Ordering::Relaxed), 1);
         assert_eq!(seen.guarded_releases.load(Ordering::Relaxed), 1);
         assert!(refuse_reentry().is_ok());
@@ -246,9 +261,29 @@ mod tests {
         // SAFETY: only the size field is initialized and it excludes a full table.
         let result = unsafe {
             (&raw mut (*keys).size).write(size_of::<usize>());
-            Bridge::adopt(keys)
+            with_keys(keys, |result| result.err().unwrap().anomaly.code)
         };
-        assert_eq!(result.err().unwrap().anomaly.code, errors::INVALID_KEYSTORE);
+        assert_eq!(result, errors::INVALID_KEYSTORE);
+    }
+
+    #[test]
+    fn directory_open_adopts_before_output_and_config_validation() {
+        let seen = Seen::default();
+        let config = borrowed(&[0xff]);
+        let mut out = u64::MAX;
+        let open = |keys: &RtdbKeystore, output: *mut u64| {
+            // SAFETY: the test lends a complete table, live context and malformed
+            // protobuf bytes, with a disjoint result slot or a null pointer.
+            unsafe { (crate::EMBEDDED.database_open)(config, keys, 1024, output, std::ptr::null_mut()) }
+        };
+        let short = RtdbKeystore { size: size_of::<usize>(), ..callbacks(&seen) };
+        assert_eq!(open(&short, &mut out), crate::fault::Status::Refused as i32);
+        assert_eq!(seen.released.load(Ordering::Relaxed), 0);
+        assert_eq!(open(&callbacks(&seen), std::ptr::null_mut()), crate::fault::Status::Refused as i32);
+        assert_eq!(seen.released.load(Ordering::Relaxed), 1);
+        assert_eq!(open(&callbacks(&seen), &mut out), crate::fault::Status::Refused as i32);
+        assert_eq!(out, 0);
+        assert_eq!(seen.released.load(Ordering::Relaxed), 2);
     }
 
     #[test]
@@ -256,7 +291,7 @@ mod tests {
         let seen = Seen::default();
         let whole = callbacks(&seen);
         // SAFETY: each struct is whole or null.
-        let adopts = |keys: *const RtdbKeystore| unsafe { Bridge::adopt(keys) }.is_ok();
+        let adopts = |keys: *const RtdbKeystore| unsafe { with_keys(keys, |result| result.is_ok()) };
         assert!(!adopts(std::ptr::null()));
         assert!(!adopts(&RtdbKeystore { size: whole.size - 1, ..whole }));
         assert!(!adopts(&RtdbKeystore { release: None, ..whole }));

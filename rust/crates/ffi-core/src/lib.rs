@@ -113,7 +113,7 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
         cancel: handle_action::<L, slots::Cancel>,
         bytes: handle_slot::<L, slots::ReadBytes, _>,
         error_bytes: handle_slot::<L, slots::ErrorBytes, _>,
-        database_open: database_open::<L>,
+        database_open: slot_four::<L, slots::OpenDirectory, _, _, _, _>,
         database_status: handle_slot::<L, slots::DatabaseStatus, _>,
         database_drive: slot_three::<L, slots::Drive, _, _, _>,
         write_open: slot_three::<L, slots::OpenWrite, _, _, _>,
@@ -234,7 +234,7 @@ static ABI: RtdbAbi = RtdbAbi {
     cancel: handle_action::<RtdbAbi, slots::Cancel>,
     bytes: handle_slot::<RtdbAbi, slots::ReadBytes, _>,
     error_bytes: handle_slot::<RtdbAbi, slots::ErrorBytes, _>,
-    database_open: database_open::<RtdbAbi>,
+    database_open: slot_four::<RtdbAbi, slots::OpenDirectory, _, _, _, _>,
     database_open_ephemeral: slot_three::<RtdbAbi, slots::OpenEphemeral, _, _, _>,
     database_status: handle_slot::<RtdbAbi, slots::DatabaseStatus, _>,
     database_drive: slot_three::<RtdbAbi, slots::Drive, _, _, _>,
@@ -324,8 +324,11 @@ mod boundary {
     impl<'call> CallScope<'call> {
         /// # Safety
         /// Pass each argument once, unchanged and with its original ABI type.
-        /// Through this call each non-null aligned const pointer lends an initialized
-        /// immutable value and each non-null aligned mutable pointer lends exclusive
+        /// An aligned non-null keystore lends its size word and, only on a size match,
+        /// the initialized table. The host offers one transfer of its context and
+        /// keeps callbacks and context valid under rtdb_types.h through release.
+        /// Each other non-null aligned const pointer lends an initialized immutable
+        /// value through the call. Each non-null aligned mutable pointer lends exclusive
         /// storage disjoint from all other arguments, with Arrow release initialized.
         /// A live const Arrow schema lends its entire immutable C Data tree
         /// under the contract of ForeignSchema::borrow for the call lifetime.
@@ -346,7 +349,6 @@ mod boundary {
         pub(super) fn value(self) -> u32 { self.value }
     }
 
-    #[cfg(feature = "ephemeral")]
     impl Argument<'_, usize> {
         pub(super) fn value(self) -> usize { self.value }
     }
@@ -369,11 +371,30 @@ mod boundary {
         }
 
         #[allow(unsafe_code)]
-        pub(super) fn input(self) -> Result<&'call T> {
+        fn arrow_input(self) -> Result<&'call T> where T: ArrowHeader {
             let pointer = self.value;
             if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
             // SAFETY: argument guarantees an immutable initialized input when aligned and non-null.
             unsafe { pointer.as_ref() }.ok_or_else(|| invalid("Input pointer is null"))
+        }
+    }
+
+    // Only Arrow inputs promise a whole header before any field is inspected.
+    trait ArrowHeader {}
+    impl ArrowHeader for super::FFI_ArrowArray {}
+    impl ArrowHeader for super::FFI_ArrowSchema {}
+
+    impl<'call> Argument<'call, *const super::FFI_ArrowArray> {
+        pub(super) fn input(self) -> Result<&'call super::FFI_ArrowArray> { self.arrow_input() }
+    }
+
+    impl<'call> Argument<'call, *const super::FFI_ArrowSchema> {
+        pub(super) fn input(self) -> Result<&'call super::FFI_ArrowSchema> { self.arrow_input() }
+    }
+
+    impl<'call> Argument<'call, *const super::RtdbKeystore> {
+        pub(super) fn into_keystore(self) -> (*const super::RtdbKeystore, CallScope<'call>) {
+            (self.value, self._scope)
         }
     }
 
@@ -471,24 +492,6 @@ unsafe extern "C" fn handle_slot<L: Library, A: slots::HandleSlot<T>, T: Copy>(h
 }
 
 #[allow(unsafe_code)]
-unsafe extern "C" fn database_open<L: Library>(
-    config: RtdbSlice, keystore: *const RtdbKeystore, memory_bytes: usize, out: *mut u64, error: *mut u64,
-) -> i32 {
-    // SAFETY: the host lends the keystore table and configuration separately
-    // from both writable slots. Adoption transfers the context exactly once.
-    unsafe {
-        call::<L>(error, |handles, scope| {
-            // First, so that every later refusal releases the keystore.
-            let keys = keystore::Bridge::adopt(keystore)?;
-            let out = scope.argument(out).output()?.write(0);
-            let config = wire::OpenConfig::decode(scope.argument(config).bytes()?).map_err(|cause| invalid(format!("Malformed OpenConfig: {cause}")))?;
-            *out = durable::Durable::open(handles, &config, keys, memory_bytes)?;
-            Ok(())
-        })
-    }
-}
-
-#[allow(unsafe_code)]
 unsafe extern "C" fn slot_three<L: Library, S, A: Copy, B: Copy, C: Copy>(
     first: A, second: B, third: C, error: *mut u64,
 ) -> i32
@@ -511,6 +514,8 @@ where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> {
     // SAFETY: the caller lends immutable spans and distinct exclusive result
     // and diagnostic slots. Arrow outputs have release initialized and a live
     // parameter schema lends its entire immutable tree through conversion.
+    // Directory open lends the keystore size word and a complete table only
+    // on a size match, with one context transfer under rtdb_types.h.
     // Each original argument enters the same call scope exactly once.
     unsafe {
         call::<L>(error, |handles, scope| {

@@ -43,7 +43,7 @@ impl<'a> Place<'a> {
     pub(super) fn database(&self) -> PathBuf { self.root.join(DATABASE) }
 
     /// Takes the directory for this process, and opens or makes the key of its database.
-    pub(super) fn claim(&self, keys: &Bridge) -> Answer<(File, Zeroizing<[u8; 32]>)> {
+    pub(super) fn claim(&self, keys: &Bridge<'_>) -> Answer<(File, Zeroizing<[u8; 32]>)> {
         if self.must_exist {
             if !exists(self.root)? { return Err(absent()); }
         } else {
@@ -84,7 +84,7 @@ impl<'a> Place<'a> {
         Ok(Some(sealed))
     }
 
-    fn make_key(&self, keys: &Bridge) -> Answer<Zeroizing<[u8; 32]>> {
+    fn make_key(&self, keys: &Bridge<'_>) -> Answer<Zeroizing<[u8; 32]>> {
         if exists(&self.database())? {
             return Err(Fault::failed(errors::DIRECTORY_KEY, "The directory has a database and has lost its key"));
         }

@@ -33,6 +33,21 @@ impl<'a, T: DatabaseRequest> Slot<DatabaseArgs<'a>> for T {
     }
 }
 
+type OpenArgs<'a> = Four<'a, RtdbSlice, *const crate::RtdbKeystore, usize, *mut u64>;
+
+pub(super) enum OpenDirectory {}
+impl<'a> Slot<OpenArgs<'a>> for OpenDirectory {
+    fn invoke(handles: &'static Handles, (config, keystore, memory, out): OpenArgs<'a>) -> Answer<()> {
+        // Adopt first so every later refusal releases the host context.
+        let keys = crate::keystore::Bridge::adopt(keystore)?;
+        let out = out.output()?.write(0);
+        let config = wire::OpenConfig::decode(config.bytes()?)
+            .map_err(|cause| invalid(format!("Malformed OpenConfig: {cause}")))?;
+        *out = durable::Durable::open(handles, &config, keys, memory.value())?;
+        Ok(())
+    }
+}
+
 #[cfg(feature = "ephemeral")]
 pub(super) enum OpenEphemeral {}
 #[cfg(feature = "ephemeral")]
