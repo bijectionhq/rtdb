@@ -6,11 +6,13 @@ use std::{io, path::PathBuf};
 
 mod client;
 mod payload;
+mod scrub;
 #[cfg(feature = "sim")]
 mod disk;
 
 pub use client::{Client, ClockReading, Opening, Stopwatch};
 pub use payload::{PayloadId, SealedPayload};
+pub use scrub::{LogDamage, scrub_log};
 #[cfg(feature = "sim")]
 pub use disk::{DiskFaults, LogDisk};
 #[cfg(feature = "sim")]
