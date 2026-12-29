@@ -1,13 +1,40 @@
 use vstd::prelude::*;
 
 use crate::ingress_call_step as feed;
-use crate::ingress_step::{destination, Destination, key_claim, handed_on, needs_witness, KeyClaim};
+use crate::ingress_step::{destination, Destination, key_claim, handed_on, loss, needs_witness, KeyClaim, Loss};
 use crate::pool_connections_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
 
 use crate::pool_relay_step as relay;
 
 verus! {
+
+/// Only a known read rules out a write when the pool does not answer.
+fn a_lost_reply_keeps_the_forwarded_effect(verb: Option<Verb>, expired: bool) {
+    let changes = match verb {
+        Some(v) => Some(is_mutating(v)),
+        None => None,
+    };
+    let effect = handed_on(changes).effect();
+    let reported = match loss(expired, effect, ()) {
+        Loss::Deadline(value) => {
+            assert(expired);
+            value
+        },
+        Loss::Channel(value, _) => {
+            assert(!expired);
+            value
+        },
+    };
+    assert(reported is NotApplied <==> (verb matches Some(v) && work(v) is Reads));
+}
+
+/// Only an unsent exchange under a retry key can claim that this attempt appended nothing.
+fn a_retry_claim_tracks_dispatch(verb: Verb, sent: bool) {
+    let claim = key_claim(is_repeatable(verb), sent);
+    assert(claim is Unappended <==> !sent && (work(verb) is ChangesUnderKey || work(verb) is ChangesByOrder));
+    assert(claim is Unkeyed <==> work(verb) is Reads || work(verb) is Changes);
+}
 
 /// The service prefix cannot shift the method boundary, even when it contains other slashes.
 fn method_frame_round_trip(path: &[u8], start: usize)

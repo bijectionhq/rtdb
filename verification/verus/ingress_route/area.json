@@ -12,6 +12,15 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::table::work": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_keyed_write": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_order": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_repeatable": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_mutating": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::ending::WriteState::effect": "rust/crates/value/src/ending.rs",
+    "proof::ingress_step::loss": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+    "proof::laws::a_lost_reply_keeps_the_forwarded_effect": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::a_retry_claim_tracks_dispatch": "verification/verus/ingress_route/laws.rs",
     "proof::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
     "proof::ingress_call_step::feed_end": "rust/crates/adapter-services/src/ingress_call_step.rs",
     "proof::laws::feed_failure_keeps_the_error": "verification/verus/ingress_route/laws.rs",
@@ -38,6 +47,36 @@
     "proof::laws::method_frame_round_trip": "verification/verus/ingress_route/laws.rs"
   },
   "controls": {
+    "keyed_changes_look_read_only": {
+      "defect": "A lost transaction is treated as a read.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "Work::Changes | Work::ChangesUnderKey | Work::ChangesByOrder => true,\n        Work::Reads => false,", "replace": "Work::Changes | Work::ChangesByOrder => true,\n        Work::Reads | Work::ChangesUnderKey => false,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "function": "is_mutating", "category": "postcondition not satisfied"}]
+    },
+    "settle_a_possible_write": {
+      "defect": "A forwarded write with no answer is reported as unapplied.",
+      "mutate": [{"file": "rust/crates/value/src/ending.rs", "find": "Self::MaybeHeld | Self::Committed => OutcomeEffect::MayHaveApplied,", "replace": "Self::MaybeHeld => OutcomeEffect::NotApplied,\n            Self::Committed => OutcomeEffect::MayHaveApplied,"}],
+      "expect": [{"file": "rust/crates/value/src/ending.rs", "function": "effect", "category": "postcondition not satisfied"}]
+    },
+    "channel_loss_becomes_a_deadline": {
+      "defect": "A broken channel is labeled as an expired wait.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs", "find": "if expired { Loss::Deadline(claim) } else { Loss::Channel(claim, error) }", "replace": "Loss::Deadline(claim)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs", "function": "loss", "category": "postcondition not satisfied"}]
+    },
+    "unknown_path_assumed_read_only": {
+      "defect": "The caller treats a path without a verb as a known read.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "Some(v) => Some(is_mutating(v)),\n        None => None,", "replace": "Some(v) => Some(is_mutating(v)),\n        None => Some(false),"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "a_lost_reply_keeps_the_forwarded_effect", "category": "assertion failed"}]
+    },
+    "discard_forwarded_effect": {
+      "defect": "The caller substitutes a definite refusal when reporting transport loss.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "loss(expired, effect, ())", "replace": "loss(expired, crate::outcome::OutcomeEffect::NotApplied, ())"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "a_lost_reply_keeps_the_forwarded_effect", "category": "assertion failed"}]
+    },
+    "claim_every_retry_was_sent": {
+      "defect": "A locally refused retry loses the fact that this exchange appended nothing.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "let claim = key_claim(is_repeatable(verb), sent);", "replace": "let claim = key_claim(is_repeatable(verb), true);"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "a_retry_claim_tracks_dispatch", "category": "assertion failed"}]
+    },
     "client_forges_route": {
       "defect": "A client supplies a routed identity.",
       "mutate": [
