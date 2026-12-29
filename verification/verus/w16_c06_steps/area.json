@@ -1520,13 +1520,18 @@
         }
       ]
     },
+    "load_families_on_primary": {
+      "defect": "Primary row reads request families through the general page path.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/page_policy.rs", "find": "!primary && !indexed && (!unit || spatial)", "replace": "!indexed && (!unit || spatial)"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/page_policy.rs", "function": "needs_families", "category": "postcondition not satisfied"}]
+    },
     "load_families_on_index": {
       "defect": "Requests families despite indexed input.",
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
-          "find": "!indexed && (!unit || spatial)",
-          "replace": "!unit || spatial"
+          "find": "!primary && !indexed && (!unit || spatial)",
+          "replace": "!primary && (!unit || spatial)"
         }
       ],
       "expect": [
