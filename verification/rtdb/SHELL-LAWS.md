@@ -439,6 +439,12 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Writer retries and recovered holds
+
+The `group-commit` and `hold-lease-unknown-tail` shells follow the pinned reseal of a batch for the current generation before the writer asks for a fresh gate ticket.
+Recovery derives the head from the replayed prefix accepted by the kept cursor and awaits settlement of the hold at that head.
+The controls bypass resealing, substitute a different head, wait for a renewal or ignore a settlement error.
+
 ## Receipt lookup after a declared loss
 
 The `authz-receipt-birth` shell follows the database comparison and optional feed key into `births_step::current_birth`.

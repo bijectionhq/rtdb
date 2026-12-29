@@ -728,8 +728,11 @@ class WriterShellTests(ShellCase):
              ("unclaimed.push_back((waiters, *batch));",)),
             # recovery only after renew
             ('hold-lease-unknown-tail', "U8 an unknown append's recovery republishes the recovered end on its own, whatever a renewal saw (\u00a72.10-H.19 U8)",
-             '            gate.settle_recovered(rtdb_storage_encoding::coord::Lsn(head.0)).await?;\n',
-             ('            if *gate.recovery_due().borrow() { gate.settle_recovered(rtdb_storage_encoding::coord::Lsn(head.0)).await?; }\n',)),
+             'gate.settle_recovered(head).await?;',
+             ('if *gate.recovery_due().borrow() { gate.settle_recovered(head).await?; }',
+              'gate.settle_recovered(Lsn(0)).await?;', 'let _ = gate.settle_recovered(head).await;')),
+            ('hold-lease-unknown-tail', "U8 an unknown append's recovery republishes the recovered end on its own, whatever a renewal saw (\u00a72.10-H.19 U8)",
+             '(state.stream, Lsn(serving.head()))', ('(state.stream, state.head)',)),
             # a failed renew admits gated sends on a stale view
             ('hold-gate-store-down', 'H.15.10 a renewal that fails refuses gated sends Busy until one succeeds; no gated send is admitted on a stale view (\u00a72.10-H.15.10)',
              'gate_w33_step::view_current(age, self.interval.as_nanos(), is_open)',
@@ -1952,6 +1955,7 @@ class WriterShellTests(ShellCase):
         law = "a group commits its charge with its cursor and observes only an admitted send"
         for original, replacement in (
             ("if batch.generation != generation {", "if false {"),
+            ("Box::pin(self.seal_again(batch, generation)).await", "Ok(batch)"),
             ("let sent = match self.seat.admits().await {", "let sent = match Ok(()) {"),
             ("TicketAction::Publish(held) => drop(held)", "TicketAction::Publish(held) => held.unsent()"),
             ("TicketAction::Cancel(held) => held.unsent()", "TicketAction::Cancel(held) => drop(held)"),
