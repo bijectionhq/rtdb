@@ -1,5 +1,5 @@
 {
-  "summary": "Pure Verus-verified state machines and decision steps carved out of adapter-services (data/adapter, verbs, protocol/decode/data), cell (lifecycle/pool_heads), cell-records (records/routes), and s3 (blob_store).",
+  "summary": "Adapter read admission, evidence and cursor handling, terminal evidence binding and retention, route pool retirement and journal exhaustion.",
   "caller_sources": [
     "rust/crates/adapter-services/src/data/adapter.rs",
     "rust/crates/adapter-services/src/verbs.rs",
@@ -81,7 +81,7 @@
     "proof::laws::adapter_read_series_and_speculative_sound": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::verbs_strict_scan_certificate_and_stop": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::decode_data_bounds_fail_closed": "verification/verus/w8_acs_steps/laws.rs",
-    "proof::laws::pool_heads_terminal_retention_and_header": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::laws::terminal_evidence_requires_binding_and_retention": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::routes_pool_closure_and_position_bound": "verification/verus/w8_acs_steps/laws.rs",
     "proof::pool_heads_step::incident_stands": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::mark_position_step": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -90,6 +90,138 @@
     "proof::pool_heads_step::loss_order_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
   },
   "controls": {
+    "terminal_ignores_database": {
+      "defect": "The terminal rule and its contract accept evidence with a mismatched database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "!out <==> !same_database || !same_digest,",
+          "replace": "!out <==> !same_digest,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    same_database && same_digest\n}",
+          "replace": "    same_digest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "function": "terminal_evidence_requires_binding_and_retention",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "terminal_ignores_digest": {
+      "defect": "The terminal rule and its contract accept evidence with a mismatched digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "!out <==> !same_database || !same_digest,",
+          "replace": "!out <==> !same_database,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    same_database && same_digest\n}",
+          "replace": "    same_database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "function": "terminal_evidence_requires_binding_and_retention",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "terminal_deadline_optional": {
+      "defect": "The retention rule and its contract allow a positive duration without a deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "ok == ((retain_for > 0) == has_retain_until),",
+          "replace": "ok == (retain_for > 0 || !has_retain_until),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    (retain_for > 0) == has_retain_until\n}",
+          "replace": "    retain_for > 0 || !has_retain_until\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "function": "terminal_evidence_requires_binding_and_retention",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reopen_draining_pool": {
+      "defect": "The admission rule and its contract ignore the draining flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+          "find": "ok == (!is_draining && !is_retired),",
+          "replace": "ok == !is_retired,"
+        },
+        {
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+          "find": "    !is_draining && !is_retired\n}",
+          "replace": "    !is_retired\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "function": "routes_pool_closure_and_position_bound",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reopen_retired_pool": {
+      "defect": "The admission rule and its contract ignore the retired flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+          "find": "ok == (!is_draining && !is_retired),",
+          "replace": "ok == !is_draining,"
+        },
+        {
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+          "find": "    !is_draining && !is_retired\n}",
+          "replace": "    !is_draining\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "function": "routes_pool_closure_and_position_bound",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "journal_wraps_to_origin": {
+      "defect": "The successor rule and its contract reuse zero after the last journal position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+          "find": "tip == u64::MAX ==> (next is None),",
+          "replace": "tip == u64::MAX ==> next == Some(0u64),"
+        },
+        {
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+          "find": "Some(tip + 1)\n    } else {\n        None",
+          "replace": "Some(tip + 1)\n    } else {\n        Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "function": "routes_pool_closure_and_position_bound",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "cell_standing_or_unborn": {
       "defect": "An absent head reports revision one before birth.",
       "mutate": [

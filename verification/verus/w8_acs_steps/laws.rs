@@ -1,7 +1,6 @@
 //! End-to-end laws over the pure Verus decision modules carved out of
 //! `adapter-services` (`data/adapter`, `verbs`, `protocol/decode/data`),
-//! `cell` (`lifecycle/pool_heads`), `cell-records` (`records/routes`),
-//! and `s3` (`blob_store`).
+//! `cell` (`lifecycle/pool_heads`) and `cell-registers` (`records/routes`).
 
 use crate::adapter_step::*;
 
@@ -125,32 +124,27 @@ fn section_frame_budget(
     assert(frame > envelope + credit ==> payload > envelope);
 }
 
-/// A terminal seal decision's retention duration and deadline presence must agree, and a parked drop
-/// envelope requires an empty memo and matching pool.
-proof fn pool_heads_terminal_retention_and_header(
+fn terminal_evidence_requires_binding_and_retention(
+    same_database: bool,
+    same_digest: bool,
     retain_for: u64,
     has_retain_until: bool,
-    memo_empty: bool,
-    pool_matches: bool,
-)
-    requires
-        (retain_for > 0) != has_retain_until,
-        !memo_empty || !pool_matches,
-    ensures
-        !((retain_for > 0) == has_retain_until),
-        !(memo_empty && pool_matches),
-{
+) {
+    let bound = terminal_binding(same_database, same_digest);
+    let consistent = terminal_retention_consistent(retain_for, has_retain_until);
+    assert((bound && consistent) <==> same_database && same_digest
+        && (has_retain_until <==> retain_for != 0));
 }
 
-/// A draining or retired route pool is never open, and a route journal tip at `u64::MAX` has no successor.
-proof fn routes_pool_closure_and_position_bound(is_draining: bool, is_retired: bool, tip: u64)
-    requires
-        is_draining || is_retired,
-        tip == u64::MAX,
-    ensures
-        !(!is_draining && !is_retired),
-        !(tip < u64::MAX),
-{
+fn routes_pool_closure_and_position_bound(is_draining: bool, is_retired: bool, tip: u64) {
+    let open = route_pool_is_open(is_draining, is_retired);
+    let action = retire_pool_action(is_retired, false, is_draining);
+    let next = next_route_position(tip);
+    assert(open <==> action is StartDrain);
+    assert(is_draining || is_retired ==> !open);
+    assert(next is None <==> tip == u64::MAX);
+    assert((action is StartDrain && next is Some) <==>
+        !is_draining && !is_retired && tip < u64::MAX);
 }
 
 }
