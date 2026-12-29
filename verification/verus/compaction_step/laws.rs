@@ -102,6 +102,7 @@ pub fn a_retired_file_is_accounted_for<S>(
 }
 
 /// What the first `n` sources leave to the files: the `held` rows of each and those a split added, without those left out.
+#[verifier::opaque]
 pub open spec fn net(tallies: Seq<Tally>, held: Seq<u64>, n: int) -> int
     decreases n,
 {
@@ -121,6 +122,7 @@ pub proof fn the_net_is_what_was_kept(tallies: Seq<Tally>, grants: Seq<Grants>, 
     ensures net(tallies, held, n) == kept_of_first(tallies, n),
     decreases n,
 {
+    reveal_with_fuel(net, 1);
     if n > 0 {
         the_net_is_what_was_kept(tallies, grants, held, n - 1);
         assert(settled(tallies[n - 1], grants[n - 1], Some(held[n - 1])));
@@ -526,6 +528,7 @@ pub(crate) proof fn a_rewrite_keeps_every_row(
 }
 
 /// How many of the first `n` answers left a row out for `why`.
+#[verifier::opaque]
 pub(crate) open spec fn left_for(found: Seq<Found>, why: Reason, n: int) -> int
     decreases n,
 {
@@ -533,6 +536,7 @@ pub(crate) open spec fn left_for(found: Seq<Found>, why: Reason, n: int) -> int
 }
 
 /// How many of the first `n` answers kept a row.
+#[verifier::opaque]
 pub(crate) open spec fn kept_in(found: Seq<Found>, n: int) -> int
     decreases n,
 {
@@ -540,6 +544,7 @@ pub(crate) open spec fn kept_in(found: Seq<Found>, n: int) -> int
 }
 
 /// How many rows the first `n` answers added.
+#[verifier::opaque]
 pub(crate) open spec fn added_in(found: Seq<Found>, n: int) -> int
     decreases n,
 {
@@ -551,6 +556,7 @@ pub(crate) proof fn more_answers_add_no_fewer(found: Seq<Found>, few: int, many:
     ensures added_in(found, few) <= added_in(found, many),
     decreases many - few,
 {
+    reveal_with_fuel(added_in, 1);
     if few < many { more_answers_add_no_fewer(found, few, many - 1); }
 }
 
@@ -562,6 +568,11 @@ fn the_counts_are_those_of_the_fates(found: &[Found], read: u64) -> (out: Tally)
         out.read == read, out.split == added_in(found@, found@.len() as int), out.kept == kept_in(found@, found@.len() as int),
         forall|why: Reason| #[trigger] count_of(out, why) == left_for(found@, why, found@.len() as int),
 {
+    proof {
+        reveal_with_fuel(left_for, 1);
+        reveal_with_fuel(kept_in, 1);
+        reveal_with_fuel(added_in, 1);
+    }
     let mut tally = Tally {
         read, split: 0, kept: 0, capped: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
         dropped: 0,
@@ -575,7 +586,12 @@ fn the_counts_are_those_of_the_fates(found: &[Found], read: u64) -> (out: Tally)
                 && count_of(tally, why) <= count,
         decreases found@.len() - count,
     {
-        proof { more_answers_add_no_fewer(found@, count + 1, found@.len() as int); }
+        proof {
+            reveal_with_fuel(left_for, 1);
+            reveal_with_fuel(kept_in, 1);
+            reveal_with_fuel(added_in, 1);
+            more_answers_add_no_fewer(found@, count + 1, found@.len() as int);
+        }
         let ghost before = tally;
         let (next, _) = judge(tally, &found[count]);
         proof {
