@@ -436,3 +436,57 @@ pub fn returning_gate(has_schema: bool, has_client_key: bool) -> ReturningGate {
         ReturningGate::Proceed
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> payload + 128 > usize::MAX,
+    out matches Some(total) ==> total == payload + 128,
+))]
+pub(super) fn retained_bytes(payload: usize) -> Option<usize> {
+    payload.checked_add(128)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (held + additional > usize::MAX || (held + additional) * entry_bytes + 128 > usize::MAX),
+    out matches Some(total) ==> total == (held + additional) * entry_bytes + 128,
+))]
+pub(super) fn floor_bytes(held: usize, additional: usize, entry_bytes: usize) -> Option<usize> {
+    let Some(entries) = held.checked_add(additional) else { return None };
+    let Some(payload) = entries.checked_mul(entry_bytes) else { return None };
+    retained_bytes(payload)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> payload + 2 * slot + 128 > usize::MAX,
+    out matches Some(total) ==> total == payload + 2 * slot + 128,
+))]
+pub(super) fn buffered_bytes(payload: usize, slot: usize) -> Option<usize> {
+    let Some(slots) = slot.checked_mul(2) else { return None };
+    let Some(bytes) = payload.checked_add(slots) else { return None };
+    retained_bytes(bytes)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> id < 0,
+    out matches Some(position) ==> position as int == id as int,
+))]
+pub(super) fn submitted_position(id: i64) -> Option<u64> {
+    if id < 0 { None } else { Some(id as u64) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !current && requested,
+))]
+pub(super) fn commit_before_switch(current: bool, requested: bool) -> bool {
+    requested && !current
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    declared is Some ==> out == declared,
+    declared is None ==> out == previous,
+))]
+pub(super) fn write_key<K>(declared: Option<K>, previous: Option<K>) -> Option<K> {
+    match declared {
+        Some(key) => Some(key),
+        None => previous,
+    }
+}

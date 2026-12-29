@@ -356,8 +356,7 @@ pub(crate) fn open_session_rights() -> RightSet {
 
 
 fn confirm_transact_reply(receipt: NativeReceipt, check_attachment: impl FnOnce() -> Result<()>) -> std::result::Result<NativeReceipt, WriteEnd> {
-    check_attachment().map_err(WriteEnd::behind)?;
-    Ok(receipt)
+    admission_step::release_receipt(receipt, check_attachment()).map_err(WriteEnd::behind)
 }
 
 fn interrupted() -> Anomaly {

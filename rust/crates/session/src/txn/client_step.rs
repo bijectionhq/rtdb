@@ -83,3 +83,11 @@ pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) ->
 pub(super) fn minted_horizon(end: i64) -> i64 {
     if end < 0 { 0 } else { end }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    end is Cancelled ==> out is None,
+    !(end is Cancelled) ==> out == hint,
+))]
+pub(super) fn retry_hint<T>(end: Ending, hint: Option<T>) -> Option<T> {
+    if tells_wait(end) { hint } else { None }
+}

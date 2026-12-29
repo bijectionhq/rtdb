@@ -230,13 +230,11 @@ impl SubmittingMachine {
 
     /// Admits the next send at `now`: refused once the call is cancelled or its budget has lapsed.
     pub fn admit(&mut self, now: Timestamp, cancelled: bool) -> Result<()> {
-        if cancelled {
-            return Err(self.finish_cancelled());
+        match self.budget.send_gate(now, cancelled) {
+            budget::SendGate::Cancelled => Err(self.finish_cancelled()),
+            budget::SendGate::Lapsed => Err(self.finish_budget_lapsed()),
+            budget::SendGate::Send => Ok(()),
         }
-        if !self.budget.allows(now, 0) {
-            return Err(self.finish_budget_lapsed());
-        }
-        Ok(())
     }
 
     /// A reply that decided nothing under the key (overload, fenced epoch, lost seat, window pending): the send it
@@ -295,7 +293,7 @@ impl SubmittingMachine {
                 (COMMIT_COMPLETION_UNKNOWN, "Statement budget exhausted while the write outcome was unknown; completion unknown"),
         };
         let error = Anomaly::from_code(code, message);
-        match self.last_retry_after.filter(|_| client_step::tells_wait(end)) {
+        match client_step::retry_hint(end, self.last_retry_after) {
             Some(wait) => error.with_retry_after(wait),
             None => error,
         }

@@ -66,7 +66,7 @@ struct WriteOptions {
 struct RetainedText { value: Arc<String>, _reservation: Arc<MemoryReservation> }
 impl RetainedText {
     fn new(value: String, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = memory.reserve(value.capacity().checked_add(128).ok_or_else(allocation_overflow)?)?;
+        let reservation = memory.reserve(session_state_step::retained_bytes(value.capacity()).ok_or_else(allocation_overflow)?)?;
         Ok(Self { value: Arc::new(value), _reservation: reservation })
     }
 }
@@ -85,9 +85,7 @@ impl HeldReadFloor {
 
     fn reserve(value: ReadFloor, additional: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let entry_bytes = std::mem::size_of::<([u8; 16], rtdb_storage_encoding::coord::Version)>() + 64;
-        let bytes = value.len().checked_add(additional)
-            .and_then(|entries| entries.checked_mul(entry_bytes))
-            .and_then(|bytes| bytes.checked_add(128)).ok_or_else(allocation_overflow)?;
+        let bytes = session_state_step::floor_bytes(value.len(), additional, entry_bytes).ok_or_else(allocation_overflow)?;
         Ok(Self { value, _reservation: memory.reserve(bytes)? })
     }
 }
@@ -108,8 +106,8 @@ impl<O> Default for DmlBuffer<O> {
 }
 impl<O: ScheduledWrite> DmlBuffer<O> {
     fn append(&mut self, operation: O, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let bytes = operation.operation().retained_bytes(allocation_overflow)?
-            .checked_add(std::mem::size_of::<BufferedOperation<O>>() * 2 + 128).ok_or_else(allocation_overflow)?;
+        let payload = operation.operation().retained_bytes(allocation_overflow)?;
+        let bytes = session_state_step::buffered_bytes(payload, std::mem::size_of::<BufferedOperation<O>>()).ok_or_else(allocation_overflow)?;
         let reservation = memory.reserve(bytes)?;
         let operation = match self.operations.last_mut() {
             Some(entry) => entry.operation.append_sql(operation)?,
@@ -679,7 +677,7 @@ impl SessionState {
         let (old, key) = match &self.txn { TxnState::Writing(tx) => (tx.options.clone(), tx.key.clone()), _ => (WriteOptions::default(), None) };
         let asynchronous = effective_async_flag(settings.asynchronous.apply(&Some(old.asynchronous)));
         TxnState::Writing(WriteTxn {
-            key: settings.key.clone().or(key),
+            key: session_state_step::write_key(settings.key.clone(), key),
             buffer: DmlBuffer::default(),
             options: WriteOptions {
                 system_time: settings.system_time.apply(&old.system_time),
@@ -790,8 +788,9 @@ impl SessionState {
     }
     pub async fn set_auto_commit(&mut self, enabled: bool) -> Result<()> {
         self.ensure_open()?;
-        if enabled == self.auto_commit { return Ok(()); }
-        if enabled { self.commit_tx(None).await?.applied()?; }
+        if session_state_step::commit_before_switch(self.auto_commit, enabled) {
+            self.commit_tx(None).await?.applied()?;
+        }
         self.auto_commit = enabled;
         Ok(())
     }
@@ -1206,7 +1205,7 @@ impl SessionState {
         if !submitted.result.committed() && let Some(observer) = &observer {
             observer.record_error(rtdb_observe::ExecutionError::Transaction);
         }
-        let position = u64::try_from(submitted.tx_id().0).map_err(|_| {
+        let position = session_state_step::submitted_position(submitted.tx_id().0).ok_or_else(|| {
             Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A submitted transaction names a position before the log")
         })?;
         floor.value.advance(Cut::new(submitted.database.0, position));
@@ -1382,7 +1381,7 @@ fn commit_phase(txn: &TxnState) -> CommitPhase {
 fn update_text(update: &OptionUpdate<String>, old: &Option<RetainedText>, memory: &Arc<MemoryBudget>) -> Result<Option<RetainedText>> {
     match update {
         OptionUpdate::Unchanged => Ok(old.clone()), OptionUpdate::Clear => Ok(None),
-        OptionUpdate::Set(value) => { let reservation = memory.reserve(value.len().checked_add(128).ok_or_else(allocation_overflow)?)?; Ok(Some(RetainedText { value: Arc::new(value.clone()), _reservation: reservation })) }
+        OptionUpdate::Set(value) => { let reservation = memory.reserve(session_state_step::retained_bytes(value.len()).ok_or_else(allocation_overflow)?)?; Ok(Some(RetainedText { value: Arc::new(value.clone()), _reservation: reservation })) }
     }
 }
 fn fixed_timezone() -> Anomaly {

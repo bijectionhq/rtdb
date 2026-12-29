@@ -148545,6 +148545,15 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::session::state::session_state_step::retained_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::floor_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::buffered_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::submitted_position": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::commit_before_switch": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::write_key": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::txn::budget::Budget::send_gate": "rust/crates/session/src/txn/budget.rs",
+        "rtdb_session::txn::client_step::retry_hint": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::admission::admission_step::release_receipt": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::admission::admission_step::attached_scope": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::admission::admission_step::lookup_gate": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::admission::admission_step::request_answer": "rust/crates/session/src/admission/admission_step.rs",
@@ -148891,6 +148900,76 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "session_retained_bytes_defect": {
+          "function": "rtdb_session::session::state::session_state_step::retained_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "payload.checked_add(128)",
+          "replace": "payload.checked_add(127)",
+          "defect": "Undercharge retained text by one byte."
+        },
+        "session_floor_bytes_defect": {
+          "function": "rtdb_session::session::state::session_state_step::floor_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "held.checked_add(additional)",
+          "replace": "held.checked_add(0)",
+          "defect": "Ignore additional floor entries."
+        },
+        "session_buffered_bytes_defect": {
+          "function": "rtdb_session::session::state::session_state_step::buffered_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "slot.checked_mul(2)",
+          "replace": "slot.checked_mul(1)",
+          "defect": "Reserve only one slot for a buffered operation."
+        },
+        "session_submitted_position_defect": {
+          "function": "rtdb_session::session::state::session_state_step::submitted_position",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if id < 0 { None }",
+          "replace": "if id <= 0 { None }",
+          "defect": "Reject the first log position."
+        },
+        "session_commit_before_switch_defect": {
+          "function": "rtdb_session::session::state::session_state_step::commit_before_switch",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "requested && !current",
+          "replace": "requested && current",
+          "defect": "Commit only when autocommit was already enabled."
+        },
+        "session_write_key_defect": {
+          "function": "rtdb_session::session::state::session_state_step::write_key",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(key) => Some(key),",
+          "replace": "Some(_) => previous,",
+          "defect": "Ignore a newly declared retry key."
+        },
+        "session_send_gate_defect": {
+          "function": "rtdb_session::txn::budget::Budget::send_gate",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "if cancelled { SendGate::Cancelled }",
+          "replace": "if cancelled { SendGate::Lapsed }",
+          "defect": "Treat cancellation as an exhausted budget."
+        },
+        "session_send_gate_margin": {
+          "function": "rtdb_session::txn::budget::Budget::send_gate",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "else if self.allows(wall, 0) { SendGate::Send }",
+          "replace": "else if self.allows(wall, 1000) { SendGate::Send }",
+          "defect": "Require an extra microsecond before admitting a send."
+        },
+        "session_retry_hint_defect": {
+          "function": "rtdb_session::txn::client_step::retry_hint",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "if tells_wait(end) { hint } else { None }",
+          "replace": "if tells_wait(end) { None } else { hint }",
+          "defect": "Suppress retry hints on uncertain outcomes."
+        },
+        "session_release_receipt_defect": {
+          "function": "rtdb_session::admission::admission_step::release_receipt",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(()) => Ok(receipt),\n        Err(reason) => Err(reason),",
+          "replace": "Ok(()) => Ok(receipt),\n        Err(_) => Ok(receipt),",
+          "defect": "Release a receipt after attachment loss."
+        },
         "default_clock_is_fixed": {
           "function": "rtdb_session::settings::clock::SessionClock::default",
           "file": "rust/crates/session/src/settings/clock.rs",

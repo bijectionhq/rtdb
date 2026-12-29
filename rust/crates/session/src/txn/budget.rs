@@ -123,3 +123,31 @@ impl Budget {
         self.backoff_us = if self.backoff_us < CAP_US / 2 { self.backoff_us * 2 } else { CAP_US };
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum SendGate {
+    Cancelled,
+    Lapsed,
+    Send,
+}
+
+impl Budget {
+    /// Cancellation takes precedence and leaves the wall-time sample uncharged.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Cancelled <==> cancelled,
+        out is Send <==> !cancelled && old(self).available() > 0 && wall.0 < old(self).deadline(),
+        out is Lapsed <==> !cancelled && (old(self).available() == 0 || wall.0 >= old(self).deadline()),
+        cancelled ==> *final(self) == *old(self),
+        final(self).deadline() == old(self).deadline(),
+        final(self).next() == old(self).next(),
+        !cancelled ==> final(self).available() == if wall.0 >= old(self).deadline() { 0 }
+            else if old(self).deadline() - wall.0 < old(self).available() {
+                old(self).deadline() - wall.0
+            } else { old(self).available() as int },
+    ))]
+    pub(super) fn send_gate(&mut self, wall: Timestamp, cancelled: bool) -> SendGate {
+        if cancelled { SendGate::Cancelled }
+        else if self.allows(wall, 0) { SendGate::Send }
+        else { SendGate::Lapsed }
+    }
+}

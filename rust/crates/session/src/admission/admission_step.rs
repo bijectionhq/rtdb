@@ -87,3 +87,15 @@ pub(crate) fn uncancelled<T, E>(answer: Option<Result<T, E>>) -> Result<T, Optio
         None => Err(None),
     }
 }
+
+/// Release a receipt only under a still-current attachment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    checked is Ok ==> out == Ok(receipt),
+    checked matches Err(reason) ==> out == Err(reason),
+))]
+pub(super) fn release_receipt<T, E>(receipt: T, checked: Result<(), E>) -> Result<T, E> {
+    match checked {
+        Ok(()) => Ok(receipt),
+        Err(reason) => Err(reason),
+    }
+}
