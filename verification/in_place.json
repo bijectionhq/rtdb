@@ -72728,6 +72728,7 @@
         "rtdb_gc::root_names::number_set::NumberSet::add": "rust/crates/gc/src/root_names/number_set.rs",
         "rtdb_gc::root_names::number_set::NumberSet::empty": "rust/crates/gc/src/root_names/number_set.rs",
         "rtdb_gc::root_names::number_set::NumberSet::holds": "rust/crates/gc/src/root_names/number_set.rs",
+        "rtdb_gc::root_names::number_set::NumberSet::words": "rust/crates/gc/src/root_names/number_set.rs",
         "rtdb_gc::root_names::number_set::answer": "rust/crates/gc/src/root_names/number_set.rs",
         "rtdb_gc::root_names::number_set::cache_walk": "rust/crates/gc/src/root_names/number_set.rs",
         "rtdb_gc::root_names::number_set::reset_required": "rust/crates/gc/src/root_names/number_set.rs",
@@ -73098,6 +73099,12 @@
           "file": "rust/crates/gc/src/retirement_members.rs",
           "find": "Closing::Fence(if through < u64::MAX { through + 1 } else { through })",
           "replace": "Closing::Fence(through)"
+        },
+        "the_catalog_counts_blocks_instead_of_words": {
+          "function": "rtdb_gc::root_names::number_set::NumberSet::words",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "pub fn words(&self) -> usize { self.words.len() }",
+          "replace": "pub fn words(&self) -> usize { self.words.len() / 64 }"
         },
         "the_last_word_does_not_reset": {
           "function": "rtdb_gc::root_names::number_set::reset_required",
