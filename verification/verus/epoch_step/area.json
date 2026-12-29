@@ -8,6 +8,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::cut_selection::cut_retired": "rust/crates/domain/src/cut_selection.rs",
+    "proof::cut_selection::cut_ahead": "rust/crates/domain/src/cut_selection.rs",
+    "proof::cut_selection::select_cut": "rust/crates/domain/src/cut_selection.rs",
+    "proof::cut_selection::select_epoch": "rust/crates/domain/src/cut_selection.rs",
+    "proof::laws::a_matching_epoch_must_still_have_room": "verification/verus/epoch_step/laws.rs",
     "proof::compare_step::compare": "rust/crates/domain/src/table_versions/compare_step.rs",
     "proof::compare_step::all_hold": "rust/crates/domain/src/table_versions/compare_step.rs",
     "proof::laws::one_moved_version_refuses_them_all": "verification/verus/epoch_step/laws.rs",
@@ -22,6 +27,68 @@
     "proof::laws::a_written_row_moves_its_table": "verification/verus/epoch_step/laws.rs"
   },
   "controls": {
+    "retire_the_expected_epoch": {
+      "defect": "The lower bound excludes the expected version itself.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/cut_selection.rs",
+        "find": "pub fn cut_retired(floor: u64, position: u64) -> bool {\n    position < floor",
+        "replace": "pub fn cut_retired(floor: u64, position: u64) -> bool {\n    position <= floor"
+      }],
+      "expect": [{"file": "rust/crates/domain/src/cut_selection.rs", "function": "cut_retired", "category": "postcondition not satisfied"}]
+    },
+    "ignore_advances_from_zero": {
+      "defect": "The initial epoch has no upper bound, so a first change goes unnoticed.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/cut_selection.rs",
+        "find": "pub fn cut_ahead(head: u64, position: u64) -> bool {\n    head < position",
+        "replace": "pub fn cut_ahead(head: u64, position: u64) -> bool {\n    head != 0 && head < position"
+      }],
+      "expect": [{"file": "rust/crates/domain/src/cut_selection.rs", "function": "cut_ahead", "category": "postcondition not satisfied"}]
+    },
+    "admit_a_retired_cut": {
+      "defect": "Selection accepts an observation below the expected version.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/cut_selection.rs",
+        "find": "if cut_retired(floor, position) {\n        CutSelection::Retired",
+        "replace": "if cut_retired(floor, position) {\n        CutSelection::Admitted"
+      }],
+      "expect": [{"file": "rust/crates/domain/src/cut_selection.rs", "function": "select_cut", "category": "postcondition not satisfied"}]
+    },
+    "use_the_observation_as_the_floor": {
+      "defect": "An older observation sets its own lower bound and satisfies a newer expectation.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/cut_selection.rs",
+        "find": "    select_cut(expected, expected, observed)",
+        "replace": "    select_cut(observed, expected, observed)"
+      }],
+      "expect": [{"file": "rust/crates/domain/src/cut_selection.rs", "function": "select_epoch", "category": "postcondition not satisfied"}]
+    },
+    "report_exhaustion_as_movement": {
+      "defect": "Both the comparison and its contract lose the distinct refusal for a saturated version.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/table_versions/compare_step.rs",
+        "find": "out is Exhausted <==> expected is Some && observed == u64::MAX,",
+        "replace": "!(out is Exhausted),"
+      }, {
+        "file": "rust/crates/domain/src/table_versions/compare_step.rs",
+        "find": "if observed == u64::MAX { return Compared::Exhausted; }",
+        "replace": "if observed == u64::MAX { return Compared::Moved; }"
+      }],
+      "expect": [{"file": "verification/verus/epoch_step/laws.rs", "function": "a_matching_epoch_must_still_have_room", "category": "assertion failed"}]
+    },
+    "require_an_unnamed_version": {
+      "defect": "The comparison and its contract refuse a caller who only observes the version.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/table_versions/compare_step.rs",
+        "find": "out is Holds <==> expected is None || (expected == Some(observed) && observed < u64::MAX),",
+        "replace": "out is Holds <==> expected == Some(observed) && observed < u64::MAX,"
+      }, {
+        "file": "rust/crates/domain/src/table_versions/compare_step.rs",
+        "find": "let Some(wanted) = expected else { return Compared::Holds; };",
+        "replace": "let Some(wanted) = expected else { return Compared::Moved; };"
+      }],
+      "expect": [{"file": "verification/verus/epoch_step/laws.rs", "function": "a_matching_epoch_must_still_have_room", "category": "assertion failed"}]
+    },
     "a_moved_entry_is_passed_over": {
       "defect": "An entry that does not hold is skipped, so an expectation passes on its other entries.",
       "mutate": [

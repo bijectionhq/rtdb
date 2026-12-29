@@ -2,9 +2,21 @@
 
 use crate::advance_step::{Entry, moves_erasure, moves_table, next_version, raise};
 use crate::compare_step::{Compared, all_hold, compare};
+use crate::cut_selection::select_epoch;
 use vstd::prelude::*;
 
 verus! {
+
+/// Equality still admits the last epoch as a cut, but a named expectation needs room to advance.
+pub fn a_matching_epoch_must_still_have_room(version: u64) {
+    let selected = select_epoch(version, version);
+    let named = compare(Some(version), version);
+    let unnamed = compare(None, version);
+    assert(selected is Admitted);
+    assert(unnamed is Holds);
+    assert(version == u64::MAX ==> named is Exhausted);
+    assert(version < u64::MAX ==> named is Holds);
+}
 
 /// A row write or an erase always advances the table of its row.
 pub fn a_written_row_moves_its_table() {
