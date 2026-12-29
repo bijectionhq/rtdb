@@ -153749,6 +153749,209 @@
         "rtdb_tx::record_codec::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs"
       },
       "controls": {
+        "tx_basis_held_is_before": {
+          "function": "rtdb_tx::transact::adapter_resolve::basis_held::is_before",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
+          "find": "Some(at) => since < at,",
+          "replace": "Some(at) => since <= at,",
+          "defect": "Reject a basis exactly on the frontier."
+        },
+        "tx_basis_held_is_held": {
+          "function": "rtdb_tx::transact::adapter_resolve::basis_held::is_held",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
+          "find": "since <= latest && !is_before(since, raised) && !is_before(since, retired)",
+          "replace": "since < latest && !is_before(since, raised) && !is_before(since, retired)",
+          "defect": "Exclude a witness at the latest held version."
+        },
+        "tx_basis_held_retired_floor": {
+          "function": "rtdb_tx::transact::adapter_resolve::basis_held::retired_floor",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
+          "find": "if is_before(since, retired) { Some(head) } else { None }",
+          "replace": "if is_before(since, retired) { retired } else { None }",
+          "defect": "Restart at the retired erase frontier instead of the head."
+        },
+        "tx_closing_step_is_leg_live": {
+          "function": "rtdb_tx::transact::adapter_resolve::closing_step::is_leg_live",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
+          "find": "(Some(end), Some(at)) => at < end,",
+          "replace": "(Some(end), Some(at)) => at <= end,",
+          "defect": "Keep a publication leg live at its expiry."
+        },
+        "tx_counted_erase_first_after": {
+          "function": "rtdb_tx::transact::adapter_resolve::counted_erase::first_after",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs",
+          "find": "if at > latest { return Err(Unplaced); }",
+          "replace": "if at >= latest { return Err(Unplaced); }",
+          "defect": "Treat an erase at the judged version as unplaced."
+        },
+        "tx_licence_licensed": {
+          "function": "rtdb_tx::transact::adapter_resolve::licence::licensed",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Change::Put => named || bounds,",
+          "replace": "Change::Put => named && bounds,",
+          "defect": "Deny a named batch put outside the bounds table."
+        },
+        "tx_licence_names": {
+          "function": "rtdb_tx::transact::adapter_resolve::licence::names",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Change::Declare => true,\n    }\n}",
+          "replace": "Change::Declare => false,\n    }\n}",
+          "defect": "Treat a declaration as an unnamed change."
+        },
+        "tx_licence_ruling": {
+          "function": "rtdb_tx::transact::adapter_resolve::licence::ruling",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Occasion::Recorded => Ruling::Report, Occasion::BeforeAppend => Ruling::Refuse",
+          "replace": "Occasion::Recorded => Ruling::Refuse, Occasion::BeforeAppend => Ruling::Refuse",
+          "defect": "Refuse an unexplained recorded change during replay."
+        },
+        "tx_live_verdict_cause": {
+          "function": "rtdb_tx::transact::adapter_resolve::live_verdict::cause",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "find": "Some(at) if at < first => at,",
+          "replace": "Some(at) if at > first => at,",
+          "defect": "Select later conflicts and miss the earliest cause."
+        },
+        "tx_live_verdict_judged": {
+          "function": "rtdb_tx::transact::adapter_resolve::live_verdict::judged",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "find": "Some(at) => at <= now,",
+          "replace": "Some(at) => at < now,",
+          "defect": "Leave a witness stable at the instant its first row expires."
+        },
+        "tx_page_step_sweeps": {
+          "function": "rtdb_tx::transact::adapter_resolve::page_step::sweeps",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "find": "ended > 0 && nominated && (!deleted || ended == held)",
+          "replace": "ended > 0 && nominated && (!deleted || ended <= held)",
+          "defect": "Allow deletion after ending only some of the held postings."
+        },
+        "tx_part_room_remove_posting": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::remove_posting",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "matches!(remaining, Some(false))",
+          "replace": "!matches!(remaining, Some(true))",
+          "defect": "Remove a posting when remaining carriers are unknown."
+        },
+        "tx_part_room_retire_numbered_posting": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::retire_numbered_posting",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "if unit < left.len() { Some(left[unit]) } else { None }",
+          "replace": "if unit < left.len() { Some(left[unit]) } else { Some(false) }",
+          "defect": "Retire an unmapped unit as if it had no carriers."
+        },
+        "tx_part_room_rows_to_read": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::rows_to_read",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "if rows == 0 { return if singly { 1 } else { 64 }; }",
+          "replace": "if rows == 0 { return if singly { 1 } else { 63 }; }",
+          "defect": "Shorten the initial batch read by one row."
+        },
+        "tx_part_room_units_left": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::units_left",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "let mut left = vec![false; units];",
+          "replace": "let mut left = vec![true; units];",
+          "defect": "Mark even units absent from every remaining version as carried."
+        },
+        "tx_part_room_versions_that_fit": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::versions_that_fit",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "if room == 0 { return Some(1); }",
+          "replace": "if room == 0 { return None; }",
+          "defect": "Deny the first version when an empty part cannot fit it."
+        },
+        "tx_predecessor_step_marker_told": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::marker_told",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if event.erases_history() { return Some(false); }",
+          "replace": "if event.erases_history() { return Some(true); }",
+          "defect": "Report an erased marker as present."
+        },
+        "tx_predecessor_step_seek_of": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::seek_of",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if every_place { GuardSeek::Places } else { GuardSeek::Expires(from, to) }",
+          "replace": "if !every_place { GuardSeek::Places } else { GuardSeek::Expires(from, to) }",
+          "defect": "Route an all-place guard to the expiry index."
+        },
+        "tx_predecessor_step_sought_ends": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::sought_ends",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "let Some(from) = after.checked_add(1) else { return None; };",
+          "replace": "let Some(from) = after.checked_add(2) else { return None; };",
+          "defect": "Skip the first expiry after the lower bound."
+        },
+        "tx_predecessor_step_sought_until": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::sought_until",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "next.checked_mul(SLOT_US)",
+          "replace": "slot.checked_mul(SLOT_US)",
+          "defect": "Stop the seek at the start of the commit slot."
+        },
+        "tx_predecessor_step_unless_it_waits": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::unless_it_waits",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "Err(error) => if waits(&error) { Ok(None) } else { Err(error) },",
+          "replace": "Err(error) => if !waits(&error) { Ok(None) } else { Err(error) },",
+          "defect": "Suppress definitive errors and propagate pending lookups."
+        },
+        "tx_whole_change_earliest": {
+          "function": "rtdb_tx::transact::adapter_resolve::whole_change::earliest",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
+          "find": "if at <= since { return first; }",
+          "replace": "if at < since { return first; }",
+          "defect": "Count a table change already seen at the basis."
+        },
+        "tx_whole_change_whole_change": {
+          "function": "rtdb_tx::transact::adapter_resolve::whole_change::whole_change",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
+          "find": "if let Some(at) = redefined { first = earliest(first, at, since); }",
+          "replace": "if let Some(at) = generation { first = earliest(first, at, since); }",
+          "defect": "Check generation twice and overlook a later redefinition."
+        },
+        "tx_witness_line_answered": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness_line::answered",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "Some(WitnessCheck::Checked { first, .. }) => Ok(*first),",
+          "replace": "Some(WitnessCheck::Checked { .. }) => Ok(None),",
+          "defect": "Discard the first change of a checked answer."
+        },
+        "tx_witness_line_earliest": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness_line::earliest",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "Some(if one <= other { one } else { other })",
+          "replace": "Some(if one >= other { one } else { other })",
+          "defect": "Choose the later of two known witness positions."
+        },
+        "tx_witness_line_ended": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness_line::ended",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "(None, Some(at)) if at <= time => Some(through),",
+          "replace": "(None, Some(at)) if at < time => Some(through),",
+          "defect": "Keep an unchanged answer open exactly at expiry."
+        },
+        "tx_witness_line_first_change": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness_line::first_change",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "if at <= through {",
+          "replace": "if at < through {",
+          "defect": "Ignore a change exactly at the judged version."
+        },
+        "tx_witness_line_is_judged": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness_line::is_judged",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "Some(first) => at < first && at <= through,",
+          "replace": "Some(first) => at <= first && at <= through,",
+          "defect": "Judge the commit that already ends the answer."
+        },
+        "tx_witness_line_witnessed": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness_line::witnessed",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "Some(at) => Ok(Some(Version(at))),",
+          "replace": "Some(_) => Ok(Some(through)),",
+          "defect": "Replace an earlier invalidating commit with the judged version."
+        },
         "replay_foreign_as_missing": {
           "function": "rtdb_tx::replay::birth::opening",
           "file": "rust/crates/tx/src/replay/birth.rs",
