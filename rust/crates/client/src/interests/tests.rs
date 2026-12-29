@@ -419,7 +419,7 @@ async fn one_wake_names_every_selection_that_one_page_touches() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_window_gathers_the_changes_after_the_first() {
+async fn resuming_a_window_keeps_its_first_deadline_and_leaves_a_tied_page_for_the_next_wake() {
     use tokio::time::{Instant, sleep_until};
 
     let setup = Setup::new();
@@ -436,6 +436,10 @@ async fn a_window_gathers_the_changes_after_the_first() {
 
     sleep_until(start + window / 2).await;
     setup.say(page(6, &[ids[1]]));
+    assert!(poll!(&mut gathering).is_pending());
+    drop(gathering);
+
+    let mut gathering = Box::pin(subscription.wake_within(window * 2));
     assert!(poll!(&mut gathering).is_pending());
 
     sleep_until(start + window).await;

@@ -5,6 +5,7 @@
 \* rust/crates/database (attached.rs, attached/driver.rs, delivery/egress.rs,
 \*   lib.rs, read_progress.rs, replica.rs, serving.rs, view_cache.rs),
 \* rust/crates/adapter-feeds (feeds/feed.rs),
+\* rust/crates/client (interests/subscription.rs),
 \* rust/crates/session (capture.rs, connection/attached_connection.rs,
 \*   attached_session.rs, session_write/placed_write.rs, scan_dispatch.rs,
 \*   serving/multi.rs, statement_time.rs, txn.rs),
@@ -28,6 +29,31 @@ vars == <<replicaState, replicaCut, refreshActive, sessState, waitTarget, placed
 
 ReplicaStates == {"serving", "closing", "closed"}
 SessStates == {"idle", "placed", "waiting_cut", "executing", "closing", "closed"}
+
+\* Subscription::wake_within stores the first touch and deadline on the subscription.
+\* A caller may drop the wait between polls. The next poll uses the stored deadline.
+\* Page numbers distinguish notices even when they touch the same selection.
+WindowPoll(batch, tick, page) ==
+  IF tick >= batch.due
+  THEN [held |-> {}, due |-> batch.due, answer |-> batch.held, queued |-> page]
+  ELSE [held |-> batch.held \cup page, due |-> batch.due, answer |-> {}, queued |-> {}]
+
+\* After a second touch, poll again with another page before, at or after expiry.
+\* Only the prefix polled strictly before expiry belongs to this answer.
+SubscriptionWindow ==
+  \A due \in 1..2 :
+    \A middle \in 0..(due - 1) :
+      \A last \in middle..3 :
+        LET start == [held |-> {1}, due |-> due]
+            merged == WindowPoll(start, middle, {2})
+            next == WindowPoll(merged, last, {3})
+            result == IF next.answer = {} THEN WindowPoll(next, due, {}) ELSE next
+        IN /\ merged.answer = {} /\ merged.due = due
+           /\ (next.answer = {}) <=> (last < due)
+           /\ result.held = {}
+           /\ result.answer \cup result.queued = {1, 2, 3}
+           /\ result.answer \cap result.queued = {}
+           /\ result.queued = (IF last < due THEN {} ELSE {3})
 
 TypeOK ==
   /\ replicaState \in ReplicaStates

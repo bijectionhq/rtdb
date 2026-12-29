@@ -741,7 +741,8 @@
       "test": "rust/crates/client/src/interests/tests.rs::one_wake_names_every_selection_that_one_page_touches"
     },
     "rust/crates/client/src/interests/subscription.rs::wake_within": {
-      "test": "rust/crates/client/src/interests/tests.rs::a_window_gathers_the_changes_after_the_first"
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/client/src/interests/tests.rs::resuming_a_window_keeps_its_first_deadline_and_leaves_a_tied_page_for_the_next_wake"
     },
     "rust/crates/client/src/interests/views.rs::refresh_at": {
       "test": "rust/crates/client/src/interests/tests.rs::a_view_refreshes_on_a_selected_change_and_after_idle_expiry"
