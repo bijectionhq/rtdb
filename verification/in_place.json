@@ -14537,6 +14537,76 @@
           "replace": "held.keep(0, account);",
           "defect": "Release all funding even when the trimmed container retains entries."
         },
+        "budget_raise_swallows_refusal": {
+          "function": "rtdb_budget::memory::levels::Journal::raise",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "self.io.raise(level, from, to)?;",
+          "replace": "if let Err(_) = self.io.raise(level, from, to) { return Ok(()); }",
+          "defect": "Report a refused counter increase as a successful journal step."
+        },
+        "budget_lower_reports_delta": {
+          "function": "rtdb_budget::memory::levels::Journal::lower",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "\n        before\n",
+          "replace": "\n        bytes\n",
+          "defect": "Return the amount released in place of the counter observed before release."
+        },
+        "budget_grant_inverts_reply": {
+          "function": "rtdb_budget::memory::levels::Journal::grant",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "\n        granted\n",
+          "replace": "\n        !granted\n",
+          "defect": "Report failure after recording a successful share grant."
+        },
+        "budget_hold_swallows_refusal": {
+          "function": "rtdb_budget::memory::levels::Journal::hold",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "self.io.hold(level, excess, bytes)?;",
+          "replace": "if let Err(_) = self.io.hold(level, excess, bytes) { return Ok(()); }",
+          "defect": "Acknowledge a refused overdraft without recording a hold."
+        },
+        "budget_repay_reports_request": {
+          "function": "rtdb_budget::memory::levels::Journal::repay",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "\n        paid\n",
+          "replace": "\n        bytes\n",
+          "defect": "Report the full request when the overdraft balance covered only part of it."
+        },
+        "budget_lease_hides_balance": {
+          "function": "rtdb_budget::memory::levels::Journal::lease_of",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "\n        opened\n",
+          "replace": "\n        (opened.0, 0)\n",
+          "defect": "Return a zero balance after confirming a nonzero lease against the journal."
+        },
+        "budget_parent_skips_charge": {
+          "function": "rtdb_budget::memory::levels::take_above",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "Up::Under(parent) => {\n            let parent = &**parent;\n            let out = take_at(parent, books, bytes);",
+          "replace": "Up::Under(parent) => {\n            let parent = &**parent;\n            let out = take_at(parent, books, 0);",
+          "defect": "Request zero bytes from the parent for a positive child claim."
+        },
+        "budget_parent_keeps_return": {
+          "function": "rtdb_budget::memory::levels::give_above",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "Up::Under(parent) => {\n            let parent = &**parent;\n            give_at(parent, books, bytes);",
+          "replace": "Up::Under(parent) => {\n            let parent = &**parent;\n            give_at(parent, books, 0);",
+          "defect": "Leave the parent charged for bytes the child released."
+        },
+        "budget_shrink_keeps_old_lease": {
+          "function": "rtdb_budget::memory::levels::shrink",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "books.set_lease(level, paid, bytes);",
+          "replace": "books.set_lease(level, paid, paid_bytes);",
+          "defect": "Keep the original lease amount while refunding its unused portion."
+        },
+        "budget_prepaid_draw_ignores_size": {
+          "function": "rtdb_budget::memory::levels::take_at",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "return take_prepaid(level, &**payer, lease, books, bytes)",
+          "replace": "return take_prepaid(level, &**payer, lease, books, 0)",
+          "defect": "Process every prepaid claim as a zero-byte draw."
+        },
         "budget_count_raises_by_zero": {
           "function": "rtdb_budget::memory::levels::count",
           "file": "rust/crates/budget/src/memory/levels.rs",
@@ -15921,6 +15991,69 @@
           "file": "rust/crates/catalog/src/taint/owed.rs",
           "find": "            Some(erase) => Some(erase),\n            None => None,",
           "replace": "            Some(_) => None,\n            None => None,"
+        },
+        "catalog_account_starts_with_row": {
+          "function": "rtdb_catalog::account::Accounted::none",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "tallies: Vec::new(), kept: 0",
+          "replace": "tallies: Vec::new(), kept: 1",
+          "defect": "Credit a kept row before accounting for any source."
+        },
+        "catalog_kept_reports_sources": {
+          "function": "rtdb_catalog::account::Accounted::kept",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "{ self.kept }",
+          "replace": "{ self.sources.len() as u64 }",
+          "defect": "Report the number of sources as the number of retained rows."
+        },
+        "catalog_empty_grants_allow_cap": {
+          "function": "rtdb_catalog::account::Grants::none",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "cap: false, level_zero: false",
+          "replace": "cap: true, level_zero: false",
+          "defect": "Allow a fork cap to excuse missing rows without any grant."
+        },
+        "catalog_full_grants_exclude_drop": {
+          "function": "rtdb_catalog::account::Grants::every",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "generation: true,",
+          "replace": "generation: false,",
+          "defect": "Withhold permission to omit dropped tables from the full grant set."
+        },
+        "catalog_receipts_keep_marker_grant": {
+          "function": "rtdb_catalog::account::Grants::of_receipts",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "marker: false, horizon: self.horizon",
+          "replace": "marker: self.marker, horizon: self.horizon",
+          "defect": "Let an erase marker excuse the loss of a receipt."
+        },
+        "catalog_row_count_wraps": {
+          "function": "rtdb_catalog::account::more",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "{ count + 1 } else { count }",
+          "replace": "{ count + 1 } else { 0 }",
+          "defect": "Reset a saturated rewrite count on the next row."
+        },
+        "catalog_rebuild_skips_first_row": {
+          "function": "rtdb_catalog::rebuild_account::count_up",
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "if count < u64::MAX { count + 1 }",
+          "replace": "if count > 0 && count < u64::MAX { count + 1 }",
+          "defect": "Leave a zero rebuild counter unchanged on its first increment."
+        },
+        "catalog_manifest_excludes_last_generation": {
+          "function": "rtdb_catalog::cold_manifest::recorded_sections::reaches",
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "find": "{ generation <= through }",
+          "replace": "{ generation < through }",
+          "defect": "Exclude the generation at the end of the newest manifest run."
+        },
+        "catalog_readback_rejects_full_namespace": {
+          "function": "rtdb_catalog::page_names::readback::valid_count",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "next <= PAGE_CAPACITY",
+          "replace": "next < PAGE_CAPACITY",
+          "defect": "Reject a readable catalog that has allocated its last page name."
         },
         "the_tallies_are_dropped": {
           "function": "rtdb_catalog::account::KeptRows::into_parts",
@@ -103027,6 +103160,55 @@
           "file": "rust/crates/lang/src/told.rs",
           "find": "Some(value) => Ok(value),",
           "replace": "Some(_) => Err(Unknown),"
+        },
+        "decimal_output_repeats_low_byte": {
+          "function": "rtdb_lang::decimal_bytes::bytes_of",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "bytes.push(digit(limbs[left / 8], left % 8));",
+          "replace": "bytes.push(digit(limbs[left / 8], 0));",
+          "defect": "Repeat the low byte of each limb at every output position."
+        },
+        "decimal_second_byte_skips_place": {
+          "function": "rtdb_lang::decimal_bytes::digit",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "1 => limb / 0x100,",
+          "replace": "1 => limb / 0x1_0000,",
+          "defect": "Extract the third byte when the caller requests the second."
+        },
+        "decimal_limb_duplicates_units": {
+          "function": "rtdb_lang::decimal_bytes::limb",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "byte(bytes, fill, at + 1) as u64 * 0x100",
+          "replace": "byte(bytes, fill, at) as u64 * 0x100",
+          "defect": "Use the low byte twice when assembling a limb."
+        },
+        "decimal_rejects_full_width": {
+          "function": "rtdb_lang::decimal_bytes::limbs_of",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "if bytes.len() > 32 { return None; }",
+          "replace": "if bytes.len() >= 32 { return None; }",
+          "defect": "Reject a coefficient that exactly fills four limbs."
+        },
+        "decimal_mantissa_omits_zeroes": {
+          "function": "rtdb_lang::decimal_digits::digits",
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "find": "if text[i] >= 48 && text[i] <= 57 { seen += 1; }",
+          "replace": "if text[i] > 48 && text[i] <= 57 { seen += 1; }",
+          "defect": "Exclude zero digits from the mantissa length."
+        },
+        "decimal_coefficient_loses_sign": {
+          "function": "rtdb_lang::decimal_digits::coefficient_of",
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "find": "let near = Signed { negative, size: near };",
+          "replace": "let near = Signed { negative: false, size: near };",
+          "defect": "Settle negative coefficients as positive magnitudes after rounding."
+        },
+        "like_accepts_missing_run": {
+          "function": "rtdb_lang::like_runs::in_order",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "None => return false,\n        }\n        next += 1;",
+          "replace": "None => return true,\n        }\n        next += 1;",
+          "defect": "Accept a LIKE match as soon as a required run is missing."
         },
         "a_long_text_is_cut": {
           "function": "rtdb_lang::decimal_digits::rounded",
