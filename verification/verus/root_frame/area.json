@@ -112,8 +112,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
-          "find": "bytes\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    proof! { assert(bytes@ =~= marked(*marks, root@)); }\n    bytes\n}",
+          "replace": "    proof! { assert(bytes@ =~= marked(*marks, root@)); }\n    Vec::new()\n}"
         }
       ],
       "expect": [

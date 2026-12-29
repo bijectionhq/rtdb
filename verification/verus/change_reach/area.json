@@ -589,8 +589,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-index/src/seek/row_postings.rs",
-          "find": "out\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    proof! { assert(out@ =~= bytes@); }\n    out\n}",
+          "replace": "    proof! { assert(out@ =~= bytes@); }\n    Vec::new()\n}"
         }
       ],
       "expect": [
@@ -606,8 +606,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-index/src/seek/row_postings.rs",
-          "find": "entry\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    entry.extend_from_slice(id);\n    entry\n}",
+          "replace": "    entry.extend_from_slice(id);\n    Vec::new()\n}"
         }
       ],
       "expect": [

@@ -541,8 +541,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/cell/number.rs",
-          "find": "low\n}",
-          "replace": "0\n}"
+          "find": "        assert(bytes32(low) =~= bytes(cell).skip(4));\n    }\n    low\n}",
+          "replace": "        assert(bytes32(low) =~= bytes(cell).skip(4));\n    }\n    0\n}"
         }
       ],
       "expect": [

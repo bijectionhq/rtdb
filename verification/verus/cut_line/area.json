@@ -137,8 +137,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/coord/cut_line.rs",
-          "find": "same\n}",
-          "replace": "true\n}"
+          "find": "    proof! { if same { assert(left@ =~= right@); } }\n    same\n}",
+          "replace": "    proof! { if same { assert(left@ =~= right@); } }\n    true\n}"
         }
       ],
       "expect": [

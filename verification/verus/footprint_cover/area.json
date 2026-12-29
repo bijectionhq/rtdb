@@ -210,8 +210,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-witness/src/cover.rs",
-          "find": "copy\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    proof! { assert(copy@ =~= bytes@); }\n    copy\n}",
+          "replace": "    proof! { assert(copy@ =~= bytes@); }\n    Vec::new()\n}"
         }
       ],
       "expect": [

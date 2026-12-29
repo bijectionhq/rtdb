@@ -242,8 +242,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
-          "find": "named\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    if after < at && at <= through { named.push(at); }\n    named\n}",
+          "replace": "    if after < at && at <= through { named.push(at); }\n    Vec::new()\n}"
         }
       ],
       "expect": [

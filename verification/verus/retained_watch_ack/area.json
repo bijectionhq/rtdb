@@ -5030,8 +5030,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "same\n}",
-          "replace": "true\n}"
+          "find": "    proof! { if same { assert(*left =~= *right); } }\n    same\n}",
+          "replace": "    proof! { if same { assert(*left =~= *right); } }\n    true\n}"
         }
       ],
       "expect": [

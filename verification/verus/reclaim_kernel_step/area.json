@@ -1555,8 +1555,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "successor\n}",
-          "replace": "None\n}"
+          "find": "pub fn lost_step<S>(successor: Option<S>) -> Option<S> {\n    successor\n}",
+          "replace": "pub fn lost_step<S>(successor: Option<S>) -> Option<S> {\n    None\n}"
         }
       ],
       "expect": [

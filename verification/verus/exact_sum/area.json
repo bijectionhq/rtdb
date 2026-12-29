@@ -551,8 +551,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
-          "find": "out\n}",
-          "replace": "0\n}"
+          "find": "        else { assert(wraps(out as int, left + right, word(), 1)); }\n    }\n    out\n}",
+          "replace": "        else { assert(wraps(out as int, left + right, word(), 1)); }\n    }\n    0\n}"
         }
       ],
       "expect": [

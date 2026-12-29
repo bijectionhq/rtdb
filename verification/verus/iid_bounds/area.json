@@ -424,8 +424,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/page_walk.rs",
-          "find": "out\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    if let Some(digit) = digit { out.push(digit); }\n    out\n}",
+          "replace": "    if let Some(digit) = digit { out.push(digit); }\n    Vec::new()\n}"
         }
       ],
       "expect": [

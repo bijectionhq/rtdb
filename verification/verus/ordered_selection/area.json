@@ -775,8 +775,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/ordered_merge/observed.rs",
-          "find": "copy\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    proof! { assert(copy@ =~= bytes@); }\n    copy\n}",
+          "replace": "    proof! { assert(copy@ =~= bytes@); }\n    Vec::new()\n}"
         }
       ],
       "expect": [
@@ -792,8 +792,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/ordered_merge/page.rs",
-          "find": "key\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    proof! { assert(key@ =~= prefix@ + suffix@); }\n    key\n}",
+          "replace": "    proof! { assert(key@ =~= prefix@ + suffix@); }\n    Vec::new()\n}"
         }
       ],
       "expect": [

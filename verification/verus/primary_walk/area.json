@@ -590,8 +590,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/key_bound.rs",
-          "find": "prefix\n}",
-          "replace": "&[]\n}"
+          "find": "    proof! { assert(prefix@ =~= cut(value@)); }\n    prefix\n}",
+          "replace": "    proof! { assert(prefix@ =~= cut(value@)); }\n    &[]\n}"
         }
       ],
       "expect": [
@@ -607,8 +607,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/key_bound.rs",
-          "find": "out\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    proof! { assert(out@ =~= bytes@); }\n    out\n}",
+          "replace": "    proof! { assert(out@ =~= bytes@); }\n    Vec::new()\n}"
         }
       ],
       "expect": [
@@ -675,8 +675,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/key_span.rs",
-          "find": "entry\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    proof! { assert(entry@ =~= digest@ + key@); }\n    entry\n}",
+          "replace": "    proof! { assert(entry@ =~= digest@ + key@); }\n    Vec::new()\n}"
         }
       ],
       "expect": [

@@ -176,8 +176,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/trie/insert_step.rs",
-          "find": "rows\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    proof! { assert(rows@ =~= seq![row]); }\n    rows\n}",
+          "replace": "    proof! { assert(rows@ =~= seq![row]); }\n    Vec::new()\n}"
         }
       ],
       "expect": [
@@ -193,8 +193,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/trie/walk_step.rs",
-          "find": "listed\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    proof! { assert(Seq::<StoredRun>::empty() + runs_of(*root) =~= runs_of(*root)); }\n    listed\n}",
+          "replace": "    proof! { assert(Seq::<StoredRun>::empty() + runs_of(*root) =~= runs_of(*root)); }\n    Vec::new()\n}"
         }
       ],
       "expect": [

@@ -302,8 +302,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
-          "find": "ordered\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    ordered_bytes(component, &mut ordered);\n    ordered\n}",
+          "replace": "    ordered_bytes(component, &mut ordered);\n    Vec::new()\n}"
         }
       ],
       "expect": [

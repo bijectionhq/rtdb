@@ -2651,8 +2651,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/object/path.rs",
-          "find": "found\n}",
-          "replace": "true\n}"
+          "find": "        if found { assert(raw@.take(prefix@.len() as int) =~= prefix@); }\n    }\n    found\n}",
+          "replace": "        if found { assert(raw@.take(prefix@.len() as int) =~= prefix@); }\n    }\n    true\n}"
         }
       ],
       "expect": [
@@ -2719,8 +2719,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/page_names/readback.rs",
-          "find": "equal\n}",
-          "replace": "true\n}"
+          "find": "        if equal { assert(left@ =~= right@); }\n    }\n    equal\n}",
+          "replace": "        if equal { assert(left@ =~= right@); }\n    }\n    true\n}"
         }
       ],
       "expect": [
@@ -2736,8 +2736,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/unit_name/family.rs",
-          "find": "same\n}",
-          "replace": "true\n}"
+          "find": "    proof! { if same { assert(part@ =~= label.spec_bytes()); } }\n    same\n}",
+          "replace": "    proof! { if same { assert(part@ =~= label.spec_bytes()); } }\n    true\n}"
         }
       ],
       "expect": [
@@ -2991,8 +2991,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/page_names/readback.rs",
-          "find": "seq\n}",
-          "replace": "0\n}"
+          "find": "            requires seq == (TOP_PAGE_SEQ | through);\n    }\n    seq\n}",
+          "replace": "            requires seq == (TOP_PAGE_SEQ | through);\n    }\n    0\n}"
         }
       ],
       "expect": [

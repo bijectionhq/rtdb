@@ -98,8 +98,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/index_seek/window.rs",
-          "find": "key\n}",
-          "replace": "Vec::new()\n}"
+          "find": "    proof! { assert(key@ =~= prefix@ + rest@); }\n    key\n}",
+          "replace": "    proof! { assert(key@ =~= prefix@ + rest@); }\n    Vec::new()\n}"
         }
       ],
       "expect": [
