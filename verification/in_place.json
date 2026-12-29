@@ -37214,6 +37214,7 @@
         "rtdb_crypto::cbor::Reader::new": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Reader::null": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Reader::part": "rust/crates/crypto/src/cbor.rs",
+        "rtdb_crypto::cbor::Reader::read_text": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Reader::tag": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Reader::u16": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Reader::u32": "rust/crates/crypto/src/cbor.rs",
@@ -37714,6 +37715,13 @@
           "find": "if items > ahead.0.left().len() as u64 {",
           "replace": "if false && items > ahead.0.left().len() as u64 {",
           "defect": "Takes a list that states more items than there are bytes left."
+        },
+        "cbor_a_text_is_read_as_a_byte_string": {
+          "function": "rtdb_crypto::cbor::Reader::read_text",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "let payload = ahead.part(Kind::Text)?;",
+          "replace": "let payload = ahead.part(Kind::Bytes)?;",
+          "defect": "Accepts a byte string in place of text."
         },
         "cbor_a_byte_string_is_a_text": {
           "function": "rtdb_crypto::cbor::Reader::bytes",

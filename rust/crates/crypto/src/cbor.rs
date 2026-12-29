@@ -470,14 +470,46 @@ impl<'b> Reader<'b> {
     ))]
     pub fn bytes(&mut self) -> Option<&'b [u8]> { self.part(Kind::Bytes) }
 
-    // Verus has no contract for `from_utf8`.
-    #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-    pub fn str(&mut self) -> Option<&'b str> {
+    /// Commit the text item only when its payload decodes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires
+            forall|bytes: &[u8]| #[trigger] call_requires(decode, (bytes,)),
+            forall|bytes: &[u8], result: Option<&str>| #[trigger] call_ensures(decode, (bytes,), result) ==> {
+                &&& result.is_some() == vstd::utf8::valid_utf8(bytes@)
+                &&& result matches Some(text) ==> text.spec_bytes() == bytes@
+            },
+        ensures
+            out matches Some(text) ==> old(self).rest() == carried(Kind::Text, text.spec_bytes(), final(self).rest()),
+            out is None ==> final(self).rest() == old(self).rest()
+                && (forall|bytes: Seq<u8>, tail: Seq<u8>| bytes.len() <= u64::MAX && vstd::utf8::valid_utf8(bytes)
+                    ==> old(self).rest() != #[trigger] carried(Kind::Text, bytes, tail)),
+    ))]
+    fn read_text<F: FnOnce(&'b [u8]) -> Option<&'b str>>(&mut self, decode: F) -> Option<&'b str> {
         let mut ahead = Self(self.0);
-        let text = std::str::from_utf8(ahead.part(Kind::Text)?).ok()?;
+        let payload = ahead.part(Kind::Text)?;
+        let decoded = decode(payload);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(call_ensures(decode, (payload,), decoded));
+            if decoded is None {
+                assert(payload.len() == payload@.len());
+                assert forall|bytes: Seq<u8>, tail: Seq<u8>| bytes.len() <= u64::MAX && vstd::utf8::valid_utf8(bytes)
+                    implies old(self).rest() != #[trigger] carried(Kind::Text, bytes, tail) by {
+                    if old(self).rest() == carried(Kind::Text, bytes, tail) {
+                        one_part(Kind::Text, payload@, ahead.rest(), bytes, tail);
+                    }
+                }
+            }
+        }
+        let text = decoded?;
         *self = ahead;
         Some(text)
+    }
+
+    // Verus has no contract for `from_utf8`.
+    #[cfg_attr(verus_keep_ghost, verifier::external)]
+    pub fn str(&mut self) -> Option<&'b str> {
+        self.read_text(|bytes| std::str::from_utf8(bytes).ok())
     }
 
     /// Whether the next item is null, which is then read. Any other item stays unread.
@@ -718,7 +750,20 @@ mod tests {
             assert_eq!((reader.u64(), reader.i64(), reader.0.left()), (None, None, longer), "{longer:?}");
         }
         assert_eq!(Reader::new(&[0x58, 1, 7]).bytes(), None);
-        assert_eq!(Reader::new(&[0x61, 0xff]).str(), None);
+    }
+
+    #[test]
+    fn only_a_complete_utf8_text_advances_the_reader() {
+        for bytes in [[0x61, 0xff, 7].as_slice(), &[0x62, 0xc3], &[0x41, b'a'], &[0x78, 1, b'a']] {
+            let mut reader = Reader::new(bytes);
+            assert_eq!(reader.str(), None);
+            assert_eq!(reader.0.left(), bytes);
+        }
+        let mut reader = Reader::new(&[0x60, 0x62, 0xc3, 0xa9, 7]);
+        assert_eq!(reader.str(), Some(""));
+        assert_eq!(reader.str(), Some("é"));
+        assert_eq!(reader.u8(), Some(7));
+        assert!(reader.finished());
     }
 
     #[test]

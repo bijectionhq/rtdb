@@ -33,6 +33,7 @@
     "proof::cbor::Reader::bool": "rust/crates/crypto/src/cbor.rs",
     "proof::cbor::Reader::null": "rust/crates/crypto/src/cbor.rs",
     "proof::cbor::Reader::bytes": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::read_text": "rust/crates/crypto/src/cbor.rs",
     "proof::cbor::Reader::absent": "rust/crates/crypto/src/cbor.rs",
     "proof::cbor::Reader::at_bytes": "rust/crates/crypto/src/cbor.rs",
     "proof::cbor::Writer::new": "rust/crates/crypto/src/cbor.rs",
@@ -59,6 +60,23 @@
     "proof::laws::an_absent_value_is_told_from_a_present_one": "verification/verus/cbor_items/laws.rs"
   },
   "controls": {
+    "a_refused_text_consumes_its_payload": {
+      "defect": "The reader commits the item before the UTF-8 decoder accepts it.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "        let text = decoded?;\n        *self = ahead;",
+          "replace": "        *self = ahead;\n        let text = decoded?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "read_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_text_has_the_kind_of_bytes": {
       "defect": "The head of a text is that of a byte string.",
       "mutate": [
