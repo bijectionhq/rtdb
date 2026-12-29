@@ -123,7 +123,7 @@ pub trait DueReporter: Send + Sync {
     fn arm_hold_takeover(&self, database: Uuid, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let _ = asker;
         let set = DueSet::from_iter([DuePurpose::Awake { at_micros: 0 }]);
-        Box::pin(async move { self.report(database, ReportPosition::cover(0), &set).await })
+        Box::pin(async move { self.report(database, ReportPosition::cover(0, 0), &set).await })
     }
 
     /// Arms `issuer`'s erase job now, for a root its own timer does not know exists. Arming it again arms the same due.
@@ -141,7 +141,7 @@ pub trait DueReporter: Send + Sync {
             disposal_remaining: false,
         };
         let set = derive_from_reclaim(&evidence, &DeriveInput::default(), Disposition::Serving);
-        Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
+        Box::pin(async move { self.report(issuer, ReportPosition::cover(0, 0), &set).await })
     }
 
     /// Whether `error`, an answer of [`Self::arm_erase`], says for certain that no due stands and that to ask again never helps.
@@ -154,7 +154,7 @@ pub trait DueReporter: Send + Sync {
     /// Arms collection now after archiving a purge receipt.
     fn arm_erase_collection(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let set = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
-        Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
+        Box::pin(async move { self.report(issuer, ReportPosition::cover(0, 0), &set).await })
     }
 
     /// Arms the due that has a writer of `database` finish an erase: tell the descendants of one that landed, and remove the held
@@ -162,7 +162,7 @@ pub trait DueReporter: Send + Sync {
     /// stands without it. Arming it again arms the same due, and one that fires meanwhile fires again.
     fn arm_finish_erase(&self, database: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let set = DueSet::from_iter([DuePurpose::FinishErase]);
-        Box::pin(async move { self.report(database, ReportPosition::cover(0), &set).await })
+        Box::pin(async move { self.report(database, ReportPosition::cover(0, 0), &set).await })
     }
 
     /// Arms `after`, a follow-up the erase of `issuer` owes, as a due of `issuer` targeted at its owner (SHARD-v2 R52,
@@ -170,14 +170,14 @@ pub trait DueReporter: Send + Sync {
     fn arm_after_erase(&self, issuer: Uuid, after: AfterErase, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let _ = asker;
         let set = DueSet::from_iter([DuePurpose::AfterErase(after)]);
-        Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
+        Box::pin(async move { self.report(issuer, ReportPosition::cover(0, 0), &set).await })
     }
 
     /// Wakes the issuer to judge the standing retention-hold fences it issued.
     fn arm_hold_fence_close(&self, due: HoldFenceClose, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let _ = asker;
         let set = DueSet::from_iter([DuePurpose::ScopeJob { due: ScopeJobDue::HoldFenceClose(due), at_micros: 0 }]);
-        Box::pin(async move { self.report(due.0, ReportPosition::cover(0), &set).await })
+        Box::pin(async move { self.report(due.0, ReportPosition::cover(0, 0), &set).await })
     }
 
     fn arm_index_activation(
@@ -202,7 +202,7 @@ pub trait DueReporter: Send + Sync {
     /// Arms the wake for the first automatic expiry that a parked head owes, before that head is public.
     fn arm_row_expiry(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let set = DueSet::from_iter([DuePurpose::RowExpiry { at_micros }]);
-        Box::pin(async move { self.report(database, ReportPosition::cover(0), &set).await })
+        Box::pin(async move { self.report(database, ReportPosition::cover(0, 0), &set).await })
     }
 
 }
@@ -228,30 +228,30 @@ mod tests {
 
         // Initial pre-seal cover stored when no earlier report existed.
         let ReportApplied::Updated { position, set, superseded } =
-            DueSet::apply_report(None, ReportPosition::cover(2), expiry.clone())
+            DueSet::apply_report(None, ReportPosition::cover(2, 0), expiry.clone())
         else {
             panic!("initial cover must land");
         };
-        assert_eq!(position, ReportPosition::cover(2));
+        assert_eq!(position, ReportPosition::cover(2, 0));
         assert!(superseded.is_empty());
 
         // H1 (failed park): surviving tenure 1 reports new Erase duty; it joins into the unconfirmed cover.
         let ReportApplied::Updated { position: pos_after_h1, set: set_after_h1, superseded } =
-            DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(1, Lsn(5)), erase.clone())
+            DueSet::apply_report(Some((position, &set)), ReportPosition::of_writer(1, Lsn(5)), erase.clone())
         else {
             panic!("surviving tenure report below unconfirmed cover must join its duties");
         };
-        assert_eq!(pos_after_h1, ReportPosition::cover(2));
+        assert_eq!(pos_after_h1, ReportPosition::cover(2, 0));
         assert!(superseded.is_empty());
         assert_eq!(set_after_h1, expiry.join(&erase));
 
         // H2 (landed park, lost exact report): a later delayed report from epoch 1 also joins without dropping RowExpiry.
         let ReportApplied::Updated { position: pos_after_h2, set: set_after_h2, superseded } =
-            DueSet::apply_report(Some((pos_after_h1, &set_after_h1)), ReportPosition::sealed(1, Lsn(6)), pin.clone())
+            DueSet::apply_report(Some((pos_after_h1, &set_after_h1)), ReportPosition::of_writer(1, Lsn(6)), pin.clone())
         else {
             panic!("subsequent lower-tenure report joins without dropping cover hedge");
         };
-        assert_eq!(pos_after_h2, ReportPosition::cover(2));
+        assert_eq!(pos_after_h2, ReportPosition::cover(2, 0));
         assert!(superseded.is_empty());
         assert!(set_after_h2.by_key().contains_key(&DueKey::RowExpiry));
         assert!(set_after_h2.by_key().contains_key(&DueKey::Erase));
@@ -259,18 +259,18 @@ mod tests {
 
         // Confirmed successor seal at version 2 replaces the cover cleanly and supersedes old keys.
         let ReportApplied::Updated { position: confirmed_pos, set: confirmed_set, superseded } =
-            DueSet::apply_report(Some((pos_after_h2, &set_after_h2)), ReportPosition::sealed(2, Lsn(5)), expiry.clone())
+            DueSet::apply_report(Some((pos_after_h2, &set_after_h2)), ReportPosition::of_writer(2, Lsn(5)), expiry.clone())
         else {
             panic!("confirmed successor must supersede cover");
         };
-        assert_eq!(confirmed_pos, ReportPosition::sealed(2, Lsn(5)));
+        assert_eq!(confirmed_pos, ReportPosition::of_writer(2, Lsn(5)));
         assert_eq!(confirmed_set, expiry);
         assert!(superseded.contains(&DueKey::Erase));
         assert!(superseded.contains(&DueKey::PinExpiry));
 
         // Once a confirmed Sealed report exists at version 2, any stale epoch-1 report is strictly ignored.
         assert_eq!(
-            DueSet::apply_report(Some((confirmed_pos, &confirmed_set)), ReportPosition::sealed(1, Lsn(7)), erase),
+            DueSet::apply_report(Some((confirmed_pos, &confirmed_set)), ReportPosition::of_writer(1, Lsn(7)), erase),
             ReportApplied::Ignored,
         );
     }
