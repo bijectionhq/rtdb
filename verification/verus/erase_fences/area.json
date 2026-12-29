@@ -1,5 +1,5 @@
 {
-  "summary": "The two durable steps an erase relies on after its commit: a masking mark never falls, covers what it is raised to and never moves once closed, and a head fences a staged deadline publication only by moving.",
+  "summary": "A masking mark never falls and covers every acknowledged erase. Once closed, it accepts exactly the erases it already covers without moving.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -9,7 +9,7 @@
   "required_functions": {
     "proof::mark::raised": "rust/crates/erase-ledger/src/mark_step.rs",
     "proof::an_acknowledged_erase_stays_marked": "verification/verus/erase_fences/proof.rs",
-    "proof::a_fenced_publication_never_lands": "verification/verus/erase_fences/proof.rs"
+    "proof::a_closed_mark_accepts_exactly_covered_erases": "verification/verus/erase_fences/proof.rs"
   },
   "controls": {
     "raise_a_closed_mark": {
@@ -28,12 +28,26 @@
         }
       ]
     },
-    "accept_an_unmoved_head": {
+    "reject_covered_retries_after_close": {
+      "defect": "The contract and implementation refuse a retry even when the closed mark already covers it.",
       "mutate": [
-        
+        {
+          "file": "rust/crates/erase-ledger/src/mark_step.rs",
+          "find": "(out is None) == (closed && !mark_covers(erase, to))",
+          "replace": "(out is None) == closed"
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/mark_step.rs",
+          "find": "if join::reaches(erase, to) { return Some(erase); }",
+          "replace": "if !closed && join::reaches(erase, to) { return Some(erase); }"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/erase_fences/proof.rs",
+          "function": "a_closed_mark_accepts_exactly_covered_erases",
+          "category": "assertion failed"
+        }
       ]
     }
   }

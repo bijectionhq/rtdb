@@ -2108,7 +2108,7 @@ The table says what is registered. A run record says what passed.
 | [`w34_c09_steps`](../verus/w34_c09_steps/area.json) | 11 | 9 | `rust/crates/cell/src/agent/residency_w34_step.rs`, `rust/crates/gc/src/owed_erase_w34_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs` |
 | [`w34_c10_steps`](../verus/w34_c10_steps/area.json) | 19 | 10 | `rust/crates/cell/src/control/control_w34_step.rs`, `rust/crates/cell/src/head_access/head_access_w34_step.rs`, `rust/crates/erasure/src/passes/erasure/images_w34_step.rs`, `rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs` |
 | [`w35_c01_steps`](../verus/w35_c01_steps/area.json) | 8 | 4 | `rust/crates/storage-encoding/src/zone/zone_w35_step.rs`, `rust/crates/tx/src/transact/receipts/receipts_w35_step.rs` |
-| [`w35_c02_steps`](../verus/w35_c02_steps/area.json) | 2 | 4 | `rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs` |
+| [`w35_c02_steps`](../verus/w35_c02_steps/area.json) | 3 | 4 | `rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs` |
 | [`w35_c03_steps`](../verus/w35_c03_steps/area.json) | 9 | 4 | `rust/crates/maintenance/src/merge/merge_w35_step.rs` |
 | [`w35_c04_steps`](../verus/w35_c04_steps/area.json) | 11 | 9 | `rust/crates/ipc/src/record_spans/record_spans_w35_step.rs`, `rust/crates/maintenance/src/key_tables/key_tables_w35_step.rs`, `rust/crates/tx/src/transact/answer_replay/ranked/ranked_w35_step.rs` |
 | [`w35_c05_steps`](../verus/w35_c05_steps/area.json) | 10 | 6 | `rust/crates/geometry/src/predicates/predicates_w35_step.rs`, `rust/crates/writer/src/pipeline/bound_reclaim/bound_reclaim_w35_step.rs` |

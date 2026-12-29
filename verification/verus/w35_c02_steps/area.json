@@ -12,34 +12,79 @@
   ],
   "required_functions": {
     "proof::expiry_w35_step::holds_rows": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
+    "proof::laws::any_single_source_keeps_the_index": "verification/verus/w35_c02_steps/laws.rs",
     "proof::laws::a_flush_hides_no_index": "verification/verus/w35_c02_steps/laws.rs"
   },
   "controls": {
-    "w35_c02_sweep_is_full": {
-      "defect": "Lists on past the size of a round.",
+    "expiry_ignores_live_segments": {
+      "defect": "The contract and implementation both omit rows that exist only in memory.",
       "mutate": [
-        
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
+          "find": "live || flushed || tries",
+          "replace": "flushed || tries"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
+          "find": "tries || flushed || live",
+          "replace": "tries || flushed"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w35_c02_steps/laws.rs",
+          "function": "any_single_source_keeps_the_index",
+          "category": "assertion failed"
+        }
       ]
     },
-    "w35_c02_sweep_after_listing": {
-      "defect": "Rests although the listing goes on.",
+    "expiry_ignores_flushed_rows": {
+      "defect": "The contract and implementation both drop an index after its last live segment is flushed.",
       "mutate": [
-        
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
+          "find": "live || flushed || tries",
+          "replace": "live || tries"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
+          "find": "tries || flushed || live",
+          "replace": "tries || live"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w35_c02_steps/laws.rs",
+          "function": "any_single_source_keeps_the_index",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/w35_c02_steps/laws.rs",
+          "function": "a_flush_hides_no_index",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w35_c02_sweep_delete_from": {
-      "defect": "Deletes nothing of a listing that is longer than one beat.",
+    "expiry_ignores_current_tries": {
+      "defect": "The contract and implementation both miss an index held only in the current tries.",
       "mutate": [
-        
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
+          "find": "live || flushed || tries",
+          "replace": "live || flushed"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
+          "find": "tries || flushed || live",
+          "replace": "flushed || live"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w35_c02_steps/laws.rs",
+          "function": "any_single_source_keeps_the_index",
+          "category": "assertion failed"
+        }
       ]
     },
     "w35_c02_expiry_holds_rows": {

@@ -99,13 +99,21 @@
         }
       ]
     },
-    "attachment_is_unsharded": {
+    "attachment_invitation_requires_home": {
       "defect": "A shard hint is accepted as Home.",
       "mutate": [
-        
+        {
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
+          "find": "if placed != 0 {\n        return Err(InvalidInvitation::NotHome);",
+          "replace": "if placed > 1 {\n        return Err(InvalidInvitation::NotHome);"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
+          "function": "invitation",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "attachment_review_archive": {

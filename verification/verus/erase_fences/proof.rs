@@ -19,15 +19,11 @@ fn an_acknowledged_erase_stays_marked(standing: Option<u64>, erase: u64, closed:
     }
 }
 
-/// `RTDB.Erase.DeadlineSweep.a_listed_unreached_object_is_never_reached` over the production test: a publication staged at
-/// or below the head that was read compares a version the moved head no longer has.
-/// The premise is the head's compare and swap: a head's version only grows.
-fn a_fenced_publication_never_lands(before: u64, moved: u64, Ghost(staged): Ghost<u64>, Ghost(later): Ghost<u64>)
-    requires staged <= before, moved <= later,
+/// Closing a mark preserves retries of covered erases and refuses every later position.
+fn a_closed_mark_accepts_exactly_covered_erases(standing: u64, erase: u64)
 {
-    if head::fences_publication(before, moved) {
-        assert(staged != later);
-    }
+    let result = mark::raised(Some(standing), true, Some(erase));
+    assert(result == if erase <= standing { Some(Some(standing)) } else { None });
 }
 
 }
