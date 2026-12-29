@@ -20419,7 +20419,6 @@ rust/crates/index-section/src/section.rs	add_expiry	shell	Uses section_step::add
 rust/crates/index-section/src/section.rs	add_selected	shell	Adds the signed summary of each selected entry whose version the reader admits.
 rust/crates/index-section/src/section.rs	admits_version	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	amount	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index-section/src/section.rs	append	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	applied	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	apply	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	block	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
@@ -20503,7 +20502,6 @@ rust/crates/index-section/src/section.rs	signed	shell	thin section orchestration
 rust/crates/index-section/src/section.rs	signed_summary	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	signed_writes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	sorted	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index-section/src/section.rs	split	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	summarize	shell	Visits reachable blocks and applies the admitted block sum or adds selected entries individually.
 rust/crates/index-section/src/section.rs	summarize_sections	shell	adds what each active section gives for the range
 rust/crates/index-section/src/section.rs	summary	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection

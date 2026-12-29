@@ -20,7 +20,8 @@ use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordere
 use {rtdb_storage_encoding::{byte_reader::Reader, field::array as take}, rtdb_value::error::{Anomaly, Result}};
 use sha2::{Digest, Sha256};
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
-use vstd::prelude::verus_spec;
+use vstd::prelude::*;
+use rtdb_scalar::big_endian;
 
 use super::moved_entry::{self, EntryStamps, Stamp};
 use super::{derive_step, version::VersionId};
@@ -251,30 +252,65 @@ pub struct ValidSlice {
     pub to: i64,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl ValidSlice {
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(
+        ensures final(key)@ == old(key)@ + big_endian::bytes(self.from as u64) + big_endian::bytes(self.to as u64),
+    ))]
     pub fn append(self, key: &mut Vec<u8>) {
-        key.extend_from_slice(&self.from.to_be_bytes());
-        key.extend_from_slice(&self.to.to_be_bytes());
+        rtdb_storage_encoding::field::put(key, &big_endian::encode(self.from as u64));
+        rtdb_storage_encoding::field::put(key, &big_endian::encode(self.to as u64));
     }
 
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out is Some <==> key@.len() >= 16,
+        out matches Some((prefix, slice)) ==> prefix@ == key@.take(key@.len() - 16)
+            && slice.from == big_endian::value(key@.skip(key@.len() - 16)) as i64
+            && slice.to == big_endian::value(key@.skip(key@.len() - 8)) as i64,
+    ))]
     pub fn split(key: &[u8]) -> Option<(&[u8], Self)> {
-        let (key, tail) = key.split_at_checked(key.len().checked_sub(16)?)?;
-        let (from, to) = tail.split_at(8);
-        Some((key, Self { from: i64::from_be_bytes(from.try_into().ok()?), to: i64::from_be_bytes(to.try_into().ok()?) }))
+        let end = derive_step::key_end(key.len(), 16)?;
+        let (prefix, tail) = key.split_at_checked(end)?;
+        let (from, last) = big_endian::split(tail)?;
+        let (to, _) = big_endian::split(last)?;
+        #[cfg(all(verus_keep_ghost, feature = "verus"))]
+        proof! {
+            assert(prefix@ =~= key@.take(end as int));
+            assert(tail@ =~= key@.skip(end as int));
+            assert(last@ =~= key@.skip(key@.len() - 8));
+        }
+        Some((prefix, Self { from: from as i64, to: to as i64 }))
     }
 
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out == if self.to > self.from { self.to as int - self.from as int } else { 0 },
+    ))]
     pub fn width(self) -> i128 { section_step::slice_width(self.from, self.to) }
 
     /// Exact for a decoded slice and an upper bound for a block's enclosing slice and latest expiry.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out == blocks::shown(self.from as int, self.to as int, window.from as int, window.to as int, now as int, expiry as int),
+    ))]
     fn live_width(self, window: Self, now: i64, expiry: i64) -> i128 {
         blocks::live_width(self.from, self.to, window.from, window.to, now, expiry)
     }
 
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out is Some ==> live_at < out->0,
+        forall|at: int| clock::before(out, live_at as int, valid_at as int, at) ==>
+            #[trigger] clock::shown_moving(self.from as int, self.to as int, expiry as int, live_at as int, valid_at as int, at)
+                == clock::shown_moving(self.from as int, self.to as int, expiry as int, live_at as int, valid_at as int, live_at as int),
+    ))]
     fn moving_boundary(self, valid_at: i64, live_at: i64, expiry: i64) -> Option<i64> {
         clock::moving_boundary(self.from, self.to, expiry, valid_at, live_at)
     }
 
     /// The width of this valid slice inside the requested window.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures ({
+        let start = if self.from > window.from { self.from } else { window.from };
+        let end = if self.to < window.to { self.to } else { window.to };
+        out == if start < end { end as int - start as int } else { 0 }
+    })))]
     pub fn within(self, window: Self) -> i128 {
         let (from, to) = section_step::slice_within_bounds(self.from, self.to, window.from, window.to);
         Self { from, to }.width()
@@ -1527,6 +1563,33 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_sliced_key_preserves_the_prefix_and_big_endian_version_and_times() {
+        let id = VersionId {
+            iid: *b"0123456789abcdef", system_from: -2, version: 0x0102_0304_0506_0708, ordinal: u64::MAX,
+        };
+        let slice = ValidSlice { from: i64::MIN, to: i64::MAX };
+        let mut key = b"row".to_vec();
+        let mut expected = key.clone();
+        expected.extend_from_slice(&id.iid);
+        expected.extend_from_slice(&id.system_from.to_be_bytes());
+        expected.extend_from_slice(&id.version.to_be_bytes());
+        expected.extend_from_slice(&id.ordinal.to_be_bytes());
+        id.encode(&mut key);
+        assert_eq!(key, expected);
+        assert_eq!(VersionId::decode(&id.to_bytes()), id);
+
+        slice.append(&mut key);
+        assert_eq!(ValidSlice::split(&key), Some((expected.as_slice(), slice)));
+        expected.extend_from_slice(&slice.from.to_be_bytes());
+        expected.extend_from_slice(&slice.to.to_be_bytes());
+        assert_eq!(key, expected);
+        assert_eq!(sliced_entry_key(&key), Some(b"row".as_slice()));
+        assert_eq!(ValidSlice::split(&[0; 15]), None);
+        assert_eq!(sliced_entry_key(&[0; 55]), None);
+        assert_eq!(sliced_entry_key(&[0; 56]), Some(b"".as_slice()));
+    }
+
     fn entry(key: &[u8], version: u8, at: u64, sign: Sign, rows_sum: i128) -> SignedEntry {
         SignedEntry {
             key: key.to_vec(), version: VersionId { iid: [version; 16], system_from: i64::from(version), version: 0, ordinal: 0 }, at,
@@ -2421,7 +2484,15 @@ mod tests {
 }
 
 /// The ordered entry key before its version and valid-time suffix.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    out is Some <==> entry@.len() >= 56,
+    out matches Some(prefix) ==> prefix@ == entry@.take(entry@.len() - 56),
+))]
 pub fn sliced_entry_key(entry: &[u8]) -> Option<&[u8]> {
     let (key, _) = ValidSlice::split(entry)?;
-    key.get(..derive_step::key_end(key.len(), VersionId::ENCODED)?)
+    let end = derive_step::key_end(key.len(), VersionId::ENCODED)?;
+    let (prefix, _) = key.split_at_checked(end)?;
+    #[cfg(all(verus_keep_ghost, feature = "verus"))]
+    proof! { assert(prefix@ =~= entry@.take(entry@.len() - 56)); }
+    Some(prefix)
 }

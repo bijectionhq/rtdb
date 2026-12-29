@@ -97572,6 +97572,10 @@
       }
     },
     "rust/crates/index-section": {
+      "in_part": [
+        "rust/crates/index-section/src/section.rs",
+        "rust/crates/index-section/src/version.rs"
+      ],
       "required": {
         "rtdb_index_section::derive_step::applies_to_place": "rust/crates/index-section/src/derive_step.rs",
         "rtdb_index_section::derive_step::complete_row": "rust/crates/index-section/src/derive_step.rs",
@@ -97586,6 +97590,12 @@
         "rtdb_index_section::moved_entry::holds_version": "rust/crates/index-section/src/moved_entry.rs",
         "rtdb_index_section::moved_entry::moved": "rust/crates/index-section/src/moved_entry.rs",
         "rtdb_index_section::moved_entry::replace_version": "rust/crates/index-section/src/moved_entry.rs",
+        "rtdb_index_section::section::ValidSlice::append": "rust/crates/index-section/src/section.rs",
+        "rtdb_index_section::section::ValidSlice::split": "rust/crates/index-section/src/section.rs",
+        "rtdb_index_section::section::ValidSlice::width": "rust/crates/index-section/src/section.rs",
+        "rtdb_index_section::section::ValidSlice::live_width": "rust/crates/index-section/src/section.rs",
+        "rtdb_index_section::section::ValidSlice::moving_boundary": "rust/crates/index-section/src/section.rs",
+        "rtdb_index_section::section::ValidSlice::within": "rust/crates/index-section/src/section.rs",
         "rtdb_index_section::section::blocks::Reach::nothing": "rust/crates/index-section/src/section/blocks.rs",
         "rtdb_index_section::section::blocks::Reach::with": "rust/crates/index-section/src/section/blocks.rs",
         "rtdb_index_section::section::blocks::Reach::with_slice": "rust/crates/index-section/src/section/blocks.rs",
@@ -97683,6 +97693,12 @@
         "rtdb_index_section::section::selection::retractions_add_nothing": "rust/crates/index-section/src/section/selection.rs",
         "rtdb_index_section::section::selection::shown_width": "rust/crates/index-section/src/section/selection.rs",
         "rtdb_index_section::section::selection::taking": "rust/crates/index-section/src/section/selection.rs",
+        "rtdb_index_section::section::sliced_entry_key": "rust/crates/index-section/src/section.rs",
+        "rtdb_index_section::version::VersionId::decode": "rust/crates/index-section/src/version.rs",
+        "rtdb_index_section::version::VersionId::encode": "rust/crates/index-section/src/version.rs",
+        "rtdb_index_section::version::VersionId::from_row": "rust/crates/index-section/src/version.rs",
+        "rtdb_index_section::version::VersionId::to_bytes": "rust/crates/index-section/src/version.rs",
+        "rtdb_index_section::version::word": "rust/crates/index-section/src/version.rs",
         "rtdb_index_section::zone_map::zone_map_step::interval": "rust/crates/index-section/src/zone_map_step.rs",
         "rtdb_index_section::zone_map::zone_map_step::placed": "rust/crates/index-section/src/zone_map_step.rs",
         "rtdb_index_section::zone_map::zone_map_step::reuse": "rust/crates/index-section/src/zone_map_step.rs",
@@ -97691,6 +97707,90 @@
         "rtdb_index_section::zone_rules::SectionZoneMap::with": "rust/crates/index-section/src/zone_rules.rs"
       },
       "controls": {
+        "index_section_wrong_shift": {
+          "function": "rtdb_index_section::version::word",
+          "file": "rust/crates/index-section/src/version.rs",
+          "find": "(bytes[at] as u64) << 56",
+          "replace": "(bytes[at] as u64) << 48",
+          "defect": "Shift the high byte into the second byte."
+        },
+        "index_section_lost_ordinal": {
+          "function": "rtdb_index_section::version::VersionId::from_row",
+          "file": "rust/crates/index-section/src/version.rs",
+          "find": "ordinal: row.ordinal()",
+          "replace": "ordinal: 0",
+          "defect": "Drop the row ordinal."
+        },
+        "index_section_clear_prefix": {
+          "function": "rtdb_index_section::version::VersionId::encode",
+          "file": "rust/crates/index-section/src/version.rs",
+          "find": "rtdb_storage_encoding::field::put(out, &self.to_bytes());",
+          "replace": "out.clear();",
+          "defect": "Erase the prefix instead of appending the identity."
+        },
+        "index_section_repeat_version": {
+          "function": "rtdb_index_section::version::VersionId::to_bytes",
+          "file": "rust/crates/index-section/src/version.rs",
+          "find": "let o = big_endian::encode(self.ordinal);",
+          "replace": "let o = big_endian::encode(self.version);",
+          "defect": "Store the transaction again in the ordinal slot."
+        },
+        "index_section_wrong_version": {
+          "function": "rtdb_index_section::version::VersionId::decode",
+          "file": "rust/crates/index-section/src/version.rs",
+          "find": "version: word(bytes, 24)",
+          "replace": "version: word(bytes, 16)",
+          "defect": "Read the transaction from the system time."
+        },
+        "index_section_repeat_start": {
+          "function": "rtdb_index_section::section::ValidSlice::append",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "&big_endian::encode(self.to as u64)",
+          "replace": "&big_endian::encode(self.from as u64)",
+          "defect": "Write the start twice."
+        },
+        "index_section_wrong_endpoint": {
+          "function": "rtdb_index_section::section::ValidSlice::split",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "to: to as i64",
+          "replace": "to: from as i64",
+          "defect": "Read the end from the start word."
+        },
+        "index_section_reverse_width": {
+          "function": "rtdb_index_section::section::ValidSlice::width",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "section_step::slice_width(self.from, self.to)",
+          "replace": "section_step::slice_width(self.to, self.from)",
+          "defect": "Reverse the interval endpoints."
+        },
+        "index_section_wrong_expiry": {
+          "function": "rtdb_index_section::section::ValidSlice::live_width",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "blocks::live_width(self.from, self.to, window.from, window.to, now, expiry)",
+          "replace": "blocks::live_width(self.from, self.to, window.from, window.to, now, now)",
+          "defect": "Expire every slice immediately."
+        },
+        "index_section_current_boundary": {
+          "function": "rtdb_index_section::section::ValidSlice::moving_boundary",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "clock::moving_boundary(self.from, self.to, expiry, valid_at, live_at)",
+          "replace": "Some(live_at)",
+          "defect": "Report the current instant as the next change."
+        },
+        "index_section_unclipped_width": {
+          "function": "rtdb_index_section::section::ValidSlice::within",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "Self { from, to }.width()",
+          "replace": "self.width()",
+          "defect": "Ignore the requested window."
+        },
+        "index_section_keep_version": {
+          "function": "rtdb_index_section::section::sliced_entry_key",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "derive_step::key_end(key.len(), VersionId::ENCODED)?",
+          "replace": "derive_step::key_end(key.len(), 0)?",
+          "defect": "Leave the encoded version on the returned key."
+        },
         "index_section_order_unlawful": {
           "function": "rtdb_index_section::section::key_order::sections_are_ordered",
           "file": "rust/crates/index-section/src/section/key_order.rs",
