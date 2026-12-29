@@ -7538,3 +7538,139 @@ pub(super) fn indexed_search(expected: SlotHit, standard: SlotHit, shared: SlotH
         None => true,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cut <= len && reflected == (lower, upper)
+        && (lower is Some) == (cut > 0) && (upper is Some) == (cut < len)
+        && (lower is Some && upper is Some ==> lower->Some_0 < upper->Some_0)),
+))]
+pub(super) fn mirrored_boundary(
+    len: usize, cut: usize, lower: Option<u32>, upper: Option<u32>, reflected: (Option<u32>, Option<u32>),
+) -> bool {
+    ordered_cut(len, cut, lower, upper) && reflected.0 == lower && reflected_cut(len, cut, upper, reflected.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((first is Some) == (total > 0) && (fourth is Some) == (total >= 4)
+        && resumed == (if total > 0 { total - 1 } else { 0int })
+        && tail == (if total > 3 { total - 3 } else { 0int })),
+))]
+pub(super) fn page_remainders(total: usize, resumed: usize, tail: usize, first: SlotHit, fourth: SlotHit) -> bool {
+    page_resume_size(total, resumed, first.is_some()) && page_after_three(total, tail, fourth.is_some())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (visits == below + (if hit is Some { 1int } else { 0int })
+        && visits + later == total && (hit is None ==> later == 0)),
+))]
+pub(super) fn threshold_partition(
+    total: usize, below: usize, visits: usize, hit: Option<i32>, later: usize,
+) -> bool {
+    threshold_rank(below, visits, hit) && threshold_remainder(total, visits, hit.is_some(), later)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if included <= excluded { hits == 0 && last is None }
+        else { hits == included - excluded && selected is Some && selected == last }),
+))]
+pub(super) fn instant_window(
+    excluded: usize, included: usize, hits: usize, selected: Option<i64>, last: Option<i64>,
+) -> bool {
+    time_rank_distance(included, excluded, hits) && time_last_rank(hits, included, selected, last)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lower.0 == lower.1 && through.1 == lower.1 + 1
+        && through.0 == lower.0 + (if prior is Some { 1int } else { 0int })
+        && through.0 <= sizes.0 && through.1 <= sizes.1
+        && sizes.1 == sizes.0 + (if prior is Some { 0int } else { 1int })),
+))]
+pub(super) fn write_partition(
+    sizes: (usize, usize), lower: (usize, usize), through: (usize, usize), prior: Option<u32>,
+) -> bool {
+    through.0 <= sizes.0 && through.1 <= sizes.1 && write_size(sizes.0, sizes.1, prior)
+        && endpoint_write_rank(lower.0, lower.1, through.1, prior.is_some(), through.0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (equal && displaced is None && restored == held),
+))]
+pub(super) fn restored_fork(
+    held: Option<u32>, displaced: Option<u32>, restored: Option<u32>, equal: bool,
+) -> bool {
+    detached_restore(displaced, equal) && restored == held
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if prior is Some { prior == Some(item) && before > 0 && after == before }
+        else { after == before + 1 }),
+))]
+pub(super) fn member_displacement(item: u32, prior: Option<u32>, before: usize, after: usize) -> bool {
+    write_size(before, after, prior) && (prior.is_none() || prior == Some(item))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (aliases == originals && !unknown && !missing
+        && size == (if aliases.0 { 1int } else { 0int }) + (if aliases.1 { 1int } else { 0int })
+            + (if sibling { 1int } else { 0int })),
+))]
+pub(super) fn tagged_members(
+    size: usize, aliases: (bool, bool), originals: (bool, bool), sibling: bool, unknown: bool, missing: bool,
+) -> bool {
+    tag_alias_frame(aliases.0, aliases.1, originals.0, originals.1, unknown)
+        && tag_partition_size(size, aliases.0, aliases.1, sibling, missing)
+        && tag_extent(size, aliases.0, aliases.1, sibling)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (standard == observed && observed == (prior, indexed(prior) != indexed(value))
+        && sizes.0 + (if indexed(value) { 1int } else { 0int })
+            == sizes.1 + (if indexed(prior) { 1int } else { 0int })),
+))]
+pub(super) fn index_transition(
+    prior: Option<u32>, value: Option<u32>, observed: (Option<u32>, bool), standard: (Option<u32>, bool),
+    sizes: (usize, usize),
+) -> bool {
+    standard.0 == prior && indexed_result(prior, value, observed, standard.1)
+        && edit_extent(sizes.0, sizes.1, odd_payload(prior), odd_payload(value))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((page.1 is Some ==> page.0 is Some && page.0->Some_0.0 < page.1->Some_0.0)
+        && (page.2 is Some ==> page.1 is Some && page.1->Some_0.0 < page.2->Some_0.0)
+        && (if page.0 is Some { 1int } else { 0int }) + (if page.1 is Some { 1int } else { 0int })
+            + (if page.2 is Some { 1int } else { 0int })
+            == (if eligible.0 is Some { 1int } else { 0int }) + (if eligible.1 is Some { 1int } else { 0int })
+            + (if eligible.2 is Some { 1int } else { 0int })),
+))]
+pub(super) fn ordered_page_size(page: SlotHits, eligible: SlotHits) -> bool {
+    slot_order(page) && slot_hit_count(page) == slot_hit_count(eligible)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (standard == (changed, true) && shared == standard
+        && (if !changed { sizes.0 == sizes.1 } else if removing { sizes.0 == sizes.1 + 1 }
+            else { sizes.1 == sizes.0 + 1 })),
+))]
+pub(super) fn member_transition(
+    removing: bool, changed: bool, sizes: (usize, usize), standard: (bool, bool), shared: (bool, bool),
+) -> bool {
+    slot_set_result(changed, standard, shared) && tag_delta(sizes.0, sizes.1, changed, !removing)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (written == taken + 1 && before == taken + (if removed is Some { 1int } else { 0int })),
+))]
+pub(super) fn fork_cardinality(before: usize, written: usize, taken: usize, removed: Option<u32>) -> bool {
+    write_size(before, written, removed) && written > 0 && written - 1 == taken
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (bounds == (Some((key, value)), Some((key, value)))
+        && sizes.1 > 0 && sizes.1 == sizes.0 + (if prior is Some { 0int } else { 1int })),
+))]
+pub(super) fn bounded_write(
+    key: u32, value: u32, bounds: (SlotHit, SlotHit), sizes: (usize, usize), prior: Option<u32>,
+) -> bool {
+    replacement_bounds(key, value, bounds.0, bounds.1) && write_size(sizes.0, sizes.1, prior)
+}
