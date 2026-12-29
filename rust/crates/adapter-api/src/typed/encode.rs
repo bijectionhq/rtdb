@@ -297,15 +297,16 @@ pub(crate) fn join_cursor_to_wire(cursor: &rtdb_read::query::JoinCursor) -> prot
 }
 
 fn staged_to_wire(staged: &Staged) -> Result<Option<proto::query::Staged>, Status> {
-    match encode_step::staged_form(staged.is_empty(), !staged.instant_series.is_empty(), staged.changes().next().is_some()) {
+    let rows = staged.changes().next().map(|_| staged);
+    match encode_step::staged_step(rows, &staged.instant_series) {
         StagedForm::Nothing => Ok(None),
         StagedForm::Mixed => Err(Status::invalid_argument("series edits cannot be mixed with row replacements")),
-        StagedForm::Series => Ok(Some(proto::query::Staged {
-            instant_series: staged.instant_series.iter().map(super::instant_edit_to_wire).collect(),
+        StagedForm::Series(series) => Ok(Some(proto::query::Staged {
+            instant_series: series.iter().map(super::instant_edit_to_wire).collect(),
             ..Default::default()
         })),
-        StagedForm::Rows => Ok(Some(proto::query::Staged {
-            arrow_ipc: super::wire_ipc::encode_staged(staged)?,
+        StagedForm::Rows(rows) => Ok(Some(proto::query::Staged {
+            arrow_ipc: super::wire_ipc::encode_staged(rows)?,
             ..Default::default()
         })),
     }
@@ -731,6 +732,16 @@ mod tests {
         assert!(matches!(select(JoinSource::Spatial(5)), JoinSelection::Rank(5)));
         assert!(matches!(select(JoinSource::Vector(9)), JoinSelection::Rank(9)));
         assert!(matches!(select(JoinSource::Other), JoinSelection::Unsupported));
+    }
+
+    #[test]
+    fn staged_edits_preserve_the_only_payload_and_refuse_both() {
+        use encode_step::staged_step;
+        let edits = [3u8, 1, 3];
+        assert!(matches!(staged_step::<u8, u8>(None, &[]), StagedForm::Nothing));
+        assert!(matches!(staged_step::<_, u8>(Some(7u8), &[]), StagedForm::Rows(7)));
+        assert!(matches!(staged_step::<u8, _>(None, &edits), StagedForm::Series(original) if original == edits.as_slice()));
+        assert!(matches!(staged_step(Some(7u8), &edits), StagedForm::Mixed));
     }
 
     #[test]

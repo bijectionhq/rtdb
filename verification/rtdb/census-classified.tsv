@@ -710,7 +710,7 @@ rust/crates/adapter-api/src/typed/encode.rs	selection_to_wire	shell	Copies the s
 rust/crates/adapter-api/src/typed/encode.rs	selector_to_wire	shell	one wire form for each selector
 rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_code	shell	one wire enum code for each spatial relation
 rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_to_wire	shell	one wire form for each spatial relation
-rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	staged_form decides; builds the message of that form
+rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	Encodes only the rows or series returned by staged_step and renders its mixed overlay refusal.
 rust/crates/adapter-api/src/typed/encode.rs	summary_shape	shell	Projects counts, ranges, live minima, contributor handles and expiry bounds.
 rust/crates/adapter-api/src/typed/encode.rs	valid_select_to_wire	shell	packs each valid time selector into the corresponding oneof with explicit range start
 rust/crates/adapter-api/src/typed/outcome.rs	applied	shell	maps each field of an applied reply and passes on the refusal of its parts

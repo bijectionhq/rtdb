@@ -25,7 +25,7 @@
     "proof::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::continuation_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::describe_table_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-    "proof::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+    "proof::encode_step::staged_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::join_key_step::sum_of": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::layout_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::with_condition": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -590,14 +590,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-          "find": "    } else if rows {\n        StagedForm::Mixed",
-          "replace": "    } else if rows {\n        StagedForm::Rows"
+          "find": "(Some(_), false) => StagedForm::Mixed,",
+          "replace": "(Some(original), false) => StagedForm::Rows(original),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-          "function": "staged_form",
+          "function": "staged_step",
           "category": "postcondition not satisfied"
         }
       ]

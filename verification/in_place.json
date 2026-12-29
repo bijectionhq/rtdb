@@ -327,7 +327,7 @@
         "rtdb_adapter_api::typed::encode::encode_step::keyset_bound_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-        "rtdb_adapter_api::typed::encode::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::staged_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::visible_ties": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::region_prefix": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::region_position": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
@@ -3055,11 +3055,18 @@
           "find": "!filtered && !staged && !goes_on",
           "replace": "!filtered && !staged"
         },
-        "w19_c09_encode_staged_form": {
-          "function": "rtdb_adapter_api::typed::encode::encode_step::staged_form",
+        "staged_series_omitted": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::staged_step",
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-          "find": "    } else if rows {\n        StagedForm::Mixed",
-          "replace": "    } else if rows {\n        StagedForm::Rows"
+          "find": "(None, false) => StagedForm::Series(series),",
+          "replace": "(None, false) => StagedForm::Nothing,",
+          "defect": "Omit the staged overlay when the query carries only series edits."
+        },
+        "w19_c09_encode_staged_form": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::staged_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "(Some(_), false) => StagedForm::Mixed,",
+          "replace": "(Some(original), false) => StagedForm::Rows(original),"
         },
         "w19_c09_query_outer": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::outer_predicate",

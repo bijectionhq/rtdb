@@ -108,13 +108,12 @@ pub(super) enum ContinuationFault {
     Unpaged,
 }
 
-/// The form of staged edits.
-#[derive(Clone, Copy)]
+/// The payload admitted for the single staged field on the wire.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum StagedForm {
+pub(super) enum StagedForm<R, S> {
     Nothing,
-    Series,
-    Rows,
+    Series(S),
+    Rows(R),
     /// Edits of a series beside rows, which no form holds.
     Mixed,
 }
@@ -175,23 +174,19 @@ pub(super) fn describe_table_step<T>(
     if every_place && every_time && !filtered && !staged && !goes_on { Some(table) } else { None }
 }
 
-/// The form of edits that are `empty` or not, of a `series`, and of `rows`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Nothing <==> empty,
-        out is Mixed <==> !empty && series && rows,
-        out is Series <==> !empty && series && !rows,
-        out is Rows <==> !empty && !series,
+/// Omit an empty overlay and refuse mixed edits before either payload can be lost.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match rows {
+        None => if series@.len() == 0 { out is Nothing } else { out == StagedForm::Series(series) },
+        Some(original) => if series@.len() == 0 { out == StagedForm::Rows(original) } else { out is Mixed },
+    },
 ))]
-pub(super) fn staged_form(empty: bool, series: bool, rows: bool) -> StagedForm {
-    if empty {
-        StagedForm::Nothing
-    } else if !series {
-        StagedForm::Rows
-    } else if rows {
-        StagedForm::Mixed
-    } else {
-        StagedForm::Series
+pub(super) fn staged_step<R, S>(rows: Option<R>, series: &[S]) -> StagedForm<R, &[S]> {
+    match (rows, series.is_empty()) {
+        (None, true) => StagedForm::Nothing,
+        (None, false) => StagedForm::Series(series),
+        (Some(original), true) => StagedForm::Rows(original),
+        (Some(_), false) => StagedForm::Mixed,
     }
 }
 
