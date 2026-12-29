@@ -3685,9 +3685,9 @@ rust/crates/lang/src/functions/session_info.rs	rust/crates/lang	kernel	8	0	0	0	0
 rust/crates/lang/src/functions/session_info/execution.rs	rust/crates/lang	kernel	28	0	0	2	0	0	0	26	0	0	0	0	-
 rust/crates/lang/src/functions/session_info/session_info_step.rs	rust/crates/lang	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w16_c06_steps
 rust/crates/lang/src/functions/spatial.rs	rust/crates/lang	kernel+test	33	0	0	0	0	0	0	11	22	0	0	0	-
-rust/crates/lang/src/functions/spatial/execution.rs	rust/crates/lang	kernel+test	87	0	0	0	0	0	0	63	23	1	0	0	-
+rust/crates/lang/src/functions/spatial/execution.rs	rust/crates/lang	kernel+test	88	0	0	0	0	0	0	64	23	1	0	0	-
 rust/crates/lang/src/functions/spatial/spatial_w43_step.rs	rust/crates/lang	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w43_a19_steps
-rust/crates/lang/src/functions/spatial_step.rs	rust/crates/lang	kernel+test	38	26	0	0	0	0	0	0	7	5	26	0	w20_c18_steps
+rust/crates/lang/src/functions/spatial_step.rs	rust/crates/lang	kernel+test	42	28	0	0	0	0	0	0	8	6	28	0	w20_c18_steps
 rust/crates/lang/src/functions/string.rs	rust/crates/lang	kernel	12	0	0	0	0	0	0	12	0	0	0	0	-
 rust/crates/lang/src/functions/string/execution.rs	rust/crates/lang	kernel	48	0	0	1	0	0	0	47	0	0	0	0	-
 rust/crates/lang/src/functions/temporal.rs	rust/crates/lang	kernel	21	0	0	2	0	0	0	19	0	0	0	0	-
