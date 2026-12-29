@@ -221,6 +221,8 @@
         "rtdb_adapter_api::status::admission::step::unread_detail": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::unsettled_write_never_takes_the_detail": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::whole_status": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::anomaly::anomaly_step::pin_fields_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+        "rtdb_adapter_api::status::anomaly::anomaly_step::table_name_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::early": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -2854,6 +2856,20 @@
           "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
           "find": "    if scale >= 0 {",
           "replace": "    if scale > 0 {"
+        },
+        "anomaly_forgets_table": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::table_name_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "Some(Ok(table)) => Some(table),",
+          "replace": "Some(Ok(table)) => None,",
+          "defect": "Omit a valid table name from the refusal."
+        },
+        "anomaly_discards_pin_account": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::pin_fields_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "Some(id) => id,",
+          "replace": "Some(id) => &[],",
+          "defect": "Discard the pin account even when the class is absent."
         },
         "w19_c05_anomaly_class_number": {
           "function": "rtdb_adapter_api::status::anomaly::anomaly_step::class_number",

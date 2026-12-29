@@ -163,7 +163,9 @@ fn publication_conflict(leaf: refusal_step::PublicationConflict) -> Reason {
 fn administration_conflict(error: &Anomaly, leaf: refusal_step::AdministrationConflict) -> Reason {
     use refusal_step::AdministrationConflict as Leaf;
     match leaf {
-        Leaf::PoolNotEmpty => Reason::PoolNotEmpty(PoolNeed::of(error).map(wire_pool_need).unwrap_or_default()),
+        Leaf::PoolNotEmpty => Reason::PoolNotEmpty(refusal_step::specific_step(
+            PoolNeed::of(error).map(wire_pool_need), proto::PoolNotEmpty::default(),
+        )),
         Leaf::PoolClosed => Reason::PoolClosed(Empty {}),
         Leaf::GrantRootRotationStale => conflict(error.current_root_version().map(Standing::Version)),
         Leaf::NameTaken => Reason::NameTaken(NameTaken {
@@ -215,7 +217,8 @@ fn forbidden_refusal(error: &Anomaly, kind: ForbiddenKind) -> Option<Reason> {
 }
 
 fn unknown_table(error: &Anomaly) -> Reason {
-    let table = error.table().and_then(|table| rtdb_schema::model::TableName::try_from(table.to_owned()).ok());
+    let parsed = error.table().map(|name| rtdb_schema::model::TableName::try_from(name.to_owned()));
+    let table = anomaly_step::table_name_step(parsed);
     Reason::UnknownTable(UnknownTable { table: table.as_ref().map(crate::typed::table_to_wire) })
 }
 
@@ -308,9 +311,11 @@ fn limit_reason(error: &Anomaly, class: AnomalyLimit) -> Reason {
 /// The refusal of a pin whose class or account is full.
 fn full_pins(error: &Anomaly) -> Reason {
     let account = rtdb_history::history_pin::refused_account(error);
+    let class = rtdb_history::history_pin::refused_class(error).map(|class| class.number());
+    let (pin_class, id) = anomaly_step::pin_fields_step(class, account.as_ref().map(|id| id.as_slice()));
     Reason::CapacityExceeded(CapacityExceeded {
-        pin_class: anomaly_step::class_number(rtdb_history::history_pin::refused_class(error).map(|class| class.number())),
-        pin_account: account.map(|account| account.to_vec().into()).unwrap_or_default(),
+        pin_class,
+        pin_account: bytes::Bytes::copy_from_slice(id),
         ..CapacityExceeded::default()
     })
 }
@@ -561,6 +566,35 @@ mod tests {
                 other => panic!("Lost {class:?} in {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn only_a_valid_qualified_name_identifies_the_missing_table() {
+        let missing = Anomaly::from_code(public::TABLE.code(), "unknown table");
+        let table = |error: &Anomaly| match reason_for_anomaly(error) {
+            Reason::UnknownTable(detail) => detail.table,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(table(&missing), None);
+        assert_eq!(table(&missing.clone().with_table("notes")), None);
+        assert_eq!(table(&missing.with_table("app.notes")), Some(proto::Table {
+            schema: "app".into(), name: "notes".into(),
+        }));
+    }
+
+    #[test]
+    fn pin_capacity_keeps_class_and_account_independently() {
+        let full = Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::PinCount)).code(), "full");
+        let fields = |error: &Anomaly| match reason_for_anomaly(error) {
+            Reason::CapacityExceeded(detail) => (detail.pin_class, detail.pin_account.to_vec()),
+            other => panic!("{other:?}"),
+        };
+        let class = full.clone().with_context("pin-class", "read".into());
+        let account = full.with_context("pin-account", "00".repeat(32).into());
+        let number = rtdb_history::history_pin::refused_class(&class).unwrap().number();
+        assert_eq!(fields(&class), (number, vec![]));
+        assert_eq!(fields(&account), (0, vec![0; 32]));
+        assert_eq!(fields(&account.with_context("pin-class", "read".into())), (number, vec![0; 32]));
     }
 
     #[test]

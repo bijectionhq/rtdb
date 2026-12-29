@@ -139,6 +139,35 @@ pub(super) fn class_number(class: Option<i32>) -> i32 {
     }
 }
 
+/// A malformed diagnostic cannot supply the name of the missing table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match parsed {
+        Some(Ok(table)) => out == Some(table),
+        Some(Err(_)) | None => out is None,
+    },
+))]
+pub(super) fn table_name_step<T, E>(parsed: Option<Result<T, E>>) -> Option<T> {
+    match parsed {
+        Some(Ok(table)) => Some(table),
+        Some(Err(_)) | None => None,
+    }
+}
+
+/// Each pin quota names its own witness, even when both quotas are full.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    class matches Some(number) ==> out.0 == number,
+    class is None ==> out.0 == 0,
+    account matches Some(id) ==> out.1@ == id@,
+    account is None ==> out.1@.len() == 0,
+))]
+pub(super) fn pin_fields_step(class: Option<i32>, account: Option<&[u8]>) -> (i32, &[u8]) {
+    let bytes: &[u8] = match account {
+        Some(id) => id,
+        None => &[],
+    };
+    (class_number(class), bytes)
+}
+
 /// The position and the time of a cut on the wire.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == told(position, time)))]
 pub(super) fn cut_told(position: u64, time: Option<i64>) -> (Option<u64>, Option<i64>) {
