@@ -187,7 +187,7 @@ fn repeated<T>(
         return Ok(());
     };
     fields(raw, |tag, bytes| {
-        if tag == wanted { repeated::<T>(bytes, rest, count, slack, budget)?; }
+        if records_w43_step::path_matches(tag, wanted) { repeated::<T>(bytes, rest, count, slack, budget)?; }
         Ok(())
     })
 }
@@ -245,7 +245,7 @@ fn decode_record(raw: &[u8]) -> Result<proto::InstantSeriesManifest> {
         events: record.events.len(),
         times: record.edit_times.len(),
     };
-    if !single_record(shape) || record.encode_to_vec() != raw {
+    if !records_w43_step::canonical_record(single_record(shape), || record.encode_to_vec() == raw) {
         return Err(invalid("Invalid series catalog record"));
     }
     Ok(record)

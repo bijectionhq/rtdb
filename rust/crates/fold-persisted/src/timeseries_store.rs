@@ -74,6 +74,7 @@ use store_step::Registration;
 mod timeseries_store_w39_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod timeseries_store_w43_step;
+use timeseries_store_w43_step as history_step;
 use timeseries_store_w39_step as packing_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -124,7 +125,7 @@ impl PersistedTimeSeriesBlock {
         self.retractions.validate_row_count(self.row_count)?;
         // Bound iteration over compressed runs before checking individual positions.
         let mut masks = std::iter::once(self.retractions.base()).chain(self.retractions.deltas().iter().map(|(_, bits)| bits));
-        if masks.try_fold(self.row_count as u64, |left, mask| left.checked_sub(mask.len())).is_none() {
+        if masks.try_fold(self.row_count as u64, |left, mask| history_step::remaining_slots(left, mask.len())).is_none() {
             return Err(invalid("More retractions than series slots"));
         }
         if let Some((committed_at, mask)) = self.retractions.deltas().first()
@@ -148,7 +149,7 @@ impl PersistedTimeSeriesBlock {
     }
 
     pub fn overlaps(&self, first: i64, last: i64, query: &ZoneMapQuery) -> bool {
-        first <= last && self.decision_for_span_query(first, last, query).may_match()
+        history_step::span_matches(first, last, || self.decision_for_span_query(first, last, query).may_match())
     }
 
     /// Hides the rows `retracted` from `committed_at` on, and returns how many of them no mask hid by then.
@@ -181,7 +182,7 @@ struct InlineEvidence {
 
 impl InlineEvidence {
     fn append<'a>(&mut self, value_through: u64, entry: &PersistedTimeSeriesBlock, samples: impl Iterator<Item = (Version, &'a Sample)>) -> Result<()> {
-        self.since = self.since.max(entry.last_change());
+        self.since = Version(history_step::evidence_since(self.since.0, entry.last_change().0));
         for (slot, (origin, sample)) in samples.enumerate() {
             // Admission requires the previous incarnation masked by this
             // creation. Its own last_change already included that mask,
@@ -671,12 +672,11 @@ impl PersistedTimeSeriesStore {
         &self, floor: Version, mut history: BTreeMap<Version, Vec<&Op>>,
         outside: &impl Fn(Version) -> bool, undone: &UndoneVersions,
     ) -> Result<()> {
-        if self.inline.len() != self.blocks.len() { return Err(invalid("Missing inline block extent")); }
-        let anchor = match history.remove(&floor) {
-            Some(ops) => reduce_ops(ops),
-            None => Reduction::default(),
-        };
-        let count = self.blocks.iter().take_while(|block| block.created_at <= floor).count();
+        if !history_step::complete_extents(self.inline.len(), self.blocks.len()) {
+            return Err(invalid("Missing inline block extent"));
+        }
+        let anchor = reduce_ops(history.remove(&floor).into_iter().flatten());
+        let count = self.blocks.iter().take_while(|block| history_step::settled_prefix(block.created_at.0, floor.0)).count();
         let mut live = self.settled_ends(floor, count, anchor, outside, undone)?;
         let mut blocks = self.blocks.iter().zip(self.inline.values()).skip(count);
         for (at, ops) in history {
@@ -707,11 +707,11 @@ impl PersistedTimeSeriesStore {
             return Err(invalid("Settled transaction creation outside selected history"));
         }
         let ends = block.inline_mask_positions(floor)?;
-        let crossing = undone.reach(block.created_at.0, prior.saturating_add(1));
+        let crossing = undone.reach(block.created_at.0, history_step::first_after(prior));
         let inspect = store_step::settled_sample_decode_needed(crossing, block.created_at.0, floor.0);
         let extent = self.inline.get(&block.created_at).ok_or_else(|| invalid("Missing inline block extent"))?;
         for (slot, image) in extent.slots.iter().enumerate() {
-            if inspect && outside(image.origin) {
+            if history_step::inspect_origin(inspect, || outside(image.origin)) {
                 return Err(invalid("Packed transaction sample belongs to an undone version"));
             }
             image.settle(floor, anchor, ends.of(slot), live)?;
@@ -747,7 +747,8 @@ impl PersistedTimeSeriesBlock {
         }
         let ends = self.inline_mask_positions(floor)?;
         put.into_iter().enumerate().map(|(slot, (start, row))| {
-            if !extent.slots.get(slot).is_some_and(|image| image.sample == SlotImage::digest(&row)) {
+            let matches_digest = extent.slots.get(slot).map(|image| image.sample == SlotImage::digest(&row));
+            if !history_step::created_sample(matches_digest) {
                 return Err(invalid("Transaction sample differs from its creating edit"));
             }
             Ok((start, ends.of(slot)))
@@ -767,7 +768,9 @@ impl PersistedTimeSeriesBlock {
     fn inline_mask_positions(&self, floor: Version) -> Result<SlotEnds> {
         let ends = self.slot_ends();
         for (at, bits) in self.retractions.deltas() {
-            if !mask_follows(*at, floor, self.created_at) || bits.iter().any(|slot| !ends.of(slot as usize).is_at(*at)) {
+            if !history_step::valid_displacements(mask_follows(*at, floor, self.created_at), || {
+                bits.iter().any(|slot| !ends.of(slot as usize).is_at(*at))
+            }) {
                 return Err(invalid("Expected a single first displacement after creation and floor"));
             }
         }
@@ -829,7 +832,7 @@ impl InstantSeriesManifest {
         if self.is_empty() { return Ok(()); }
         let mut undone = UndoneVersions::new();
         for span in spans { undone.enter(span); }
-        let outside = |v: Version| v > head || undone.undid(v.0);
+        let outside = |v: Version| history_step::outside_history(v.0, head.0, || undone.undid(v.0));
         self.verify_manifest_versions(head, &outside)?;
         // A series can disappear entirely after erasure, leaving point edits.
         // Walk the union, so omitting the last block cannot hide an owed Put.
@@ -999,7 +1002,7 @@ impl InstantSeriesManifest {
             if store.block_mut(index)?.retract_at(version, mask)? != 0
                 && let Some(view) = &mut store.evidence
             {
-                view.since = view.since.max(version);
+                view.since = Version(history_step::evidence_since(view.since.0, version.0));
             }
         }
         if let Some(view) = &mut store.evidence {
@@ -1753,7 +1756,7 @@ impl PersistedTimeSeriesBlock {
 
 impl InstantSeriesDelta {
     pub fn require_cut(&self, cut: TimedCut) -> Result<()> {
-        if self.version != cut.basis.version() {
+        if !history_step::cut_agrees(self.version.0, cut.basis.version().0) {
             return Err(invalid("Series transaction stamp differs from the ordered cut"));
         }
         for edit in &self.edits {

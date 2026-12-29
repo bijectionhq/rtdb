@@ -100,3 +100,37 @@ pub(super) fn authenticated<F: FnOnce() -> bool>(actual: u64, expected: u64, dig
 pub(super) fn page_remainder(remaining: u64, expected: u64, received: u64) -> Option<u64> {
     if received != expected || received > remaining { None } else { Some(remaining - received) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> bytes == width,
+))]
+pub(super) fn full_first_page(bytes: usize, width: usize) -> bool {
+    bytes == width
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= length, out <= boundary, out == length || out == boundary,
+))]
+pub(super) fn page_end(length: usize, boundary: usize) -> usize {
+    if length < boundary { length } else { boundary }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> pages == 0,
+))]
+pub(super) fn needs_source(pages: usize) -> bool {
+    pages > 0
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    #[test]
+    fn only_the_last_page_can_be_short() {
+        assert!(!super::full_first_page(3, 4));
+        assert!(super::full_first_page(4, 4));
+        assert_eq!(super::page_end(6, 4), 4);
+        assert_eq!(super::page_end(6, 8), 6);
+        assert!(!super::needs_source(0));
+        assert!(super::needs_source(1));
+    }
+}

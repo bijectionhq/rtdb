@@ -180,7 +180,9 @@ impl SeriesPages {
         let mut holder = self;
         loop {
             let segment = holder.entries.get(id).ok_or_else(|| corrupt("Missing series value"))?;
-            if segment.length != length { return Err(corrupt("Wrong series value length")); }
+            if !series_w43_step::has_length(Some(segment.length), length) {
+                return Err(corrupt("Wrong series value length"));
+            }
             let Some(Source::Import(other)) = holder.pending.get(id).map(Arc::as_ref) else { return Ok((holder, segment)) };
             holder = other;
         }
@@ -191,7 +193,9 @@ impl SeriesPages {
         keep: impl FnOnce(&[u8]) -> Result<usize>,
     ) -> Result<Bytes> {
         let first = store.fetch(first).await?;
-        if first.len() != Self::WIDTH { return Err(corrupt("Wrong series page length")); }
+        if !series_w43_step::full_first_page(first.len(), Self::WIDTH) {
+            return Err(corrupt("Wrong series page length"));
+        }
         let wanted = keep(&first)?;
         if !series_w43_step::prefix_fits(wanted, length) { return Err(corrupt("Oversized series prefix")); }
         let mut out = Vec::with_capacity(wanted);
@@ -262,13 +266,13 @@ impl SeriesPages {
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             (pages, Source::Prepared(data))
         } else {
-            let held = inherited.entries.get(&id).filter(|s| s.length == change.length)
+            let held = inherited.entries.get(&id).filter(|s| series_w43_step::has_length(Some(s.length), change.length))
                 .ok_or_else(|| corrupt("A fork lost a series value"))?;
             let pages = held.pages.iter().map(|page| root.rename(page.digest))
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             (pages, Source::Import(inherited.clone()))
         };
-        if !pages.is_empty() { self.pending.insert(id, Arc::new(source)); }
+        if series_w43_step::needs_source(pages.len()) { self.pending.insert(id, Arc::new(source)); }
         self.insert(id, Segment { length: change.length, count, pages: pages.into() });
         Ok(())
     }
@@ -331,7 +335,8 @@ impl SeriesPages {
                 return Err(corrupt("Unprepared series page"));
             };
             let start = slot * Self::WIDTH;
-            out.push((page.name, bytes.slice(start..bytes.len().min(start + Self::WIDTH))));
+            let end = series_w43_step::page_end(bytes.len(), start + Self::WIDTH);
+            out.push((page.name, bytes.slice(start..end)));
         }
         Ok(())
     }

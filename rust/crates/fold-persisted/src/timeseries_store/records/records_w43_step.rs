@@ -266,9 +266,33 @@ pub(super) fn address_tag(kind: Address) -> u8 {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires single ==> call_requires(round_trip, ()),
+    ensures if single { call_ensures(round_trip, (), out) } else { !out },
+))]
+pub(super) fn canonical_record<F: FnOnce() -> bool>(single: bool, round_trip: F) -> bool {
+    single && round_trip()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> tag == wanted,
+))]
+pub(super) fn path_matches(tag: u32, wanted: u32) -> bool {
+    tag == wanted
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::{Header, HeaderEdit, Shape, header_edit, single_record};
+
+    #[test]
+    fn only_matching_fields_and_canonical_records_are_accepted() {
+        assert!(super::path_matches(4, 4));
+        assert!(!super::path_matches(3, 4));
+        assert!(!super::canonical_record(false, || unreachable!()));
+        assert!(!super::canonical_record(true, || false));
+        assert!(super::canonical_record(true, || true));
+    }
 
     #[test]
     fn time_replacement_survives_either_diff_order() {
