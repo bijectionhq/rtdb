@@ -102,7 +102,7 @@ impl SeatLifecycle<'_> {
         if let Some(from) = submit_step::other_epoch(from_epoch, epoch) {
             let refused = fenced(Some(epoch));
             // An epoch below the one in force has ended, and an earlier attempt of this handoff can be what ended it.
-            return Err(if from < epoch { refused.with_prior_use_unknown() } else { refused });
+            return Err(if submit_step::departed_epoch(from, epoch) { refused.with_prior_use_unknown() } else { refused });
         }
         self.database.flush_writer().park().await?;
         self.database.db_log.seat().ok_or_else(no_writer)?.close();
@@ -247,7 +247,8 @@ impl WriteView<'_> {
     async fn timed_packet(&self, receipt: &Receipt) -> Result<Option<CommittedPacket>> {
         let Some(packet) = self.adapter_cut_evidence(receipt.basis.position()).await? else { return Ok(None) };
         let frame = packet.frame(self.cut_lsn(receipt.basis.version())?).ok_or_else(frame_unavailable)?;
-        if StoredFrame::decode(&frame.body)?.opening.header.system_time()? != Some(receipt.system_time) {
+        let recorded = StoredFrame::decode(&frame.body)?.opening.header.system_time()?;
+        if !submit_step::frame_time_matches(recorded.map(|time| time.0), receipt.system_time.0) {
             return Err(super::missing_receipt());
         }
         Ok(Some(packet))

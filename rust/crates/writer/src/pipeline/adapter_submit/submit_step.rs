@@ -83,3 +83,13 @@ pub(super) fn check_packet(quorum: bool, replayed: bool, found: bool) -> PacketC
         PacketCheck::Unproven
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (recorded == Some(claimed)),
+))]
+pub(super) fn frame_time_matches(recorded: Option<i64>, claimed: i64) -> bool { match recorded { Some(time) => time == claimed, None => false } }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (current > requested),
+))]
+pub(super) fn departed_epoch(requested: u64, current: u64) -> bool { requested < current }

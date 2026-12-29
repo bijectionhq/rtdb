@@ -156303,6 +156303,26 @@
         "rust/crates/writer/src/pipeline/writer/stages/answer.rs"
       ],
       "required": {
+        "rtdb_writer::pipeline::adapter_submit::submit_step::departed_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+        "rtdb_writer::home_log::home_log_step::after_refusal": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::sends_finished": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_cut": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::accepts_owner": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::idle_lower": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::tells_time": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::collection_floor": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+        "rtdb_writer::pipeline::restore::restore_evidence_step::own_marker": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+        "rtdb_writer::pipeline::restore::restore_evidence_step::source_end": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+        "rtdb_writer::pipeline::restore::restore_evidence_step::already_recorded": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+        "rtdb_writer::pipeline::restore::restore_evidence_step::answers_cut": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+        "rtdb_writer::pipeline::restore::restore_evidence_step::marker_coordinates": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+        "rtdb_writer::pipeline::restore::restore_evidence_step::unwoken_fork": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+        "rtdb_writer::pipeline::restore::restore_evidence_step::beyond_heads": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+        "rtdb_writer::pipeline::restore::restore_evidence_step::through_birth": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+        "rtdb_writer::pipeline::restore::restore_evidence_step::inherited_floor": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::record_count": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::frame_position": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::adapter_submit::submit_step::frame_time_matches": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::witnessed_time::witnessed_time_step::advances": "rust/crates/writer/src/witnessed_time_step.rs",
         "rtdb_writer::witnessed_time::witnessed_time_step::can_fold": "rust/crates/writer/src/witnessed_time_step.rs",
         "rtdb_writer::witnessed_time::witnessed_time_step::committed": "rust/crates/writer/src/witnessed_time_step.rs",
@@ -157233,6 +157253,146 @@
         "rtdb_writer::home_log::home_log_step::settlement_failure": "rust/crates/writer/src/home_log_step.rs"
       },
       "controls": {
+        "submit_step_departed_epoch": {
+          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::departed_epoch",
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "{ requested < current }",
+          "replace": "{ requested > current }",
+          "defect": "Marks a future epoch as already handed off."
+        },
+        "home_log_step_after_refusal": {
+          "function": "rtdb_writer::home_log::home_log_step::after_refusal",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ closed || fenced }",
+          "replace": "{ closed && fenced }",
+          "defect": "Leaves an open seat usable after fencing."
+        },
+        "home_log_step_sends_finished": {
+          "function": "rtdb_writer::home_log::home_log_step::sends_finished",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ sending == 0 }",
+          "replace": "{ sending != 0 }",
+          "defect": "Lets settlement start with outstanding sends."
+        },
+        "home_archive_step_page_cut": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_cut",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "{\n    if partial && after <= limit { Some(after) } else if after < limit { Some(limit) } else { None }\n}",
+          "replace": "{\n    if partial && after < limit { Some(after) } else if after < limit { Some(limit) } else { None }\n}",
+          "defect": "Drops an unfinished commit at the limit."
+        },
+        "home_archive_step_accepts_owner": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::accepts_owner",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "{ overlaps && match hint { Some(id) => id == owner, None => true } }",
+          "replace": "{ overlaps && match hint { Some(id) => id != owner, None => true } }",
+          "defect": "Accepts a foreign owner hint."
+        },
+        "home_archive_step_idle_lower": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::idle_lower",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "{\n    let cursor = if after > limit { after } else { limit };\n    if marker > cursor { marker } else { cursor }\n}",
+          "replace": "{\n    let cursor = if after > limit { after } else { limit };\n    if marker < cursor { marker } else { cursor }\n}",
+          "defect": "Allows a time witness before the restore marker."
+        },
+        "home_archive_step_tells_time": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::tells_time",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "{\n    timed || match checkpoint { Some(end) => idle && at <= end, None => false }\n}",
+          "replace": "{\n    timed || match checkpoint { Some(end) => idle && at < end, None => false }\n}",
+          "defect": "Discards an idle witness at the checkpoint."
+        },
+        "home_archive_step_collection_floor": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::collection_floor",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "{ match standing { Some(version) => version, None => 0 } }",
+          "replace": "{ match standing { Some(version) => version, None => 1 } }",
+          "defect": "Treats version zero as collected without a standing."
+        },
+        "restore_evidence_step_own_marker": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::own_marker",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ version >= birth }",
+          "replace": "{ version > birth }",
+          "defect": "Skips the first local restore at birth."
+        },
+        "restore_evidence_step_source_end": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::source_end",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ if marker == 0 { None } else { Some(marker - 1) } }",
+          "replace": "{ if marker == 0 { None } else { Some(marker - 0) } }",
+          "defect": "Includes the restore marker in its own source prefix."
+        },
+        "restore_evidence_step_already_recorded": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::already_recorded",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ match held { Some(at) => at >= marker, None => false } }",
+          "replace": "{ match held { Some(at) => at > marker, None => false } }",
+          "defect": "Rewrites a standing that already records this restore."
+        },
+        "restore_evidence_step_answers_cut": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::answers_cut",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ position == asked && scoped_time_agrees }",
+          "replace": "{ position == asked || scoped_time_agrees }",
+          "defect": "Lets an agreeing time answer a different cut."
+        },
+        "restore_evidence_step_marker_coordinates": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::marker_coordinates",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ marker == expected_marker && cap == expected_cap }",
+          "replace": "{ marker == expected_marker || cap == expected_cap }",
+          "defect": "Accepts the right marker with a different cap."
+        },
+        "restore_evidence_step_unwoken_fork": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::unwoken_fork",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ forked && head == 0 }",
+          "replace": "{ forked && head != 0 }",
+          "defect": "Uses the inherited version after the first local commit."
+        },
+        "restore_evidence_step_beyond_heads": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::beyond_heads",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ target > applied && target > restore }",
+          "replace": "{ target > applied || target > restore }",
+          "defect": "Rejects a cut reached by only one head."
+        },
+        "restore_evidence_step_through_birth": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::through_birth",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ match inherited { Some(birth) => target <= birth, None => false } }",
+          "replace": "{ match inherited { Some(birth) => target < birth, None => false } }",
+          "defect": "Excludes the birth version from inherited evidence."
+        },
+        "restore_evidence_step_inherited_floor": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::inherited_floor",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ match birth { Some(at) if at == floor => Some(at), _ => None } }",
+          "replace": "{ match birth { Some(at) if at != floor => Some(at), _ => None } }",
+          "defect": "Supplies a birth proof for the wrong floor."
+        },
+        "kept_packets_step_record_count": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::record_count",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ last - first + 1 }",
+          "replace": "{ last - first + 0 }",
+          "defect": "Omits the final record from the pack charge."
+        },
+        "kept_packets_step_frame_position": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::frame_position",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ first + index as u64 }",
+          "replace": "{ first + (index as u64) / 2 }",
+          "defect": "Counts pairs of frames instead of individual records."
+        },
+        "submit_step_frame_time_matches": {
+          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::frame_time_matches",
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "{ match recorded { Some(time) => time == claimed, None => false } }",
+          "replace": "{ match recorded { Some(time) => time != claimed, None => false } }",
+          "defect": "Returns evidence with the wrong receipt time."
+        },
         "leave_after_a_nonterminal_refusal": {
           "function": "rtdb_writer::pipeline::park::park_step::rest",
           "file": "rust/crates/writer/src/pipeline/park_step.rs",

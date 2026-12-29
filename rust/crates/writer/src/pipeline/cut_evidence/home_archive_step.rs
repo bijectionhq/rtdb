@@ -20,3 +20,35 @@ pub(crate) fn applied_top(through: u64, applied: u64) -> u64 {
     if applied < through { applied } else { through }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if after > limit { None } else if partial { Some(after) } else if after == limit { None } else { Some(limit) }),
+))]
+pub(super) fn page_cut(after: u64, limit: u64, partial: bool) -> Option<u64> {
+    if partial && after <= limit { Some(after) } else if after < limit { Some(limit) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (overlaps && (hint == None || hint == Some(owner))),
+))]
+pub(super) fn accepts_owner(overlaps: bool, hint: Option<u32>, owner: u32) -> bool { overlaps && match hint { Some(id) => id == owner, None => true } }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >= after, out >= limit, out >= marker,
+    out == after || out == limit || out == marker,
+))]
+pub(super) fn idle_lower(limit: u64, after: u64, marker: u64) -> u64 {
+    let cursor = if after > limit { after } else { limit };
+    if marker > cursor { marker } else { cursor }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (timed || (idle && (checkpoint matches Some(end) && at <= end))),
+))]
+pub(super) fn tells_time(timed: bool, idle: bool, at: u64, checkpoint: Option<u64>) -> bool {
+    timed || match checkpoint { Some(end) => idle && at <= end, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match standing { None => 0u64, Some(floor) => floor }),
+))]
+pub(super) fn collection_floor(standing: Option<u64>) -> u64 { match standing { Some(version) => version, None => 0 } }

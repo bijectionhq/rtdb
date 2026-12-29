@@ -268,7 +268,7 @@ impl LogSeat {
         let Err(why) = self.fence.admits().await else { return true };
         let mut held = self.held();
         held.withheld = Some(Lsn(step::withheld_end(held.withheld.map(|lsn| lsn.0), append.cursor().through().0)));
-        held.closed |= why == WriteRefusal::Fenced;
+        held.closed = step::after_refusal(held.closed, why == WriteRefusal::Fenced);
         false
     }
 
@@ -328,7 +328,7 @@ impl LogSeat {
             let answered = self.answered.notified();
             tokio::pin!(answered);
             answered.as_mut().enable();
-            if self.held().sending == 0 { return; }
+            if step::sends_finished(self.held().sending) { return; }
             answered.await;
         }
     }

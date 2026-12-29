@@ -93,3 +93,13 @@ pub(super) fn settlement_failure(error: MutationError) -> Failure {
         MutationError::Refused(why) => Failure::Never(why),
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!(!closed && !fenced)),
+))]
+pub(super) fn after_refusal(closed: bool, fenced: bool) -> bool { closed || fenced }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!(sending > 0)),
+))]
+pub(super) fn sends_finished(sending: usize) -> bool { sending == 0 }

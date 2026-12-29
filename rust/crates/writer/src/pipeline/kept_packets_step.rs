@@ -84,3 +84,15 @@ pub(super) fn archive_frontier(archived: u64, through: u64) -> u64 { if through 
     out == (!(short || end != count)),
 ))]
 pub(super) fn needs_full_pack(short: bool, end: usize, count: usize) -> bool { !short && end == count }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires first <= last, last - first < u64::MAX,
+    ensures out as int == last - first + 1,
+))]
+pub(super) fn record_count(first: u64, last: u64) -> u64 { last - first + 1 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires first as int + index as int <= u64::MAX,
+    ensures out as int == first as int + index as int,
+))]
+pub(super) fn frame_position(first: u64, index: usize) -> u64 { first + index as u64 }

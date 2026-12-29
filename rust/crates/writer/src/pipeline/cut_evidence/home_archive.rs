@@ -50,7 +50,7 @@ impl HomeArchive {
         let index = step::selected_window(selection.windows.len(), selection.tables.len()).ok_or_else(missing)?;
         let window = selection.windows.get(index).ok_or_else(missing)?;
         let owner = single_log_scope_owner(window, hint)?;
-        let limit = through.min(home.cut().basis.version());
+        let limit = Version(step::applied_top(through.0, home.cut().basis.version().0));
         let top = Version(step::applied_top(through.0, applied.0));
         let (version, frame) = self.page_frame(home, through, after, limit, top, partial).await?;
         home.check_not_undone(version.0)?;
@@ -73,7 +73,7 @@ impl HomeArchive {
         let marker = Version(home.meta.newest_incarnation());
         let idle = if home_step::shows_time_alone(partial, after.0, limit.0, top.0) {
             let checkpoint = self.idle_time_checkpoint().await?;
-            self.latest_home_certificate_frame(home, top, limit.max(after).max(marker), checkpoint)
+            self.latest_home_certificate_frame(home, top, Version(step::idle_lower(limit.0, after.0, marker.0)), checkpoint)
                 .await?.filter(|frame| time_folded(&frame.opening.header, home))
         } else {
             None
@@ -113,7 +113,7 @@ impl HomeArchive {
     /// The version below which the history was collected.
     async fn collected_before(&self) -> Result<Version> {
         let standing = self.source.standings.read(self.source.database).await.map_err(StorageRefusal::anomaly)?;
-        Ok(standing.map_or(Version(0), |standing| standing.collected_before))
+        Ok(Version(step::collection_floor(standing.map(|standing| standing.collected_before.0))))
     }
 
     /// The frame that made the version `cut`. Birth records prove no page.
@@ -169,10 +169,9 @@ impl HomeArchive {
 fn candidate(
     home: &HeadState, at: Lsn, header: &FrameHeader, version: Version, time: Option<Timestamp>, idle_through: Option<Lsn>,
 ) -> Candidate {
-    let idle = idle_through.is_some_and(|checkpoint| at <= checkpoint)
-        && header.idle_witness().is_some();
+    let tells_time = step::tells_time(time.is_some(), header.idle_witness().is_some(), at.0, idle_through.map(|end| end.0));
     let record = Candidate {
-        version: version.0, tells_time: time.is_some() || idle, undone: home.meta.undone_restore(version.0).is_some(),
+        version: version.0, tells_time, undone: home.meta.undone_restore(version.0).is_some(),
     };
     record
 }
@@ -220,14 +219,14 @@ pub use rtdb_storage_encoding::coord::HOME_OWNER;
 
 /// Home owns the entire address space.
 pub fn single_log_scope_owner(window: &CellRange, hint: Option<u32>) -> Result<u32> {
-    if !CellRange::ALL.overlaps(window) || hint.is_some_and(|hint| hint != HOME_OWNER) {
+    if !step::accepts_owner(CellRange::ALL.overlaps(window), hint, HOME_OWNER) {
         return Err(Invalid::Owners.anomaly());
     }
     Ok(HOME_OWNER)
 }
 
 pub fn single_log_page_cut(after: Version, limit: Version, partial: bool) -> Option<Version> {
-    if partial && after <= limit { Some(after) } else { (after < limit).then_some(limit) }
+    step::page_cut(after.0, limit.0, partial).map(Version)
 }
 
 #[cfg(test)]

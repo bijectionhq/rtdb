@@ -36,6 +36,11 @@ use uuid::Uuid;
 use super::{AppendAuthority, cut_evidence::{BIRTH, forked}, flush::ROOT_ATTEMPTS, fork::{ForkHistory, Forks}};
 use crate::errors::birth_evidence_missing;
 
+#[path = "restore_evidence_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod restore_evidence_step;
+use restore_evidence_step as step;
+
 pub use crate::errors::BIRTH_EVIDENCE_MISSING;
 
 /// How long an answer lasts after the commit that replaced its cut. A receipt answers a repeat for as long.
@@ -64,7 +69,7 @@ impl super::WriterCore {
         let state = self.require_prefix()?;
         let Some(restore) = state.transactions.head().meta.restores().last() else { return Ok(None) };
         let version = Version(restore.at);
-        if version < state.stream.version(BIRTH)? { return Ok(None); }
+        if !step::own_marker(version.0, state.stream.version(BIRTH)?.0) { return Ok(None); }
         Ok(Some((state.stream.own_lsn(version)?, restore.clone())))
     }
 
@@ -121,12 +126,12 @@ impl super::WriterCore {
         let committed = CommittedRestore {
             retry: scope.retry_digest,
             target: TerminalCut { position: restore.position, time_micros: scope.cut_time_micros },
-            source_through: Lsn(at.0.checked_sub(1).ok_or_else(invalid_restore)?),
+            source_through: Lsn(step::source_end(at.0).ok_or_else(invalid_restore)?),
             frame: at,
         };
         for _ in 0..ROOT_ATTEMPTS {
             let standing = self.standing().await?;
-            if standing.restore.committed.is_some_and(|held| held.frame >= at) { return Ok(()); }
+            if step::already_recorded(standing.restore.committed.map(|held| held.frame.0), at.0) { return Ok(()); }
             match self.options.standings.record_restore(self.options.database, standing.revision, committed).await {
                 Ok(_) => return Ok(()),
                 Err(MutationError::Refused(StorageRefusal::Changed)) => {}
@@ -161,7 +166,7 @@ impl super::WriterCore {
         if !plan_step::passed_answers_due(in_force, readable == Timestamp::MIN) { return Ok(()); }
         let first = first_surviving_version_at_or_after(&head, &self.buffers, readable).await?
             .unwrap_or(head.cut().basis.version());
-        self.raise_answer_floor(in_force.min(first.0)).await
+        self.raise_answer_floor(record_step::first_kept(in_force, first.0)).await
     }
 
     /// Ends the answers held at a cut that a commit replaced more than [`ANSWER_LIFETIME`] ago, by the keepers' time. An
@@ -286,13 +291,10 @@ impl Forks<'_> {
             self.database.writes().append_control(writer_epoch, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await?;
         }
         let port = RewindPort { forks: &mut *self, order: &order, pin: None, recorded: None, proof: None, point: None };
-        let Ok((found, port)) = drive(lent(rewind_run::begin(false), port), |(ask, mut port)| async move {
-            let told = port.answer(ask).await.unwrap_or_else(rewind_run::Told::Failed);
-            Ok::<_, Infallible>((told, port))
-        }).await;
+        let (found, port) = port.run().await?;
         // The pin holds the restored cut until the record is durable, so compaction, a floor raise and a trim honour it.
         let RewindPort { pin: _restore_pin, point, proof, recorded, .. } = port;
-        let (position, at_lsn) = match found.map_err(no_rewind)? {
+        let (position, at_lsn) = match found {
             rewind_run::Point::Unchanged => return Ok(Rewound::Unchanged),
             rewind_run::Point::Back { position, at } => (position, Lsn(at)),
         };
@@ -467,8 +469,9 @@ impl RecordedRestore {
 
     /// Whether this restore went back to `to`.
     fn answers(&self, to: TerminalCut) -> bool {
-        self.restore.position == to.position && self.restore.scope_change.as_ref()
-            .is_some_and(|scope| plan_step::cut_time_agrees(to.time_micros, scope.cut_time_micros))
+        let agrees = self.restore.scope_change.as_ref()
+            .is_some_and(|scope| plan_step::cut_time_agrees(to.time_micros, scope.cut_time_micros));
+        step::answers_cut(self.restore.position, to.position, agrees)
     }
 
     fn encode(&self) -> Result<bytes::Bytes> {
@@ -501,8 +504,7 @@ impl RecordedRestore {
     /// Whether the committed marker names the cut, the times and the restore before it that this receipt names.
     fn names_cut(&self, kept: &KeptRestore, cut_time_micros: Option<i64>) -> bool {
         let (restore, fields) = (&self.restore, &kept.opening.fields);
-        fields.marker_version.0 == restore.at
-            && fields.cap_position.0 == restore.position
+        step::marker_coordinates(fields.marker_version.0, fields.cap_position.0, restore.at, restore.position)
             && fields.cap_time_micros == record_step::expected_cap(restore.position, cut_time_micros)
             && fields.restore_time_micros == restore.marker_commit.map(|time| time.0)
             && evidence_step::follows_same(fields.previous_marker.map(|version| version.0), restore.previous_marker)
@@ -657,8 +659,8 @@ impl ForkHistory<'_> {
     async fn open_restore_basis(&self, floor: RestorableFloor, request: BasisRequest) -> Result<rtdb_history::basis::OpenedBasis<()>> {
         let head = self.database.require_prefix()?.transactions.head();
         let floor_time = floor.time_micros.map(Timestamp);
-        let inherited = self.birth_version().await?.filter(|version| version.0 == floor.position)
-            .map(|version| (version, floor_time));
+        let inherited = step::inherited_floor(self.birth_version().await?.map(|version| version.0), floor.position)
+            .map(|version| (Version(version), floor_time));
         open_basis(head, &self.database.buffers, BasisHead::Applied(self.restore_head()?), request, Version(floor.position),
             Timestamp(port_step::time_or_least(floor.time_micros)), inherited, ()).await
     }
@@ -673,7 +675,7 @@ impl ForkHistory<'_> {
     fn unwoken_version(&self) -> Result<Option<Version>> {
         let state = self.database.require_prefix()?;
         let meta = &state.transactions.head().meta;
-        Ok(if meta.is_forked() && state.head == Lsn(0) { meta.inherited_birth_version() } else { None })
+        Ok(if step::unwoken_fork(meta.is_forked(), state.head.0) { meta.inherited_birth_version() } else { None })
     }
 
     /// The version of the head that a restore meets.
@@ -696,11 +698,11 @@ impl ForkHistory<'_> {
     pub(super) async fn exact_restore_cut(&self, to: TerminalCut) -> Result<(Option<Timestamp>, Option<RestoreCutProof>)> {
         let target = Version(to.position);
         let head = self.database.require_prefix()?.transactions.head().cut().basis.version();
-        if target > head.max(self.restore_head()?) { return Err(unsealable_restore_cut()); }
+        if step::beyond_heads(target.0, head.0, self.restore_head()?.0) { return Err(unsealable_restore_cut()); }
         let (floor, inherited) = self.restore_floor().await?;
         let opened = self.open_restore_basis(floor, BasisRequest::Exact(target)).await?;
         self.require_unretired_basis(target.0).await?;
-        let at_birth = self.birth_version().await?.is_some_and(|inherited| target <= inherited);
+        let at_birth = step::through_birth(target.0, self.birth_version().await?.map(|version| version.0));
         let time = opened.recorded_time();
         if !plan_step::cut_time_agrees(to.time_micros, time.map(|time| time.0)) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_CUT, "The restore cut's time disagrees with its recorded time"));
@@ -807,6 +809,14 @@ struct RewindPort<'r, 'd> {
 }
 
 impl RewindPort<'_, '_> {
+    async fn run(self) -> Result<(rewind_run::Point, Self)> {
+        let Ok((found, port)) = drive(lent(rewind_run::begin(false), self), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(rewind_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        Ok((found.map_err(no_rewind)?, port))
+    }
+
     /// Orders the asked cut against the head as it is.
     async fn judge(&mut self) -> Result<rewind_run::Told<Anomaly>> {
         let database = &*self.forks.database;

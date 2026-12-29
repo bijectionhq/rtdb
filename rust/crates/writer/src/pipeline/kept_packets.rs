@@ -43,7 +43,7 @@ struct Held {
 }
 
 impl Commit {
-    fn records(&self) -> u64 { self.last.0 - self.first.0 + 1 }
+    fn records(&self) -> u64 { step::record_count(self.first.0, self.last.0) }
 
     /// The packet, with its frames read back from the log where memory let them go.
     async fn packet(&self, log: &dyn RtdbLog, database: DatabaseId) -> Result<CommittedPacket> {
@@ -143,7 +143,7 @@ impl KeptPackets {
         let kept = self.kept();
         kept.commits.iter().filter_map(|commit| commit.held.as_ref()).find_map(|held| {
             let index = held.packet.frames().iter().position(|frame| frame.cut.version() == version)?;
-            Some((Lsn(held.packet.first().0 + index as u64), held.packet.clone()))
+            Some((Lsn(step::frame_position(held.packet.first().0, index)), held.packet.clone()))
         })
     }
 
