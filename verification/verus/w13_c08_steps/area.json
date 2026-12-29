@@ -146,8 +146,13 @@
         }
       ]
     },
-    "tx_canonical_bytes": {
+    "tx_accepts_same_length_after_comparison": {
       "defect": "A different encoding of the same length is accepted.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/request/request_step.rs", "find": "    same\n}", "replace": "    same || encoded.len() == logged.len()\n}"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/request/request_step.rs", "function": "canonical_bytes", "category": "postcondition not satisfied"}]
+    },
+    "tx_canonical_bytes": {
+      "defect": "Use equal lengths as evidence that every byte matches.",
       "mutate": [
         {
           "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
@@ -159,7 +164,7 @@
         {
           "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "function": "canonical_bytes",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

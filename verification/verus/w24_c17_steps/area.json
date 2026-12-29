@@ -73,6 +73,51 @@
     "proof::history_floor_step::prune_log": "rust/crates/gc/src/history_floor_step.rs"
   },
   "controls": {
+    "retry_chain_skips_the_middle_word": {
+      "defect": "Check the last receipt against its own word instead of the middle receipt's word.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "receipt::same_slot(b, y, c, z)", "replace": "receipt::same_slot(b, z, c, z)"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "slot_agreement_is_transitive", "category": "postcondition not satisfied"}]
+    },
+    "progress_name_counts_as_data": {
+      "defect": "Classify an erase-progress name as a data prefix.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "ensures !ending::starts(key, ending::data_bytes())", "replace": "ensures ending::starts(key, ending::data_bytes())"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "a_progress_name_cannot_be_a_data_prefix", "category": "postcondition not satisfied"}]
+    },
+    "owner_includes_the_separator": {
+      "defect": "Count the slash after the 32 owner bytes as part of the owner.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "ensures end == 32,", "replace": "ensures end == 33,"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "the_owner_cannot_have_two_ends", "category": "postcondition not satisfied"}]
+    },
+    "either_floor_demands_collection": {
+      "defect": "Require collection when only one floor exceeds the collected position.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "history::owes(raised, collected) && history::owes(active, collected)", "replace": "history::owes(raised, collected) || history::owes(active, collected)"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "the_writer_owes_only_a_raise_supported_by_both_floors", "category": "postcondition not satisfied"}]
+    },
+    "settlement_covers_an_uncapped_raise": {
+      "defect": "Treat settlement through the active floor as covering a higher catalog raise.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "!history::owes(history::bound(raised, active), settled)", "replace": "!history::owes(raised, settled)"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "a_settled_floor_covers_every_earlier_copy_requirement", "category": "postcondition not satisfied"}]
+    },
+    "grouped_constraint_loses_its_name": {
+      "defect": "Ignore a surviving grouped constraint when deciding whether its name disappeared.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "catalog::absent(range, grouped)", "replace": "catalog::absent(range, false)"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "changing_constraint_kind_does_not_remove_the_name", "category": "postcondition not satisfied"}]
+    },
+    "side_index_cannot_keep_a_name": {
+      "defect": "Drop the index name when only the side index remains.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "catalog::present(ordered, side)", "replace": "catalog::present(ordered, false)"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "removing_both_index_kinds_is_the_only_way_to_lose_a_name", "category": "postcondition not satisfied"}]
+    },
+    "smaller_coefficient_inherits_the_cutoff": {
+      "defect": "Infer that a smaller coefficient survives underflow because a larger one does.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "requires small <= large,", "replace": "requires small >= large,"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "the_bit_cutoff_cannot_discard_a_larger_coefficient", "category": "postcondition not satisfied"}]
+    },
+    "underflow_drops_the_sign": {
+      "defect": "Pair negative infinity with positive zero at the decimal limits.",
+      "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "decimal::signed_limit(negative, false)", "replace": "decimal::signed_limit(false, false)"}],
+      "expect": [{"file": "verification/verus/w24_c17_steps/laws.rs", "function": "overflow_and_underflow_preserve_the_same_sign", "category": "postcondition not satisfied"}]
+    },
     "w24_c17_ignore_fork": {
       "defect": "Allow review while a fork is pending.",
       "mutate": [{"file": "verification/verus/w24_c17_steps/laws.rs", "find": "history::can_review_history(pending, fork)", "replace": "history::can_review_history(pending, false)"}],
