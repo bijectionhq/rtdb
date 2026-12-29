@@ -9,7 +9,7 @@ use crate::{
 
 use rtdb_schema::model::TableName;
 use rtdb_submit::submit::{Evidence, Mutation, Submit};
-use crate::local::MAX_IMAGE_LIMIT;
+use crate::engine::MAX_IMAGE_LIMIT;
 use {rtdb_storage_encoding::coord::Version, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 
 fn decide(database: &mut Standalone, request: &Submit) -> Decided {

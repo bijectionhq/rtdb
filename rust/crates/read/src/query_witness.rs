@@ -1,4 +1,4 @@
-use crate::summary_witness::SummaryWitness;
+use crate::aggregate::SummaryWitness;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
@@ -6,7 +6,7 @@ use rtdb_storage_encoding::{coord::TimedCut, hash::Digest, key_id::KeyId};
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use rtdb_domain::scope::ScopeFilter;
 use serde::{Deserialize, Serialize};
-use sha2::Digest as _;
+pub use crate::replay::{QueryWitness, recipe_digest};
 
 use rtdb_index::projection::VersionId;
 use rtdb_storage_encoding::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
@@ -22,33 +22,6 @@ pub mod recordable;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod query_witness_step;
 use recordable::{Asked, Compared, recordable};
-
-/// A query dependency and its authenticated replay input, carried as a unit.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct QueryWitness {
-    pub sealed: Vec<u8>,
-    pub recipe: Vec<u8>,
-}
-
-impl QueryWitness {
-    /// Deduplicate only presentations of the same handle and the same replay input.
-    pub fn cache_key(&self) -> (Vec<u8>, Digest) {
-        (self.sealed.clone(), recipe_digest(&self.recipe))
-    }
-}
-
-#[test]
-fn replay_cache_distinguishes_the_handle_and_the_recipe() {
-    let witness = QueryWitness { sealed: vec![1], recipe: vec![2] };
-    let other_handle = QueryWitness { sealed: vec![3], ..witness.clone() };
-    let other_recipe = QueryWitness { recipe: vec![4], ..witness.clone() };
-    assert_ne!(witness.cache_key(), other_handle.cache_key());
-    assert_ne!(witness.cache_key(), other_recipe.cache_key());
-}
-
-pub fn recipe_digest(recipe: &[u8]) -> Digest {
-    sha2::Sha256::new_with_prefix(b"rtdb.read/answer-recipe-digest/v1\0").chain_update(recipe).finalize().into()
-}
 
 /// What `query` asks for, as far as holding its answer goes. `indexed` says that a registry names its places.
 pub fn facts(query: &Query, indexed: bool) -> Asked {

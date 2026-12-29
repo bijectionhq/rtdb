@@ -20,7 +20,7 @@ pub enum TopologyPredicate {
 }
 }
 
-#[path = "../../../rust/crates/read/src/query/spatial/spatial_w45_step.rs"]
+#[path = "../../../rust/crates/read/src/spatial/spatial_w45_step.rs"]
 mod spatial_w45_step;
 
 mod laws;

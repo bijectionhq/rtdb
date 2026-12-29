@@ -63,13 +63,13 @@ pub mod term;
 pub mod byte_match;
 pub mod leaf;
 
-#[path = "../../../rust/crates/read/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/read/src/filter/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 #[path = "../typed_value_order/outside.rs"]
 pub mod unkeyed_order;
 
-#[path = "../../../rust/crates/read/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/read/src/filter/tuple_expr/value_order.rs"]
 pub mod value_order;
 
 pub mod cells;

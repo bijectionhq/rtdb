@@ -2,7 +2,7 @@
   "summary": "The canonical order of typed values, by which rows, groups, pages and extrema compare. Over the exact numbers and every kind that an ordered index holds it is one total order: mirrored and transitive, also between integers and decimals of different scales. The scalar that an index encodes is read from the value itself, a row's column gives the same key, and the stored bytes of two values sort as the values do. Every NaN is one value above all other floats, and the two zeros are two neighbours.",
   "caller_sources": [
     "rust/crates/schema/src/model.rs",
-    "rust/crates/read/src/query/tuple_expr.rs"
+    "rust/crates/read/src/filter/tuple_expr.rs"
   ],
   "flags": [
     "--cfg",
@@ -26,19 +26,19 @@
     "laws"
   ],
   "required_functions": {
-    "proof::value_order::rank": "rust/crates/read/src/query/tuple_expr/value_order.rs",
-    "proof::value_order::numbers": "rust/crates/read/src/query/tuple_expr/value_order.rs",
+    "proof::value_order::rank": "rust/crates/read/src/filter/tuple_expr/value_order.rs",
+    "proof::value_order::numbers": "rust/crates/read/src/filter/tuple_expr/value_order.rs",
     "proof::model::plain_components": "verification/verus/typed_value_order/model.rs",
     "proof::model::F64::get": "verification/verus/typed_value_order/model.rs",
     "proof::model::F64::order_key": "verification/verus/typed_value_order/model.rs",
     "proof::unkeyed_order::unkeyed": "verification/verus/typed_value_order/outside.rs",
-    "proof::alike::compare_decimals": "rust/crates/read/src/query/tuple_expr/alike.rs",
+    "proof::alike::compare_decimals": "rust/crates/read/src/filter/tuple_expr/alike.rs",
     "proof::model::Value::ordered_scalar": "rust/crates/schema/src/model/index_value.rs",
     "proof::model::Value::field": "rust/crates/schema/src/model/index_value.rs",
-    "proof::alike::one_key_comes_first": "rust/crates/read/src/query/tuple_expr/alike.rs",
-    "proof::alike::integers_are_decimals": "rust/crates/read/src/query/tuple_expr/alike.rs",
-    "proof::alike::alike": "rust/crates/read/src/query/tuple_expr/alike.rs",
-    "proof::value_order::compare_values": "rust/crates/read/src/query/tuple_expr/value_order.rs",
+    "proof::alike::one_key_comes_first": "rust/crates/read/src/filter/tuple_expr/alike.rs",
+    "proof::alike::integers_are_decimals": "rust/crates/read/src/filter/tuple_expr/alike.rs",
+    "proof::alike::alike": "rust/crates/read/src/filter/tuple_expr/alike.rs",
+    "proof::value_order::compare_values": "rust/crates/read/src/filter/tuple_expr/value_order.rs",
     "proof::laws::three_keys_are_a_chain": "verification/verus/typed_value_order/laws.rs",
     "proof::laws::one_rank_has_one_comparison": "verification/verus/typed_value_order/laws.rs",
     "proof::laws::the_order_of_values_is_mirrored": "verification/verus/typed_value_order/laws.rs",
@@ -53,28 +53,28 @@
   "controls": {
     "decimal_leaves_numeric_rank": {
       "defect": "Decimals sort with floats instead of comparing numerically with integers.",
-      "mutate": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "find": "Value::Int64(_) | Value::Decimal { .. } => 2,", "replace": "Value::Int64(_) => 2,\n        Value::Decimal { .. } => 3,"}],
-      "expect": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "function": "rank", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "find": "Value::Int64(_) | Value::Decimal { .. } => 2,", "replace": "Value::Int64(_) => 2,\n        Value::Decimal { .. } => 3,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "function": "rank", "category": "postcondition not satisfied"}]
     },
     "numeric_tie_sorts_before": {
       "defect": "Equal ranks and equal timestamps compare as strictly increasing.",
-      "mutate": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "find": "if left < right { Ordering::Less }", "replace": "if left <= right { Ordering::Less }"}],
-      "expect": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "function": "numbers", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "find": "if left < right { Ordering::Less }", "replace": "if left <= right { Ordering::Less }"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "function": "numbers", "category": "postcondition not satisfied"}]
     },
     "reverse_kinds": {
       "defect": "The reader reverses the relative order of different value kinds.",
-      "mutate": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "find": "numbers(rank(left), rank(right))", "replace": "numbers(rank(right), rank(left))"}],
-      "expect": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "function": "compare_values", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "find": "numbers(rank(left), rank(right))", "replace": "numbers(rank(right), rank(left))"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "function": "compare_values", "category": "postcondition not satisfied"}]
     },
     "reverse_timestamps": {
       "defect": "The reader sorts instants from latest to earliest.",
-      "mutate": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "find": "numbers(*left, *right)", "replace": "numbers(*right, *left)"}],
-      "expect": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "function": "compare_values", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "find": "numbers(*left, *right)", "replace": "numbers(*right, *left)"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "function": "compare_values", "category": "postcondition not satisfied"}]
     },
     "share_decimal_scale": {
       "defect": "A comparison applies the left decimal scale to both coefficients.",
-      "mutate": [{"file": "rust/crates/read/src/query/tuple_expr/alike.rs", "find": "compare_decimals(*u1, *s1, *u2, *s2)", "replace": "compare_decimals(*u1, *s1, *u2, *s1)"}],
-      "expect": [{"file": "rust/crates/read/src/query/tuple_expr/alike.rs", "function": "alike", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/alike.rs", "find": "compare_decimals(*u1, *s1, *u2, *s2)", "replace": "compare_decimals(*u1, *s1, *u2, *s1)"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/alike.rs", "function": "alike", "category": "postcondition not satisfied"}]
     },
     "erase_decimal_coefficient": {
       "defect": "The row projection reports zero for every decimal.",
@@ -158,14 +158,14 @@
       "defect": "Two exact numbers compare the other way round.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/alike.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/alike.rs",
           "find": "decimal_order::exact(left, left_scale, right, right_scale)",
           "replace": "decimal_order::exact(right, right_scale, left, left_scale)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/alike.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/alike.rs",
           "function": "compare_decimals",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "A reader compares two indexed values the other way round.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/alike.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/alike.rs",
           "find": "                compare_scalars(a, b)\n",
           "replace": "                compare_scalars(b, a)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/alike.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/alike.rs",
           "function": "alike",
           "category": "postcondition not satisfied"
         }
@@ -260,14 +260,14 @@
       "defect": "An integer beside a decimal is read with places.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/alike.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/alike.rs",
           "find": "compare_decimals(i128::from(*n), 0, *unscaled, *scale)",
           "replace": "compare_decimals(i128::from(*n), *scale, *unscaled, *scale)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/alike.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/alike.rs",
           "function": "alike",
           "category": "postcondition not satisfied"
         }
@@ -301,7 +301,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/alike.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/alike.rs",
           "function": "integers_are_decimals",
           "category": "postcondition not satisfied"
         }

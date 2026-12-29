@@ -46,7 +46,9 @@ mod session;
 mod submission;
 mod upkeep;
 
-use database::{Decided, Standalone, SubmitError};
+use database::{Decided, Standalone};
+#[cfg(test)]
+use local::SubmitError;
 pub use database::{EmbeddedConfig, Lifetime, OpenError, WhenAbsent};
 pub use inline::{Suspended, run_inline};
 pub use registered::{HostProjection, Linked, Registered, RegisteredOpening};

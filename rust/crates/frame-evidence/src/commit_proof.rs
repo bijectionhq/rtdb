@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use {logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, EvidenceVerifier}, logkeeper_proto::{HeldVotes, SegmentGenesis, SegmentRef}};
 
-use crate::{certificate::Invalid, writer_evidence::CommitEvidence};
+use crate::{errors::Invalid, writer_evidence::CommitEvidence};
 
 #[path = "commit_proof_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

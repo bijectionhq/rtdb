@@ -1,14 +1,14 @@
 //! One typed database with its log, its clock and its budget.
 use std::{fmt, io, path::{Path, PathBuf}};
 
-use {crate::{decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::RaisedFloor};
+use {crate::{decision_log::{Claim, CreateLog, DecisionLog, Settled, Tip}}, rtdb_history::history_pin::RaisedFloor};
 use rtdb_read::query::Query;
 use rtdb_submit::submit::{Evidence, Refusal, Submit};
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_journal::AnswerGuard;
 use crate::{
-    engine::{Engine, Page, ReadOptions},
-    local::{DEFAULT_IMAGE_LIMIT, Local, MAX_IMAGE_LIMIT, SweepFailure, Swept, WitnessedSubmission},
+    engine::{Engine, MAX_IMAGE_LIMIT, Page, ReadOptions},
+    local::{DEFAULT_IMAGE_LIMIT, Local, SweepFailure, Swept, WitnessedSubmission},
 };
 use {rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest}, rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use sha2::{Digest as _, Sha256};
@@ -17,14 +17,14 @@ use zeroize::Zeroizing;
 use rtdb_local_log::{Client, ClockReading, InstallationId, own_installation};
 use crate::{log::{self, Opened}, site::{self, AlreadyOpen, Site}};
 
-use crate::replica;
+use crate::{local::SubmitError, replica};
 
 mod database_w33_step;
 mod database_w40_step;
 mod database_w47_step;
 use database_w33_step::Opening;
 use database_w40_step::{Settlement, failed};
-pub(crate) use database_w47_step::erase_pending;
+use database_w47_step::erase_pending;
 
 /// Separates the name that a key gives its database from every other hash of the key.
 const NAMED_BY_KEY: &[u8] = b"rtdb/embedded/database-id/v1";
@@ -109,42 +109,6 @@ impl fmt::Display for OpenError {
 }
 
 impl std::error::Error for OpenError {}
-
-pub(crate) type SubmitError = crate::submission::SubmitError<LogRefusal, Box<Claim>, DeclaredLoss, Tip, io::Error, Anomaly>;
-
-fn write_withheld(held: Option<&Tip>, delivery: &io::Error, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    match held {
-        Some(tip) => write!(formatter, "decision {} held, delivery failed: {delivery}", tip.sequence),
-        None => write!(formatter, "reply withheld without a new decision: {delivery}"),
-    }
-}
-
-impl fmt::Display for SubmitError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Reserved => formatter.write_str("the submission names a reserved table"),
-            Self::TooLarge => formatter.write_str("the database has no room for the submission"),
-            Self::Rejected(error) => fmt::Display::fmt(error, formatter),
-            Self::Refused(reason) => fmt::Display::fmt(reason, formatter),
-            Self::Unknown(_) => formatter.write_str("the outcome of the submission is unknown"),
-            Self::DeclaredLoss(loss) => fmt::Display::fmt(loss, formatter),
-            Self::Withheld { held, delivery, .. } => write_withheld(held.as_ref(), delivery, formatter),
-            Self::Storage(error) => fmt::Display::fmt(error, formatter),
-        }
-    }
-}
-
-impl std::error::Error for SubmitError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Storage(error) | Self::Withheld { delivery: error, .. } => Some(error),
-            Self::Rejected(error) => Some(error),
-            Self::Refused(reason) => Some(reason),
-            Self::DeclaredLoss(loss) => Some(loss),
-            Self::Reserved | Self::TooLarge | Self::Unknown(_) => None,
-        }
-    }
-}
 
 /// A durable outcome.
 #[derive(Debug)]
@@ -460,7 +424,12 @@ impl Standalone {
 
     /// Whether local maintenance still owes work. An embedded store cannot attest destruction.
     pub fn is_erase_pending(&self, id: &[u8; 16]) -> io::Result<Result<bool, Anomaly>> {
-        Ok(self.snapshot()?.erase_pending(id))
+        let snapshot = self.snapshot()?;
+        let position = snapshot.erases.get(id).map(|cut| cut.basis.position());
+        Ok(erase_pending(position, snapshot.checkpoint_floor.0).ok_or_else(|| {
+            use rtdb_value::error::{IncorrectKind, Kind};
+            Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Unknown erasure identity")
+        }))
     }
 
     /// Random bytes of the host.

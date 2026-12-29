@@ -1,7 +1,7 @@
 {
   "summary": "The written value order is lawful for ordered index constraints.",
   "caller_sources": [
-    "rust/crates/read/src/query/tuple_expr.rs",
+    "rust/crates/read/src/filter/tuple_expr.rs",
     "rust/crates/query/src/sections/index_seek.rs"
   ],
   "flags": [

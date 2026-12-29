@@ -8,7 +8,7 @@ mod planning_step;
 mod query_witness_step;
 #[path = "../../../rust/crates/read/src/query/query_step.rs"]
 mod query_step;
-#[path = "../../../rust/crates/read/src/read/primary/primary_step.rs"]
+#[path = "../../../rust/crates/read/src/query/primary/primary_step.rs"]
 mod primary_step;
 
 #[path = "../../../rust/crates/storage-encoding/src/index_key/prefix.rs"]

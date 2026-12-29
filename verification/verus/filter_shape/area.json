@@ -2,7 +2,7 @@
   "summary": "What an index of filters files a filter under. Every row that passes the filter meets it, so a changed row finds every interest that it concerns, also where its number is written at another scale.",
   "caller_sources": [
     "rust/crates/read/src/filter.rs",
-    "rust/crates/read/src/query/tuple_expr.rs",
+    "rust/crates/read/src/filter/tuple_expr.rs",
     "rust/crates/query/src/sections/index_seek.rs",
     "rust/crates/adapter-services/src/protocol/interests/place.rs"
   ],
@@ -22,7 +22,7 @@
     "laws"
   ],
   "required_functions": {
-    "proof::number_form::number_form": "rust/crates/read/src/query/tuple_expr/number_form.rs",
+    "proof::number_form::number_form": "rust/crates/read/src/filter/tuple_expr/number_form.rs",
     "proof::shape::listed_ids": "rust/crates/read/src/filter/shape.rs",
     "proof::shape::equalities": "rust/crates/read/src/filter/shape.rs",
     "proof::shape::stretch": "rust/crates/read/src/filter/shape.rs",
@@ -36,14 +36,14 @@
       "defect": "A decimal that is an integer keeps the form of a decimal.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/number_form.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/number_form.rs",
           "find": "    if scale == 0 && i128::from(i64::MIN)",
           "replace": "    if scale == 1 && i128::from(i64::MIN)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/number_form.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/number_form.rs",
           "function": "number_form",
           "category": "postcondition not satisfied"
         }

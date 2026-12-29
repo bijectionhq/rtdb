@@ -43,6 +43,9 @@ mod shape;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod places;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod point_ids;
+pub mod tuple_expr;
 pub mod sought;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -263,7 +266,7 @@ pub enum Filter {
     /// An IN predicate over projected index rows and literals at one cut.
     KeyIn { union: KeyInputs, residual: Option<Box<Filter>> },
     /// The field meets the same WGS84 area as a spatial page, independent of rank.
-    Spatial { column: String, area: crate::query::SpatialArea },
+    Spatial { column: String, area: crate::spatial::SpatialArea },
 }
 
 fn collect_column_field(column: &Column, out: &mut BTreeSet<String>) {
@@ -548,7 +551,7 @@ impl Filter {
     /// The one id that `terms` leave together: from an id on, and below that id followed by a zero byte. No other id lies
     /// between the two in the order of ids.
     pub(crate) fn only_id(terms: &[Self]) -> Option<&[u8]> {
-        crate::read::point_ids::one_id(terms).map(Vec::as_slice)
+        point_ids::one_id(terms).map(Vec::as_slice)
     }
 
     /// The ids a filter pins its rows to, when its top-level conjunction tests `_id` for equality or membership, or bounds

@@ -310,7 +310,7 @@ impl FrameHeader {
             && (!self.readable() || (self.stands() matches Some(line)
                 && line.versioned(at) && version == at.0 + line.offset))),
     ))]
-    pub(super) fn payload_step(
+    pub(crate) fn payload_step(
         &self, database: u128, expected: u128, position: u64, at: Lsn, same_opening: bool, version: u64,
     ) -> bool {
         if database != expected || position != at.0 || !same_opening { return false; }

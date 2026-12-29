@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use rtdb_storage_encoding::coord::Cut;
 use rtdb_value::error::Result as ReadResult;
 
-use super::spatial::{
+use crate::spatial::{
     MAX_WKB_BYTES, geometry_limit, ground_point, of_row, point, prepare_operand,
 };
 use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, answer_admission as admission, check_ranked_cut};
@@ -183,7 +183,7 @@ fn scalar_origin(value: Option<&Value>, radius_m: Option<F64>) -> ReadResult<Opt
         _ => Origin::Other,
     });
     let coordinates = spatial_join_step::origin_point(origin)
-        .map_err(|()| crate::read::invalid_predicate("A correlated nearest origin is a point or geometry column"))?;
+        .map_err(|()| super::invalid_predicate("A correlated nearest origin is a point or geometry column"))?;
     Ok(coordinates.map(|(lon, lat)| SpatialArea::nearest_point(lon, lat, radius_m)))
 }
 
@@ -226,9 +226,9 @@ impl Query {
     pub fn join_right(&self, row: &Row, column: &str, after: Option<RankedCursor>, limit: u32) -> ReadResult<Option<Query>> {
         let (Shape::SpatialJoin { right, relation, distance_m, .. } | Shape::CorrelatedSpatialJoin { right, relation, distance_m, .. }) =
             &self.shape else { return Err(super::other_shape()) };
-        relation.check_distance(*distance_m).map_err(crate::read::invalid_predicate)?;
+        relation.check_distance(*distance_m).map_err(super::invalid_predicate)?;
         if !spatial_join_step::distance_is_sound(distance_m.map(|distance| distance.0.to_bits())) {
-            return Err(crate::read::invalid_predicate(join_refusal(JoinFault::Distance)));
+            return Err(super::invalid_predicate(join_refusal(JoinFault::Distance)));
         }
         let wkb = match row.columns.get(column) {
             Some(Value::Point { lon, lat }) => {
@@ -321,7 +321,7 @@ impl Query {
     pub fn nearest_right(&self, row: &Row) -> ReadResult<Option<Query>> {
         let Shape::NearestJoin { origin, right, radius_m, per, .. } = &self.shape else { return Err(super::other_shape()) };
         if !spatial_join_step::distance_is_sound(radius_m.map(|r| r.0.to_bits())) {
-            return Err(crate::read::invalid_predicate("Invalid nearest radius"));
+            return Err(super::invalid_predicate("Invalid nearest radius"));
         }
         let area = match row.columns.get(origin) {
             Some(Value::Geometry(wkb)) => geometry_origin(wkb, *radius_m, &mut GeometryWork::default())
@@ -443,7 +443,7 @@ fn a_stored_origin_that_exhausts_probe_preparation_is_not_a_bad_request() {
     let wkb = ground_point([1.0, 2.0]).wkb();
     use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 
-    assert!(super::spatial::stored_geometry(&wkb).is_ok());
+    assert!(crate::spatial::stored_geometry(&wkb).is_ok());
     for (steps, bytes) in [(0, usize::MAX), (usize::MAX, 0)] {
         let limit = Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount));
         let Err(refused) = stored_region(&wkb, &mut GeometryWork::with_limits(steps, bytes)) else {

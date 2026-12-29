@@ -1,7 +1,7 @@
 {
   "summary": "In which order a spatial region meets the entries of its index. The walk takes the first head of all runs, by leaf cell, then id, then place, and refuses a run that goes back. The replay of a recorded page walks its rows by the same step, so both meet the same entries in one order.",
   "caller_sources": [
-    "rust/crates/read/src/query/spatial.rs",
+    "rust/crates/read/src/spatial.rs",
     "rust/crates/query/src/sections/read.rs",
     "rust/crates/query/src/sections/query_witness.rs"
   ],

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/query/src/sections/read.rs",
     "rust/crates/query/src/sections/seek.rs",
-    "rust/crates/read/src/query/spatial.rs"
+    "rust/crates/read/src/spatial.rs"
   ],
   "flags": [
     "--cfg",

@@ -4,7 +4,7 @@
     "rust/crates/adapter-api/src/typed.rs",
     "rust/crates/adapter-api/src/typed/encode.rs",
     "rust/crates/read/src/filter.rs",
-    "rust/crates/read/src/query/tuple_expr.rs",
+    "rust/crates/read/src/filter/tuple_expr.rs",
     "rust/crates/query/src/sections/index_seek.rs"
   ],
   "flags": [

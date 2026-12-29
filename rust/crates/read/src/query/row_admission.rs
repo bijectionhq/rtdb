@@ -5,7 +5,8 @@
 //! (see [`super::Query::check_row_page`] for table-dependent tie rules).
 use rtdb_storage_encoding::primary_order::primary_cmp;
 use super::{binding, effective_limit, row_admission_step as step, unit_page_key};
-use crate::{filter::{Keyset, OrderKey, Predicate}, read::primary_position};
+use crate::filter::{Keyset, OrderKey, Predicate};
+use super::primary::primary_position;
 use rtdb_schema::model::{MAX_KEY_BYTES, Value};
 
 fn selected(predicate: &Predicate, place: &[u8], id: &[u8]) -> bool {

@@ -56,7 +56,7 @@
     "proof::admission::decide_spatial_progress": "rust/crates/read/src/query/answer_admission.rs",
     "proof::admission::join_limit": "rust/crates/read/src/query/answer_admission.rs",
     "proof::admission::nearest_cursor_clean": "rust/crates/read/src/query/answer_admission.rs",
-    "proof::admission::valid_distance": "rust/crates/read/src/query/answer_admission.rs",
+    "proof::distance::valid_distance": "rust/crates/read/src/distance.rs",
     "proof::spatial_join_step::rows_skipped": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::is_confirmed": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::admits": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
@@ -134,8 +134,8 @@
     },
     "w23_c10_admission_valid_distance": {
       "defect": "Accept positive infinity as a distance.",
-      "mutate": [{"file": "rust/crates/read/src/query/answer_admission.rs", "find": "bits < 0x7ff0_0000_0000_0000", "replace": "bits <= 0x7ff0_0000_0000_0000"}],
-      "expect": [{"file": "rust/crates/read/src/query/answer_admission.rs", "function": "valid_distance", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/read/src/distance.rs", "find": "bits < 0x7ff0_0000_0000_0000", "replace": "bits <= 0x7ff0_0000_0000_0000"}],
+      "expect": [{"file": "rust/crates/read/src/distance.rs", "function": "valid_distance", "category": "postcondition not satisfied"}]
     },
     "w23_c10_join_names_places": {
       "defect": "Allow a membership filter on the right input.",

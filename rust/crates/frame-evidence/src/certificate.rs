@@ -26,6 +26,7 @@ mod certificate_w32_step;
 use certificate_w32_step::{self as page_step, EmbeddedCut, Turn};
 
 pub use logkeeper_contract::EvidenceVerifier;
+pub use crate::errors::Invalid;
 
 use {logkeeper_contract::{BatchSeal, Lsn, SegmentId}, logkeeper_proto::SegmentGenesis};
 use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn as HomeLsn, Version};
@@ -34,44 +35,13 @@ use rtdb_domain::cell::CellRange;
 
 use crate::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, is_local_cell};
 use crate::writer_evidence::BatchOpening;
-use crate::writer_evidence::authenticate_frame;
+use crate::writer_evidence::{VerifiedBatch, WriterSegment, admit_segment, authenticate_frame};
+use crate::{frame_facts::VerifiedOpening, frame_header::open_receipt};
 use crate::commit::{CommitEnvelope, ProofVerifier, VerifiedCommit};
 
 /// The most bytes of a segment genesis a verifier decodes from a reply. A genesis holds its members, one certified writer
 /// key and at most one predecessor fence, so a real one is a small fraction of this.
 pub const MAX_GENESIS_BYTES: usize = 64 << 10;
-
-/// The step a certificate or single-log evidence failed. The extension refusal identifies a frame that needs its installed interpreter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Invalid {
-    FrameExtensionUnsupported,
-    /// A field does not decode.
-    Malformed,
-    /// A seal does not verify under its genesis, or the frame is not under it.
-    Seal,
-    /// Step 1: invalid home Mark, cut or fold, or a judge time below a sealed owner's committed time.
-    Judge,
-    /// A signed birth names another database or lineage policy.
-    Identity,
-    /// The segment's writer key is not certified by the cell's authority.
-    Writer,
-    /// Another replication policy than the judge's wrote the segment. It is no damage, and a judge with that policy reads it.
-    OtherReplication,
-    /// The signed loss evidence does not name the expected lineage.
-    Loss,
-    /// A Home owner page names an invalid owner, table or cell window.
-    Owners,
-    /// The feed cursor or time witness is outside the authenticated prefix.
-    Feed,
-    /// A scan page skips, repeats or exceeds the requested cell window.
-    ScanWindow,
-    /// An acknowledgement does not open its committed frame.
-    Ack,
-    /// Single-log evidence is not home's frame of `D` at `v`.
-    SingleLog,
-    /// The reply lacks the evidence required for this read.
-    Downgrade,
-}
 
 impl Invalid {
     pub fn anomaly(self) -> Anomaly {
@@ -271,13 +241,58 @@ fn same_policy(genesis: &SegmentGenesis, trust: &dyn EvidenceVerifier) -> Result
 }
 
 /// `trust` certified the genesis's writer key, and the segment has the replication those anchors require.
-pub(crate) fn verify_writer(genesis: &SegmentGenesis, trust: &dyn EvidenceVerifier) -> Result<(), Invalid> {
+fn verify_writer(genesis: &SegmentGenesis, trust: &dyn EvidenceVerifier) -> Result<(), Invalid> {
     same_policy(genesis, trust)?;
     let shaped = genesis.well_formed_with_replication(trust.now().replication());
     if !crate::writer_evidence::certifies(shaped, || genesis.verify_kept_writer_binding(trust)) {
         return Err(Invalid::Writer);
     }
     Ok(())
+}
+
+impl WriterSegment {
+    /// Authenticate a historical segment in the caller's cell and database.
+    /// The writer binding names the issuing pool. A later move changes where
+    /// to ask for a frame, but cannot change that signed binding. The caller
+    /// still checks the requested cut and any independently held birth or feed.
+    pub fn decode_history(
+        cell: &str, database: [u8; 16], segment: [u8; 16], bytes: &[u8], trust: &dyn EvidenceVerifier,
+    ) -> Result<Self, Invalid> {
+        let writer = Self::decode(database, segment, bytes)?;
+        let named = &writer.genesis().log_ref;
+        admit_segment(
+            cell.as_bytes(), &database, named.cluster.as_str().as_bytes(), &named.log.0.to_be_bytes(),
+            Invalid::Identity, || verify_writer(writer.genesis(), trust),
+        )?;
+        Ok(writer)
+    }
+
+    /// Opens a receipt from a verified writer batch. Unlike a single-log
+    /// read certificate, the receipt can name the segment's birth.
+    ///
+    /// The segment brings its own key: [`Self::decode_history`] says whether the cell certified it.
+    pub fn open_frame(
+        &self, batch: &VerifiedBatch, payload: &[u8],
+        index: u64, tags: &[[u8; 32]],
+    ) -> Result<OpenedFrame, Invalid> {
+        let seal = batch.signed_seal();
+        let payload_bytes = bytes::Bytes::copy_from_slice(payload);
+        let verified = open_receipt(
+            self.genesis().id().0, u128::from_be_bytes(batch.segment()), payload, index, tags, Invalid::Seal, Invalid::Malformed,
+            |bytes, index| {
+                let parsed = crate::stored_frame::AppendedPayload::decode(&bytes::Bytes::copy_from_slice(bytes)).ok()?;
+                if !parsed.stored.opening.header.matches_cell(false) { return None; }
+                let canonical = parsed.encode().ok()?.to_vec();
+                let at = parsed.stored.opening.batch_position(self.genesis(), seal, index).map(|p| p.0);
+                Some((parsed.stored.opening, canonical, at))
+            },
+            |opening, at, index, tags| {
+                let path = BatchOpening { index, tags: tags.to_vec() };
+                VerifiedOpening::verify(Lsn(at), opening, &payload_bytes, self.genesis(), seal, &path, self.replication())
+            },
+        )?;
+        OpenedFrame::from_authenticated(verified.at(), verified.into_opening().header, batch.database())
+    }
 }
 
 impl SealedFrame {

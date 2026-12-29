@@ -204,7 +204,7 @@ impl<'de> serde::Deserialize<'de> for Shown<Vec<Value>> {
 mod tests {
     use super::*;
     use rtdb_schema::model::F64;
-    use crate::query::tuple_expr::compare_values;
+    use crate::filter::tuple_expr::compare_values;
 
     #[test]
     fn a_key_keeps_canonical_nan_and_signed_zero_in_column_order() {

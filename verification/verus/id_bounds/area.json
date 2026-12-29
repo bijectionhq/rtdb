@@ -18,11 +18,11 @@
     "early_page"
   ],
   "required_functions": {
-    "proof::point_ids::ids_of": "rust/crates/read/src/read/point_ids.rs",
-    "proof::point_ids::bound": "rust/crates/read/src/read/point_ids.rs",
-    "proof::point_ids::one_id": "rust/crates/read/src/read/point_ids.rs",
-    "proof::point_ids::point_ids": "rust/crates/read/src/read/point_ids.rs",
-    "proof::point_ids::ids_compare": "rust/crates/read/src/read/point_ids.rs",
+    "proof::point_ids::ids_of": "rust/crates/read/src/filter/point_ids.rs",
+    "proof::point_ids::bound": "rust/crates/read/src/filter/point_ids.rs",
+    "proof::point_ids::one_id": "rust/crates/read/src/filter/point_ids.rs",
+    "proof::point_ids::point_ids": "rust/crates/read/src/filter/point_ids.rs",
+    "proof::point_ids::ids_compare": "rust/crates/read/src/filter/point_ids.rs",
     "proof::early_page::ids_tell_how_far": "rust/crates/query/src/sections/query_witness/early_page.rs",
     "proof::early_page::through": "rust/crates/query/src/sections/query_witness/early_page.rs",
     "proof::early_page::one_place_walks_by_id": "rust/crates/query/src/sections/query_witness/early_page.rs",
@@ -49,14 +49,14 @@
       "defect": "A list with a value that is no id is taken for the ids that are left of it.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/read/point_ids.rs",
+          "file": "rust/crates/read/src/filter/point_ids.rs",
           "find": "                    _ => return None,\n                }\n                at += 1;",
           "replace": "                    _ => {}\n                }\n                at += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/read/point_ids.rs",
+          "file": "rust/crates/read/src/filter/point_ids.rs",
           "function": "ids_of",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -66,14 +66,14 @@
       "defect": "Two bounds that leave more than one id are read as the first id alone, and the other rows are missed.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/read/point_ids.rs",
+          "file": "rust/crates/read/src/filter/point_ids.rs",
           "find": "matches!(lex::compare(below.as_slice(), end.as_slice()), Ordering::Equal)",
           "replace": "matches!(lex::compare(below.as_slice(), end.as_slice()), Ordering::Equal | Ordering::Greater)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/read/point_ids.rs",
+          "file": "rust/crates/read/src/filter/point_ids.rs",
           "function": "one_id",
           "category": "assertion failed"
         }
@@ -134,14 +134,14 @@
       "defect": "bound returns an id when the comparison operator does not fit the direction.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/read/point_ids.rs",
+          "file": "rust/crates/read/src/filter/point_ids.rs",
           "find": "            if fits { Some(id) } else { None }",
           "replace": "            if !fits { Some(id) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/read/point_ids.rs",
+          "file": "rust/crates/read/src/filter/point_ids.rs",
           "function": "bound",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "point_ids returns Some(empty) when no single id bound is found.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/read/point_ids.rs",
+          "file": "rust/crates/read/src/filter/point_ids.rs",
           "find": "            Some(ids)\n        }\n        None => None,\n    }\n}",
           "replace": "            Some(ids)\n        }\n        None => Some(ids),\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/read/point_ids.rs",
+          "file": "rust/crates/read/src/filter/point_ids.rs",
           "function": "point_ids",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/read/src/read.rs"
+        "rust/crates/read/src/query/series_admission.rs"
       ],
       "require": {
         "series address selection consults the id list only on an admitted place without a prefix": "let admitted = predicate\\.admits_place\\(place\\);\\s*let listed = series_step::asks_ids\\(admitted, prefix\\.is_some\\(\\)\\) && ids\\.contains\\(id\\);\\s*series_step::selected_id\\(admitted, prefix\\.map\\(\\|p\\| id\\.starts_with\\(p\\)\\), listed\\)"

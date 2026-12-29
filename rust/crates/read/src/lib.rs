@@ -13,7 +13,12 @@
 
 #![forbid(unsafe_code)]
 
+mod aggregate;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod distance;
 mod expiry;
+mod replay;
+mod spatial;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_domain::liveness;
 pub mod filter;

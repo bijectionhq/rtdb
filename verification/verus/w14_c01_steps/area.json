@@ -12,7 +12,7 @@
     "rust/crates/read/src/query.rs",
     "rust/crates/read/src/query/row_admission.rs",
     "rust/crates/query/src/sections/query/ranked.rs",
-    "rust/crates/read/src/query/spatial.rs",
+    "rust/crates/read/src/spatial.rs",
     "rust/crates/read/src/query/spatial_join.rs"
   ],
   "flags": [
@@ -117,7 +117,7 @@
     "proof::answer_admission::fused_page_header_valid": "rust/crates/read/src/query/answer_admission.rs",
     "proof::answer_admission::fused_rank_in_window": "rust/crates/read/src/query/answer_admission.rs",
     "proof::answer_admission::join_limit": "rust/crates/read/src/query/answer_admission.rs",
-    "proof::answer_admission::valid_distance": "rust/crates/read/src/query/answer_admission.rs",
+    "proof::distance::valid_distance": "rust/crates/read/src/distance.rs",
     "proof::vector::valid_recall": "rust/crates/schema/src/vector.rs",
     "proof::vector::vector_options_valid": "rust/crates/schema/src/vector.rs",
     "proof::answer_admission::vector_domain": "rust/crates/read/src/query/answer_admission.rs",
@@ -641,14 +641,14 @@
       "defect": "The finite distance check drops one valid representation of zero.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/answer_admission.rs",
+          "file": "rust/crates/read/src/distance.rs",
           "find": "bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000",
           "replace": "bits < 0x7ff0_0000_0000_0000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/answer_admission.rs",
+          "file": "rust/crates/read/src/distance.rs",
           "function": "valid_distance",
           "category": "postcondition not satisfied"
         }

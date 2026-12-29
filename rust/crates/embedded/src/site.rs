@@ -18,8 +18,6 @@
 use std::{fmt, fs::{self, DirBuilder, DirEntry, File, OpenOptions, TryLockError}, io, path::{Path, PathBuf}, sync::Arc};
 
 use bijection_effects::fs::{SyncPolicy, sync_directory};
-#[cfg(feature = "sim")]
-use rtdb_local_log::LogDisk;
 use rtdb_local_log::Medium;
 
 mod site_step;
@@ -76,11 +74,18 @@ pub struct Site {
     creation: Creation,
 }
 
+/// Publication of the simulated site belongs to the disk that owns its fault state.
+#[cfg(feature = "sim")]
+pub(crate) trait SimulatedCreation: Send + Sync {
+    fn initialized(&self);
+    fn created(&self) -> io::Result<()>;
+}
+
 enum Creation {
     Directory(Claim),
     Existing,
     #[cfg(feature = "sim")]
-    Memory(crate::simulation::Simulation),
+    Memory(Arc<dyn SimulatedCreation>),
 }
 
 impl Site {
@@ -106,10 +111,9 @@ impl Site {
 
     #[cfg(feature = "sim")]
     pub(crate) fn simulated(
-        session: Session, image_turn: Session, memory: Arc<LogDisk>, files: Arc<dyn Files>,
-        simulation: crate::simulation::Simulation,
+        session: Session, image_turn: Session, medium: Medium, files: Arc<dyn Files>,
+        simulation: Arc<dyn SimulatedCreation>,
     ) -> Self {
-        let medium = Medium::Memory(memory, simulation.idle().cloned());
         Self { session, image_turn, medium, files, creation: Creation::Memory(simulation) }
     }
 }

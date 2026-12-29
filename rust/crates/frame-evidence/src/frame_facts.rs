@@ -4,7 +4,8 @@ use {logkeeper_contract::{BatchSeal, Lsn, Replication}, logkeeper_proto::Segment
 use rtdb_storage_encoding::coord::{Lsn as HomeLsn, Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use crate::certificate::Invalid;
+use crate::errors::Invalid;
+pub use crate::frame_header::RestoreCommitment;
 use crate::writer_evidence::BatchOpening;
 use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
 
@@ -42,13 +43,6 @@ pub enum FenceTime {
     Batch(i64),
     Pending(i64),
     Terminal { original: Lsn },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RestoreCommitment {
-    pub at: HomeLsn,
-    pub version: Version,
-    pub digest: [u8; 32],
 }
 
 pub trait FrameFacts: Send + Sync {

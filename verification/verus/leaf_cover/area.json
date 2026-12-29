@@ -11,7 +11,7 @@
   ],
   "caller_sources": [
     "rust/crates/index/src/spatial.rs",
-    "rust/crates/read/src/query/spatial.rs"
+    "rust/crates/read/src/spatial.rs"
   ],
   "required_functions": {
     "proof::leaf_range::pushed": "rust/crates/index/src/spatial/leaf_range.rs",

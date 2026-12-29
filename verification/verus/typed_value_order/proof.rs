@@ -54,11 +54,11 @@ pub mod filter {
 #[path = "../../../rust/crates/read/src/filter/term.rs"]
 pub mod term;
 
-#[path = "../../../rust/crates/read/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/read/src/filter/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 pub mod leaf { pub use crate::alike::settled; }
-#[path = "../../../rust/crates/read/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/read/src/filter/tuple_expr/value_order.rs"]
 pub mod value_order;
 
 #[path = "outside.rs"]

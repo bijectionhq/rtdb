@@ -7,10 +7,19 @@ mod series_admission_step;
 use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use series_admission_step as series;
 use std::collections::BTreeSet;
-use crate::{filter::{Filter, Keyset, Predicate, ValidSelect}, read::selects_address};
+use crate::filter::{Filter, Keyset, Predicate, ValidSelect};
 use rtdb_series::instant::Edit;
 use rtdb_schema::{instant::sample_end, model::{MAX_KEY_BYTES, Value}};
-use super::{effective_limit, query_step, row_admission_step as step};
+use super::{effective_limit, query_step, row_admission_step as step, series_step};
+
+pub(crate) fn selects_address(
+    predicate: &Predicate, ids: &BTreeSet<Vec<u8>>, prefix: Option<&[u8]>,
+    place: &[u8], id: &[u8],
+) -> bool {
+    let admitted = predicate.admits_place(place);
+    let listed = series_step::asks_ids(admitted, prefix.is_some()) && ids.contains(id);
+    series_step::selected_id(admitted, prefix.map(|p| id.starts_with(p)), listed)
+}
 
 type Address<'a> = (&'a [u8], &'a [u8], i64);
 

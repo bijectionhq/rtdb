@@ -10,7 +10,7 @@ use rtdb_schema::model::Value;
 use rtdb_storage_encoding::key_span::after_row;
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
 
-use super::{selects_address, series_step};
+use crate::query::{series_admission::selects_address, series_step};
 
 pub mod range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

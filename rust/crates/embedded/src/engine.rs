@@ -44,6 +44,10 @@ use rtdb_value::{error::{Anomaly, FaultKind, IncorrectKind, Kind, Result}, times
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
+pub(crate) const MAX_IMAGE_LIMIT: usize = 1 << 30;
+
+pub(crate) fn basis_ahead() -> Anomaly { Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The database has not reached the version") }
+
 pub(crate) fn invalid() -> Anomaly {
     Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "Invalid embedded transaction history")
 }
@@ -118,7 +122,7 @@ impl Engine {
         )?;
         let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), leaf, rings, PlaintextTier::Off)?;
         let units = Arc::new(units);
-        let budget = memory_limit.clamp(rtdb_format::batch::MAX_LAYOUT_BYTES, crate::local::MAX_IMAGE_LIMIT);
+        let budget = memory_limit.clamp(rtdb_format::batch::MAX_LAYOUT_BYTES, MAX_IMAGE_LIMIT);
         let memory = MemoryBudget::new(budget);
         let buffers = Arc::new(BufferPool::new(units.clone(), memory.limit_bytes(), ports.monotonic().clone()));
         let lineage = LineageKeys::derive(&key)?;
@@ -157,7 +161,7 @@ impl Engine {
     }
 
     pub(crate) async fn stamp(&self, at: Version) -> Result<TimedCut> {
-        let source = fold_step::stamp_source(at.0, self.cut().basis.position()).ok_or_else(crate::session::basis_ahead)?;
+        let source = fold_step::stamp_source(at.0, self.cut().basis.position()).ok_or_else(basis_ahead)?;
         rtdb_adapter_feeds::read::require_floor(self.retained_floor().0, at.0)?;
         let system_time = match source {
             Stamp::Head => return Ok(self.cut()),
@@ -378,13 +382,6 @@ impl Engine {
 }
 
 impl Engine {
-    pub(crate) fn erase_pending(&self, id: &[u8; 16]) -> Result<bool> {
-        let position = self.erases.get(id).map(|cut| cut.basis.position());
-        crate::database::erase_pending(position, self.checkpoint_floor.0).ok_or_else(|| {
-            Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Unknown erasure identity")
-        })
-    }
-
     fn message(&self, position: u64, public: Digest, body: &[u8]) -> Vec<u8> {
         [rtdb_crypto::signed::SigningDomain::LocalFrame.as_bytes(), &self.id().0, &public, &position.to_be_bytes(), body].concat()
     }

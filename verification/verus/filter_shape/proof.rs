@@ -61,7 +61,7 @@ pub mod byte_match;
 #[path = "../filter_meaning/leaf.rs"]
 pub mod leaf;
 
-#[path = "../../../rust/crates/read/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/read/src/filter/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 #[path = "../typed_value_order/outside.rs"]
@@ -74,7 +74,7 @@ pub mod decimal_laws;
 #[path = "../typed_value_order/laws.rs"]
 pub mod value_laws;
 
-#[path = "../../../rust/crates/read/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/read/src/filter/tuple_expr/value_order.rs"]
 pub mod value_order;
 
 /// The declarations that `meaning.rs` reads. Its matches name every filter, so they compile against this declaration and
@@ -120,7 +120,7 @@ pub mod meaning;
 #[path = "../../../rust/crates/read/src/filter/needs.rs"]
 pub mod needs;
 
-#[path = "../../../rust/crates/read/src/query/tuple_expr/number_form.rs"]
+#[path = "../../../rust/crates/read/src/filter/tuple_expr/number_form.rs"]
 pub mod number_form;
 
 #[path = "../../../rust/crates/read/src/filter/shape.rs"]

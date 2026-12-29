@@ -1,5 +1,6 @@
 use rtdb_storage_encoding::MAX_ANSWER_ROWS;
-use crate::summary_witness::SummaryWitness;
+use crate::aggregate::SummaryWitness;
+pub use crate::spatial::Rank;
 use std::{cmp::Ordering, collections::BTreeSet};
 
 use rtdb_storage_encoding::coord::{Cut, Version};
@@ -15,7 +16,8 @@ pub use ranked_step::RankedPageOrder;
 
 use super::answer_admission as admission;
 use super::{binding::{self, at_cut, same_digest, Taken}, Projection};
-use crate::{filter::{Keyset, Predicate}, read::{Described, DescribedStage}};
+use crate::filter::{Keyset, Predicate};
+use super::{Described, DescribedStage};
 use rtdb_schema::model::{ColumnDef, F64, IndexDef, Row, TableName};
 use rtdb_text::score::stability::TextStatistics;
 
@@ -165,19 +167,6 @@ impl RankedPosition {
     pub fn rank(&self) -> Rank { Rank { score: self.score, cell: self.cell } }
 }
 
-/// What a hit ranks by before its identity: its score, then the leaf cell of a spatial region's hit.
-/// Every hit of a region scores zero, so its cells keep the order of the index the region is read from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct Rank {
-    pub score: F64,
-    pub cell: u64,
-}
-
-impl From<F64> for Rank {
-    fn from(score: F64) -> Self { Self { score, cell: 0 } }
-}
-
 /// A position bound to the ranked query and the admitted cut.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
@@ -253,7 +242,7 @@ pub enum VectorRoute {
     /// No physical observation, e.g. a scorer used independently of a page source.
     Unknown,
     Flat,
-    Fallback(crate::read::ExactFallback),
+    Fallback(rtdb_typed_plan::ExactFallback),
     /// The router can certify an exact answer too.
     Router,
 }

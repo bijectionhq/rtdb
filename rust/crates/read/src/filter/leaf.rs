@@ -4,7 +4,8 @@
 use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeMap, sync::OnceLock};
 
 use rtdb_schema::model::{Row, Value};
-use crate::query::{SpatialArea, SpatialRowScorer, tuple_expr::compare_values};
+use super::tuple_expr::compare_values;
+use crate::spatial::{SpatialArea, SpatialRowScorer};
 use super::{Filter, Predicate, meaning};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -119,7 +120,7 @@ impl Cell for Scored<'_, '_> {
         match scorer.matches_value(self.value()) {
             Ok(hit) => Some(hit),
             Err(error) => {
-                let _ = self.tests.refusal.set(crate::query::of_row(error, self.row));
+                let _ = self.tests.refusal.set(crate::spatial::of_row(error, self.row));
                 None
             }
         }

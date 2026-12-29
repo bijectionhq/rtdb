@@ -16,7 +16,7 @@
   "required_functions": {
     "proof::admission::join_limit": "rust/crates/read/src/query/answer_admission.rs",
     "proof::admission::nearest_cursor_clean": "rust/crates/read/src/query/answer_admission.rs",
-    "proof::admission::valid_distance": "rust/crates/read/src/query/answer_admission.rs",
+    "proof::distance::valid_distance": "rust/crates/read/src/distance.rs",
     "proof::admission::admits_nearest_join_bounds": "rust/crates/read/src/query/answer_admission.rs",
     "proof::spatial_join_step::nearest_page": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
     "proof::laws::an_admitted_left_rank_is_explicit": "verification/verus/w22_c05_steps/laws.rs",

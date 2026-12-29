@@ -41,7 +41,7 @@ pub(super) fn misaligned(at: Lsn, version: Version, offset: i64) -> Anomaly {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::FRAME_HEADER)))]
-pub(super) fn malformed() -> Anomaly {
+pub(crate) fn malformed() -> Anomaly {
     Anomaly::from_code(crate::errors::FRAME_HEADER, "Invalid committed frame header")
 }
 

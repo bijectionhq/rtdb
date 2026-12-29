@@ -18,14 +18,16 @@ use rtdb_read::{
 };
 use rtdb_submit::submit::Submit;
 use rtdb_query::sections::read::AnswerWitness;
-use crate::engine::{Engine, Page, ReadOptions};
+use crate::engine::{Engine, Page, ReadOptions, basis_ahead};
+use crate::local::SubmitError as LocalSubmitError;
 use {rtdb_storage_encoding::{coord::{DatabaseId, TimedCut, Version}, hash::Digest}, rtdb_value::{error::{Anomaly, BusyKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 use tokio::sync::watch;
 
-use crate::{EmbeddedConfig, Lifetime, OpenError, Standalone, database, inline::run_inline, upkeep::Upkeep};
+use crate::{EmbeddedConfig, Lifetime, OpenError, Standalone, inline::run_inline, upkeep::Upkeep};
 use self::session_step::{Asked, CutCheck, Fault, PageEnd, ReadTurn, Start};
 
 mod interests;
+mod replication;
 mod session_step;
 mod session_w40_step;
 
@@ -336,15 +338,13 @@ fn unrecorded() -> Anomaly {
     Anomaly::from_code(public::CUT_RETIRED.code(), "The record at the cut is no longer kept")
 }
 
-pub(crate) fn basis_ahead() -> Anomaly { Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The database has not reached the version") }
-
 /// A turn of the register that ended without an answer can still have been written.
 fn unsettled(error: io::Error) -> Anomaly { storage(error).with_prior_use_unknown() }
 
-pub(crate) fn undelivered(error: database::SubmitError) -> SubmitError {
+pub(crate) fn undelivered(error: LocalSubmitError) -> SubmitError {
     let fault = session_step::fault_of(&error);
     let told = match error {
-        database::SubmitError::Rejected(anomaly) => anomaly,
+        LocalSubmitError::Rejected(anomaly) => anomaly,
         other => Anomaly::from_code(code_of(fault), other.to_string()),
     };
     if session_step::may_be_decided(fault) { SubmitError::Unknown(told) } else { SubmitError::NotApplied(told) }

@@ -2,10 +2,10 @@
 //! simulated media. All handles on a machine share power and opening exclusion.
 use std::{io, sync::Arc};
 
-use rtdb_local_log::{DiskFaults, LogDisk, Idle};
+use rtdb_local_log::{DiskFaults, LogDisk, Idle, Medium};
 use parking_lot::Mutex;
 
-use crate::site::{Files, ImageTurns, Profile, Session, Shelf, Site};
+use crate::site::{Files, ImageTurns, Profile, Session, Shelf, SimulatedCreation, Site};
 use self::simulation_step::{Creation, Opening, Publication};
 
 mod simulation_step;
@@ -103,7 +103,6 @@ pub struct Simulation {
 impl Simulation {
     pub fn over(disk: Arc<FaultDisk>) -> Self { Self { disk, idle: None } }
     pub fn stepped(disk: Arc<FaultDisk>, idle: Idle) -> Self { Self { disk, idle: Some(idle) } }
-    pub(crate) fn idle(&self) -> Option<&Idle> { self.idle.as_ref() }
 
     pub fn holds(&self, bytes: &[u8]) -> bool {
         let media = self.disk.media.lock();
@@ -114,18 +113,6 @@ impl Simulation {
         let media = self.disk.media.lock();
         media.read()?;
         Ok(simulation_step::is_present(&media.publication))
-    }
-
-    pub(crate) fn initialized(&self) { self.disk.media.lock().initialized = true; }
-
-    pub(crate) fn created(&self) -> io::Result<()> {
-        let mut media = self.disk.media.lock();
-        let Publication::Creating(profile) = media.publication else { return Err(io::ErrorKind::AlreadyExists.into()) };
-        if !media.initialized { return Err(io::ErrorKind::PermissionDenied.into()); }
-        let done = media.publish();
-        let uncertain = done.as_ref().err().map(|error| error.kind() == io::ErrorKind::Interrupted);
-        media.publication = simulation_step::concluded(profile, uncertain);
-        done
     }
 
     pub fn create(&self) -> io::Result<Site> { self.create_as(Profile::Standalone) }
@@ -172,7 +159,22 @@ impl Simulation {
 
     fn site(&self, session: Session, media: &Media) -> io::Result<Site> {
         let turn = media.images.lock_images()?;
-        Ok(Site::simulated(session, turn, media.log.clone(), Arc::new(self.clone()), self.clone()))
+        let medium = Medium::Memory(media.log.clone(), self.idle.clone());
+        Ok(Site::simulated(session, turn, medium, Arc::new(self.clone()), self.disk.clone()))
+    }
+}
+
+impl SimulatedCreation for FaultDisk {
+    fn initialized(&self) { self.media.lock().initialized = true; }
+
+    fn created(&self) -> io::Result<()> {
+        let mut media = self.media.lock();
+        let Publication::Creating(profile) = media.publication else { return Err(io::ErrorKind::AlreadyExists.into()) };
+        if !media.initialized { return Err(io::ErrorKind::PermissionDenied.into()); }
+        let done = media.publish();
+        let uncertain = done.as_ref().err().map(|error| error.kind() == io::ErrorKind::Interrupted);
+        media.publication = simulation_step::concluded(profile, uncertain);
+        done
     }
 }
 

@@ -14052,3 +14052,15 @@ Verify directory create and restart, independent wall and monotonic clock overri
     Check `rtdb-ffi-core` with base, sql and ephemeral features and exercise prepare, cancellation, cursor release and durable handle and reply reservations.
   - [ ] Replay applicable in-place and standalone Verus checks and mutation controls for all nine crates and refresh the proof census.
     Include client_write, write_licence, w22_c16_steps, w41_c10_steps, scalar_table, key_kind, operator_row, coercion, period_relation, index_zone, w25_c15_steps, protocol_parser_steps and w36_c06_steps.
+- [ ] Pure-DAG phase 3A module cuts (unverified).
+  - [ ] Compile rtdb-frame-evidence and run certificate, commit proof, restore and writer receipt tests.
+    Replay signed_header, codec, fold, header_commitment and in-place Verus checks with mutation controls.
+  - [ ] Compile rtdb-host with defaults, servers, memory, sim, test-support and flight-sql as applicable.
+    Run assembly, follower, worker and analytical node startup tests and replay host Verus checks.
+  - [ ] Compile rtdb-embedded with defaults, sim and test-support.
+    Run replica installation, checkpoint, erase, submission and simulated publication tests.
+    Replay the embedded WAL, replica and site Verus areas, including w32_c10_steps, w40_c04_steps and w47_a19_steps.
+  - [ ] Compile rtdb-read with defaults, execution, arrow and verus.
+    Run filter, primary and series admission, spatial scoring, replay and aggregate witness tests.
+    Replay the moved in-place and standalone Verus checks and mutation controls, including id_bounds, filter_meaning, group_key, shown_rows, w9_typed_mem_steps, w10_qqt_steps, w14_c01_steps, w19_c13_steps, w22_c05_steps, w23_c10_steps and w45_a05_steps.
+    Check the spatial_distance and series_walk Lean links and refresh the proof census for all four crates.

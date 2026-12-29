@@ -4,7 +4,7 @@ use rtdb_value::timestamp::Timestamp;
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc};
 
 use rtdb_storage_encoding::{coord::{TimedCut as Cut, Version}, index_key::KeyRange};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 use rtdb_domain::{
     cell::CellRange,
 };
@@ -13,9 +13,9 @@ use sha2::{Digest, Sha256};
 use rtdb_index::section::{IndexRead, SectionKey};
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange};
 use crate::query_witness::RowEvidence;
-use rtdb_index::lifecycle::SectionCoverage;
+pub use crate::query::{Described, DescribedStage, StageFailure, invalid_predicate, query_posting};
 use crate::{
-    filter::{Predicate, ValidSelect, sought::{Posting, sought_posting}},
+    filter::{Predicate, ValidSelect},
     query::{binding::before_request, Answer, Query, ReadFootprint, SectionCursor, Shape},
 };
 use rtdb_schema::model::{Row, TableDef, TableName};
@@ -27,8 +27,7 @@ mod batch_cut;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod page_bytes;
 mod page_cuts;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-pub mod point_ids;
+pub use crate::filter::point_ids;
 #[cfg(feature = "arrow")]
 pub mod arrow_answer;
 #[cfg(feature = "arrow")]
@@ -40,21 +39,11 @@ pub mod primary;
 pub mod reader_reach;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod read_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod series_step;
 
 #[cfg(feature = "execution")]
 pub mod series;
 mod work;
 
-pub(crate) fn selects_address(
-    predicate: &crate::filter::Predicate, ids: &std::collections::BTreeSet<Vec<u8>>, prefix: Option<&[u8]>,
-    place: &[u8], id: &[u8],
-) -> bool {
-    let admitted = predicate.admits_place(place);
-    let listed = series_step::asks_ids(admitted, prefix.is_some()) && ids.contains(id);
-    series_step::selected_id(admitted, prefix.map(|p| id.starts_with(p)), listed)
-}
 pub use primary::{ARROW_TYPED_KEY, primary_order, primary_position};
 #[cfg(feature = "arrow")]
 pub use primary::{
@@ -62,7 +51,6 @@ pub use primary::{
     ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_SYSTEM_FROM, ColumnarRows,
 };
 pub use page_cuts::{CursorCut, CursorCuts};
-pub(crate) use primary::check_cursor as check_primary_cursor;
 pub use work::{AccessPath, ExactFallback, Executor, UNWITNESSED_READ_FEATURE};
 
 /// An operation of a typed read at one cut.
@@ -122,33 +110,6 @@ impl ReadBinding {
         };
         (tables, windows)
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Described {
-    pub def: TableDef,
-    pub uncovered_fields: BTreeSet<String>,
-    pub added: BTreeMap<String, u64>,
-    pub staged: Vec<DescribedStage>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DescribedStage {
-    pub name: String,
-    pub identity: [u8; 32],
-    pub definition_digest: [u8; 32],
-    pub declared_at_micros: i64,
-    pub coverage: SectionCoverage,
-    pub failure: Option<StageFailure>,
-}
-
-/// A recorded failure to build a section of a stage that is missing at the cut.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StageFailure {
-    /// No build takes `row`, so the stage cannot become complete while the row stands.
-    Final { code: String, row: rtdb_storage_encoding::id::Iid },
-    /// The build is tried again. `code` says why it waits.
-    Waits { code: String },
 }
 
 impl StageFailure {
@@ -261,19 +222,6 @@ pub trait OwnerSectionSource: Sync {
 
 pub trait ReadSections: Send + Sync {
     fn read(&self) -> IndexRead<'_>;
-}
-
-/// The unit or the span that a row query requires, including counts and aggregates over rows.
-pub fn query_posting(query: &Query) -> Option<Posting> {
-    match query.shape {
-        Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_) | Shape::Aggregate { .. } =>
-            query.predicate.row_filter().and_then(sought_posting),
-        _ => None,
-    }
-}
-
-pub fn invalid_predicate(message: impl rtdb_value::error::Wording) -> Anomaly {
-    Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, message)
 }
 
 /// Retained identity shared by ordinary and covering section readers.

@@ -4,7 +4,7 @@
     "rust/crates/scalar/src/decimal128.rs",
     "rust/crates/query/src/sections/covered.rs",
     "rust/crates/typed-index/src/index_projection.rs",
-    "rust/crates/read/src/query/tuple_expr.rs",
+    "rust/crates/read/src/filter/tuple_expr.rs",
     "rust/crates/query/src/sections/text.rs"
   ],
   "flags": [

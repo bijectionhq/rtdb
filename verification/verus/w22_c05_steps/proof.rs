@@ -4,6 +4,8 @@ extern crate self as rtdb_schema;
 #[path = "../../../rust/crates/schema/src/vector.rs"]
 mod vector;
 
+#[path = "../../../rust/crates/read/src/distance.rs"]
+mod distance;
 #[path = "../../../rust/crates/read/src/query/answer_admission.rs"]
 mod admission;
 #[path = "../../../rust/crates/read/src/query/spatial_join/spatial_join_step.rs"]

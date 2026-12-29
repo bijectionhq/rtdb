@@ -8,7 +8,8 @@ use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use rtdb_storage_encoding::exact_sum::{ExactSum, LinearSum, Total};
 use rtdb_storage_encoding::shown_sum::{self, Exact, Shown};
 use rtdb_storage_encoding::ordered_merge::position::Ties;
-use crate::summary_witness::SummaryWitness;
+use crate::aggregate::SummaryWitness;
+pub use crate::aggregate::Measure;
 #[cfg(feature = "execution")]
 use rtdb_budget::admission::Admission;
 
@@ -21,6 +22,11 @@ use rtdb_value::error;
 use serde::{Deserialize, Serialize};
 
 mod carry;
+mod description;
+pub use description::{Described, DescribedStage, StageFailure};
+pub(crate) mod primary;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod series_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod answer_admission;
 pub mod page_admission;
@@ -54,7 +60,7 @@ pub mod fuse;
 pub mod spatial;
 mod spatial_join;
 mod staged;
-pub mod tuple_expr;
+pub use crate::filter::tuple_expr;
 mod vector;
 
 pub use ranked::{
@@ -68,7 +74,6 @@ pub(crate) use ranked::{check_ranked_cut, ranked_step::hit_page_bytes};
 pub(crate) use fuse::valid_weights;
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, checked_fused_report_bytes, fusion_score};
-pub(crate) use spatial::of_row;
 pub use spatial::{MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialRelation, SpatialRowScorer};
 pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinLeft, JoinRight, NEAREST_PER};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
@@ -81,7 +86,7 @@ const OTHER_SHAPE: &str = "The query does not have the shape that this read serv
 
 pub fn other_shape() -> error::Anomaly { error::Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, OTHER_SHAPE) }
 
-use super::filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order, kind::Kind as ColumnKind};
+use super::filter::{sought::{Posting, sought_posting}, Keyset, OrderKey, Predicate, ValidSelect, check_order, kind::Kind as ColumnKind};
 use rtdb_schema::model::{ColumnType, F32, F64, IndexKind, Row, TableDef, TableName, Value};
 
 /// Which declared columns a row answer carries. System columns always come back.
@@ -171,15 +176,6 @@ impl Projection {
         row.columns.iter().filter(|(name, _)| !self.keeps(name))
             .fold(row.held_bytes(), |bytes, (name, value)| bytes.saturating_sub(rtdb_value::model::field_bytes(name, value)))
     }
-}
-
-/// One measure of an aggregate. Nulls are skipped; an empty group's sum, minimum and maximum are `Null`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Measure {
-    Count,
-    Sum(String),
-    Min(String),
-    Max(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,7 +315,20 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index_witness::witness::DerivedFo
     /// A correlated nearest page has one right page per left fact; a right page's `resume` only says that more facts
     /// lie within the radius and continues nothing. Ordered left rows carry zero scores and resume by keyset.
     Joined { left: RankedPage<R, D>, right: Vec<RankedPage<R, D>>, right_def: Box<TableDef>, resume: Option<JoinCursor> },
-    Described(crate::read::Described),
+    Described(Described),
+}
+
+/// The unit or the span that a row query requires, including counts and aggregates over rows.
+pub fn query_posting(query: &Query) -> Option<Posting> {
+    match query.shape {
+        Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_) | Shape::Aggregate { .. } =>
+            query.predicate.row_filter().and_then(sought_posting),
+        _ => None,
+    }
+}
+
+pub fn invalid_predicate(message: impl rtdb_value::error::Wording) -> error::Anomaly {
+    error::Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, message)
 }
 
 /// Narrow caller coordinates once, before choosing a snapshot or maintenance.
@@ -495,7 +504,7 @@ impl Query {
             Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(_) }));
         let filtered = premise::filter_scope(predicate.filter.is_some(), one_id, expiry_range);
         let primary = !expiry_range
-            && matches!(&self.shape, Shape::Rows { order, .. } if crate::read::primary_order(predicate, order));
+            && matches!(&self.shape, Shape::Rows { order, .. } if primary::primary_order(predicate, order));
         (filtered, premise::expiry_order(expiry_range, primary))
     }
 
@@ -510,7 +519,7 @@ impl Query {
             members: predicate.has_membership(),
             every_place: predicate.every_place(),
             filtered,
-            names_unit: matches!(self.shape, Shape::UnitRows { .. }) && crate::read::query_posting(self).is_some(),
+            names_unit: matches!(self.shape, Shape::UnitRows { .. }) && query_posting(self).is_some(),
             times: self.valid_times(),
             expired: self.reads_expiry(),
             allowed_expiry_order,
@@ -529,7 +538,7 @@ impl Query {
         self.check(def)?;
         match &self.shape {
             Shape::Rows { order, .. } => self.check_position(order, resume, Author::Page, def),
-            Shape::PrimaryRows { .. } => crate::read::check_primary_cursor(&self.predicate, resume, def.valid_time()),
+            Shape::PrimaryRows { .. } => primary::check_cursor(&self.predicate, resume, def.valid_time()),
             _ => Err("Expected a primary or ordered row page".into()),
         }
     }
@@ -547,8 +556,8 @@ impl Query {
 
     /// Holds the cursor of a page in `order` against the selected places and the definition.
     fn check_position(&self, order: &[OrderKey], cursor: Option<&Keyset>, author: Author, def: &TableDef) -> Result<(), String> {
-        if crate::read::primary_order(&self.predicate, order) {
-            return crate::read::check_primary_cursor(&self.predicate, cursor, def.valid_time());
+        if primary::primary_order(&self.predicate, order) {
+            return primary::check_cursor(&self.predicate, cursor, def.valid_time());
         }
         let Some(cursor) = cursor else { return Ok(()) };
         if !self.cursor_fits_position(order, cursor, author, def) {
@@ -726,7 +735,7 @@ impl Query {
             Shape::UnitRows { project: projection, after, .. } => self.check_unit_rows(projection, after.as_ref(), def),
             Shape::PrimaryRows { project: projection, after, .. } => {
                 Self::check_row_projection(projection, def)?;
-                crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time())
+                primary::check_cursor(&self.predicate, after.as_ref(), def.valid_time())
             }
             _ => self.check_summary_or_scan(def),
         }

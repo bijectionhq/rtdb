@@ -10,11 +10,11 @@ use std::{collections::BTreeMap, fmt};
 use rtdb_read::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
 use rtdb_submit::submit::{Mutation, PutRow, Submit, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
-use crate::engine::Engine;
-use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Anomaly, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
+use crate::{engine::Engine, local::SubmitError as LocalSubmitError};
+use rtdb_domain::scope::ScopeFilter;
+use rtdb_value::error::Anomaly;
 
-use crate::{Decided, EmbeddedDatabase, Standalone, session::undelivered};
-use rtdb_client_api::{Database, Decision, SubmitError, require_log};
+use rtdb_client_api::SubmitError;
 
 mod replica_step;
 use replica_step::{Admission, Turn};
@@ -66,10 +66,10 @@ impl std::error::Error for InstallError {}
 
 fn table() -> TableName { TableName { schema: "sys".to_owned(), name: "replica_position".to_owned() } }
 
-pub(crate) fn admit_rows(request: &Submit) -> Result<(), crate::SubmitError> {
+pub(crate) fn admit_rows(request: &Submit) -> Result<(), LocalSubmitError> {
     match replica_step::admission(request.tables().contains(&table())) {
         Admission::Open => Ok(()),
-        Admission::Reserved => Err(crate::SubmitError::Reserved),
+        Admission::Reserved => Err(LocalSubmitError::Reserved),
     }
 }
 
@@ -94,7 +94,7 @@ fn put(position: &Position) -> Mutation {
 }
 
 /// `None` where no page was ever installed, and the inner `None` where the table has no row.
-async fn stored(database: &Engine) -> Result<Option<Option<Position>>, InstallError> {
+pub(crate) async fn stored(database: &Engine) -> Result<Option<Option<Position>>, InstallError> {
     let cut = database.cut();
     let name = table().table_ref();
     let definition = database.head().meta.definition_at_version(&name, cut.basis.version()).map(|entry| entry.dropped);
@@ -124,66 +124,37 @@ fn bytes(value: Option<Value>) -> Option<Vec<u8>> {
     }
 }
 
-fn storage(error: std::io::Error) -> InstallError { InstallError::Submit(undelivered(crate::SubmitError::Storage(error))) }
+pub(crate) fn position_of(stored: Option<Option<Position>>) -> Option<Position> {
+    replica_step::position_of(stored)
+}
 
-impl Standalone {
-    /// How far this replica is. `None` for a database that never installed a page.
-    pub async fn position(&self) -> Result<Option<Position>, InstallError> {
-        let position = stored(&self.snapshot().map_err(storage)?).await;
-        let _delivery = self.guard_cut().map_err(storage)?;
-        position.map(replica_step::position_of)
-    }
+/// A page checked against the guarded position, ready to build its submission.
+pub(crate) struct AdmittedPage {
+    position: Position,
+    rows: Submit,
+    defines: bool,
+}
 
-    /// Writes the rows of a page and the position behind it in one decision.
-    ///
-    /// The position moves exactly if the page is applied ([`Decided::applied`]). A page that the judge refuses moves nothing.
-    pub async fn install_page(&mut self, page: Page, principal: Digest) -> Result<Decided, InstallError> {
-        let Page { after, position, mut rows } = page;
-        admit_rows(&rows).map_err(undelivered).map_err(InstallError::Submit)?;
-        let stored = stored(&self.snapshot().map_err(storage)?).await;
-        let defines = {
-            let _delivery = self.guard_cut().map_err(storage)?;
-            let stored = stored?;
-            let defined = replica_step::is_defined(&stored);
-            let current = replica_step::position_of(stored);
-            match replica_step::turn(current == after, defined) {
-                Turn::Elsewhere => return Err(InstallError::Elsewhere { position: current }),
-                Turn::Define => true,
-                Turn::GoOn => false,
-            }
+impl Page {
+    pub(crate) fn admit(self, stored: Option<Option<Position>>) -> Result<AdmittedPage, InstallError> {
+        let Page { after, position, rows } = self;
+        let defined = replica_step::is_defined(&stored);
+        let current = replica_step::position_of(stored);
+        let defines = match replica_step::turn(current == after, defined) {
+            Turn::Elsewhere => return Err(InstallError::Elsewhere { position: current }),
+            Turn::Define => true,
+            Turn::GoOn => false,
         };
-        // Behind the rows, so that a refusal counts the operations as the page has them.
-        if defines { rows.ops.push(definition()); }
-        rows.ops.push(put(&position));
-        self.decide(&rows, principal, &DecisionScope::unrestricted()).map_err(undelivered).map_err(InstallError::Submit)
+        Ok(AdmittedPage { position, rows, defines })
     }
 }
 
-impl EmbeddedDatabase {
-    fn require_replica_owner(&self) -> Result<(), InstallError> {
-        if *self.scope() != ScopeFilter::Database {
-            return Err(InstallError::Read(Anomaly::from_code(
-                rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
-                "Replication requires the whole database",
-            )));
-        }
-        Ok(())
-    }
-
-    pub fn position(&self) -> Result<Option<Position>, InstallError> {
-        self.require_replica_owner()?;
-        self.held(|db| crate::run_inline(db.position()).map_err(std::io::Error::other)).map_err(storage)?
-    }
-
-    pub fn install_page(&self, page: Page) -> Result<Decision, InstallError> {
-        self.require_replica_owner()?;
-        require_log(self.id(), &page.rows).map_err(InstallError::Submit)?;
-        self.turn(|db| {
-            db.resume().map_err(storage)?;
-            let decided = crate::run_inline(db.install_page(page, self.principal()))
-                .map_err(|why| storage(std::io::Error::other(why)))??;
-            Decision::of(decided.outcome).map_err(InstallError::Submit)
-        })
+impl AdmittedPage {
+    pub(crate) fn into_submission(mut self) -> Submit {
+        // Behind the rows, so that a refusal counts the operations as the page has them.
+        if self.defines { self.rows.ops.push(definition()); }
+        self.rows.ops.push(put(&self.position));
+        self.rows
     }
 }
 

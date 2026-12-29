@@ -3,7 +3,7 @@
 
 use rtdb_storage_encoding::{coord::Cut, hash::Digest};
 
-use crate::{certificate::Invalid, commit_proof, writer_evidence::CommitEvidence};
+use crate::{errors::Invalid, commit_proof, writer_evidence::CommitEvidence};
 
 /// An untrusted, versioned proof accompanying the signed frame.
 /// Absence leaves only the evidence in the frame itself.

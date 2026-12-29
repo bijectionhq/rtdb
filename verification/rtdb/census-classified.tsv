@@ -10241,10 +10241,10 @@ rust/crates/embedded/src/database.rs	resumed	shell	database_w33_step::reopens de
 rust/crates/embedded/src/database.rs	running	shell	one fixed refusal without an engine
 rust/crates/embedded/src/database.rs	settle	shell	one call of the local database
 rust/crates/embedded/src/database.rs	snapshot	shell	one call of the local database
-rust/crates/embedded/src/database.rs	source	shell	projects the error or the refusal that a variant holds
+rust/crates/embedded/src/local.rs	source	shell	projects the error or the refusal that a variant holds
 rust/crates/embedded/src/database.rs	submit	shell	Passes the caller's rows through replica::admit_rows before submitting them to decide.
 rust/crates/embedded/src/database.rs	sweep	shell	compacts, draws a nonce and sweeps one page through at_end_of_life
-rust/crates/embedded/src/database.rs	write_withheld	shell	words a withheld reply by the decision that it holds
+rust/crates/embedded/src/local.rs	write_withheld	shell	words a withheld reply by the decision that it holds
 rust/crates/embedded/src/decision_log.rs	after	shell	builds the tip from counters_after where the kind of the decision stands at its ordinal
 rust/crates/embedded/src/decision_log.rs	fmt	shell	words each refusal of the log, and what a declared loss covers
 rust/crates/embedded/src/decision_log.rs	new	shell	builds a decision between its prior tip and the one that after gives
@@ -10261,7 +10261,6 @@ rust/crates/embedded/src/engine.rs	check_readable	shell	Maps a missing generatio
 rust/crates/embedded/src/engine.rs	check_table_versions	shell	Passes the version selected by table_check_version to the table index.
 rust/crates/embedded/src/engine.rs	decide	shell	Installs the successor only when prepare returns Append and returns its evidence.
 rust/crates/embedded/src/engine.rs	dispatch_write	shell	Copies WriteTimes into the frame and context, loads missing reads for dispatch_request and records a successor only for a prepared decision.
-rust/crates/embedded/src/engine.rs	erase_pending	shell	Projects the erase position and checkpoint floor into database::erase_pending and maps a missing identity to the invalid request anomaly.
 rust/crates/embedded/src/engine.rs	evaluate	shell	Executes the captured typed read with the admission and sealing work selected by witness_work.
 rust/crates/embedded/src/engine.rs	get	shell	Returns the local material only for generation_matches.
 rust/crates/embedded/src/engine.rs	hide_erased	shell	Applies the notice selected by at_head to the current lineage, rebases the head and records the mask at that position.
@@ -10487,11 +10486,11 @@ rust/crates/embedded/src/replica.rs	admit_rows	shell	Looks up the position table
 rust/crates/embedded/src/replica.rs	bytes	shell	one arm for a binary value
 rust/crates/embedded/src/replica.rs	definition	shell	states the two columns of the position table
 rust/crates/embedded/src/replica.rs	fmt	shell	words each refusal of a page
-rust/crates/embedded/src/replica.rs	install_page	shell	Checks admit_rows, follows replica_step::turn and submits the rows and position together.
-rust/crates/embedded/src/replica.rs	position	shell	replica_step::position_of names the position; reads the row and guards the cut
+rust/crates/embedded/src/session/replication.rs	install_page	shell	Checks admit_rows, follows replica_step::turn and submits the rows and position together.
+rust/crates/embedded/src/session/replication.rs	position	shell	replica_step::position_of names the position; reads the row and guards the cut
 rust/crates/embedded/src/replica.rs	put	shell	writes both columns of the position into its one row
-rust/crates/embedded/src/replica.rs	require_replica_owner	shell	refuses a client whose scope is not the whole database
-rust/crates/embedded/src/replica.rs	storage	shell	words a storage error as the submission failure that undelivered gives it
+rust/crates/embedded/src/session/replication.rs	require_replica_owner	shell	refuses a client whose scope is not the whole database
+rust/crates/embedded/src/session/replication.rs	storage	shell	words a storage error as the submission failure that undelivered gives it
 rust/crates/embedded/src/replica.rs	stored	shell	Queries the position row only for a live definition at the cut according to has_definition and passes the binary columns to both.
 rust/crates/embedded/src/replica.rs	table	shell	names the table of the position
 rust/crates/embedded/src/scrub.rs	copy_tree	shell	Copies regular files and directories through the filesystem and rejects links and special files before replay.
@@ -10517,7 +10516,7 @@ rust/crates/embedded/src/scrub/offline.rs	unmarked_store	shell	Supplies director
 rust/crates/embedded/src/session.rs	apply_schema	shell	one call of the shared schema procedure
 rust/crates/embedded/src/session.rs	arrow_page	shell	hands the scan to scan_page
 rust/crates/embedded/src/session.rs	asked	shell	names each place of a read for session_step
-rust/crates/embedded/src/session.rs	basis_ahead	shell	names one refusal
+rust/crates/embedded/src/engine.rs	basis_ahead	shell	names one refusal
 rust/crates/embedded/src/session.rs	bind	shell	Installs the database lock and turn signal and starts upkeep when the database reports that it keeps itself up.
 rust/crates/embedded/src/session.rs	changes	shell	waits for a turn between two looks at the changes
 rust/crates/embedded/src/session.rs	code_of	shell	Names the public code of each session_step fault. The decision about an unknown outcome stays in may_be_decided.
@@ -17696,7 +17695,7 @@ rust/crates/frame-evidence/src/frame_header.rs	hiding_digest	shell	SHA-256 domai
 rust/crates/frame-evidence/src/frame_header.rs	idle_rounds	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	idle_rounds_clock_bounds	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	judged_idle_witness	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
-rust/crates/frame-evidence/src/frame_header.rs	matches_seal	shell	Passes the decoded database, position, opening equality and version to FrameHeader::payload_step before checking the header round trip and seal.
+rust/crates/frame-evidence/src/writer_evidence.rs	matches_seal	shell	Passes the decoded database, position, opening equality and version to FrameHeader::payload_step before checking the header round trip and seal.
 rust/crates/frame-evidence/src/frame_header.rs	plaintext	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	record_leaf	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	restore_digest	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
@@ -17762,11 +17761,11 @@ rust/crates/frame-evidence/src/writer_evidence.rs	authenticate_frame	shell	SHA-2
 rust/crates/frame-evidence/src/writer_evidence.rs	before_first_batch	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	cell	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	decode	shell	BatchOpening checks tag_count_fits before converting wire tags. WriterSegment checks hosted scope, replication and segment_identity_matches before retaining the genesis.
-rust/crates/frame-evidence/src/writer_evidence.rs	decode_history	shell	Binds the decoded segment to the requested cell and database with admit_segment and authenticates the original writer under certificate::verify_writer.
+rust/crates/frame-evidence/src/certificate.rs	decode_history	shell	Binds the decoded segment to the requested cell and database with admit_segment and authenticates the original writer under certificate::verify_writer.
 rust/crates/frame-evidence/src/writer_evidence.rs	for_checkpoint	shell	Passes the requested cut and Logkeeper callbacks to VerifiedSeal::for_checkpoint_with.
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis_chain	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
-rust/crates/frame-evidence/src/writer_evidence.rs	open_frame	shell	Supplies the hosted header check, canonical bytes, batch position and VerifiedOpening verifier to open_receipt, then projects the authenticated frame.
+rust/crates/frame-evidence/src/certificate.rs	open_frame	shell	Supplies the hosted header check, canonical bytes, batch position and VerifiedOpening verifier to open_receipt, then projects the authenticated frame.
 rust/crates/frame-evidence/src/writer_evidence.rs	opens	shell	check::opens_tag decides over the tags of the batch; BatchSeal::matches_tag_slice of Logkeeper folds them
 rust/crates/frame-evidence/src/writer_evidence.rs	opens_log	shell	Supplies the predecessor shape and first position to commitment::is_create_segment
 rust/crates/frame-evidence/src/writer_evidence.rs	pool	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
@@ -33377,8 +33376,8 @@ rust/crates/query/src/sections/query_witness.rs	logical_position	shell	Borrows t
 rust/crates/query/src/sections/query_witness.rs	observed	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/query/src/sections/query_witness.rs	open_recorded	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/query/src/sections/query_witness.rs	reads_ordered_candidates	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
-rust/crates/read/src/query_witness.rs	cache_key	shell	Pairs a copy of the sealed handle with recipe_digest of the witness recipe.
-rust/crates/read/src/query_witness.rs	recipe_digest	shell	Hashes the fixed answer-recipe domain separator and the supplied recipe bytes with SHA-256.
+rust/crates/read/src/replay.rs	cache_key	shell	Pairs a copy of the sealed handle with recipe_digest of the witness recipe.
+rust/crates/read/src/replay.rs	recipe_digest	shell	Hashes the fixed answer-recipe domain separator and the supplied recipe bytes with SHA-256.
 rust/crates/query/src/sections/query_witness.rs	record	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/query/src/sections/query_witness.rs	record_pages	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/query/src/sections/query_witness.rs	record_parts	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
@@ -33824,7 +33823,7 @@ rust/crates/typed-index/src/index_projection.rs	kept_group	shell	typed total ada
 rust/crates/typed-index/src/index_projection.rs	maintained_keys	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	ordered_measures	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	ordered_slices	shell	typed image and covered field adapter over the index codecs
-rust/crates/read/src/summary_witness/aggregate_prefix.rs	ordered_value	shell	typed image and covered field adapter over the index codecs
+rust/crates/read/src/aggregate/aggregate_prefix.rs	ordered_value	shell	typed image and covered field adapter over the index codecs
 rust/crates/typed-index/src/index_projection.rs	project	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	projection	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	projections	shell	typed index declaration adapter over projection_step and index encodings
@@ -33841,7 +33840,7 @@ rust/crates/typed-index/src/index_projection.rs	total_group_range	shell	typed in
 rust/crates/typed-index/src/index_projection.rs	total_order	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	total_sums	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	typed_recipe	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/read/src/summary_witness/aggregate_prefix.rs	typed_value	shell	typed image and covered field adapter over the index codecs
+rust/crates/read/src/aggregate/aggregate_prefix.rs	typed_value	shell	typed image and covered field adapter over the index codecs
 rust/crates/typed-index/src/index_projection.rs	unmaintained	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	vector_dimensions	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/series/src/instant.rs	admits_put	shell	Passes label and expiry facts to instant_step::put_stands, the unit set to admitted_row_units and each unit length through has_key to instant_step::key_fits.
@@ -34192,45 +34191,45 @@ rust/crates/read/src/query/series_admission.rs	sample_admitted	shell	Checks one 
 rust/crates/read/src/query/series_admission.rs	selects	shell	Combines row scope with the temporal rule for the selected predicate.
 rust/crates/read/src/query/series_admission.rs	valid_request	shell	Checks live-filter form and passes key widths and window bounds to the request shape check.
 rust/crates/read/src/query/spatial.rs	at	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	beyond_latitude_band	shell	conservative meridian lower-bound lookahead check for NearGeometry point scoring
-rust/crates/read/src/query/spatial.rs	check_distance	shell	Translates SpatialRelation::accepts_distance into the query's distance refusal.
-rust/crates/read/src/query/spatial.rs	check_predicate	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	checked_distance	shell	Passes the measured bits to valid_distance and maps rejection to GeometryRefusal.
-rust/crates/read/src/query/spatial.rs	distance	shell	Projects a radius to valid_distance or constructs the prepared distance area and propagates geometry errors.
-rust/crates/read/src/query/spatial.rs	first_reach	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	fmt	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	geometry_limit	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	ground_point	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	is_region	shell	delegates to the area and spatial_step::area_is_region
-rust/crates/read/src/query/spatial.rs	judge_measured_distance	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	kind	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	leaves	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	matches_value	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	new	shell	prepares the requested area before pairing it with the column
+rust/crates/read/src/spatial.rs	beyond_latitude_band	shell	conservative meridian lower-bound lookahead check for NearGeometry point scoring
+rust/crates/read/src/spatial.rs	check_distance	shell	Translates SpatialRelation::accepts_distance into the query's distance refusal.
+rust/crates/read/src/spatial.rs	check_predicate	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	checked_distance	shell	Passes the measured bits to valid_distance and maps rejection to GeometryRefusal.
+rust/crates/read/src/spatial.rs	distance	shell	Projects a radius to valid_distance or constructs the prepared distance area and propagates geometry errors.
+rust/crates/read/src/spatial.rs	first_reach	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	fmt	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	geometry_limit	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	ground_point	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	is_region	shell	delegates to the area and spatial_step::area_is_region
+rust/crates/read/src/spatial.rs	judge_measured_distance	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	kind	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	leaves	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	matches_value	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	new	shell	prepares the requested area before pairing it with the column
 rust/crates/read/src/query/spatial.rs	of	shell	Resolves the spatial projection, prepares its area and builds the covered predicate from the declared filter fields.
-rust/crates/read/src/query/spatial.rs	of_row	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	point	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	point_leaf	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	posting_meeting	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	prepare	shell	Dispatches each spatial area to its box, centre, geometry or region preparation routine.
-rust/crates/read/src/query/spatial.rs	prepare_centre	shell	Passes coordinate and radius validity to admits_centre and constructs the admitted distance origin.
-rust/crates/read/src/query/spatial.rs	prepare_near_geometry	shell	Checks size and radius with prepare_intersects_valid, decodes WGS84 WKB and selects an empty, point or prepared geometry distance origin.
-rust/crates/read/src/query/spatial.rs	prepare_operand	shell	decodes and prepares a nonempty WGS84 WKB operand while preserving typed GeometryRefusal limits
-rust/crates/read/src/query/spatial.rs	prepare_region	shell	Checks relation and WKB admission before preparing the region with a fresh geometry budget.
-rust/crates/read/src/query/spatial.rs	prepare_within	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	prepared_shape_score	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	rank	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	region_holds_point	shell	Uses point_predicate to select closed containment or exact topology and checks a measured distance against the region bound.
-rust/crates/read/src/query/spatial.rs	score	shell	Validates and normalizes a point, dispatches to the geometry kernel and returns zero for a region hit.
-rust/crates/read/src/query/spatial.rs	score_geometry_value	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	score_origin_distance	shell	Applies the latitude bound before scoped metric preparation and delegates the measured score to judge_measured_distance.
-rust/crates/read/src/query/spatial.rs	score_point_distance	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	score_row	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	score_value	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	shape_cell_in	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	shape_score	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	split	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/read/src/query/spatial.rs	stored_geometry	shell	Maps admitted_shape failures on stored WKB to STORED_GEOMETRY before the caller attaches row identity.
+rust/crates/read/src/spatial.rs	of_row	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	point	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	point_leaf	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	posting_meeting	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	prepare	shell	Dispatches each spatial area to its box, centre, geometry or region preparation routine.
+rust/crates/read/src/spatial.rs	prepare_centre	shell	Passes coordinate and radius validity to admits_centre and constructs the admitted distance origin.
+rust/crates/read/src/spatial.rs	prepare_near_geometry	shell	Checks size and radius with prepare_intersects_valid, decodes WGS84 WKB and selects an empty, point or prepared geometry distance origin.
+rust/crates/read/src/spatial.rs	prepare_operand	shell	decodes and prepares a nonempty WGS84 WKB operand while preserving typed GeometryRefusal limits
+rust/crates/read/src/spatial.rs	prepare_region	shell	Checks relation and WKB admission before preparing the region with a fresh geometry budget.
+rust/crates/read/src/spatial.rs	prepare_within	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	prepared_shape_score	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	rank	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	region_holds_point	shell	Uses point_predicate to select closed containment or exact topology and checks a measured distance against the region bound.
+rust/crates/read/src/spatial.rs	score	shell	Validates and normalizes a point, dispatches to the geometry kernel and returns zero for a region hit.
+rust/crates/read/src/spatial.rs	score_geometry_value	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	score_origin_distance	shell	Applies the latitude bound before scoped metric preparation and delegates the measured score to judge_measured_distance.
+rust/crates/read/src/spatial.rs	score_point_distance	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	score_row	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	score_value	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	shape_cell_in	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	shape_score	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	split	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/read/src/spatial.rs	stored_geometry	shell	Maps admitted_shape failures on stored WKB to STORED_GEOMETRY before the caller attaches row identity.
 rust/crates/read/src/query/spatial_join.rs	admits_progress	shell	Projects skips and position equality into spatial_join_step::admits after ordered or ranked admission checks the page boundary.
 rust/crates/read/src/query/spatial_join.rs	check	shell	Propagates check_cut and reports a stale page on a failed binding::same_digest.
 rust/crates/read/src/query/spatial_join.rs	check_cut	shell	Passes the outer and embedded cursor cuts to check_ranked_cut in order and propagates the first refusal.
@@ -34268,10 +34267,10 @@ rust/crates/read/src/query/staged.rs	edits	shell	Looks up the supplied row key i
 rust/crates/read/src/query/staged.rs	keys	shell	Projects split_key over map keys validated by construction or split_rows.
 rust/crates/read/src/query/staged.rs	new	shell	Checks edits_fit, folds charge_bytes over both lists and passes each prior map entry to accepts_edit after checked_row_key.
 rust/crates/read/src/query/staged.rs	split_rows	shell	Deserializes the map and returns a serde error on the first key refused by place::split_key.
-rust/crates/read/src/query/tuple_expr.rs	in_key_order	shell	typed scalar conversion and ordering adapter
-rust/crates/read/src/query/tuple_expr/group_key.rs	deserialize	shell	reads the values and gives them to group_key; words the refusal
-rust/crates/read/src/query/tuple_expr/group_key.rs	group_key	shell	Passes the input unchanged to group_key_with with Value::canonical as the presentation function.
-rust/crates/read/src/query/tuple_expr/group_key.rs	serialize	shell	writes the held values, from which the bytes follow
+rust/crates/read/src/filter/tuple_expr.rs	in_key_order	shell	typed scalar conversion and ordering adapter
+rust/crates/read/src/filter/tuple_expr/group_key.rs	deserialize	shell	reads the values and gives them to group_key; words the refusal
+rust/crates/read/src/filter/tuple_expr/group_key.rs	group_key	shell	Passes the input unchanged to group_key_with with Value::canonical as the presentation function.
+rust/crates/read/src/filter/tuple_expr/group_key.rs	serialize	shell	writes the held values, from which the bytes follow
 rust/crates/read/src/query/vector.rs	requires_exact	shell	compares the recall with one
 rust/crates/read/src/query/vector.rs	resolve	shell	falls back from the request to the declared recall
 rust/crates/read/src/read.rs	attach_memberships	shell	thin variant projection or dispatch shell over typed enum variants
@@ -34282,7 +34281,7 @@ rust/crates/read/src/read.rs	coverage	shell	delegates unbounded coverage check t
 rust/crates/read/src/read.rs	first	shell	delegates stage failure precedence to read_step::stage_failure_replaces
 rust/crates/read/src/read.rs	severity	shell	Projects an optional stage failure to its severity without its code or row.
 rust/crates/read/src/read.rs	from	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/read/src/read.rs	query_posting	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/read/src/query.rs	query_posting	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/read/src/read.rs	rank_position	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/read/src/read.rs	ranked_generation	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/read/src/read.rs	read_footprint	shell	thin variant projection or dispatch shell over typed enum variants
@@ -34370,11 +34369,11 @@ rust/crates/read/src/read/primary.rs	arrow_read_schema	shell	thin primary-read s
 rust/crates/read/src/read/primary.rs	arrow_read_schema_with_system_from	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/read/src/read/primary.rs	arrow_struct_fields	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/read/src/read/primary.rs	arrow_timestamp_type	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
-rust/crates/read/src/read/primary.rs	check_cursor	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
+rust/crates/read/src/query/primary.rs	check_cursor	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/read/src/read/primary.rs	num_rows	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
-rust/crates/read/src/read/primary.rs	primary_cursor	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
-rust/crates/read/src/read/primary.rs	primary_order	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
-rust/crates/read/src/read/primary.rs	primary_position	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
+rust/crates/read/src/query/primary.rs	primary_cursor	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
+rust/crates/read/src/query/primary.rs	primary_order	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
+rust/crates/read/src/query/primary.rs	primary_position	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/read/src/read/series.rs	address	shell	Run the valid-time probes and commit each completed stream.
 rust/crates/read/src/read/series.rs	apply	shell	Mirror resolved samples in the range index and delegate unmasked seeks to the overlay
 rust/crates/read/src/read/series.rs	begin	shell	Initialize the page witness domain, direction and verified turn from the selection.
@@ -34418,7 +34417,7 @@ rust/crates/read/src/read/series.rs	seek	shell	Mirror resolved samples in the ra
 rust/crates/read/src/read/series.rs	select	shell	runs select_with over resident samples
 rust/crates/read/src/read/series.rs	select_with	shell	runs one scan under an account that is kept only if the scan succeeds
 rust/crates/read/src/read/series.rs	selects	shell	Project predicate and label inputs for series_step and verdict visibility
-rust/crates/read/src/read.rs	selects_address	shell	reads the id set only when asks_ids directs and hands place, prefix and list observations to selected_id
+rust/crates/read/src/query/series_admission.rs	selects_address	shell	reads the id set only when asks_ids directs and hands place, prefix and list observations to selected_id
 rust/crates/read/src/read/series.rs	series_cursor	shell	Decode the cursor and check its address against the selected series outside replay.
 rust/crates/read/src/read/series.rs	skip	shell	Seek the next permitted id or advance to the next admitted place.
 rust/crates/read/src/read/series.rs	start	shell	Begin at the page cursor or the first selected place and id.
@@ -34523,18 +34522,18 @@ rust/crates/tx/src/reservation.rs	changed	shell	checks replacements, applies row
 rust/crates/tx/src/reservation.rs	defer	shell	Finds the first rival touched by the decision and returns the earlier of the two lapses.
 rust/crates/tx/src/reservation.rs	image_touch	shell	checks the prepared spatial tests on each image and projects signed rows into touches, returning no verdict on a read error
 rust/crates/tx/src/reservation.rs	widened	shell	collects the named tables and sections and materializes whole table and range predicates
-rust/crates/read/src/summary_witness/aggregate_prefix.rs	aggregate_prefix	shell	decodes the projected fields and optional id and passes the unread suffix to consumed
+rust/crates/read/src/aggregate/aggregate_prefix.rs	aggregate_prefix	shell	decodes the projected fields and optional id and passes the unread suffix to consumed
 rust/crates/read/src/filter/sought.rs	digest	shell	names a unit by its key id
 rust/crates/typed-index/src/seek.rs	digest_entries_at	shell	orders the borrowed places by length and bytes for reach::unit_ranges
 rust/crates/read/src/filter/sought.rs	expiry_range	shell	collects timestamp comparisons from conjuncts for term::expiry_window
 rust/crates/typed-index/src/seek.rs	expiry_table	shell	splits an expiry index name and delegates table name validation to TableName::new
 rust/crates/read/src/filter/sought.rs	is_on	shell	asks a row for the unit
-rust/crates/read/src/summary_witness/aggregate_prefix.rs	matches	shell	supplies indexed fields and id to the filter column matcher
+rust/crates/read/src/aggregate/aggregate_prefix.rs	matches	shell	supplies indexed fields and id to the filter column matcher
 rust/crates/typed-index/src/seek.rs	named	shell	resolves a storage suffix against Index::ALL and passes the base name to TableName::new
 rust/crates/typed-index/src/seek.rs	of	shell	builds a table reference from the schema, name and suffix of the index
 rust/crates/read/src/filter/ordered_key.rs	ordered_prefix	shell	pairs the ordered tuple key with its storage successor
 rust/crates/read/src/filter/ordered_key.rs	ordered_tuple_key	shell	appends each field with ordered_field after the ordered place
-rust/crates/read/src/summary_witness/aggregate_prefix.rs	prefix	shell	passes the entry and index columns to aggregate_prefix
+rust/crates/read/src/aggregate/aggregate_prefix.rs	prefix	shell	passes the entry and index columns to aggregate_prefix
 rust/crates/typed-index/src/seek.rs	row_of	shell	dispatches storage row recovery to unit_row or entry_row for row-bearing indexes
 rust/crates/read/src/filter/sought.rs	sought_posting	shell	extracts the first binary units containment from the top-level conjuncts
 rust/crates/typed-index/src/seek.rs	suffix	shell	supplies the storage suffix of each built-in index for of and named
@@ -34756,19 +34755,19 @@ rust/crates/submit/src/submit/recorded.rs	note	shell	adds the effect of one oper
 rust/crates/submit/src/submit/recorded.rs	of	shell	gathers the effects of an arm; recorded_step::named_place refuses a receipt without an edit
 rust/crates/submit/src/submit/recorded.rs	of_part	shell	hashes the value of the requester with the tag of the part
 rust/crates/submit/src/submit/recorded.rs	tag	shell	gives each part its own text
-rust/crates/read/src/summary_witness.rs	total	shell	Wraps the positional sum encoding from TotalWitness::new with its contributor digest.
+rust/crates/read/src/aggregate.rs	total	shell	Wraps the positional sum encoding from TotalWitness::new with its contributor digest.
 rust/crates/read/src/summary_witness.rs	commit	shell	dispatches to each witness fold and refuses a group patch when contributors differ
 rust/crates/read/src/summary_witness.rs	count_changed	shell	folds covered entries with net_count, accumulates contributor digests and returns count_moved
-rust/crates/read/src/summary_witness.rs	deserialize	shell	reads the fields and refuses those that tuple names no bytes for
+rust/crates/read/src/aggregate.rs	deserialize	shell	reads the fields and refuses those that tuple names no bytes for
 rust/crates/read/src/summary_witness.rs	effect	shell	outcome of the verified summary_witness_w41_step decides; names its effect
 rust/crates/read/src/summary_witness.rs	group_changes	shell	groups residual matches by encoded tuple and accumulates net_count and contributor digests
 rust/crates/read/src/summary_witness.rs	groups_answer	shell	folds the tuples of the affected groups in order
-rust/crates/read/src/summary_witness.rs	input_group	shell	reads the key columns of a tuple for group_key
+rust/crates/read/src/aggregate.rs	input_group	shell	reads the key columns of a tuple for group_key
 rust/crates/read/src/summary_witness.rs	keep_groups	shell	tail_is_quiet picks the groups to fold; compares their answer before and after the patch
 rust/crates/read/src/summary_witness.rs	maintain_groups	shell	groups the net changes and hands them to keep_groups; no change keeps the answer
 rust/crates/read/src/summary_witness.rs	measure_is_quiet	shell	names the extremum of a measure for outdone and column_is_quiet
 rust/crates/read/src/summary_witness.rs	receives_kept_counts	shell	names the variant that reads kept counts
-rust/crates/read/src/summary_witness.rs	serialize	shell	serializes the held fields
+rust/crates/read/src/aggregate.rs	serialize	shell	serializes the held fields
 rust/crates/read/src/summary_witness.rs	tail_is_quiet	shell	anchors, net_count, tuple_is_quiet and count_stands decide over the changes of a group
 rust/crates/read/src/summary_witness.rs	tuple_is_quiet	shell	compares a changed tuple with the anchor and asks measure_is_quiet of each measure
 rust/crates/read/src/summary_witness.rs	valued	shell	reads a column that is not null

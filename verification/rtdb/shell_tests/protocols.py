@@ -921,7 +921,7 @@ class ProtocolsShellTests(ShellCase):
             "seal-evidence", law, named, (named.replace("cell.as_bytes()", "named.cluster.as_str().as_bytes()"),),
         )
         self.check_rejected_replacements(
-            "seal-evidence", law, "|| crate::certificate::verify_writer(&writer.0, trust),", ("|| Ok(()),",),
+            "seal-evidence", law, "|| verify_writer(writer.genesis(), trust),", ("|| Ok(()),",),
         )
 
     def test_an_inline_custody_seal_must_verify_and_hold_the_cut(self):
@@ -1367,7 +1367,7 @@ class ProtocolsShellTests(ShellCase):
             ("a writer receipt uses the canonical header and verified membership of its own batch",
              "if !parsed.stored.opening.header.matches_cell(false) { return None; }", ""),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
-             "self.0.id().0, batch.seal.segment_id().0, payload, index, tags", "self.0.id().0, self.0.id().0, payload, index, tags"),
+             "self.genesis().id().0, u128::from_be_bytes(batch.segment()), payload, index, tags", "self.genesis().id().0, self.genesis().id().0, payload, index, tags"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
              "let payload_bytes = bytes::Bytes::copy_from_slice(payload);", "let payload_bytes = bytes::Bytes::new();"),
             ("a frame opens only as the tag at its own index among all the tags that the batch's seal folds",
@@ -1383,10 +1383,10 @@ class ProtocolsShellTests(ShellCase):
             ("a writer receipt uses the canonical header and verified membership of its own batch",
              "let canonical = parsed.encode().ok()?.to_vec();", "let canonical = bytes.to_vec();"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
-             "parsed.stored.opening.batch_position(&self.0, seal, index).map(|p| p.0)", "Some(seal.last.0)"),
+             "parsed.stored.opening.batch_position(self.genesis(), seal, index).map(|p| p.0)", "Some(seal.last.0)"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
-             "VerifiedOpening::verify(Lsn(at), opening, &payload_bytes, &self.0, seal, &path, self.1)",
-             "VerifiedOpening::verify(Lsn(at), opening, &payload_bytes, &self.0, seal, &path, Replication::LocalSingleKeeper)"),
+             "VerifiedOpening::verify(Lsn(at), opening, &payload_bytes, self.genesis(), seal, &path, self.replication())",
+             "VerifiedOpening::verify(Lsn(at), opening, &payload_bytes, self.genesis(), seal, &path, Replication::LocalSingleKeeper)"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
              "OpenedFrame::from_authenticated(verified.at(), verified.into_opening().header, batch.database())",
              "OpenedFrame::from_authenticated(seal.last, verified.into_opening().header, batch.database())"),

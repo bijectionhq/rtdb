@@ -54,3 +54,6 @@ mod local_listener;
 mod reactors;
 mod read_only_reclaim;
 pub use runtime::{ServerDriver, ServerHandle, HostedOptions};
+
+#[cfg(all(test, feature = "flight-sql"))]
+mod tests;

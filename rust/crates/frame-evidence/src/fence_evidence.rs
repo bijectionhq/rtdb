@@ -6,7 +6,7 @@ mod fence_evidence_w29_step;
 
 use {logkeeper_contract::{Checkpoint, CheckpointEvidence, EvidenceVerifier}, logkeeper_proto::DurablePoint};
 
-use crate::certificate::Invalid;
+use crate::errors::Invalid;
 use fence_evidence_w29_step as step;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

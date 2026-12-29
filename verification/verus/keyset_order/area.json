@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/changes/src/interest/ordered_key.rs",
     "rust/crates/read/src/filter.rs",
-    "rust/crates/read/src/query/tuple_expr.rs"
+    "rust/crates/read/src/filter/tuple_expr.rs"
   ],
   "flags": [
     "--cfg",

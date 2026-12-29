@@ -3,7 +3,7 @@
 use logkeeper_contract::{BatchSeal, Checkpoint, Digest32, Lsn, MAX_APPEND_RECORDS, Replication, SegmentId, chain_base};
 use logkeeper_proto::SegmentGenesis;
 
-use crate::{certificate::{Invalid, OpenedFrame}, frame_facts::VerifiedOpening, frame_header::{FrameOpening, open_receipt}};
+use crate::{errors::Invalid, frame_header::{FrameHeader, FrameOpening, malformed}};
 
 /// R79 §3.2: the domain-separated SHA-256 of a segment's canonical genesis bytes.
 pub fn segment_genesis_digest(genesis: &[u8]) -> Digest32 {
@@ -39,6 +39,39 @@ impl BatchOpening {
     /// authenticates the seal and binds the position separately.
     pub fn opens(&self, seal: &BatchSeal, commitment: &Digest32) -> bool {
         check::opens_tag(self.index, &self.tags, commitment, |tags| seal.matches_tag_slice(tags))
+    }
+}
+
+impl FrameOpening {
+    /// Checks the writer's seal and the appended `payload` carrying this opening at the supplied position in the named segment.
+    /// Logkeeper folds `opaque_tag(payload)` into `BatchSeal.batch_digest`, so `payload` must decode to this exact opening
+    /// for `genesis`'s database and `at`.
+    pub fn matches_seal(
+        &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, payload: &bytes::Bytes, path: &BatchOpening,
+        replication: logkeeper_contract::Replication,
+    ) -> rtdb_value::error::Result<bool> {
+        let Ok(parsed) = crate::stored_frame::AppendedPayload::decode(payload) else { return Ok(false); };
+        if !self.header.payload_step(
+            u128::from_be_bytes(parsed.database), genesis.log_ref.log.0,
+            parsed.at, rtdb_storage_encoding::coord::Lsn(at.0), parsed.stored.opening == *self, parsed.version,
+        ) {
+            return Ok(false);
+        }
+        let encoded = self.header.encode()?;
+        if FrameHeader::decode(&encoded)? != self.header {
+            return Err(malformed());
+        }
+        let tag = crate::stored_frame::opaque_tag(payload);
+        Ok(crate::writer_evidence::sealed_at(
+            self.header.segment().0, genesis.id().0, self.batch_position(genesis, seal, path.index).map(|position| position.0), at.0,
+            genesis.well_formed_with_replication(replication), &tag,
+            |tag| {
+                let header = genesis.header();
+                path.opens(seal, tag)
+                    && header.well_formed_with_replication(replication)
+                    && logkeeper_contract::signed_seals::within(seal, header.base, header.last_allowed, header.id(), &header.segment_key)
+            },
+        ))
     }
 }
 
@@ -107,22 +140,6 @@ pub(crate) fn segment_replication(genesis: &SegmentGenesis) -> Result<Replicatio
 pub struct WriterSegment(SegmentGenesis, Replication);
 
 impl WriterSegment {
-    /// Authenticate a historical segment in the caller's cell and database.
-    /// The writer binding names the issuing pool. A later move changes where
-    /// to ask for a frame, but cannot change that signed binding. The caller
-    /// still checks the requested cut and any independently held birth or feed.
-    pub fn decode_history(
-        cell: &str, database: [u8; 16], segment: [u8; 16], bytes: &[u8], trust: &dyn crate::certificate::EvidenceVerifier,
-    ) -> Result<Self, Invalid> {
-        let writer = Self::decode(database, segment, bytes)?;
-        let named = &writer.0.log_ref;
-        admit_segment(
-            cell.as_bytes(), &database, named.cluster.as_str().as_bytes(), &named.log.0.to_be_bytes(),
-            Invalid::Identity, || crate::certificate::verify_writer(&writer.0, trust),
-        )?;
-        Ok(writer)
-    }
-
     /// Check only shape and identity. Use [`Self::decode_history`] to authenticate the writer.
     pub fn decode(database: [u8; 16], segment: [u8; 16], bytes: &[u8]) -> Result<Self, Invalid> {
         let genesis = SegmentGenesis::decode(bytes).ok_or(Invalid::Malformed)?;
@@ -185,32 +202,8 @@ impl WriterSegment {
         )
     }
 
-    /// Opens a receipt from a verified writer batch. Unlike a single-log
-    /// read certificate, the receipt can name the segment's birth.
-    ///
-    /// The segment brings its own key: [`Self::verify_writer`] says whether the cell certified it.
-    pub fn open_frame(
-        &self, batch: &VerifiedBatch, payload: &[u8],
-        index: u64, tags: &[[u8; 32]],
-    ) -> Result<OpenedFrame, Invalid> {
-        let seal = batch.seal.seal();
-        let payload_bytes = bytes::Bytes::copy_from_slice(payload);
-        let verified = open_receipt(
-            self.0.id().0, batch.seal.segment_id().0, payload, index, tags, Invalid::Seal, Invalid::Malformed,
-            |bytes, index| {
-                let parsed = crate::stored_frame::AppendedPayload::decode(&bytes::Bytes::copy_from_slice(bytes)).ok()?;
-                if !parsed.stored.opening.header.matches_cell(false) { return None; }
-                let canonical = parsed.encode().ok()?.to_vec();
-                let at = parsed.stored.opening.batch_position(&self.0, seal, index).map(|p| p.0);
-                Some((parsed.stored.opening, canonical, at))
-            },
-            |opening, at, index, tags| {
-                let path = BatchOpening { index, tags: tags.to_vec() };
-                VerifiedOpening::verify(Lsn(at), opening, &payload_bytes, &self.0, seal, &path, self.1)
-            },
-        )?;
-        OpenedFrame::from_authenticated(verified.at(), verified.into_opening().header, batch.database())
-    }
+    pub(crate) fn genesis(&self) -> &SegmentGenesis { &self.0 }
+    pub(crate) fn replication(&self) -> Replication { self.1 }
 }
 
 /// The chain point before the first batch of a named segment.
@@ -219,6 +212,7 @@ pub fn genesis_chain(segment: [u8; 16]) -> [u8; 32] {
 }
 
 impl VerifiedBatch {
+    pub(crate) fn signed_seal(&self) -> &BatchSeal { self.seal.seal() }
     pub fn database(&self) -> [u8; 16] {
         self.database
     }

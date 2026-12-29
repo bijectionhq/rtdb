@@ -1,7 +1,7 @@
 {
   "summary": "Where a page of a spatial region ends, in the read and in the replay of its answer, and up to which cell it depends on the entries. A page takes at least one entry and all versions of each entry that it takes. One that spent its work depends on the cell of the first entry that it left, because its continuation says that the entry is there.",
   "caller_sources": [
-    "rust/crates/read/src/query/spatial.rs",
+    "rust/crates/read/src/spatial.rs",
     "rust/crates/query/src/sections/read.rs",
     "rust/crates/query/src/sections/query_witness.rs"
   ],

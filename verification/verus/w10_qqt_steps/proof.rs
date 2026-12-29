@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/read/src/query/spatial/spatial_step.rs"]
+#[path = "../../../rust/crates/read/src/spatial/spatial_step.rs"]
 mod spatial_step;
 #[path = "../../../rust/crates/query/src/judge/bounds/bounds_step.rs"]
 mod bounds_step;

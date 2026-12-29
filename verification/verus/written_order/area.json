@@ -17,10 +17,10 @@
     "laws"
   ],
   "required_functions": {
-    "proof::written_order::form": "rust/crates/read/src/query/tuple_expr/written_order.rs",
-    "proof::written_order::compare_written": "rust/crates/read/src/query/tuple_expr/written_order.rs",
-    "proof::written_order::takes_over": "rust/crates/read/src/query/tuple_expr/written_order.rs",
-    "proof::written_order::is_written_before": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+    "proof::written_order::form": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
+    "proof::written_order::compare_written": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
+    "proof::written_order::takes_over": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
+    "proof::written_order::is_written_before": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
     "proof::laws::the_written_order_is_mirrored": "verification/verus/written_order/laws.rs",
     "proof::laws::the_written_order_is_transitive": "verification/verus/written_order/laws.rs",
     "proof::laws::a_written_tie_is_one_form": "verification/verus/written_order/laws.rs",
@@ -31,7 +31,7 @@
     "proof::laws::a_live_view_shows_what_a_query_does": "verification/verus/written_order/laws.rs",
     "proof::laws::parts_show_what_the_whole_does": "verification/verus/written_order/laws.rs",
     "proof::laws::a_key_is_kept_as_min_keeps_it": "verification/verus/written_order/laws.rs",
-    "proof::written_order::in_order": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+    "proof::written_order::in_order": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
     "proof::laws::what_is_taken_has_its_place": "verification/verus/written_order/laws.rs",
     "proof::laws::min_and_max_take_only_what_has_a_place": "verification/verus/written_order/laws.rs"
   },
@@ -40,14 +40,14 @@
       "defect": "All decimals that tie are one form.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "find": "Value::Decimal { scale, .. } => i64::from(*scale),",
           "replace": "Value::Decimal { scale: _, .. } => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "form",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "5.0 and 5.00 tie, so the one that came first is shown.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "find": "        Ordering::Equal => numbers(form(left), form(right)),",
           "replace": "        Ordering::Equal => Ordering::Equal,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "compare_written",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "MIN takes over what stands behind the value it holds.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "find": "compare_written(value, held)",
           "replace": "compare_written(held, value)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "takes_over",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "A key takes over a key of the same form.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "find": "form(value) < form(held)",
           "replace": "form(value) <= form(held)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "is_written_before",
           "category": "postcondition not satisfied"
         }
@@ -108,7 +108,7 @@
       "defect": "Of two values that tie each comes before the other.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "find": "{ ordered(form_of(left), form_of(right)) }",
           "replace": "{ Ordering::Less }"
         }
@@ -125,12 +125,12 @@
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "compare_written",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "is_written_before",
           "category": "postcondition not satisfied"
         }
@@ -140,7 +140,7 @@
       "defect": "The order says nothing of the form.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "find": "{ ordered(form_of(left), form_of(right)) }",
           "replace": "{ Ordering::Equal }"
         }
@@ -162,12 +162,12 @@
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "compare_written",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "is_written_before",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +284,14 @@
       "defect": "A struct is taken as if it had an order.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "find": "Value::Struct(_) => \"struct\",",
           "replace": "Value::Struct(_) => return Ok(()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "in_order",
           "category": "postcondition not satisfied"
         }
@@ -301,14 +301,14 @@
       "defect": "The first value is taken whatever its type is.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "find": "match in_order(value) { Ok(()) => {}, Err(refused) => return Err(refused) }",
           "replace": "if held.is_some() { match in_order(value) { Ok(()) => {}, Err(refused) => return Err(refused) } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "takes_over",
           "category": "postcondition not satisfied"
         }
@@ -318,7 +318,7 @@
       "defect": "The rule leaves out a list.",
       "mutate": [
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "find": "value is List || value is Struct",
           "replace": "value is Struct"
         }
@@ -330,7 +330,7 @@
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/read/src/query/tuple_expr/written_order.rs",
+          "file": "rust/crates/read/src/filter/tuple_expr/written_order.rs",
           "function": "in_order",
           "category": "postcondition not satisfied"
         }

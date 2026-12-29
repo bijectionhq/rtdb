@@ -1,6 +1,6 @@
 //! The typed aggregate inputs observed by a signed-section witness.
 
-pub mod aggregate_prefix;
+pub use crate::aggregate::{CoveredInputs, Fields, GroupInputs, SummaryWitness, Tuple, aggregate_prefix, input_group, tuple};
 #[cfg(feature = "execution")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quiet;
@@ -11,11 +11,23 @@ mod summary_witness_w41_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_step;
 
+#[cfg(feature = "execution")]
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_index::{section::{ContributorDigest, SignedEntry, WideSummary}, total::Overflow};
-use rtdb_index_witness::{footprint::Effect, witness::{SummaryMatch, TotalWitness}};
-use serde::{Deserialize, Serialize};
+#[cfg(feature = "execution")]
+use rtdb_index::section::{ContributorDigest, SignedEntry};
+#[cfg(feature = "execution")]
+use rtdb_index_witness::{footprint::Effect, witness::SummaryMatch};
+#[cfg(feature = "execution")]
+use rtdb_budget::workspace::Workspace;
+#[cfg(feature = "execution")]
+use rtdb_schema::model::Value;
+#[cfg(feature = "execution")]
+use crate::{
+    aggregate::Measure,
+    filter::tuple_expr::{GroupKey, compare_values, shown::Shown},
+    query::{AggregateFold, Group, LiveRows, group_total::coverage::patch_counts},
+};
 
 #[cfg(feature = "execution")]
 use quiet::{Extreme, outdone};
@@ -24,72 +36,9 @@ use summary_witness_w41_step::{Outcome, outcome};
 #[cfg(feature = "execution")]
 use witness_step::{anchors, column_is_quiet, count_stands, net_count};
 
-use crate::{
-    filter::Filter,
-    count_contributors::shown_columns,
-    query::{Measure, group_total::coverage::patch_counts, tuple_expr::{GroupKey, group_key, shown::Shown}},
-};
-use aggregate_prefix::AggregateFields;
-use rtdb_schema::model::Value;
-
-#[cfg(feature = "execution")]
-use {crate::query::{AggregateFold, Group, LiveRows, tuple_expr::compare_values}, rtdb_budget::workspace::Workspace};
-
-pub type Fields = BTreeMap<String, Value>;
-
-/// The columns that an index entry holds, compared by the bytes that they show.
-pub type Tuple = Shown<Fields>;
-pub type GroupInputs = rtdb_storage_encoding::keyed::SharedMap<(GroupKey, Tuple), i64>;
-
-/// Only a tuple that no memory holds has no bytes.
-pub fn tuple(fields: Fields) -> Option<Tuple> {
-    let bytes = shown_columns(&fields)?;
-    Some(Shown::new(fields, bytes))
-}
-
 #[cfg(feature = "execution")]
 /// What stands before every tuple: it has no bytes, and each tuple has some.
 fn before_tuples() -> Tuple { Shown::new(Fields::new(), Vec::new()) }
-
-impl Serialize for Shown<Fields> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> { self.held().serialize(serializer) }
-}
-
-impl<'de> Deserialize<'de> for Shown<Fields> {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        tuple(Fields::deserialize(deserializer)?).ok_or_else(|| serde::de::Error::custom("An index tuple has no bytes"))
-    }
-}
-
-/// The group of one tuple. Only a key that no memory holds has none.
-pub fn input_group(keys: &[String], fields: &Fields) -> Option<GroupKey> {
-    group_key(keys.iter().map(|name| fields.get(name).cloned().unwrap_or(Value::Null)).collect())
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CoveredInputs {
-    fields: AggregateFields,
-    residual: Option<Filter>,
-}
-
-impl CoveredInputs {
-    pub fn new(fields: AggregateFields, residual: Option<Filter>) -> Self { Self { fields, residual } }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SummaryWitness {
-    Count { covered: Option<CoveredInputs>, count: u64, contributors: ContributorDigest },
-    Groups {
-        covered: CoveredInputs, keys: Vec<String>, measures: Vec<Measure>, inputs: GroupInputs, contributors: ContributorDigest,
-    },
-    Total(TotalWitness),
-}
-
-impl SummaryWitness {
-    pub fn total(total: &WideSummary, overflow: Overflow, contributors: ContributorDigest) -> Self {
-        Self::Total(TotalWitness::new(total, overflow, contributors))
-    }
-}
 
 #[cfg(feature = "execution")]
 type GroupDelta = BTreeMap<Tuple, i128>;
@@ -244,6 +193,7 @@ impl SummaryMatch for SummaryWitness {
 mod tests {
     use super::*;
     use bincode::Options;
+    use rtdb_index::total::Overflow;
     use rtdb_index_witness::witness::witness_encoding;
 
     fn seed(keys: &[String], rows: impl IntoIterator<Item = (Tuple, i64)>) -> GroupInputs {

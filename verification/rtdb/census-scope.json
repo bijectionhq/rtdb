@@ -1047,11 +1047,11 @@
     },
     "rust/crates/host/src/process.rs::join": {
       "model": "HostLifecycle",
-      "test": "rust/crates/host/src/process.rs::stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory"
+      "test": "rust/crates/host/src/tests.rs::stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory"
     },
     "rust/crates/host/src/process.rs::node": {
       "model": "HostLifecycle",
-      "test": "rust/crates/host/src/process.rs::stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory"
+      "test": "rust/crates/host/src/tests.rs::stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory"
     },
     "rust/crates/host/src/process.rs::start_ingress": {
       "model": "HostLifecycle",
@@ -1059,7 +1059,7 @@
     },
     "rust/crates/host/src/process.rs::stateless_analytical_node": {
       "model": "HostLifecycle",
-      "test": "rust/crates/host/src/process.rs::stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory"
+      "test": "rust/crates/host/src/tests.rs::stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory"
     },
     "rust/crates/host/src/reactors.rs::bind": {
       "model": "HostLifecycle",

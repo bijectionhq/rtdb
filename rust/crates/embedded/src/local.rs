@@ -1,6 +1,6 @@
 //! An exclusive Logkeeper decision log over an in-process transaction fold.
 //! Recovery consumes the very same record bytes as a follower. No rows or indexes have a local encoding.
-use std::{collections::BTreeSet, io, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, fmt, io, sync::Arc, time::Duration};
 
 use bincode::Options;
 use rtdb_domain::{retry_identity::RetryIdentity, scope::{DecisionScope, ScopeFilter}};
@@ -24,10 +24,45 @@ use serde::{Deserialize, Serialize};
 use crate::checkpoint::Image;
 use crate::limits_step;
 use crate::fold_step::{self, Barrier, Constraint, Publication, Stop};
-use crate::{SubmitError, engine::{Decision as Prepared, Engine, Page, ReadOptions, inline, invalid}};
+use crate::engine::{Decision as Prepared, Engine, MAX_IMAGE_LIMIT, Page, ReadOptions, basis_ahead, inline, invalid};
 
 pub(crate) const DEFAULT_IMAGE_LIMIT: usize = 256 << 20;
-pub(crate) const MAX_IMAGE_LIMIT: usize = 1 << 30;
+
+pub(crate) type SubmitError = crate::submission::SubmitError<LogRefusal, Box<Claim>, DeclaredLoss, Tip, io::Error, Anomaly>;
+
+fn write_withheld(held: Option<&Tip>, delivery: &io::Error, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match held {
+        Some(tip) => write!(formatter, "decision {} held, delivery failed: {delivery}", tip.sequence),
+        None => write!(formatter, "reply withheld without a new decision: {delivery}"),
+    }
+}
+
+impl fmt::Display for SubmitError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Reserved => formatter.write_str("the submission names a reserved table"),
+            Self::TooLarge => formatter.write_str("the database has no room for the submission"),
+            Self::Rejected(error) => fmt::Display::fmt(error, formatter),
+            Self::Refused(reason) => fmt::Display::fmt(reason, formatter),
+            Self::Unknown(_) => formatter.write_str("the outcome of the submission is unknown"),
+            Self::DeclaredLoss(loss) => fmt::Display::fmt(loss, formatter),
+            Self::Withheld { held, delivery, .. } => write_withheld(held.as_ref(), delivery, formatter),
+            Self::Storage(error) => fmt::Display::fmt(error, formatter),
+        }
+    }
+}
+
+impl std::error::Error for SubmitError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Storage(error) | Self::Withheld { delivery: error, .. } => Some(error),
+            Self::Rejected(error) => Some(error),
+            Self::Refused(reason) => Some(reason),
+            Self::DeclaredLoss(loss) => Some(loss),
+            Self::Reserved | Self::TooLarge | Self::Unknown(_) => None,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct Swept {
@@ -602,7 +637,7 @@ impl Engine {
     }
 
     pub(crate) fn plan_floor(&self, requested: Version, birth: Option<u64>) -> Result<RaisedFloor<TimedCut>, Anomaly> {
-        if fold_step::advances(requested.0, self.cut().basis.position()) { return Err(crate::session::basis_ahead()); }
+        if fold_step::advances(requested.0, self.cut().basis.position()) { return Err(basis_ahead()); }
         let held = self.head().meta.live_pins(None).filter_map(|(_, pin)| pin.after).min();
         let clamp = match fold_step::floor_clamp(requested.0, held, birth) {
             Constraint::Requested => None,

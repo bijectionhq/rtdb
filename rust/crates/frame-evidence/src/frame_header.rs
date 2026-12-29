@@ -5,7 +5,6 @@
 use sha2::{Digest as _, Sha256};
 use {logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, SegmentHeader, SegmentId}, logkeeper_proto::SegmentGenesis};
 use std::collections::BTreeMap;
-use crate::writer_evidence::BatchOpening;
 use rtdb_history::lineage::Birth;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
@@ -32,6 +31,13 @@ impl RestoredControlFields {
     pub fn decode_canonical(bytes: &[u8]) -> Result<Self> {
         Self::read(bytes).ok_or_else(malformed)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RestoreCommitment {
+    pub at: rtdb_storage_encoding::coord::Lsn,
+    pub version: rtdb_storage_encoding::coord::Version,
+    pub digest: [u8; 32],
 }
 
 const RESTORED_OPENING_VERSION: u8 = 4;
@@ -65,7 +71,7 @@ impl RestoredRecordOpening {
         Ok(self.fields.valid() && self.digest()? == digest)
     }
 
-    pub fn verifies_commitment(&self, commitment: &crate::frame_facts::RestoreCommitment) -> Result<bool> {
+    pub fn verifies_commitment(&self, commitment: &RestoreCommitment) -> Result<bool> {
         Ok(commitment.at == self.fields.marker_position && commitment.version == self.fields.marker_version
             && self.verifies_digest(commitment.digest)?)
     }
@@ -107,7 +113,8 @@ pub(crate) use placement::open_receipt;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal;
-use refusal::{malformed, misaligned, unaligned_cut, unheld_version, unmapped_version, unsupported_stream};
+pub(crate) use refusal::malformed;
+use refusal::{misaligned, unaligned_cut, unheld_version, unmapped_version, unsupported_stream};
 pub use refusal::extension_unsupported;
 
 const PLAIN_HEADER: &[u8] = b"rtdb/plain-header/v1\0";
@@ -305,37 +312,6 @@ impl FrameOpening {
         placement::position(
             genesis.base.0, genesis.last_allowed.0, seal.previous_last.0, seal.last.0, index, birth.is_some(),
         ).map(Lsn)
-    }
-
-    /// Checks the writer's seal and the appended `payload` carrying this opening at the supplied position in the named segment.
-    /// Logkeeper folds `opaque_tag(payload)` into `BatchSeal.batch_digest`, so `payload` must decode to this exact opening
-    /// for `genesis`'s database and `at`.
-    pub fn matches_seal(
-        &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, payload: &bytes::Bytes, path: &BatchOpening,
-        replication: logkeeper_contract::Replication,
-    ) -> Result<bool> {
-        let Ok(parsed) = crate::stored_frame::AppendedPayload::decode(payload) else { return Ok(false); };
-        if !self.header.payload_step(
-            u128::from_be_bytes(parsed.database), genesis.log_ref.log.0,
-            parsed.at, rtdb_storage_encoding::coord::Lsn(at.0), parsed.stored.opening == *self, parsed.version,
-        ) {
-            return Ok(false);
-        }
-        let encoded = self.header.encode()?;
-        if FrameHeader::decode(&encoded)? != self.header {
-            return Err(malformed());
-        }
-        let tag = crate::stored_frame::opaque_tag(payload);
-        Ok(crate::writer_evidence::sealed_at(
-            self.header.segment().0, genesis.id().0, self.batch_position(genesis, seal, path.index).map(|position| position.0), at.0,
-            genesis.well_formed_with_replication(replication), &tag,
-            |tag| {
-                let header = genesis.header();
-                path.opens(seal, tag)
-                    && header.well_formed_with_replication(replication)
-                    && logkeeper_contract::signed_seals::within(seal, header.base, header.last_allowed, header.id(), &header.segment_key)
-            },
-        ))
     }
 }
 

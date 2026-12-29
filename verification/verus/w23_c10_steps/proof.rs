@@ -13,6 +13,8 @@ pub mod logical { pub use crate::time_unit::TimeUnit; }
 #[path = "../../../rust/crates/fold-persisted/src/persisted/batch_times/asked.rs"]
 mod asked;
 
+#[path = "../../../rust/crates/read/src/distance.rs"]
+mod distance;
 #[path = "../../../rust/crates/read/src/query/answer_admission.rs"]
 mod admission;
 #[path = "../../../rust/crates/index/src/encoding_step.rs"]

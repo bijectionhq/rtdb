@@ -66,13 +66,13 @@ pub mod byte_match;
 #[path = "../filter_meaning/leaf.rs"]
 pub mod leaf;
 
-#[path = "../../../rust/crates/read/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/read/src/filter/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 #[path = "../typed_value_order/outside.rs"]
 pub mod unkeyed_order;
 
-#[path = "../../../rust/crates/read/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/read/src/filter/tuple_expr/value_order.rs"]
 pub mod value_order;
 
 /// The declarations that `meaning.rs` reads. Its matches name every filter, so they compile against this declaration and
@@ -129,7 +129,7 @@ mod sections {
 #[path = "../../../rust/crates/storage-encoding/src/row_key/key.rs"]
 pub mod row_key;
 
-#[path = "../../../rust/crates/read/src/read/point_ids.rs"]
+#[path = "../../../rust/crates/read/src/filter/point_ids.rs"]
 pub mod point_ids;
 pub mod read { pub use crate::point_ids; }
 

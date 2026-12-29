@@ -27,3 +27,35 @@ pub const STREAM_MISALIGNED: Code = Code { detail: None, name: "rtdb/stream-misa
 pub const VERSION_UNMAPPED: Code = Code { detail: None, name: "rtdb/version-unmapped", kind: Kind::Fault(FaultKind::Internal) };
 /// The body of a log record does not hold a frame opening.
 pub const STORED_FRAME: Code = Code::new("rtdb.log/stored-frame", Kind::Fault(FaultKind::Internal));
+
+/// The step a certificate or single-log evidence failed. The extension refusal identifies a frame that needs its installed interpreter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Invalid {
+    FrameExtensionUnsupported,
+    /// A field does not decode.
+    Malformed,
+    /// A seal does not verify under its genesis, or the frame is not under it.
+    Seal,
+    /// Step 1: invalid home Mark, cut or fold, or a judge time below a sealed owner's committed time.
+    Judge,
+    /// A signed birth names another database or lineage policy.
+    Identity,
+    /// The segment's writer key is not certified by the cell's authority.
+    Writer,
+    /// Another replication policy than the judge's wrote the segment. It is no damage, and a judge with that policy reads it.
+    OtherReplication,
+    /// The signed loss evidence does not name the expected lineage.
+    Loss,
+    /// A Home owner page names an invalid owner, table or cell window.
+    Owners,
+    /// The feed cursor or time witness is outside the authenticated prefix.
+    Feed,
+    /// A scan page skips, repeats or exceeds the requested cell window.
+    ScanWindow,
+    /// An acknowledgement does not open its committed frame.
+    Ack,
+    /// Single-log evidence is not home's frame of `D` at `v`.
+    SingleLog,
+    /// The reply lacks the evidence required for this read.
+    Downgrade,
+}
