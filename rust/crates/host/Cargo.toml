@@ -104,6 +104,7 @@ verus = [
     "rtdb-value/verus",
     "rtdb-wire/verus",
     "rtdb-writer/verus",
+    "rtdb-writer-retention/verus",
 ]
 
 [dependencies]
@@ -164,6 +165,7 @@ async-trait.workspace = true
 chrono = { workspace = true, optional = true }
 rtdb-outbound = { workspace = true, features = ["aws"] }
 rtdb-writer.workspace = true
+rtdb-writer-retention.workspace = true
 rtdb-erasure.workspace = true
 rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-maintenance.workspace = true

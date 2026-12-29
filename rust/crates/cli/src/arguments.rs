@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 pub(crate) const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb --build-info\n\
-       rtdb run --config FILE [--ready-file FILE] [--parent-stdin]\n\
+       rtdb run --config FILE [--log-bootstrap FILE[,FILE...]] [--ready-file FILE] [--parent-stdin]\n\
        rtdb admin OPERATOR --control ADDR --request JSON\n\
        rtdb members OPERATOR --control ADDR\n\
        rtdb move OPERATOR --control ADDR --pool POOL --node UUID --db-id UUID [--to NODE-ID]\n\
@@ -210,7 +210,7 @@ const COMMAND_SPECS: &[(&str, &[&str], bool)] = &[
     ("help", &[], false),
     ("--help", &[], false),
     ("-h", &[], false),
-    ("run", &["config", "ready-file", "parent-stdin"], false),
+    ("run", &["config", "log-bootstrap", "ready-file", "parent-stdin"], false),
     ("admin", &["control", "request"], true),
     ("members", &["control"], true),
     ("move", &["control", "pool", "node", "db-id", "to"], true),

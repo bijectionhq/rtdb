@@ -93,12 +93,20 @@ async fn bind_aws(settings: &AwsSettings, effects: &Effects) -> Result<Aws> {
 /// domain with key retirement and client TLS; a worker opens storage with a shared key service and no retirement; a
 /// read follower opens keepers and storage with a shared key service and no retirement; the ingress opens its dedicated identity, client trust and registers; control opens a control-pool identity and registers.
 /// The deployment's cloud uses are bound once, here, for every provider of the process.
-pub async fn providers(deployment: &Deployment, process: &Process<Runtime>, effects: Effects, logs: Arc<HostedLogs>) -> Result<Providers> {
+pub async fn providers(
+    deployment: &Deployment, process: &Process<Runtime>, effects: Effects, log_bootstraps: &[&Path],
+) -> Result<Providers> {
     let bound = Bound::open(deployment, effects).await?;
     match process {
-        Process::Node(_) => Ok(Providers::Node(node_providers(&bound, logs, identity(&bound).await?).await?)),
+        Process::Node(_) => {
+            let logs = Arc::new(HostedLogs::open(&bound, log_bootstraps).await?);
+            Ok(Providers::Node(node_providers(&bound, logs, identity(&bound).await?).await?))
+        }
         Process::Worker(_) => worker_providers(&bound).await,
-        Process::Follower(_) => follower_providers(&bound, logs).await,
+        Process::Follower(_) => {
+            let logs = Arc::new(HostedLogs::open(&bound, log_bootstraps).await?);
+            follower_providers(&bound, logs).await
+        }
         Process::Ingress(ingress) => ingress_providers(&bound, ingress).await,
         Process::Control(_) => Ok(Providers::Control(control_providers(&bound, identity(&bound).await?).await?)),
         Process::Local(_) => Err(crate::config::invalid("process.local has both control and node providers")),
@@ -107,7 +115,7 @@ pub async fn providers(deployment: &Deployment, process: &Process<Runtime>, effe
 
 /// Opens the Control and Node providers for one local cell, in that order.
 pub async fn local_providers(
-    deployment: &Deployment, process: &LocalProcess<Runtime>, effects: Effects, logs: Arc<HostedLogs>,
+    deployment: &Deployment, process: &LocalProcess<Runtime>, effects: Effects, log_bootstraps: &[&Path],
 ) -> Result<(Providers, Providers)> {
     let Deployment::Local(local) = deployment else {
         return Err(crate::config::invalid("process.local requires deployment.local"));
@@ -123,6 +131,7 @@ pub async fn local_providers(
         LocalPair::WrongPool | LocalPair::TwoCells =>
             return Err(crate::config::invalid("process.local requires control-pool and data-pool identities of the same cell")),
     }
+    let logs = Arc::new(HostedLogs::open(&bound, log_bootstraps).await?);
     let control = control_providers(&bound, control).await?;
     let node = node_providers(&bound, logs, node).await?;
     Ok((Providers::Control(control), Providers::Node(node)))
@@ -144,13 +153,14 @@ async fn node_providers(
     let region_recovery = recovery::node_ports(
         bound, &identity.scope().cell, &key_home, &identity.scope(),
     ).await?;
+    let log_identities = logs.identities(&identity.scope())?;
     Ok(NodeProviders {
         effects,
         cloudwatch,
         identity,
         certification,
         registers,
-        log_identities: logs.identities(&identity.scope())?,
+        log_identities,
         pool_keks: logs.pool_keks.clone(),
         logs,
         domain,

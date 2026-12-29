@@ -1200,6 +1200,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         store_admitted: settings.store_admitted,
         options: agent_options,
         pool_acts: lifecycle_acts,
+        writer_load: None,
         read_placement,
         views,
     }).await?;
@@ -1296,7 +1297,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     driver.spawn(async move { shipping.run(cancellation).await; Ok(()) });
                     let realm = rtdb_domain::names::CellName::try_from(settings.identity.scope().cell.to_string())?;
                     partner.map(|partner| Arc::new(partner.assemble(
-                        realm, units, families, agent.seats().replacement_root(), settings.own_log.clone(),
+                        realm, units, families, agent.seats().replacement_root(), settings.own_log.clone(), settings.write_fence.clone(),
                     )))
                 }
             };

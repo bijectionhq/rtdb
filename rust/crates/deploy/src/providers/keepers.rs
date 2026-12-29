@@ -139,6 +139,26 @@ pub struct HostedLogs {
 }
 
 impl HostedLogs {
+    pub async fn open(bound: &Bound<'_>, files: &[&Path]) -> Result<Self> {
+        let mut pools = BTreeMap::new();
+        for file in files {
+            let (scope, connection) = PoolConnection::open(bound, file).await?;
+            if pools.insert(scope, connection).is_some() {
+                return Err(invalid("Repeated Logkeeper bootstrap scope"));
+            }
+        }
+        let domain = rtdb_domain::storage_domain::StorageDomain::new(bound.deployment().domain())?;
+        let (primary, secondary, _, kms) = super::key_home::log_home(bound)?;
+        let keks = rtdb_keys::custody::LogPoolKeks::open(
+            domain.as_str(), primary, secondary, rtdb_keys::custody::SERVING_LOG, kms,
+            rtdb_keys::keyrings::key_runtime(bound.effects()),
+        ).await?;
+        Ok(Self {
+            pools,
+            pool_keks: Arc::new(rtdb_cell_custody::pool_kek::key_home::KeyHomePoolKeks(Arc::new(keks))),
+        })
+    }
+
     fn pool(&self, scope: &Scope) -> Result<&PoolConnection> {
         self.pools.get(scope).ok_or_else(|| StorageRefusal::Unauthorized.anomaly())
     }

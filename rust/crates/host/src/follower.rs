@@ -314,7 +314,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
 }
 
 /// A follower observes no store admission, so it asks for the time itself. Its capability clock is as recent as the last answer.
-async fn keep_time(time: &KeeperTime, monotonic: &dyn rtdb_effects::Monotonic, cancellation: CancellationToken) {
+async fn keep_time(time: &KeeperTime, monotonic: &dyn bijection_effects::Monotonic, cancellation: tokio_util::sync::CancellationToken) {
     run_job(Spaced::from_now(monotonic, KEEPER_TIME_EVERY, || async move {
         if let Err(error) = time.time_window().await {
             tracing::warn!(code = %error.code.name, "The follower could not read the keepers' time; its clock stays at the last answer");

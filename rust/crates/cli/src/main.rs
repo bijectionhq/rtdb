@@ -231,8 +231,11 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
     install_process_logging(&config)?;
     rtdb_host::host_effects::remove_abandoned_files();
     let cancellation = process_cancellation(arguments)?;
+    let log_bootstraps: Vec<&Path> = arguments.optional("log-bootstrap")
+        .map(|value| value.split(',').filter(|part| !part.is_empty()).map(Path::new).collect())
+        .unwrap_or_default();
     let payload: fn(&Addresses) -> serde_json::Value = match &config.process {
-        Process::Local(process) => return run_local(&config.deployment, process, effects, ready, cancellation).await,
+        Process::Local(process) => return run_local(&config.deployment, process, effects, &log_bootstraps, ready, cancellation).await,
         Process::Node(_) => |addresses| node_ready_payload(addresses, None),
         Process::Control(_) => |addresses| serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
@@ -253,7 +256,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
         }),
     };
     let spec = config.spec(now(&effects))?;
-    let providers = providers::providers(&config.deployment, &config.process, effects).await?;
+    let providers = providers::providers(&config.deployment, &config.process, effects, &log_bootstraps).await?;
     let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
     let mut running = tokio::spawn(driver.run());
     if let Some(path) = ready {
@@ -281,11 +284,11 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
 /// Supervises the two local hosts for the lifetime of the CLI invocation.
 async fn run_local(
     deployment: &Deployment, process: &LocalProcess<Runtime>, effects: rtdb_effects::Effects,
-    ready: Option<&Path>, cancellation: CancellationToken,
+    log_bootstraps: &[&Path], ready: Option<&Path>, cancellation: CancellationToken,
 ) -> Result<()> {
     let wall = std::sync::Arc::clone(effects.wall());
     let (control_spec, node_spec) = process.specs(deployment, now(&effects))?;
-    let (control_providers, node_providers) = providers::local_providers(deployment, process, effects).await?;
+    let (control_providers, node_providers) = providers::local_providers(deployment, process, effects, log_bootstraps).await?;
     let (control, control_driver) = rtdb_host::assemble::assemble(control_spec, control_providers).await?;
     let (node, node_driver) = match rtdb_host::assemble::assemble(node_spec, node_providers).await {
         Ok(node) => node,

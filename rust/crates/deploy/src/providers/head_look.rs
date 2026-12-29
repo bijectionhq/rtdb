@@ -56,7 +56,7 @@ impl<O: Objects> StandingObjects<O> {
         let key = StandingRecord::object_key(&Cell::new(database.cell.as_str()), db).map_err(|error| error.to_string())?;
         let bytes = step::record_bytes(self.0.get(key.as_str()).await).map_err(|error| match error {
             step::ReadError::Missing => "The cell has no record of this database".to_owned(),
-            step::ReadError::Failed(error) => error.to_string(),
+            step::ReadError::Failed(error) => format!("{error:?}"),
         })?;
         StandingRecord::from_object(db, &bytes).map_err(|error| error.to_string())
     }
