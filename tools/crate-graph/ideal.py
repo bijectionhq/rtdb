@@ -580,8 +580,9 @@ def port_feature_problems(packages):
                 continue
             alias = dep.get('rename') or dep['name']
             requested = set(dep.get('features', ()))
-            requested.update(item.split('/', 1)[1] for items in package.get('features', {}).values()
-                             for item in items if item.startswith((f'{alias}/', f'{alias}?/')))
+            requested.update(item.split('/', 1)[1] for feature, items in package.get('features', {}).items()
+                             for item in items if item.startswith((f'{alias}/', f'{alias}?/'))
+                             if not (src == 'rtdb-local-log' and feature == 'verus' and item == f'{alias}/verus'))
             if standing:
                 if 'standing' not in dep.get('features', ()) or requested - {'standing', 'verus'}:
                     problems.append('rtdb-erasure may use only the standing port of rtdb-writer-retention')

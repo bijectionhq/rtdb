@@ -43,6 +43,12 @@ class Architecture(unittest.TestCase):
         packages = {'rtdb-local-log': adapter, 'rtdb-log': package()}
         self.assertEqual(ideal.inversions(packages), set())
         self.assertEqual(ideal.port_feature_problems(packages), [])
+        adapter['features'] = {'verus': ['journal/verus']}
+        self.assertEqual(ideal.port_feature_problems(packages), [])
+        adapter['features']['verus'].append('journal/test-support')
+        self.assertTrue(ideal.port_feature_problems(packages))
+        adapter['features'] = {'default': ['journal/verus']}
+        self.assertTrue(ideal.port_feature_problems(packages))
         adapter['features'] = {'extra': ['journal?/memory']}
         self.assertTrue(ideal.port_feature_problems(packages))
         adapter['features'] = {}
