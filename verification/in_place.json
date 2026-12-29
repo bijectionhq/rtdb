@@ -166734,6 +166734,237 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "writer_root_holds_prefix": {
+          "function": "rtdb_writer::pipeline::flush::root_step::holds_prefix",
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "find": "    seat == writer && prefix <= generation\n}",
+          "replace": "    seat == writer && prefix < generation\n}",
+          "defect": "Reject a prefix from the active generation."
+        },
+        "writer_root_may_cut": {
+          "function": "rtdb_writer::pipeline::flush::root_step::may_cut",
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "find": "Some(serving) => if serving == asked { Some(true) } else { None },",
+          "replace": "Some(serving) => if serving == asked { Some(true) } else { Some(false) },",
+          "defect": "Report a different serving epoch as an unsettled writer."
+        },
+        "writer_root_owes_jobs": {
+          "function": "rtdb_writer::pipeline::flush::root_step::owes_jobs",
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "find": "{ unrooted || sketches }",
+          "replace": "{ unrooted && sketches }",
+          "defect": "Require both kinds of erase debt before scheduling jobs."
+        },
+        "writer_root_parks_as_it_is": {
+          "function": "rtdb_writer::pipeline::flush::root_step::parks_as_it_is",
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "find": "!owes_jobs(unrooted, sketches) && !withheld",
+          "replace": "!owes_jobs(unrooted, sketches) || !withheld",
+          "defect": "Allow parking an unwithheld root with outstanding erase jobs."
+        },
+        "writer_fresh_held_by": {
+          "function": "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::held_by",
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "self.database.same(database) && self.through <= applied",
+          "replace": "self.database.same(database) && self.through < applied",
+          "defect": "Reject a prefix applied exactly through the confirmed position."
+        },
+        "writer_fresh_leased": {
+          "function": "rtdb_writer::pipeline::fresh::confirm_step::leased",
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "if led.is_of(database) { Some(ReadThrough { database, through: applied }) }",
+          "replace": "if led.is_of(database) && applied > 0 { Some(ReadThrough { database, through: applied }) }",
+          "defect": "Deny a held lease at applied position zero."
+        },
+        "writer_stock_raised": {
+          "function": "rtdb_writer::pipeline::kept_evidence::stock_step::raised",
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "fn raised(stock: Stock, floor: u64) -> Stock {\n    if floor > stock.floor",
+          "replace": "fn raised(stock: Stock, floor: u64) -> Stock {\n    if floor >= stock.floor",
+          "defect": "Invalidate a current measurement when the floor stays unchanged."
+        },
+        "writer_stock_measured": {
+          "function": "rtdb_writer::pipeline::kept_evidence::stock_step::measured",
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "fn measured(stock: Stock, floor: u64, bytes: u64) -> Stock {\n    if stock.floor <= floor",
+          "replace": "fn measured(stock: Stock, floor: u64, bytes: u64) -> Stock {\n    if stock.floor < floor",
+          "defect": "Mark a measurement at the current floor as stale."
+        },
+        "writer_stock_owes_measure": {
+          "function": "rtdb_writer::pipeline::kept_evidence::stock_step::owes_measure",
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "{ limit && (!stock.current || !room) }",
+          "replace": "{ limit && (!stock.current && !room) }",
+          "defect": "Skip remeasurement after a floor change while room remains."
+        },
+        "writer_relief_publish": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::relief",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "return if load.noted || due || load.trims { Some(Relief::Publish) }",
+          "replace": "return if load.noted || due { Some(Relief::Publish) }",
+          "defect": "Leave a pending cut unpublished when trimming alone calls for publication."
+        },
+        "writer_relief_exhausted": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::exhausted",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "!load.cut && !load.trims && !(load.work && (load.full || load.share))",
+          "replace": "!load.cut && !load.trims && !(load.work && load.full)",
+          "defect": "Declare relief exhausted while an early root could release space."
+        },
+        "writer_relief_relieved": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::relieved",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "retained < noted || exhausted(load)",
+          "replace": "retained < noted && exhausted(load)",
+          "defect": "Keep pressure active after retained bytes fall while more work remains."
+        },
+        "writer_opening_passed_over": {
+          "function": "rtdb_writer::pipeline::seat::opening_step::passed_over",
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "Some(at) => opened < at,",
+          "replace": "Some(at) => opened != at,",
+          "defect": "Treat an older published root as newer than the installed root."
+        },
+        "writer_opening_work": {
+          "function": "rtdb_writer::pipeline::seat::opening_step::work",
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "replay: above,",
+          "replace": "replay: above && !reached.preloaded,",
+          "defect": "Skip log replay whenever erase ledgers were preloaded."
+        },
+        "writer_send_claim_holds": {
+          "function": "rtdb_writer::pipeline::writer::append::send_step::claim_holds",
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "(upper as i128) + (passed as i128) < end as i128",
+          "replace": "(upper as i128) - (passed as i128) < end as i128",
+          "defect": "Move the latest possible time backwards as the append waits."
+        },
+        "writer_send_timely": {
+          "function": "rtdb_writer::pipeline::writer::append::send_step::timely",
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "if lower >= end { return Timely::Settled; }",
+          "replace": "if lower >= end { return Timely::Late; }",
+          "defect": "Report settlement alone as a missed admission deadline."
+        },
+        "writer_beacon_asks_owner_time": {
+          "function": "rtdb_writer::pipeline::writer::beacon_step::asks_owner_time",
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "    after <= top && top < through\n}",
+          "replace": "    after < top && top < through\n}",
+          "defect": "Ignore a reader waiting for time from the current head."
+        },
+        "writer_beacon_horizon_step": {
+          "function": "rtdb_writer::pipeline::writer::beacon_step::horizon_step",
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "if horizon <= lower && moves_witness(floor, lower)",
+          "replace": "if horizon <= upper && moves_witness(floor, lower)",
+          "defect": "Append a beacon when only the upper bound reaches the horizon."
+        },
+        "writer_beacon_moves_witness": {
+          "function": "rtdb_writer::pipeline::writer::beacon_step::moves_witness",
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "floor < lower && lower < i64::MAX - 1",
+          "replace": "floor < lower && lower < i64::MAX",
+          "defect": "Allow a beacon at the penultimate instant."
+        },
+        "writer_beacon_reaches_horizon": {
+          "function": "rtdb_writer::pipeline::writer::beacon_step::reaches_horizon",
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "Some(lo) => lo >= horizon,",
+          "replace": "Some(lo) => lo > horizon,",
+          "defect": "Miss a witness exactly at the receipt horizon."
+        },
+        "writer_member_brings_forward": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::brings_forward",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "    read_at == mark && (written || same_cut)\n}",
+          "replace": "    read_at <= mark && (written || same_cut)\n}",
+          "defect": "Reuse reads prepared before the snapshot mark."
+        },
+        "writer_member_evidence_charge": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::evidence_charge",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "if same_cut && reserved > bytes { reserved } else { bytes }",
+          "replace": "if same_cut { reserved } else { bytes }",
+          "defect": "Charge a reservation smaller than the evidence at the same cut."
+        },
+        "writer_member_fewer_rows": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::fewer_rows",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "if rows > 1 { Some(rows / 2) } else { None }",
+          "replace": "if rows > 2 { Some(rows / 2) } else { None }",
+          "defect": "Give up on splitting a two-row record."
+        },
+        "writer_member_smaller_part": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::smaller_part",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "if budget > least { Some(budget / 2) } else { None }",
+          "replace": "if budget > least { Some(budget / 4) } else { None }",
+          "defect": "Shrink the retry budget below half the minimum."
+        },
+        "writer_park_next_round": {
+          "function": "rtdb_writer::pipeline::writer::park_step::next_round",
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "if taken < most { Some(taken + 1) } else { None }",
+          "replace": "if taken < most { Some(taken) } else { None }",
+          "defect": "Repeat the probe round without advancing its counter."
+        },
+        "writer_park_room": {
+          "function": "rtdb_writer::pipeline::writer::park_step::park_room",
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "None => limit,",
+          "replace": "None => 0,",
+          "defect": "Forbid parking without a caller deadline even when the limit allows it."
+        },
+        "writer_burst_after_landing": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_step::SendGate::after_landing",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "Self::Open | Self::Drain => Self::Open,",
+          "replace": "Self::Open | Self::Drain => self,",
+          "defect": "Keep the drain gate closed after the last group lands."
+        },
+        "writer_burst_holds_none": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_step::holds_none",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "            return false;\n        }\n        at += 1;",
+          "replace": "            return at > 0;\n        }\n        at += 1;",
+          "defect": "Declare the burst absent when a later group may still be held."
+        },
+        "writer_burst_may_send": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_step::may_send",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "open && (depth == 0 || in_flight < depth)",
+          "replace": "depth == 0 || (open && in_flight < depth)",
+          "defect": "Let an unbounded burst send through a draining gate."
+        },
+        "writer_burst_sends_again": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_step::sends_again",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "holds_none(ends) && !resent && !stopped",
+          "replace": "holds_none(ends) && !resent",
+          "defect": "Resend an absent burst after a later preparation stopped it."
+        },
+        "writer_burst_write_state": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_step::write_state",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "Ended::Absent => WriteState::NotSent,",
+          "replace": "Ended::Absent => WriteState::MaybeHeld,",
+          "defect": "Report a definitely absent group as possibly held."
+        },
+        "writer_upkeep_cuts_again": {
+          "function": "rtdb_writer::pipeline::writer::upkeep_step::cuts_again",
+          "file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
+          "find": "    !leaves && settled && (wrote || due)\n}",
+          "replace": "    !leaves && settled && (wrote && due)\n}",
+          "defect": "Skip a due flush when no write intervened."
+        },
+        "writer_upkeep_takes_write": {
+          "function": "rtdb_writer::pipeline::writer::upkeep_step::takes_write",
+          "file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
+          "find": "&& !gap.barrier && gap.settled && !gap.expiry\n}",
+          "replace": "&& !gap.barrier && gap.settled\n}",
+          "defect": "Take a foreground write ahead of due row expiry."
+        },
         "submit_step_departed_epoch": {
           "function": "rtdb_writer::pipeline::adapter_submit::submit_step::departed_epoch",
           "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
