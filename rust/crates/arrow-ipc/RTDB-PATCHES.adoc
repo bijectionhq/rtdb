@@ -31,6 +31,8 @@ The module `compression` is public. `CompressionCodec::compress`, `CompressionCo
 Generated FlatBuffers wrappers keep their tables private so safe code cannot substitute a table verified for a different type.
 The generated modules omit unchecked root readers and constructors accepting arbitrary tables.
 Typed union accessors check the tag before wrapping the verified parent's raw union table in the module that owns the wrapper.
+Tables reached only through unions implement `Verifiable` for the parent's checks and omit the standalone unsafe `Follow` constructor.
+`Int` still implements `Follow` because dictionary encodings and sparse indices refer to it directly.
 Fields and both tensor formats share one mapping from type tags to wrappers.
 `MessageBuffer` follows a root without repeating verification only on the immutable bytes it verified at construction.
 Message, Schema and Decimal expose shared table references for locating fields.

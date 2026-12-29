@@ -274,20 +274,6 @@ pub struct SparseTensorIndexCOO<'a> {
     _tab: flatbuffers::Table<'a>,
 }
 
-impl<'a> flatbuffers::Follow<'a> for SparseTensorIndexCOO<'a> {
-    type Inner = SparseTensorIndexCOO<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `SparseTensorIndexCOO` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
-    }
-}
-
 impl<'a> SparseTensorIndexCOO<'a> {
     pub const VT_INDICESTYPE: flatbuffers::VOffsetT = 4;
     pub const VT_INDICESSTRIDES: flatbuffers::VOffsetT = 6;
@@ -480,20 +466,6 @@ pub enum SparseMatrixIndexCSXOffset {}
 /// Compressed Sparse format, that is matrix-specific.
 pub struct SparseMatrixIndexCSX<'a> {
     _tab: flatbuffers::Table<'a>,
-}
-
-impl<'a> flatbuffers::Follow<'a> for SparseMatrixIndexCSX<'a> {
-    type Inner = SparseMatrixIndexCSX<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `SparseMatrixIndexCSX` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
-    }
 }
 
 impl<'a> SparseMatrixIndexCSX<'a> {
@@ -746,20 +718,6 @@ pub enum SparseTensorIndexCSFOffset {}
 /// Compressed Sparse Fiber (CSF) sparse tensor index.
 pub struct SparseTensorIndexCSF<'a> {
     _tab: flatbuffers::Table<'a>,
-}
-
-impl<'a> flatbuffers::Follow<'a> for SparseTensorIndexCSF<'a> {
-    type Inner = SparseTensorIndexCSF<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `SparseTensorIndexCSF` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
-    }
 }
 
 impl<'a> SparseTensorIndexCSF<'a> {

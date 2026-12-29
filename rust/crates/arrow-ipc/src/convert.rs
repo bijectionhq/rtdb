@@ -1139,6 +1139,40 @@ mod tests {
     }
 
     #[test]
+    fn dictionary_dispatch_verifies_the_nested_record_batch() {
+        let mut builder = FlatBufferBuilder::new();
+        let batch = crate::RecordBatch::create(&mut builder, &crate::RecordBatchArgs {
+            length: 3,
+            ..Default::default()
+        });
+        let dictionary = crate::DictionaryBatch::create(&mut builder, &crate::DictionaryBatchArgs {
+            id: 17,
+            data: Some(batch),
+            isDelta: true,
+        });
+        let message = crate::Message::create(&mut builder, &crate::MessageArgs {
+            header_type: crate::MessageHeader::DictionaryBatch,
+            header: Some(dictionary.as_union_value()),
+            ..Default::default()
+        });
+        builder.finish(message, None);
+
+        let mut bytes = builder.finished_data().to_vec();
+        let message = crate::root_as_message(&bytes).unwrap();
+        assert!(message.header_as_record_batch().is_none());
+        let dictionary = message.header_as_dictionary_batch().unwrap();
+        assert_eq!(dictionary.id(), 17);
+        assert!(dictionary.isDelta());
+        assert_eq!(dictionary.data().unwrap().length(), 3);
+
+        let table = message.header().unwrap();
+        let slot = table.loc() + usize::from(table.vtable().get(crate::DictionaryBatch::VT_DATA));
+        bytes[slot..slot + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(crate::root_as_message(&bytes).is_err());
+        assert!(MessageBuffer::try_new(Buffer::from(bytes)).is_err());
+    }
+
+    #[test]
     fn dense_tensor_dispatch_preserves_the_verified_value_table() {
         let data = crate::Buffer::new(0, 12);
         let mut builder = FlatBufferBuilder::new();
