@@ -63,6 +63,7 @@ pub open spec fn slot(bits: u128, at: int) -> bool { bits & (1u128 << (at as u12
 pub open spec fn within(bits: u128, width: int) -> bool { width == 128 || bits >> (width as u128) == 0 }
 
 /// The marks of the first `count` tags whose slot is set.
+#[verifier::opaque]
 pub open spec fn marks_in(stems: Seq<Tag>, bits: u128, count: int) -> u64
     decreases count,
 {
@@ -623,6 +624,8 @@ impl Dictionary {
         let stems = self.stems.as_slice();
         let mut held = 0u64;
         let mut at = 0;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(marks_in(stems@, slots.all(), 0) == 0) by { reveal(marks_in); } }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 at <= stems@.len(), stems@ == self.list(), stems@.len() <= 128,
@@ -632,6 +635,8 @@ impl Dictionary {
         while at < stems.len() {
             if slots.bits & (1u128 << (at as u128)) != 0 { held = joined(held, tag_mark(&stems[at])); }
             at += 1;
+            #[cfg(verus_keep_ghost)]
+            proof! { reveal(marks_in); }
         }
         held
     }

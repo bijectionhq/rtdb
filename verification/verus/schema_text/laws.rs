@@ -55,6 +55,7 @@ pub proof fn pairs_are_told(a: ColumnTree<'_>, b: ColumnTree<'_>, count: int, x:
         forall|at: int| 0 <= at < count ==> (#[trigger] a.pairs[at]).0@ == b.pairs[at].0@ && a.pairs[at].1@ == b.pairs[at].1@,
     decreases count,
 {
+    reveal(pairs_text);
     if count > 0 {
         let (p, q) = (a.pairs[count - 1], b.pairs[count - 1]);
         assert(pairs_text(a.pairs@, count) + x =~= pairs_text(a.pairs@, count - 1) + (named(p.0) + (named(p.1) + x)));
@@ -110,6 +111,7 @@ pub proof fn children_are_told(a: ColumnTree<'_>, b: ColumnTree<'_>, count: int,
     ensures x == y, forall|at: int| 0 <= at < count ==> same_child(a.kind, #[trigger] a.children[at], b.children[at]),
     decreases a, 0int, count,
 {
+    reveal(children_text);
     if count > 0 {
         let (p, q) = (a.children[count - 1], b.children[count - 1]);
         let (s, t) = (child_text(a.kind, p), child_text(b.kind, q));
@@ -140,6 +142,7 @@ pub proof fn a_type_is_told(a: ColumnTree<'_>, b: ColumnTree<'_>, x: Seq<u8>, y:
     ensures same_type(a, b), x == y,
     decreases a, 1int, 0int,
 {
+    reveal(well);
     let (p, q) = (children_text(a, a.children.len() as int), children_text(b, b.children.len() as int));
     let (s, t) = (count_text(a) + (p + x), count_text(b) + (q + y));
     assert(type_text(a) + x =~= head(a.kind) + (zone_text(a) + s));
@@ -189,6 +192,7 @@ pub proof fn a_text_tells_its_schema(a: ColumnTree<'_>, b: ColumnTree<'_>)
     requires a.kind is Struct, b.kind is Struct, well(a), well(b), schema_bytes(a) == schema_bytes(b),
     ensures same_type(a, b), same_pairs(a, b),
 {
+    reveal(well);
     let none = Seq::<u8>::empty();
     let (p, q) = (children_text(a, a.children.len() as int), children_text(b, b.children.len() as int));
     let (s, t) = (bytes(a.children.len() as u64), bytes(b.children.len() as u64));

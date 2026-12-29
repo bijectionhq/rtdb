@@ -132,6 +132,7 @@ pub(super) open spec fn tree(nodes: Seq<PointNode>, pages: int) -> bool {
 }
 
 /// The blocks lie one behind the other from `start` to `end`.
+#[verifier::opaque]
 pub(super) open spec fn abut(blocks: Seq<BlockPlace>, start: int, end: int) -> bool
     decreases blocks.len(),
 {
@@ -342,6 +343,8 @@ pub(super) fn read(input: &[u8], count: usize, pages: usize, blocked: bool, star
     let mut leaves = PageLeaves::of(pages);
     let mut parents = OneParent::of(count);
     let mut parent = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(abut(blocks@, start as int, end as int)) by { reveal(abut); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             parent <= count, nodes@.len() == parent, parents@.len() == count, leaves@.len() == pages,
@@ -378,6 +381,7 @@ pub(super) fn read(input: &[u8], count: usize, pages: usize, blocked: bool, star
                 proof! {
                     assert(blocks@.drop_last() =~= placed);
                     assert(blocks@.last().end == end && blocks@.last().start == from);
+                    assert(abut(blocks@, start as int, end as int)) by { reveal(abut); }
                 }
             }
             PointNode::Leaf { page, rows: rows as usize }

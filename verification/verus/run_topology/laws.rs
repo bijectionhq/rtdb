@@ -49,6 +49,7 @@ proof fn blocks_are_apart(blocks: Seq<BlockPlace>, start: int, end: int, i: int)
     ensures blocks[i].start <= blocks[i].end <= end,
     decreases blocks.len(),
 {
+    reveal(abut);
     if i < blocks.len() - 1 {
         assert(blocks.drop_last()[i] == blocks[i]);
         blocks_are_apart(blocks.drop_last(), start, blocks.last().start as int, i);

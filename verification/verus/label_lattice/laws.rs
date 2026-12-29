@@ -12,6 +12,7 @@ proof fn no_slot_has_no_mark(stems: Seq<Tag>, count: int)
     ensures marks_in(stems, 0u128, count) == 0,
     decreases count,
 {
+    reveal(marks_in);
     if count > 0 {
         let at = (count - 1) as u128;
         assert(0u128 & (1u128 << at) == 0u128) by (bit_vector);

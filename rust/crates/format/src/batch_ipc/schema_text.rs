@@ -107,6 +107,7 @@ pub open spec fn head(kind: ColumnKind) -> Seq<u8> { seq![number(kind)] + params
 /// A part behind its length.
 pub open spec fn named(part: &[u8]) -> Seq<u8> { big_endian::bytes(part.len() as u64) + part@ }
 
+#[verifier::opaque]
 pub open spec fn pairs_text(pairs: Seq<(&[u8], &[u8])>, count: int) -> Seq<u8>
     decreases count,
 {
@@ -138,6 +139,7 @@ pub open spec fn type_text(column: ColumnTree<'_>) -> Seq<u8>
 }
 
 /// The first `count` children.
+#[verifier::opaque]
 pub open spec fn children_text(column: ColumnTree<'_>, count: int) -> Seq<u8>
     decreases column, 0int, count,
 {
@@ -183,6 +185,7 @@ pub open spec fn whole(column: ColumnTree<'_>) -> bool {
 }
 
 /// The column and all below it are whole. Each column that is lent from Arrow's schema is.
+#[verifier::opaque]
 pub open spec fn well(column: ColumnTree<'_>) -> bool
     decreases column,
 {
@@ -311,7 +314,7 @@ fn put_metadata(text: &mut Vec<u8>, column: &ColumnTree<'_>) {
     proof_decl! { let ghost start = text@; }
     let mut at = 0usize;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(text@ =~= start + pairs_text(column.pairs@, 0)); }
+    proof! { assert(text@ =~= start + pairs_text(column.pairs@, 0)) by { reveal(pairs_text); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant at <= column.pairs.len(), text@ == start + pairs_text(column.pairs@, at as int),
         decreases column.pairs.len() - at,
@@ -322,7 +325,7 @@ fn put_metadata(text: &mut Vec<u8>, column: &ColumnTree<'_>) {
         put_named(text, value);
         at += 1;
         #[cfg(verus_keep_ghost)]
-        proof! { assert(text@ =~= start + pairs_text(column.pairs@, at as int)); }
+        proof! { assert(text@ =~= start + pairs_text(column.pairs@, at as int)) by { reveal(pairs_text); } }
     }
     #[cfg(verus_keep_ghost)]
     proof! { assert(text@ =~= old(text)@ + meta_text(*column)); }
@@ -355,7 +358,7 @@ fn is_whole(column: &ColumnTree<'_>) -> bool {
 fn put_children(text: &mut Vec<u8>, column: &ColumnTree<'_>) -> bool {
     let mut at = 0usize;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(text@ =~= old(text)@ + children_text(*column, 0)); }
+    proof! { assert(text@ =~= old(text)@ + children_text(*column, 0)) by { reveal(children_text); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= column.children.len(), text@ == old(text)@ + children_text(*column, at as int),
@@ -382,7 +385,9 @@ fn put_children(text: &mut Vec<u8>, column: &ColumnTree<'_>) -> bool {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(text@ =~= before + child_text(column.kind, *child));
-            assert(children_text(*column, at as int + 1) =~= children_text(*column, at as int) + child_text(column.kind, *child));
+            assert(children_text(*column, at as int + 1) =~= children_text(*column, at as int) + child_text(column.kind, *child)) by {
+                reveal(children_text);
+            }
         }
         at += 1;
         #[cfg(verus_keep_ghost)]
@@ -396,6 +401,8 @@ fn put_children(text: &mut Vec<u8>, column: &ColumnTree<'_>) -> bool {
     decreases *column, 1int,
 ))]
 fn put_type(text: &mut Vec<u8>, column: &ColumnTree<'_>) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(well); }
     if !is_whole(column) { return false; }
     put_head(text, column.kind);
     if let ColumnKind::Timestamp { zoned: true, .. } = column.kind { put_named(text, column.zone); }
@@ -428,6 +435,8 @@ fn put_field(text: &mut Vec<u8>, column: &ColumnTree<'_>) -> bool {
     out matches Some(text) ==> text@ == schema_bytes(*schema),
 ))]
 pub fn schema_text(schema: &ColumnTree<'_>) -> Option<Vec<u8>> {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(well); }
     let mut text = Vec::new();
     put_metadata(&mut text, schema);
     put_count(&mut text, schema.children.len());
