@@ -64,6 +64,7 @@ pub open spec fn order<H>(rule: Rule<H>, a: Tree<H>, b: Tree<H>) -> Order
 }
 
 /// The order of two lists of members from `at` on: that of the first pair that differs, and of the lengths without one.
+#[verifier::opaque]
 pub open spec fn order_from<H>(rule: Rule<H>, a: Seq<Tree<H>>, b: Seq<Tree<H>>, at: int) -> Order
     decreases a, a.len() - at,
 {
@@ -84,6 +85,7 @@ pub open spec fn truth<H>(rule: TruthRule<H>, a: Tree<H>, b: Tree<H>) -> Option<
 }
 
 /// `AND` over the pairs of members from `at` on.
+#[verifier::opaque]
 pub open spec fn truth_from<H>(rule: TruthRule<H>, a: Seq<Tree<H>>, b: Seq<Tree<H>>, at: int) -> Option<bool>
     decreases a, a.len() - at,
 {
@@ -105,6 +107,7 @@ pub proof fn the_first_difference_decides<H>(rule: Rule<H>, a: Seq<Tree<H>>, b: 
             else { int_order(a.len() as int, b.len() as int) },
     decreases at - from,
 {
+    reveal(order_from);
     if from < at {
         assert(order(rule, a[from], b[from]) == Order::Equal);
         the_first_difference_decides(rule, a, b, from + 1, at);
@@ -173,6 +176,7 @@ proof fn members_reverse<H>(rule: Rule<H>, among: Among<H>, a: Seq<Tree<H>>, b: 
     ensures order_from(rule, b, a, at) == reverse_order(order_from(rule, a, b, at)),
     decreases a, a.len() - at,
 {
+    reveal(order_from);
     if at < a.len() && at < b.len() {
         an_exchange_reverses(rule, among, a[at], b[at]);
         members_reverse(rule, among, a, b, at + 1);
@@ -220,6 +224,7 @@ proof fn members_are_transitive<H>(
             ==> order_from(rule, a, b, at) == Order::Equal && order_from(rule, b, c, at) == Order::Equal,
     decreases a, a.len() - at,
 {
+    reveal(order_from);
     if at < a.len() && at < b.len() && at < c.len() {
         the_order_is_transitive(rule, among, a[at], b[at], c[at]);
         if order(rule, a[at], c[at]) == Order::Equal { members_are_transitive(rule, among, a, b, c, at + 1); }
@@ -279,7 +284,10 @@ pub fn walk<T: TreeNode, E, F: Fn(&T, &T) -> Result<Option<Order>, E> + Copy>(le
     while at < many && at < more {
         let (one, other) = (left.member(at), right.member(at));
         #[cfg(verus_keep_ghost)]
-        proof! { member_decreases(left.tree(), at as int); }
+        proof! {
+            reveal(order_from);
+            member_decreases(left.tree(), at as int);
+        }
         let said = walk(&one, &other, step);
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -292,6 +300,8 @@ pub fn walk<T: TreeNode, E, F: Fn(&T, &T) -> Result<Option<Order>, E> + Copy>(le
         }
         at += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(order_from); }
     Ok(integers(many as i128, more as i128))
 }
 
@@ -329,6 +339,7 @@ pub fn agree<T: TreeNode, F: Fn(&T, &T) -> Option<Option<bool>> + Copy>(left: &T
         all = and(all, said);
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(truth_from);
             assert forall|rule: TruthRule<T::Head>| #[trigger] agrees_heads(step, rule) implies
                 truth(rule, left.tree(), right.tree())
                     == conjunction(all, truth_from(rule, left.tree().members, right.tree().members, at as int + 1)) by {}
@@ -336,6 +347,8 @@ pub fn agree<T: TreeNode, F: Fn(&T, &T) -> Option<Option<bool>> + Copy>(left: &T
         if let Some(false) = all { return all; }
         at += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(truth_from); }
     all
 }
 

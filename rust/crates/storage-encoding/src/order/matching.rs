@@ -131,6 +131,7 @@ pub proof fn members_that_tie<H>(ties: Rule<H>, a: Seq<Tree<H>>, b: Seq<Tree<H>>
         forall|i: int| at <= i < a.len() ==> order(ties, #[trigger] a[i], b[i]) == Order::Equal,
     decreases a.len() - at,
 {
+    reveal(order_from);
     if at < a.len() && at < b.len() {
         assert(order(ties, a[at], b[at]) == Order::Equal);
         members_that_tie(ties, a, b, at + 1);
@@ -303,6 +304,7 @@ proof fn all_hold<H>(equals: TruthRule<H>, a: Seq<Tree<H>>, b: Seq<Tree<H>>, at:
         == (forall|i: int| at <= i < a.len() ==> truth(equals, #[trigger] a[i], b[i]) == Some(true)),
     decreases a.len() - at,
 {
+    reveal(truth_from);
     if at < a.len() {
         all_hold(equals, a, b, at + 1);
         assert(truth_from(equals, a, b, at) == conjunction(truth(equals, a[at], b[at]), truth_from(equals, a, b, at + 1)));

@@ -48,6 +48,7 @@ pub open spec fn gathered<H>(by: Hashing<H>, tree: Tree<H>) -> u32
 }
 
 /// The hash after the first `upto` members.
+#[verifier::opaque]
 pub open spec fn run<H>(by: Hashing<H>, step: Step, members: Seq<Tree<H>>, upto: int) -> u32
     decreases members, upto,
 {
@@ -82,6 +83,7 @@ proof fn equal_members_gather_the_same<H>(rule: TruthRule<H>, by: Hashing<H>, a:
     ensures forall|i: int| at <= i < a.len() ==> gathered(by, #[trigger] a[i]) == gathered(by, b[i]),
     decreases a, a.len() - at,
 {
+    reveal(truth_from);
     if at < a.len() {
         let (first, rest) = (truth(rule, a[at], b[at]), truth_from(rule, a, b, at + 1));
         assert(conjunction(first, rest) == Some(true) ==> first == Some(true) && rest == Some(true));
@@ -97,6 +99,7 @@ proof fn runs_agree<H>(by: Hashing<H>, step: Step, a: Seq<Tree<H>>, b: Seq<Tree<
     ensures run(by, step, a, upto) == run(by, step, b, upto),
     decreases upto,
 {
+    reveal(run);
     if 0 < upto {
         runs_agree(by, step, a, b, upto - 1);
         assert(gathered(by, a[upto - 1]) == gathered(by, b[upto - 1]));
@@ -113,6 +116,7 @@ proof fn run_folds<H>(by: Hashing<H>, step: Step, members: Seq<Tree<H>>, upto: i
     ensures run(by, step, members, upto) == hashes(by, members).take(upto).fold_left(0u32, step),
     decreases upto,
 {
+    reveal(run);
     let all = hashes(by, members);
     if 0 < upto {
         run_folds(by, step, members, upto - 1);
@@ -184,6 +188,8 @@ where S: Fn(&T) -> Result<Gather, E> + Copy, F: Fn(u32, u32) -> u32 + Copy, A: F
     let many = value.count();
     let mut hash = 0;
     let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(run); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             many == value.tree().members.len(), at <= many,
@@ -200,7 +206,10 @@ where S: Fn(&T) -> Result<Gather, E> + Copy, F: Fn(u32, u32) -> u32 + Copy, A: F
     while at < many {
         let one = value.member(at);
         #[cfg(verus_keep_ghost)]
-        proof! { crate::tree::member_decreases(value.tree(), at as int); }
+        proof! {
+            reveal(run);
+            crate::tree::member_decreases(value.tree(), at as int);
+        }
         let said = gather(&one, says, fold, add);
         let member = match said {
             Ok(member) => member,
