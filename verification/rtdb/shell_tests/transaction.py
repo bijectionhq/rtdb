@@ -1530,8 +1530,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the text witness observes signed slices current at the applying commit",
-            "if current_text { slice.from <= entry.time && entry.time < slice.to }",
-            ("if current_text { true }",),
+            "derive_step::witness_slice_matches(current_text, entry.time, slice.from, slice.to, window.from, window.to)",
+            ("derive_step::witness_slice_matches(current_text, entry.time, slice.from, window.to, window.from, window.to)",),
         )
 
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
