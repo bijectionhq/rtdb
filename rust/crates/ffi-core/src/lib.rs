@@ -300,9 +300,8 @@ fn mul(left: usize, right: usize) -> Result<usize> {
 }
 
 mod boundary {
-    use std::panic::{AssertUnwindSafe, catch_unwind};
     use super::{FFI_ArrowArray, FFI_ArrowSchema, RtdbKeystore};
-    use super::{Answer, Handles, Library, MaybeUninit, Result, RtdbSlice, errors, fault::Fault, invalid, keystore};
+    use super::{Answer, MaybeUninit, Result, RtdbSlice, errors, fault::Fault, invalid};
 
     /// A valid layout alone does not ensure the end address fits at this base.
     /// The producer still guarantees the allocation and its contents.
@@ -313,7 +312,7 @@ mod boundary {
         Ok(())
     }
 
-    /// The slot callback must work for any lifetime chosen by `call`.
+    /// The slot callback must work for any lifetime chosen by `Call::run`.
     /// Its borrows of caller storage therefore cannot escape into the static registry.
     #[derive(Clone, Copy)]
     pub(super) struct CallScope<'call>(std::marker::PhantomData<&'call ()>);
@@ -604,57 +603,129 @@ mod boundary {
         }
     }
 
-    /// Runs one slot. A null, misaligned or wrapping diagnostic loses only the reason.
-    ///
-    /// # Safety
-    /// Pass the entire ordered ABI argument list once, unchanged, with the diagnostic separate.
-    /// For each top-level argument these obligations apply when its layout and end address fit.
-    /// A non-null aligned diagnostic must be exclusive and disjoint from all other arguments.
-    /// In write_rows and either bind signature, the array and schema are a
-    /// matching initialized pair. When both are live the schema describes the
-    /// array under the C Data Interface and the ForeignSchema invariant.
-    /// Borrowed buffers stay live and immutable through the call.
-    /// The three-argument mutable pair is exclusively a retained bind, never
-    /// output storage. Its buffers remain immutable and live through release.
-    /// Both release callbacks must accept moved headers on any thread.
-    /// An aligned non-null keystore lends its size word and, only on a size match,
-    /// the initialized table. The host offers one transfer of its context and
-    /// keeps callbacks and context valid under rtdb_types.h through release.
-    /// Each other non-null aligned const pointer lends an initialized immutable
-    /// value through the call. Each non-null aligned mutable pointer lends exclusive
-    /// storage disjoint from all other arguments, with Arrow release initialized.
-    /// A live const Arrow schema lends its entire immutable C Data tree
-    /// under the ForeignSchema invariant for the call lifetime.
-    /// A non-null span of representable length lends immutable initialized bytes
-    /// in one allocation for the same lifetime.
-    #[allow(unsafe_code)]
-    pub(super) unsafe fn call<L: Library, T: Copy>(
-        args: T, error: *mut u64, work: impl for<'call> FnOnce(&'static Handles, Argument<'call, T>) -> Answer<()>,
-    ) -> i32 {
-        let scope = CallScope(std::marker::PhantomData);
-        let answer = catch_unwind(AssertUnwindSafe(|| {
-            keystore::refuse_reentry()?;
-            work(L::HANDLES, Argument { value: args, _scope: scope })
-        })).unwrap_or_else(|_| Err(Fault::failed(errors::PANIC, "A native call panicked")));
-        let error = if error.is_null() || !error.is_aligned() {
-            None
-        } else {
-            Argument { value: error, _scope: scope }.output().ok()
-        };
-        let (status, reason) = match answer {
-            Ok(()) => (0, 0),
-            Err(fault) => {
-                let status = fault.status as i32;
-                let kept = error.is_some().then(|| catch_unwind(AssertUnwindSafe(|| L::HANDLES.diagnostic(fault))).unwrap_or(1));
-                (status, kept.unwrap_or(0))
+    pub(super) mod entry {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        use super::{Argument, CallScope};
+        use crate::{Answer, Handles, Library, errors, fault::Fault, keystore, slots};
+
+        /// One complete table invocation, constructed only by the unsafe entry points below.
+        /// The arguments and diagnostic stay private and are consumed together before return.
+        ///
+        /// # Invariant
+        /// Pass the entire ordered ABI argument list once, unchanged, with the diagnostic separate.
+        /// For each top-level argument these obligations apply when its layout and end address fit.
+        /// A non-null aligned diagnostic must be exclusive and disjoint from all other arguments.
+        /// In write_rows and either bind signature, the array and schema are a
+        /// matching initialized pair. When both are live the schema describes the
+        /// array under the C Data Interface and the ForeignSchema invariant.
+        /// Borrowed buffers stay live and immutable through the call.
+        /// The three-argument mutable pair is exclusively a retained bind, never
+        /// output storage. Its buffers remain immutable and live through release.
+        /// Both release callbacks must accept moved headers on any thread.
+        /// An aligned non-null keystore lends its size word and, only on a size match,
+        /// the initialized table. The host offers one transfer of its context and
+        /// keeps callbacks and context valid under rtdb_types.h through release.
+        /// Each other non-null aligned const pointer lends an initialized immutable
+        /// value through the call. Each non-null aligned mutable pointer lends exclusive
+        /// storage disjoint from all other arguments, with Arrow release initialized.
+        /// A live const Arrow schema lends its entire immutable C Data tree
+        /// under the ForeignSchema invariant for the call lifetime.
+        /// A non-null span of representable length lends immutable initialized bytes
+        /// in one allocation for the same lifetime.
+        struct Call<T> {
+            args: T,
+            error: *mut u64,
+        }
+
+        #[forbid(unsafe_code)]
+        impl<T> Call<T> {
+            fn run<L: Library>(self, work: impl for<'call> FnOnce(&'static Handles, Argument<'call, T>) -> Answer<()>) -> i32 {
+                let Self { args, error } = self;
+                let scope = CallScope(std::marker::PhantomData);
+                let answer = catch_unwind(AssertUnwindSafe(|| {
+                    keystore::refuse_reentry()?;
+                    work(L::HANDLES, Argument { value: args, _scope: scope })
+                })).unwrap_or_else(|_| Err(Fault::failed(errors::PANIC, "A native call panicked")));
+                let error = if error.is_null() || !error.is_aligned() {
+                    None
+                } else {
+                    Argument { value: error, _scope: scope }.output().ok()
+                };
+                let (status, reason) = match answer {
+                    Ok(()) => (0, 0),
+                    Err(fault) => {
+                        let status = fault.status as i32;
+                        let kept = error.is_some().then(|| catch_unwind(AssertUnwindSafe(|| L::HANDLES.diagnostic(fault))).unwrap_or(1));
+                        (status, kept.unwrap_or(0))
+                    }
+                };
+                if let Some(error) = error { error.write(reason); }
+                status
             }
-        };
-        if let Some(error) = error { error.write(reason); }
-        status
+        }
+
+        /// # Safety
+        /// The fixture must uphold the same Call invariant as the matching table entry.
+        #[cfg(test)]
+        #[allow(unsafe_code)]
+        pub(crate) unsafe fn call<L: Library, T: Copy>(
+            args: T, error: *mut u64, work: impl for<'call> FnOnce(&'static Handles, Argument<'call, T>) -> Answer<()>,
+        ) -> i32 {
+            Call { args, error }.run::<L>(work)
+        }
+
+        /// # Safety
+        /// The caller lends a disjoint diagnostic slot under the table contract.
+        #[allow(unsafe_code)]
+        pub(crate) unsafe extern "C" fn handle_action<L: Library, A: slots::HandleCall<()>>(handle: u64, error: *mut u64) -> i32 {
+            Call { args: handle, error }.run::<L>(|handles, id| (A::RUN)(handles, id.value()))
+        }
+
+        /// # Safety
+        /// The table lends an operation ID, immutable span or exclusive output with
+        /// release initialized for Arrow. The diagnostic is disjoint.
+        #[allow(unsafe_code)]
+        pub(crate) unsafe extern "C" fn handle_slot<L: Library, A: slots::HandleSlot<T>, T: Copy>(
+            handle: u64, argument: T, error: *mut u64,
+        ) -> i32 {
+            Call { args: (handle, argument), error }.run::<L>(|handles, args| {
+                let (handle, argument) = args.handle_args();
+                A::invoke(handles, handle, argument)
+            })
+        }
+
+        /// # Safety
+        /// The caller lends immutable spans and disjoint exclusive outputs including
+        /// the diagnostic, with release initialized for Arrow outputs. A bind lends
+        /// a matched initialized pair, exclusively for retained inputs with backing
+        /// live through release. The complete signature distinguishes these cases.
+        #[allow(unsafe_code)]
+        pub(crate) unsafe extern "C" fn slot_three<L: Library, S, A: Copy, B: Copy, C: Copy>(
+            first: A, second: B, third: C, error: *mut u64,
+        ) -> i32
+        where for<'a> S: slots::Slot<slots::Three<'a, A, B, C>> {
+            Call { args: (first, second, third), error }.run::<L>(|handles, args| S::invoke(handles, args))
+        }
+
+        /// # Safety
+        /// The caller lends immutable spans and distinct exclusive result and diagnostic
+        /// slots. Arrow outputs have release initialized and a live parameter schema
+        /// lends its immutable tree. Directory open lends the keystore size word and
+        /// a complete table only on a size match, with one context transfer under
+        /// rtdb_types.h. A write lends a matched initialized Arrow pair through the copy.
+        #[allow(unsafe_code)]
+        pub(crate) unsafe extern "C" fn slot_four<L: Library, S, A: Copy, B: Copy, C: Copy, D: Copy>(
+            first: A, second: B, third: C, fourth: D, error: *mut u64,
+        ) -> i32
+        where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> {
+            Call { args: (first, second, third, fourth), error }.run::<L>(|handles, args| S::invoke(handles, args))
+        }
     }
 }
 
-use boundary::call;
+use boundary::entry::{handle_action, handle_slot, slot_three, slot_four};
+#[cfg(test)]
+use boundary::entry::call;
 
 fn text(input: &[u8]) -> Result<&str> {
     std::str::from_utf8(input).map_err(|_| invalid("Text input is not UTF-8"))
@@ -675,52 +746,6 @@ fn message(handles: &'static Handles, value: &impl Message, memory: &Arc<MemoryB
     let value = rtdb_ipc::funded::RetainedBytes::new(value.encode_to_vec(), memory)?;
     let value = handles::NativeBytes { value, memory: Arc::clone(memory), standing: Arc::clone(standing) };
     Ok(handles.insert(Handle::Bytes(Arc::new(value)))?)
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn handle_action<L: Library, A: slots::HandleCall<()>>(handle: u64, error: *mut u64) -> i32 {
-    // SAFETY: the table lends the optional diagnostic slot. The action receives only the registry and ID.
-    unsafe { call::<L, _>(handle, error, |handles, id| (A::RUN)(handles, id.value())) }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn handle_slot<L: Library, A: slots::HandleSlot<T>, T: Copy>(handle: u64, argument: T, error: *mut u64) -> i32 {
-    // SAFETY: the table supplies an operation ID, an immutable span or an exclusive
-    // output with release initialized for Arrow. The diagnostic is disjoint.
-    // Bind the original argument once before passing it to the selected operation.
-    unsafe {
-        call::<L, _>((handle, argument), error, |handles, args| {
-            let (handle, argument) = args.handle_args();
-            A::invoke(handles, handle, argument)
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn slot_three<L: Library, S, A: Copy, B: Copy, C: Copy>(
-    first: A, second: B, third: C, error: *mut u64,
-) -> i32
-where for<'a> S: slots::Slot<slots::Three<'a, A, B, C>> {
-    // SAFETY: the table lends immutable spans and disjoint exclusive outputs
-    // (including the diagnostic), with release initialized for Arrow outputs.
-    // A bind lends a matched initialized pair, exclusively for retained
-    // inputs with backing live through release. Preserve the full signature.
-    unsafe { call::<L, _>((first, second, third), error, |handles, args| S::invoke(handles, args)) }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn slot_four<L: Library, S, A: Copy, B: Copy, C: Copy, D: Copy>(
-    first: A, second: B, third: C, fourth: D, error: *mut u64,
-) -> i32
-where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> {
-    // SAFETY: the caller lends immutable spans and distinct exclusive result
-    // and diagnostic slots. Arrow outputs have release initialized and a live
-    // parameter schema lends its entire immutable tree through conversion.
-    // Directory open lends the keystore size word and a complete table only
-    // on a size match, with one context transfer under rtdb_types.h.
-    // A write lends a matched initialized Arrow pair through the copy.
-    // Bind the complete signature once so its input pair cannot be substituted.
-    unsafe { call::<L, _>((first, second, third, fourth), error, |handles, args| S::invoke(handles, args)) }
 }
 
 #[forbid(unsafe_code)]

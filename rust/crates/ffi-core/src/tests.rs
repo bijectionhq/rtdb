@@ -601,6 +601,30 @@ fn unusable_diagnostic_storage_stays_untouched_and_preserves_status() {
 }
 
 #[test]
+fn each_table_signature_keeps_the_diagnostic_separate_from_its_arguments() {
+    let table = abi();
+    let wrapping = std::ptr::without_provenance_mut::<u64>(usize::MAX - (align_of::<u64>() - 1));
+    let mut error = 0;
+    // SAFETY: the diagnostic is exclusive and all four calls use the invalid handle zero.
+    let status = unsafe { (table.close)(0, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+    for diagnostic in [std::ptr::null_mut(), wrapping] {
+        let mut retained = u64::MAX;
+        let mut response = u64::MAX;
+        let mut session = u64::MAX;
+        // SAFETY: each output is exclusive, the spans are empty and neither
+        // diagnostic address can be borrowed by the call boundary.
+        unsafe {
+            assert_eq!((table.close)(0, diagnostic), status);
+            assert_eq!((table.retain)(0, &mut retained, diagnostic), status);
+            assert_eq!((table.database_drive)(0, given(b""), &mut response, diagnostic), status);
+            assert_eq!((table.session_open)(0, given(b""), given(b""), &mut session, diagnostic), status);
+        }
+        assert_eq!((retained, response, session), (0, 0, 0));
+    }
+}
+
+#[test]
 fn diagnostic_remains_exclusive_when_a_slot_panics_after_writing_its_output() {
     let mut output = u64::MAX;
     let mut error = 0;
