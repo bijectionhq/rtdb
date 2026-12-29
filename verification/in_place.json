@@ -476,6 +476,34 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "detail_decides_without_refusal": {
+          "function": "rtdb_adapter_api::status::admission::step::a_detail_without_nonapplication_cannot_decide",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "!(route is Body) && !(route is BodyOrRoot) && !(route is KeyMissing)",
+          "replace": "(route is Body) && !(route is BodyOrRoot) && !(route is KeyMissing)",
+          "defect": "Treat a reply without evidence of nonapplication as a decisive body."
+        },
+        "whole_status_requires_metadata": {
+          "function": "rtdb_adapter_api::status::admission::step::an_unread_source_never_silently_disappears",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "&&& whole ==> count <= 1",
+          "replace": "&&& whole ==> count == 1",
+          "defect": "Reject a complete status with zero metadata entries."
+        },
+        "missing_key_settles_write": {
+          "function": "rtdb_adapter_api::status::admission::step::missing_key_is_decisive_only_for_the_read",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "detailed is Body && write is PreExchange",
+          "replace": "detailed is Body && write is Body",
+          "defect": "Let a matching missing-key detail settle a write that may have applied."
+        },
+        "unsettled_write_ignores_retry": {
+          "function": "rtdb_adapter_api::status::admission::step::unsettled_write_never_takes_the_detail",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "route is PreExchange || route is RetryUnverifiable",
+          "replace": "route is PreExchange",
+          "defect": "Drop the unverifiable retry route for an unsettled write."
+        },
         "section_discards_authenticated_cursor": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::continuation_step",
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -16065,6 +16093,27 @@
         "rtdb_catalog::unit_set::unit_set_step::least_following": "rust/crates/catalog/src/unit_set_step.rs"
       },
       "controls": {
+        "every_source_adds_rows": {
+          "function": "rtdb_catalog::account::more_sources_keep_no_fewer",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "ensures kept_of_first(tallies, few) <= kept_of_first(tallies, many),",
+          "replace": "ensures few < many ==> kept_of_first(tallies, few) < kept_of_first(tallies, many),",
+          "defect": "Require a source that keeps zero rows to increase the total."
+        },
+        "fork_excludes_cut": {
+          "function": "rtdb_catalog::fork_cap::admits_its_prefix",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "cap.admits(times(position), position) <==> position <= cap.position",
+          "replace": "cap.admits(times(position), position) <==> position < cap.position",
+          "defect": "Exclude the position at the inclusive fork cut."
+        },
+        "fork_discards_erase": {
+          "function": "rtdb_catalog::fork_cap::an_undone_row_is_left_out",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "cap.left(false, times(position), position, lower, upper) is None",
+          "replace": "cap.left(true, times(position), position, lower, upper) is None",
+          "defect": "Discard an erase above the cut along with undone rows."
+        },
         "empty_owed_erase_has_debt": {
           "function": "rtdb_catalog::taint::owed::OwedErase::none",
           "file": "rust/crates/catalog/src/taint/owed.rs",
@@ -18802,6 +18851,13 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "wait_doubles_at_zero": {
+          "function": "rtdb_cell::agent::wait_step::twice_is_positive",
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "ensures twice(times) >= 1,",
+          "replace": "ensures twice(times) >= 2,",
+          "defect": "Double the initial wait before the first retry."
+        },
         "director_starts_waiting": {
           "function": "rtdb_cell::maintenance::due_runner::director::Director::new",
           "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
@@ -78943,6 +78999,13 @@
         "rtdb_format_keys::vector_index_spec::vector_index_spec_step::raised": "rust/crates/format-keys/src/vector_index_spec_step.rs"
       },
       "controls": {
+        "dated_file_includes_valid_end": {
+          "function": "rtdb_format_keys::dated_file::a_current_version_is_never_skipped",
+          "file": "rust/crates/format-keys/src/dated_file.rs",
+          "find": "floor <= valid < valid_to,",
+          "replace": "floor <= valid <= valid_to,",
+          "defect": "Count the exclusive valid-time end as a live instant at the file floor."
+        },
         "table_date_wrong_absence_marker": {
           "function": "rtdb_format_keys::table_name::push_date",
           "file": "rust/crates/format-keys/src/table_name.rs",
@@ -104224,6 +104287,76 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
+        "checked_cast_refuses_upper_endpoint": {
+          "function": "rtdb_lang::cast_table::a_checked_cast_has_a_number_to_refuse",
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "exists|value: int| is_number_of(from, value) && !is_number_of(to, value)",
+          "replace": "!is_number_of(to, greatest(from))",
+          "defect": "Demand an upper-bound failure even when only negative values fail the cast."
+        },
+        "total_cast_ignores_lower_bound": {
+          "function": "rtdb_lang::cast_table::a_total_cast_holds_each_number",
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "least(to) <= least(from),",
+          "replace": "least(to) <= greatest(from),",
+          "defect": "Allow a total cast to lose the negative end of the source range."
+        },
+        "mixed_integer_needs_nineteen_digits": {
+          "function": "rtdb_lang::common_type::the_common_type_holds_both_integers",
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "both == Number::Decimal { precision: 20, scale: 0, bit_width: 128 }",
+          "replace": "both == Number::Decimal { precision: 19, scale: 0, bit_width: 128 }",
+          "defect": "Give the common decimal for signed and unsigned 64-bit integers only nineteen digits."
+        },
+        "common_type_ignores_third": {
+          "function": "rtdb_lang::common_type::the_order_of_three_types_decides_nothing",
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "common(ab, c) == common(a, bc)",
+          "replace": "common(ab, c) == common(a, b)",
+          "defect": "Ignore a third operand that widens the common type."
+        },
+        "common_type_favors_left": {
+          "function": "rtdb_lang::common_type::the_order_of_two_types_decides_nothing",
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "ensures common(left, right) == common(right, left),",
+          "replace": "ensures common(left, right) == Some(left),",
+          "defect": "Choose the left operand even when the right operand needs a wider type."
+        },
+        "difference_accepts_mixed_zones": {
+          "function": "rtdb_lang::operator_type::a_difference_loses_no_tick",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "zoned: other }) is None,",
+          "replace": "zoned: other }) is Some,",
+          "defect": "Permit timestamp subtraction across incompatible zone flags."
+        },
+        "date_shift_adds_zone": {
+          "function": "rtdb_lang::operator_type::a_moved_date_loses_no_tick",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "&& !zoned",
+          "replace": "&& zoned",
+          "defect": "Give a shifted date a time zone."
+        },
+        "timestamp_shift_drops_zone": {
+          "function": "rtdb_lang::operator_type::a_moved_timestamp_loses_no_tick",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "&& kept == zoned",
+          "replace": "&& !kept",
+          "defect": "Strip the zone from every shifted timestamp."
+        },
+        "subtraction_commutes": {
+          "function": "rtdb_lang::operator_type::the_order_of_a_sum_and_a_product_decides_nothing",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "requires op is Add || op is Multiply,",
+          "replace": "requires op is Add || op is Multiply || op is Subtract,",
+          "defect": "Assume reversing a timestamp and duration preserves the subtraction type."
+        },
+        "width_irrelevant_beside_integer": {
+          "function": "rtdb_lang::operator_type::the_width_of_an_integer_decides_nothing",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "beside matches Kind::Number(number) ==> number is Decimal,",
+          "replace": "beside matches Kind::Number(number) ==> number is Decimal || is_integer(number),",
+          "defect": "Ignore integer widening when the other operand is also an integer."
+        },
         "statement_changes_instant": {
           "function": "rtdb_lang::context::statement_instant::StatementInstant::as_instant",
           "file": "rust/crates/lang/src/context/statement_instant.rs",
@@ -113224,6 +113357,27 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "backfill_newer_first": {
+          "function": "rtdb_plan::backfill_span::the_lower_version_comes_first",
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "ensures lex::before(big_endian::bytes(a), big_endian::bytes(b)),",
+          "replace": "ensures lex::before(big_endian::bytes(b), big_endian::bytes(a)),",
+          "defect": "Place a newer version before an older one in byte order."
+        },
+        "backfill_equal_precedes": {
+          "function": "rtdb_plan::backfill_span::versions_stand_as_their_bytes",
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "big_endian::bytes(b)) == (a < b),",
+          "replace": "big_endian::bytes(b)) == (a <= b),",
+          "defect": "Treat a version as strictly preceding itself."
+        },
+        "join_uses_wrong_right_row": {
+          "function": "rtdb_plan::key_sides::the_keys_are_the_equality",
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "find": "(first(l, some) == second(one, r))",
+          "replace": "(first(l, some) == second(one, some))",
+          "defect": "Build the right join key from an unrelated right row."
+        },
         "a_join_shows_only_its_keys": {
           "function": "rtdb_plan::column_need::asked",
           "file": "rust/crates/plan/src/column_need.rs",
@@ -123393,6 +123547,27 @@
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
+        "bucket_compares_hash_only": {
+          "function": "rtdb_query_operators::aggregate_rules::a_bucket_names_its_group",
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "find": "requires bucket_of(group, hash as int) == bucket_of(other, other_hash as int),",
+          "replace": "requires hash == other_hash,",
+          "defect": "Infer equal groups from matching hashes alone."
+        },
+        "hashed_mark_skips_first_pair": {
+          "function": "rtdb_query_operators::mark_pairs::the_hashed_mark_is_the_mark",
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "find": "0 <= at < answers.len() && !met[at]",
+          "replace": "0 < at < answers.len() && !met[at]",
+          "defect": "Allow the hash to miss a true answer at position zero."
+        },
+        "merge_ties_have_winner": {
+          "function": "rtdb_query_operators::part_merge::one_of_two_wins",
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "find": "requires one.1 != other.1,",
+          "replace": "requires one.1 == other.1,",
+          "defect": "Claim a unique winner even when both value and tie breaker coincide."
+        },
         "chains_start_with_row": {
           "function": "rtdb_query_operators::row_chains::Chains::new",
           "file": "rust/crates/query-operators/src/row_chains.rs",
@@ -149402,6 +149577,13 @@
         "rtdb_sql_ident::unquoted::word_end": "rust/crates/sql-ident/src/unquoted.rs"
       },
       "controls": {
+        "quoted_ident_leaves_delimiter": {
+          "function": "rtdb_sql_ident::quoting::round_trip",
+          "file": "rust/crates/sql-ident/src/quoting.rs",
+          "find": "Some((ident, (escaped(ident).len() + 1) as nat))",
+          "replace": "Some((ident, escaped(ident).len()))",
+          "defect": "Leave the closing quote unconsumed after decoding an identifier."
+        },
         "word_end_consumes_delimiter": {
           "function": "rtdb_sql_ident::qualified::word_end_unique",
           "file": "rust/crates/sql-ident/src/qualified.rs",
