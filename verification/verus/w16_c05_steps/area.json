@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for certificate keys, flush bases, funded columns, series ranges, move fences and lost holds.",
+  "summary": "Pure decisions for certificate keys, flush bases, funded columns, series ranges, standing revisions, handoff reports and lost holds. Inclusive ranges split without gaps or overlap. A decision ends the wait for a reported hold.",
   "caller_sources": [
     "rust/crates/columnar/src/float_vectors.rs",
     "rust/crates/columnar/src/documents/stored.rs",
@@ -19,6 +19,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::ranges_apart_share_no_instant": "verification/verus/w16_c05_steps/laws.rs",
+    "proof::laws::lying_apart_is_mutual": "verification/verus/w16_c05_steps/laws.rs",
+    "proof::laws::a_covered_range_holds_no_other_instant": "verification/verus/w16_c05_steps/laws.rs",
+    "proof::laws::no_range_is_apart_and_covered": "verification/verus/w16_c05_steps/laws.rs",
+    "proof::laws::a_split_gives_each_instant_once": "verification/verus/w16_c05_steps/laws.rs",
+    "proof::laws::a_decision_ends_the_wait": "verification/verus/w16_c05_steps/laws.rs",
     "proof::laws::fixed_list_mask_agrees_with_writer": "verification/verus/w16_c05_steps/laws.rs",
     "proof::node_step::certifies": "rust/crates/identity/src/node/node_step.rs",
     "proof::node_step::seconds": "rust/crates/identity/src/node/node_step.rs",
@@ -77,6 +83,47 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "touching_ranges_are_apart": {
+      "defect": "Both the range test and its contract treat a shared endpoint as a gap.",
+      "mutate": [
+        {"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "{ other.1 < one.0 || one.1 < other.0 }", "replace": "{ other.1 <= one.0 || one.1 <= other.0 }"},
+        {"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "    other.1 < one.0 || one.1 < other.0\n", "replace": "    other.1 <= one.0 || one.1 <= other.0\n"}
+      ],
+      "expect": [
+        {"file": "verification/verus/w16_c05_steps/laws.rs", "function": "ranges_apart_share_no_instant", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/w16_c05_steps/laws.rs", "function": "no_range_is_apart_and_covered", "category": "postcondition not satisfied"}
+      ]
+    },
+    "only_an_earlier_window_is_apart": {
+      "defect": "Exclusion misses a window to the right of the range, including the right half of a split.",
+      "mutate": [
+        {"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "{ other.1 < one.0 || one.1 < other.0 }", "replace": "{ other.1 < one.0 }"},
+        {"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "    other.1 < one.0 || one.1 < other.0\n", "replace": "    other.1 < one.0\n"}
+      ],
+      "expect": [
+        {"file": "verification/verus/w16_c05_steps/laws.rs", "function": "lying_apart_is_mutual", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/w16_c05_steps/laws.rs", "function": "a_split_gives_each_instant_once", "category": "postcondition not satisfied"}
+      ]
+    },
+    "coverage_ignores_the_upper_bound": {
+      "defect": "Removal drops a whole range even when it extends beyond the window.",
+      "mutate": [
+        {"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "{ outer.0 <= inner.0 && inner.1 <= outer.1 }", "replace": "{ outer.0 <= inner.0 }"},
+        {"file": "rust/crates/read/src/read/series/range/range_step.rs", "find": "    outer.0 <= inner.0 && inner.1 <= outer.1\n", "replace": "    outer.0 <= inner.0\n"}
+      ],
+      "expect": [
+        {"file": "verification/verus/w16_c05_steps/laws.rs", "function": "a_covered_range_holds_no_other_instant", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/w16_c05_steps/laws.rs", "function": "no_range_is_apart_and_covered", "category": "postcondition not satisfied"}
+      ]
+    },
+    "a_reported_hold_waits_after_decision": {
+      "defect": "The record and its contract continue to demand a decision after one arrived.",
+      "mutate": [
+        {"file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs", "find": "{ told && !decided }", "replace": "{ told }"},
+        {"file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs", "find": "    !told || decided\n", "replace": "    !told\n"}
+      ],
+      "expect": [{"file": "verification/verus/w16_c05_steps/laws.rs", "function": "a_decision_ends_the_wait", "category": "postcondition not satisfied"}]
     },
     "the_mask_disappears_for_an_absent_list": {
       "defect": "The writer drops every padding slot for a masked fixed-width row.",
