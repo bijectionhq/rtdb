@@ -13,9 +13,8 @@
 use vstd::prelude::*;
 
 /// Structural validation class for a parsed `DueKind`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DueKindTag {
     AfterErase,
     ScopeJob,
@@ -24,9 +23,8 @@ pub enum DueKindTag {
 }
 
 /// Precheck outcome before attempting a shard split CAS.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SplitCheck {
     AlreadySplit,
     AlreadyMerging,
@@ -35,9 +33,8 @@ pub enum SplitCheck {
 }
 
 /// Storage write action chosen by `unindex_act` when persisting the updated subject index.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnindexStoreAction {
     DeleteSubject,
     CasUpdate,

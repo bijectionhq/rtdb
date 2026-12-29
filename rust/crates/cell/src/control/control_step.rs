@@ -137,9 +137,8 @@ pub fn append_routes_peer_admitted(is_control_scope: bool, member_admitted: bool
 }
 
 /// What Control checks before handing a signed rotation to the desk.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RotationAsk {
     /// It has no statement for this cell.
     Unstated,

@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Pure tag mirroring `Head` variants for `observed_line`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeadLineKind {
     Hot,
     Cold,
@@ -20,9 +19,8 @@ pub enum HeadLineKind {
 }
 
 /// Source chosen by `observed_line` to compute `FrameCoordinates`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObservedLineSource {
     SignedBirth,
     FirstFrame,

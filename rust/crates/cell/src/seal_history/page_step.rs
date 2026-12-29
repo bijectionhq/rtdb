@@ -55,9 +55,8 @@ pub(super) fn head_restore<T>(marker: u64, held: Option<(u64, T)>) -> Option<T> 
 }
 
 /// Where a page of restores begins, which is read from the newest restore back.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Begin {
     At(u64),
     /// The database was never restored.
@@ -118,9 +117,8 @@ pub(super) fn packet_cursor_step(at: u64, first: u64, last: u64) -> Option<u64> 
 }
 
 /// The positions of a page that are asked whether a restore undid them.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Ends {
     pub(super) first: Option<u64>,
     /// `None` where the page ends before the first frame.

@@ -61,9 +61,8 @@ pub enum DueKind {
 
 /// How long a due fails before an operator is told, and how much later again, in milliseconds. Without `every`, each later
 /// failure tells.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Told {
     pub after: i64,
     pub every: Option<u64>,

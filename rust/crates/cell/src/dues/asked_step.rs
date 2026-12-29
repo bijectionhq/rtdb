@@ -12,9 +12,8 @@
 use vstd::prelude::*;
 
 /// What the records of the pool that is asked say about the database that the request is made for.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Asker {
     /// The request is made for the very database whose dues it names. `departed`: its route left the asking pool in a
     /// published move. `ended`: it has no route, and its head is an End here.
@@ -30,9 +29,8 @@ pub const WINDOW_WORKS: u32 = 16_384;
 pub const WINDOW_MILLIS: u64 = 60_000;
 
 /// What one pool asked for since `since`, in the milliseconds of the node's monotonic clock.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
     pub since: u64,
     pub works: u32,

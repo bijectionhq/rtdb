@@ -22,9 +22,8 @@ pub(crate) fn answers(by_name: bool, plain: bool, same_deadline: bool, for_now: 
 }
 
 /// What the arm writes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Meeting {
     /// The item moves to the time of the arm.
     Forward,

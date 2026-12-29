@@ -49,9 +49,8 @@ fn serves(occupied: Option<u64>, named: Option<u64>) -> bool {
 
 /// One head as a controlled act reads it: its writer epoch and the digest of the Standing it carries, from the same
 /// observation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: seat_ownership
 pub struct Decision {
     pub epoch: u64,
@@ -83,9 +82,8 @@ pub(crate) fn succeeds(predecessor: u64, opened: Option<u64>) -> bool {
 
 /// Why a seat may replace the head of one version, as its caller established it. Every variant that reaches another
 /// node's writer names the exact head version it was read at, and all but the last name that writer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Permit {
     /// Nothing more: a parked head, or this node's own `Open` head.
     Own,
@@ -157,42 +155,37 @@ fn same_key(a: &[u8; 32], b: &[u8; 32]) -> bool {
 /// It does not say that the old writer is silent. The log fences that writer when the next one opens, so nothing that it
 /// sends after that is acknowledged. Every permit relies on that fence, and [`Permit::Unborn`] has no other evidence about
 /// the writer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SealOver {
     version: u64,
 }
 
 /// The epoch of an admitted seal, before its writer opened. It installs nothing.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SealedTenure {
     epoch: u64,
 }
 
 /// Evidence that the standing gives a node's own writer the seat, and at which epoch that writer opened. Only
 /// [`Named::read`] forms it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Named {
     epoch: u64,
 }
 
 /// Evidence that one observation of the head found a seat's writer serving at its epoch. Only [`Serving::read`] forms it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Serving {
     epoch: u64,
 }
 
 /// The epoch of a seat whose writer opened at it and was then named by the head.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tenure {
     epoch: u64,
 }

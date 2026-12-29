@@ -15,9 +15,8 @@ use vstd::prelude::*;
 use super::ask_step::Asks;
 
 /// How recent the roster entry behind a request of Control has to be.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: peer_order
 pub(crate) enum Seen {
     /// Read for this very request, so a process that has left the roster is refused at once. Whatever changes something or
@@ -28,9 +27,8 @@ pub(crate) enum Seen {
 }
 
 /// What the records must say of the sender of a request.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: peer_order
 pub(super) enum Needs {
     /// Nothing: its certificate is enough.
@@ -50,9 +48,8 @@ pub(super) enum Needs {
 }
 
 /// What the look at the records found.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: peer_order
 pub(super) enum Looked {
     Stands,

@@ -17,9 +17,8 @@ pub const LONGEST_MILLIS: i64 = 60 * 60 * 1000;
 pub const TOLD_AFTER: u32 = 3;
 
 /// The times in a row that a source took a database back from one destination.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GivenBack {
     pub times: u32,
     /// The wall time at which the move may be ordered again.

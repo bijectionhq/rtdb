@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Tag of a `Standing` variant for `NodeDueExecutor::classify_head`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StandingKind {
     EndedDropped,
     EndedOther,
@@ -20,9 +19,8 @@ pub enum StandingKind {
 }
 
 /// Tag of a head `Place` for `NodeDueExecutor::classify_head`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaceKind {
     Hot,
     Parked,
@@ -30,9 +28,8 @@ pub enum PlaceKind {
 }
 
 /// Classified head state returned by `classify_standing_head`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeadStateDecision {
     Hot,
     Cold,
@@ -43,9 +40,8 @@ pub enum HeadStateDecision {
 }
 
 /// Maintenance dispatch action for `NodeDueExecutor::maintain`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MaintenanceAction {
     RunWork,
     SuspendedPass,
@@ -56,9 +52,8 @@ pub enum MaintenanceAction {
 }
 
 /// Pin-expiry due dispatch action for `DuePurpose::PinExpiry`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinExpiryAction {
     Superseded,
     CollectDone,
@@ -66,9 +61,8 @@ pub enum PinExpiryAction {
 }
 
 /// Row-expiry due dispatch action for `DuePurpose::RowExpiry`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowExpiryAction {
     WakeCold,
     MaintainHot,
@@ -77,9 +71,8 @@ pub enum RowExpiryAction {
 }
 
 /// Outcome decision after a late erase surface review in `NodePoolDueWork::destroy_frames`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DestroyLateAction {
     Done,
     RemindTomorrow,
