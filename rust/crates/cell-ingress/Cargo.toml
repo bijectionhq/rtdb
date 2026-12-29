@@ -27,7 +27,7 @@ parking_lot.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
-rtdb-net.workspace = true
+rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-value.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 tokio = { workspace = true, features = ["io-util", "sync"] }

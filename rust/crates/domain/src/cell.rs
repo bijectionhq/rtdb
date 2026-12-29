@@ -67,6 +67,16 @@ impl Cell {
 
 }
 
+#[cfg(verus_keep_ghost)]
+vstd::prelude::verus! {
+
+impl vstd::std_specs::convert::TryFromSpecImpl<(u32, u64)> for KeyHashRange {
+    open spec fn obeys_try_from_spec() -> bool { false }
+    closed spec fn try_from_spec(_v: (u32, u64)) -> std::result::Result<Self, Self::Error> { arbitrary() }
+}
+
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TryFrom<(u32, u64)> for KeyHashRange {
     type Error = &'static str;

@@ -46,6 +46,16 @@ impl AccountId {
     pub fn as_str(&self) -> &str { self.0.as_str() }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl vstd::std_specs::convert::TryFromSpecImpl<String> for AccountId {
+    open spec fn obeys_try_from_spec() -> bool { false }
+    closed spec fn try_from_spec(_v: String) -> Result<Self> { arbitrary() }
+}
+
+} // verus!
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TryFrom<String> for AccountId {
     type Error = Anomaly;
