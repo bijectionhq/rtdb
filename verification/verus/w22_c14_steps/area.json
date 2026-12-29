@@ -71,6 +71,66 @@
     "proof::laws::a_longer_key_limit_keeps_the_first_key": "verification/verus/w22_c14_steps/laws.rs"
   },
   "controls": {
+    "w22_c14_disclose_right": {
+      "defect": "Expose the second unnamed table in the diagnostic.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "checked::disclosed(false, right)", "replace": "checked::disclosed(true, right)"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "unnamed_tables_have_the_same_subject", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_lower_floor": {
+      "defect": "Lower the census floor past a previously early commit.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "old_floor <= new_floor", "replace": "new_floor <= old_floor"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "later_census_floors_preserve_an_early_report", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_seventeenth_digit": {
+      "defect": "Admit 16 as a single hexadecimal digit.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "requires n < 16,", "replace": "requires n <= 16,"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "a_lower_digit_round_trips", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_reject_hex": {
+      "defect": "Reject the canonical encoding of a reservation.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "assert(decoded is Some);", "replace": "assert(decoded is None);"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "a_reservation_recovers_all_its_bytes", "category": "assertion failed"}]
+    },
+    "w22_c14_exclude_epoch": {
+      "defect": "Exclude the epoch from matching fork stamps.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "first == second && first >= 0", "replace": "first == second && first > 0"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "one_reservation_cannot_have_two_times", "category": "assertion failed"}]
+    },
+    "w22_c14_retain_long_prefix": {
+      "defect": "Keep the longer prefix after truncation.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "== stability::retained_count(short, count)", "replace": "== stability::retained_count(long, count)"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "taking_a_shorter_prefix_twice_is_stable", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_missing_separation": {
+      "defect": "Treat a missing score as evidence of separation.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "stability::certifies(tied, Some(false))", "replace": "stability::certifies(tied, Some(true))"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "a_missing_score_certifies_only_a_tie", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_conflict_wins": {
+      "defect": "Report a rival conflict as a win.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "publish::rival(false, true)) == (true, false)", "replace": "publish::rival(false, true)) == (true, true)"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "a_rival_conflict_is_observed_and_overrides_unknown", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_interrupted_observation": {
+      "defect": "Record a failed read as an observed loss.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "publish::rival(false, false)) == (false, false)", "replace": "publish::rival(false, false)) == (true, false)"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "an_interrupted_read_cannot_settle_an_unknown", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_reuse_send": {
+      "defect": "Check the retry limit before counting the last send.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "!publish::can_resend((sent + 1) as u32, limit)", "replace": "!publish::can_resend(sent, limit)"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "the_last_allowed_send_ends_retries", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_rewind_after_head": {
+      "defect": "Allow the rewind cap to exceed the head.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "cap <= head", "replace": "head <= cap"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "a_generation_visible_before_rewind_was_visible_at_the_head", "category": "postcondition not satisfied"}]
+    },
+    "w22_c14_shrink_limit": {
+      "defect": "Apply a smaller limit to an already admitted key.",
+      "mutate": [{"file": "verification/verus/w22_c14_steps/laws.rs", "find": "old_limit <= new_limit", "replace": "new_limit <= old_limit"}],
+      "expect": [{"file": "verification/verus/w22_c14_steps/laws.rs", "function": "a_longer_key_limit_keeps_the_first_key", "category": "postcondition not satisfied"}]
+    },
     "a_newer_commit_is_early": {
       "defect": "The writer rejects commitments on the wrong side of the floor.",
       "mutate": [

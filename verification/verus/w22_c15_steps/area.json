@@ -69,6 +69,46 @@
     "proof::laws::a_single_admission_at_the_cut_forms_a_complete_checkpoint": "verification/verus/w22_c15_steps/laws.rs"
   },
   "controls": {
+    "w22_c15_ignore_floor_difference": {
+      "defect": "Treat distinct floor maps as equal when opening.",
+      "mutate": [{"file": "verification/verus/w22_c15_steps/laws.rs", "find": "!opens_agree(receipt, false)", "replace": "!opens_agree(receipt, true)"}],
+      "expect": [{"file": "verification/verus/w22_c15_steps/laws.rs", "function": "distinct_floor_maps_always_refuse_the_opening", "category": "postcondition not satisfied"}]
+    },
+    "w22_c15_drop_whole": {
+      "defect": "Forget the whole witness before adding a named place.",
+      "mutate": [{"file": "verification/verus/w22_c15_steps/laws.rs", "find": "!adds_place(covers_all(whole, false), named)", "replace": "!adds_place(whole, named)"}],
+      "expect": [{"file": "verification/verus/w22_c15_steps/laws.rs", "function": "whole_coverage_precludes_later_exact_additions", "category": "postcondition not satisfied"}]
+    },
+    "w22_c15_wake_as_premise": {
+      "defect": "Read the new wake as the premise time.",
+      "mutate": [{"file": "verification/verus/w22_c15_steps/laws.rs", "find": "clocks(at, new_wake).0", "replace": "clocks(at, new_wake).1"}],
+      "expect": [{"file": "verification/verus/w22_c15_steps/laws.rs", "function": "rescheduling_the_wake_keeps_the_premise", "category": "postcondition not satisfied"}]
+    },
+    "w22_c15_skip_query": {
+      "defect": "Skip implicit transaction startup for queries.",
+      "mutate": [{"file": "verification/verus/w22_c15_steps/laws.rs", "find": "ensures starts(command),", "replace": "ensures !starts(command),"}],
+      "expect": [{"file": "verification/verus/w22_c15_steps/laws.rs", "function": "every_query_starts_an_implicit_transaction", "category": "postcondition not satisfied"}]
+    },
+    "w22_c15_foreign_destroy": {
+      "defect": "Attribute a foreign ledger to frame destruction.",
+      "mutate": [{"file": "verification/verus/w22_c15_steps/laws.rs", "find": "ensures entry is RewriteCondemned,", "replace": "ensures entry is DestroyFrames,"}],
+      "expect": [{"file": "verification/verus/w22_c15_steps/laws.rs", "function": "only_rewrites_can_name_a_different_ledger", "category": "postcondition not satisfied"}]
+    },
+    "w22_c15_archive_turn_owner": {
+      "defect": "Use the archive turn as the ledger owner.",
+      "mutate": [{"file": "verification/verus/w22_c15_steps/laws.rs", "find": "ReviewArchive(turn))) == database", "replace": "ReviewArchive(turn))) == turn as u128"}],
+      "expect": [{"file": "verification/verus/w22_c15_steps/laws.rs", "function": "stripping_the_archive_turn_preserves_the_owner", "category": "postcondition not satisfied"}]
+    },
+    "w22_c15_earlier_version": {
+      "defect": "Move the version backwards at the same time cut.",
+      "mutate": [{"file": "verification/verus/w22_c15_steps/laws.rs", "find": "before <= after, visible(at, (time, before))", "replace": "after <= before, visible(at, (time, before))"}],
+      "expect": [{"file": "verification/verus/w22_c15_steps/laws.rs", "function": "a_later_version_cannot_exclude_an_admitted_group", "category": "postcondition not satisfied"}]
+    },
+    "w22_c15_empty_checkpoint": {
+      "defect": "Count the admission at the cut as zero entries.",
+      "mutate": [{"file": "verification/verus/w22_c15_steps/laws.rs", "find": "complete(1, visible(cut, cut))", "replace": "complete(0, visible(cut, cut))"}],
+      "expect": [{"file": "verification/verus/w22_c15_steps/laws.rs", "function": "a_single_admission_at_the_cut_forms_a_complete_checkpoint", "category": "postcondition not satisfied"}]
+    },
     "w22_c15_opened_keep_counts": {
       "defect": "Keeps only empty erase corrections.",
       "mutate": [

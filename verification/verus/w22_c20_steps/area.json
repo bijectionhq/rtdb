@@ -92,6 +92,66 @@
     "proof::laws::a_period_has_two_endpoints": "verification/verus/w22_c20_steps/laws.rs"
   },
   "controls": {
+    "w22_c20_unowned_second": {
+      "defect": "Check the second database against an unowned claim.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "claims_step::permitted(Some(owner), second)", "replace": "claims_step::permitted(None, second)"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "exclusive_claim_has_one_database", "category": "postcondition not satisfied"}]
+    },
+    "w22_c20_unknown_rewrite": {
+      "defect": "Include the rewrite tag among unknown claimants.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "tag != \"rewrite\"@, tag != \"erase-job\"@", "replace": "tag != \"erase-job\"@"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "unknown_claimant_has_no_decoder", "category": "postcondition not satisfied"}]
+    },
+    "w22_c20_slot_after_seal": {
+      "defect": "Admit one more slot after sealing the directory.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "!aligned_step::within(written, count)", "replace": "aligned_step::within(written, count)"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "sealed_directory_has_no_next_slot", "category": "postcondition not satisfied"}]
+    },
+    "w22_c20_payload_gap": {
+      "defect": "Require a gap between the last slot and the payload.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "at + 16 == end && end <= 16 + count * 16", "replace": "at + 16 == end && end < 16 + count * 16"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "each_directory_slot_precedes_the_payload", "category": "assertion failed"}]
+    },
+    "w22_c20_retreat": {
+      "defect": "Accept a backwards second field boundary.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "aligned_step::ordered(middle, end)", "replace": "aligned_step::ordered(end, middle)"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "consecutive_fields_never_retreat", "category": "postcondition not satisfied"}]
+    },
+    "w22_c20_exclude_last_rank": {
+      "defect": "Exclude the last admissible rank.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "1 <= top_k_step::rank(held) <= limit", "replace": "1 <= top_k_step::rank(held) < limit"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "a_retained_row_has_a_bounded_rank", "category": "postcondition not satisfied"}]
+    },
+    "w22_c20_smaller_budget": {
+      "defect": "Preserve admission even when the budget shrinks.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "budget <= larger", "replace": "larger <= budget"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "more_memory_preserves_admission", "category": "postcondition not satisfied"}]
+    },
+    "w22_c20_reuse_counter": {
+      "defect": "Charge a row number limit to the input order reuse counter.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "trace_step::window_counter_name(true)", "replace": "trace_step::window_counter_name(false)"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "window_observation_names", "category": "postcondition not satisfied"}]
+    },
+    "w22_c20_advance_every_report": {
+      "defect": "Require minutes to advance even within one minute.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": " / 60_000 <= pool_dues_step::age(later, since)", "replace": " / 60_000 < pool_dues_step::age(later, since)"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "a_later_refusal_report_cannot_lose_minutes", "category": "postcondition not satisfied"}]
+    },
+    "w22_c20_clip_again": {
+      "defect": "Reduce the cap by one when clipping a second time.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "u32::MAX as int), u32::MAX as int)", "replace": "u32::MAX as int), u32::MAX as int - 1)"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "clipping_a_request_twice_preserves_its_charge", "category": "postcondition not satisfied"}]
+    },
+    "w22_c20_ignore_logical_conflict": {
+      "defect": "Discard the conflicting logical annotation on a timestamp.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "!cells_step::timestamp(zoned, Some(false))", "replace": "!cells_step::timestamp(zoned, None)"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "conflicting_logical_types_block_both_readers", "category": "postcondition not satisfied"}]
+    },
+    "w22_c20_one_endpoint": {
+      "defect": "Represent an admitted period with only one endpoint.",
+      "mutate": [{"file": "verification/verus/w22_c20_steps/laws.rs", "find": "ensures width == 2,", "replace": "ensures width == 1,"}],
+      "expect": [{"file": "verification/verus/w22_c20_steps/laws.rs", "function": "a_period_has_two_endpoints", "category": "postcondition not satisfied"}]
+    },
     "w22_c20_claims_epoch_tag": {
       "defect": "Writes the wrong spelling for epoch records.",
       "mutate": [
