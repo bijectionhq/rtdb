@@ -7033,3 +7033,151 @@ pub(super) fn slot_group(
 ) -> bool {
     members == slot_members(rows) && size == slot_count(rows) && empty == (size == 0)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == (None, None, None),
+        out@[1] == (Some(7u32), None, None),
+        out@[2] == (None, Some(8u32), None),
+        out@[3] == (None, None, Some(9u32)),
+        out@[4] == (Some(7u32), Some(8u32), None),
+        out@[5] == (Some(7u32), None, Some(9u32)),
+        out@[6] == (None, Some(8u32), Some(9u32)),
+        out@[7] == (Some(7u32), Some(8u32), Some(9u32)),
+))]
+pub(super) fn slot_cases() -> [Slots; 8] {
+    [
+        (None, None, None),
+        (Some(7), None, None),
+        (None, Some(8), None),
+        (None, None, Some(9)),
+        (Some(7), Some(8), None),
+        (Some(7), None, Some(9)),
+        (None, Some(8), Some(9)),
+        (Some(7), Some(8), Some(9)),
+    ]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == 0u32, out@[1] == 1u32, out@[2] == u32::MAX,
+))]
+pub(super) fn slot_keys() -> [u32; 3] {
+    [0, 1, u32::MAX]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == None, out@[1] == Some(0u32), out@[2] == Some(1u32),
+        out@[3] == Some(2u32), out@[4] == Some(u32::MAX),
+))]
+pub(super) fn slot_cuts() -> [Option<u32>; 5] {
+    [None, Some(0), Some(1), Some(2), Some(u32::MAX)]
+}
+
+type SlotHit = Option<(u32, u32)>;
+pub(super) type SlotHits = (SlotHit, SlotHit, SlotHit);
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn eligible_hit(
+        key: u32, value: Option<u32>, after: Option<u32>, through: Option<u32>, odd: bool,
+    ) -> SlotHit {
+        if value is Some && (after is Some ==> after->Some_0 < key)
+            && (through is Some ==> key <= through->Some_0) && (!odd || value->Some_0 % 2 == 1) {
+            Some((key, value->Some_0))
+        } else { None }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == eligible_hit(0, rows.0, after, through, odd),
+        out.1 == eligible_hit(1, rows.1, after, through, odd),
+        out.2 == eligible_hit(u32::MAX, rows.2, after, through, odd),
+))]
+pub(super) fn eligible_slots(rows: Slots, after: Option<u32>, through: Option<u32>, odd: bool) -> SlotHits {
+    (
+        slot_candidate(0, rows.0, after, through, odd),
+        slot_candidate(1, rows.1, after, through, odd),
+        slot_candidate(u32::MAX, rows.2, after, through, odd),
+    )
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if hits.0 is Some && hits.1 is Some { hits.1 }
+        else if hits.0 is Some || hits.1 is Some { hits.2 } else { None }),
+))]
+fn second_slot(hits: SlotHits) -> SlotHit {
+    match (hits.0, hits.1) {
+        (Some(_), Some(_)) => hits.1,
+        (None, None) => None,
+        _ => hits.2,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if hits.0 is Some && hits.1 is Some { hits.2 } else { None }),
+))]
+fn third_slot(hits: SlotHits) -> SlotHit {
+    if hits.0.is_some() && hits.1.is_some() { hits.2 } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if hits.0 is Some { hits.0 } else if hits.1 is Some { hits.1 } else { hits.2 }),
+        out.1 == (if hits.0 is Some && hits.1 is Some { hits.1 }
+            else if hits.0 is Some || hits.1 is Some { hits.2 } else { None }),
+        out.2 == (if hits.0 is Some && hits.1 is Some { hits.2 } else { None }),
+        out.2 is Some ==> out.1 is Some,
+        out.1 is Some ==> out.0 is Some,
+))]
+pub(super) fn slot_page(hits: SlotHits) -> SlotHits {
+    (first_slot(hits.0, hits.1, hits.2), second_slot(hits), third_slot(hits))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows == (map.held(0), map.held(1), map.held(u32::MAX))
+        && size == (if rows.0 is Some { 1int } else { 0int })
+            + (if rows.1 is Some { 1int } else { 0int })
+            + (if rows.2 is Some { 1int } else { 0int })),
+))]
+pub(super) fn slot_map_state<M: Tables<u32, u32>>(map: &M, rows: Slots, size: usize) -> bool {
+    read_slots(map) == rows && size == slot_count(rows)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if key == 0 { Some(value) } else { rows.0 },
+                      if key == 1 { Some(value) } else { rows.1 },
+                      if key == u32::MAX { Some(value) } else { rows.2 }),
+        out.1 == (if key == 0 { None } else { rows.0 },
+                  if key == 1 { None } else { rows.1 },
+                  if key == u32::MAX { None } else { rows.2 }),
+))]
+pub(super) fn slot_forks(rows: Slots, key: u32, value: u32) -> (Slots, Slots) {
+    (slot_edit(rows, key, Some(value)), slot_edit(rows, key, None))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed.1 && observed.0 == (if key == 0 { rows.0 } else if key == 1 { rows.1 }
+        else if key == u32::MAX { rows.2 } else { None })),
+))]
+pub(super) fn slot_take_result(rows: Slots, key: u32, observed: (Option<u32>, bool)) -> bool {
+    observed.1 && observed.0 == slot_value(rows, key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires key == 0 || key == 1 || key == u32::MAX,
+    ensures out.0.0 == (if key == 0 { if removing { None } else { Some(0u32) } } else { rows.0 }),
+        out.0.1 == (if key == 1 { if removing { None } else { Some(0u32) } } else { rows.1 }),
+        out.0.2 == (if key == u32::MAX { if removing { None } else { Some(0u32) } } else { rows.2 }),
+        out.1 == (removing == (if key == 0 { rows.0 is Some }
+            else if key == 1 { rows.1 is Some } else { rows.2 is Some })),
+))]
+pub(super) fn slot_member_plan(rows: Slots, key: u32, removing: bool) -> (Slots, bool) {
+    let value = if removing { None } else { Some(0) };
+    let changed = membership_changes(slot_value(rows, key).is_some(), removing);
+    (slot_edit(rows, key, value), changed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (standard.0 == changed && shared.0 == changed && standard.1 && shared.1),
+))]
+pub(super) fn slot_set_result(changed: bool, standard: (bool, bool), shared: (bool, bool)) -> bool {
+    standard == (changed, true) && shared == (changed, true)
+}

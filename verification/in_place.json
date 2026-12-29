@@ -153926,6 +153926,18 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_cases": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_keys": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_cuts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::eligible_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::second_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::third_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_page": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_map_state": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_forks": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_take_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_member_plan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_set_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::slot_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::slot_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::slot_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -161391,6 +161403,90 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_slot_cases": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_cases",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_cases() -> [Slots; 8] {\n    [\n        (None, None, None),\n        (Some(7), None, None),\n        (None, Some(8), None),\n        (None, None, Some(9)),\n        (Some(7), Some(8), None),\n        (Some(7), None, Some(9)),\n        (None, Some(8), Some(9)),\n        (Some(7), Some(8), Some(9)),\n    ]\n}",
+          "replace": "pub(super) fn slot_cases() -> [Slots; 8] {\n    [\n        (None, None, None),\n        (Some(7), None, None),\n        (None, Some(8), None),\n        (None, None, Some(9)),\n        (Some(7), Some(8), None),\n        (Some(7), None, None),\n        (None, Some(8), Some(9)),\n        (Some(7), Some(8), Some(9)),\n    ]\n}",
+          "defect": "Omits the subset with both extremes."
+        },
+        "keyed_oracle_slot_keys": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_keys",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_keys() -> [u32; 3] {\n    [0, 1, u32::MAX]\n}",
+          "replace": "pub(super) fn slot_keys() -> [u32; 3] {\n    [0, 2, u32::MAX]\n}",
+          "defect": "Probes a gap instead of the middle key."
+        },
+        "keyed_oracle_slot_cuts": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_cuts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_cuts() -> [Option<u32>; 5] {\n    [None, Some(0), Some(1), Some(2), Some(u32::MAX)]\n}",
+          "replace": "pub(super) fn slot_cuts() -> [Option<u32>; 5] {\n    [None, Some(0), Some(1), Some(1), Some(u32::MAX)]\n}",
+          "defect": "Duplicates the middle cut and skips the gap."
+        },
+        "keyed_oracle_eligible_slots": {
+          "function": "rtdb_storage_encoding::keyed::oracle::eligible_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn eligible_slots(rows: Slots, after: Option<u32>, through: Option<u32>, odd: bool) -> SlotHits {\n    (\n        slot_candidate(0, rows.0, after, through, odd),\n        slot_candidate(1, rows.1, after, through, odd),\n        slot_candidate(u32::MAX, rows.2, after, through, odd),\n    )\n}",
+          "replace": "pub(super) fn eligible_slots(rows: Slots, after: Option<u32>, through: Option<u32>, odd: bool) -> SlotHits {\n    (\n        slot_candidate(0, rows.0, after, through, odd),\n        slot_candidate(1, rows.0, after, through, odd),\n        slot_candidate(u32::MAX, rows.2, after, through, odd),\n    )\n}",
+          "defect": "Filters the middle key using the minimum payload."
+        },
+        "keyed_oracle_second_slot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::second_slot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn second_slot(hits: SlotHits) -> SlotHit {\n    match (hits.0, hits.1) {\n        (Some(_), Some(_)) => hits.1,\n        (None, None) => None,\n        _ => hits.2,\n    }\n}",
+          "replace": "fn second_slot(hits: SlotHits) -> SlotHit {\n    match (hits.0, hits.1) {\n        (Some(_), Some(_)) => hits.0,\n        (None, None) => None,\n        _ => hits.2,\n    }\n}",
+          "defect": "Repeats the first hit when both lower keys pass."
+        },
+        "keyed_oracle_third_slot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::third_slot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn third_slot(hits: SlotHits) -> SlotHit {\n    if hits.0.is_some() && hits.1.is_some() { hits.2 } else { None }\n}",
+          "replace": "fn third_slot(hits: SlotHits) -> SlotHit {\n    if hits.0.is_some() && hits.0.is_some() { hits.2 } else { None }\n}",
+          "defect": "Reports a third hit without a middle match."
+        },
+        "keyed_oracle_slot_page": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_page",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_page(hits: SlotHits) -> SlotHits {\n    (first_slot(hits.0, hits.1, hits.2), second_slot(hits), third_slot(hits))\n}",
+          "replace": "pub(super) fn slot_page(hits: SlotHits) -> SlotHits {\n    (first_slot(hits.0, hits.1, hits.2), third_slot(hits), second_slot(hits))\n}",
+          "defect": "Swaps the two resumed hits."
+        },
+        "keyed_oracle_slot_map_state": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_map_state",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_map_state<M: Tables<u32, u32>>(map: &M, rows: Slots, size: usize) -> bool {\n    read_slots(map) == rows && size == slot_count(rows)\n}",
+          "replace": "pub(super) fn slot_map_state<M: Tables<u32, u32>>(map: &M, rows: Slots, size: usize) -> bool {\n    read_slots(map) == rows && size <= slot_count(rows)\n}",
+          "defect": "Accepts an undersized map."
+        },
+        "keyed_oracle_slot_forks": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_forks",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_forks(rows: Slots, key: u32, value: u32) -> (Slots, Slots) {\n    (slot_edit(rows, key, Some(value)), slot_edit(rows, key, None))\n}",
+          "replace": "pub(super) fn slot_forks(rows: Slots, key: u32, value: u32) -> (Slots, Slots) {\n    (slot_edit(rows, key, Some(value)), slot_edit(rows, key, Some(value)))\n}",
+          "defect": "Writes into the removal fork."
+        },
+        "keyed_oracle_slot_take_result": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_take_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_take_result(rows: Slots, key: u32, observed: (Option<u32>, bool)) -> bool {\n    observed.1 && observed.0 == slot_value(rows, key)\n}",
+          "replace": "pub(super) fn slot_take_result(rows: Slots, key: u32, observed: (Option<u32>, bool)) -> bool {\n    !observed.1 && observed.0 == slot_value(rows, key)\n}",
+          "defect": "Rejects a correct removal frame."
+        },
+        "keyed_oracle_slot_member_plan": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_member_plan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_member_plan(rows: Slots, key: u32, removing: bool) -> (Slots, bool) {\n    let value = if removing { None } else { Some(0) };\n    let changed = membership_changes(slot_value(rows, key).is_some(), removing);\n    (slot_edit(rows, key, value), changed)\n}",
+          "replace": "pub(super) fn slot_member_plan(rows: Slots, key: u32, removing: bool) -> (Slots, bool) {\n    let value = if removing { None } else { Some(0) };\n    let changed = membership_changes(slot_value(rows, key).is_some(), !removing);\n    (slot_edit(rows, key, value), changed)\n}",
+          "defect": "Predicts the change for the opposite membership operation."
+        },
+        "keyed_oracle_slot_set_result": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_set_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_set_result(changed: bool, standard: (bool, bool), shared: (bool, bool)) -> bool {\n    standard == (changed, true) && shared == (changed, true)\n}",
+          "replace": "pub(super) fn slot_set_result(changed: bool, standard: (bool, bool), shared: (bool, bool)) -> bool {\n    standard == (changed, true) && shared == (changed, false)\n}",
+          "defect": "Requires the persistent emptiness check to fail."
         },
         "keyed_oracle_slot_value": {
           "function": "rtdb_storage_encoding::keyed::oracle::slot_value",
