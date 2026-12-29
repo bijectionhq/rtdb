@@ -152,3 +152,24 @@ pub(super) fn ending_message<T>(end: Ending, cancelled: T, lapsed: T, cancelled_
         Ending::LapsedInDoubt => lapsed_unknown,
     }
 }
+
+/// Only a resumable submission uses the client ledger namespace.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    resumable ==> out == client,
+    !resumable ==> out == session,
+))]
+pub(super) fn ledger_kind<T>(resumable: bool, client: T, session: T) -> T {
+    if resumable { client } else { session }
+}
+
+/// A missing statement timeout leaves the key horizon as the only deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    timeout matches Some(ns) ==> out == ns,
+    timeout is None ==> out == 0,
+))]
+pub(super) fn statement_budget_ns(timeout: Option<u128>) -> u128 {
+    match timeout {
+        Some(duration_ns) => duration_ns,
+        None => 0,
+    }
+}

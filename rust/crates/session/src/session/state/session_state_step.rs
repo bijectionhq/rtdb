@@ -647,3 +647,63 @@ pub(super) fn manual_end(auto_commit: bool) -> Result<(), ()> {
 pub(super) fn failure_observer<T>(committed: bool, observer: Option<T>) -> Option<T> {
     if committed { None } else { observer }
 }
+
+/// Charge the fixed basis header and both retained text buffers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> zone + 256 + token > usize::MAX,
+    out matches Some(total) ==> total == zone + 256 + token,
+))]
+pub(super) fn basis_bytes(zone: usize, token: usize) -> Option<usize> {
+    let Some(header) = zone.checked_add(256) else { return None };
+    header.checked_add(token)
+}
+
+/// Each search path entry owns both its text and a String slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> previous + text + slot > usize::MAX,
+    out matches Some(total) ==> total == previous + text + slot,
+))]
+pub(super) fn schema_bytes(previous: usize, text: usize, slot: usize) -> Option<usize> {
+    let Some(with_text) = previous.checked_add(text) else { return None };
+    with_text.checked_add(slot)
+}
+
+/// Snapshot capacity counts allocated instant slots, including unused ones.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> previous + name + capacity * slot + 256 > usize::MAX,
+    out matches Some(total) ==> total == previous + name + capacity * slot + 256,
+))]
+pub(super) fn snapshot_bytes(previous: usize, name: usize, capacity: usize, slot: usize) -> Option<usize> {
+    let Some(named) = previous.checked_add(name) else { return None };
+    let Some(payload) = capacity.checked_mul(slot) else { return None };
+    let Some(with_values) = named.checked_add(payload) else { return None };
+    with_values.checked_add(256)
+}
+
+/// Settings changed before the implicit unit opened its transaction must also roll back.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    unit matches Some(before) ==> out == before,
+    unit is None ==> out == current,
+))]
+pub(super) fn rollback_baseline<T>(unit: Option<T>, current: T) -> T {
+    match unit {
+        Some(before) => before,
+        None => current,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    use_default ==> out == Some(now),
+    !use_default ==> out is None,
+))]
+pub(super) fn default_sql_instant<T>(use_default: bool, now: T) -> Option<T> {
+    if use_default { Some(now) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> !fixed,
+    out is Err <==> fixed,
+))]
+pub(super) fn live_write_clock(fixed: bool) -> Result<(), ()> {
+    if fixed { Err(()) } else { Ok(()) }
+}

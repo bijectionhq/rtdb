@@ -127,3 +127,15 @@ pub(super) fn replica_capability<T>(scoped: Option<(T, bool)>) -> Result<Option<
 pub(super) fn replica_start(cancelled: bool) -> Result<(), ()> {
     if cancelled { Err(()) } else { Ok(()) }
 }
+
+/// Forward the original request only after authorization succeeds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    authorization is Ok ==> out == Ok(request),
+    authorization matches Err(reason) ==> out == Err(reason),
+))]
+pub(super) fn authorized_request<T, A, E>(request: T, authorization: Result<A, E>) -> Result<T, E> {
+    match authorization {
+        Ok(_) => Ok(request),
+        Err(refusal) => Err(refusal),
+    }
+}

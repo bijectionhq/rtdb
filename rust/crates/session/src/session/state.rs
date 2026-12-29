@@ -174,12 +174,15 @@ struct RetainedBasis {
 impl RetainedBasis {
     /// `judgement` began before `basis` was captured.
     fn copy(basis: &QueryBasis<QueryCapture<Database>>, judgement: HeldJudgement, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mut bytes = basis.timezone.capacity().checked_add(256)
-            .and_then(|bytes| bytes.checked_add(basis.resume_token.as_ref().map_or(0, String::capacity)))
-            .and_then(|bytes| basis.search_path.iter().try_fold(bytes, |bytes, schema| bytes.checked_add(schema.capacity())?.checked_add(std::mem::size_of::<String>())))
-            .ok_or_else(allocation_overflow)?;
+        let mut bytes = session_state_step::basis_bytes(
+            basis.timezone.capacity(), basis.resume_token.as_ref().map_or(0, String::capacity),
+        ).and_then(|bytes| basis.search_path.iter().try_fold(bytes, |bytes, schema| {
+            session_state_step::schema_bytes(bytes, schema.capacity(), std::mem::size_of::<String>())
+        })).ok_or_else(allocation_overflow)?;
         for (name, values) in &basis.snapshot.databases {
-            bytes = bytes.checked_add(name.capacity()).and_then(|bytes| bytes.checked_add(values.capacity().checked_mul(std::mem::size_of::<Option<rtdb_storage_encoding::instant_text::Instant>>())?)).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?;
+            bytes = session_state_step::snapshot_bytes(
+                bytes, name.capacity(), values.capacity(), std::mem::size_of::<Option<Instant>>(),
+            ).ok_or_else(allocation_overflow)?;
         }
         let reservation = memory.reserve(bytes)?;
         let held = match &basis.capture {
@@ -199,7 +202,7 @@ fn require_access(scope: &Scope) -> Result<()> { if takes_writes(scope.access) {
 /// Refuses a statement whose session asks for more than the snapshot of its open transaction holds. The snapshot stays as
 /// it is, so only a new transaction can answer, as after a serialization failure.
 fn require_seen(basis: QueryBasis<QueryCapture<Database>>) -> Result<QueryBasis<QueryCapture<Database>>> {
-    let (Some(capture), Some(floor)) = (&basis.capture, basis.await_floor) else { return Ok(basis) };
+    let Some((capture, floor)) = session_state_step::capture_check(basis.capture.as_ref(), basis.await_floor) else { return Ok(basis) };
     match capture.floor_held(floor) {
         FloorHeld::Held => Ok(basis),
         FloorHeld::Undone(undone) => Err(undone),
@@ -277,7 +280,10 @@ impl SessionState {
         let access = has_access(open.map(|scope| scope.access), self.clock().is_fixed(), self.set_read_only());
         match open {
             Some(scope) => Scope { access, ..scope.clone() },
-            None => Scope { before: Arc::clone(self.unit.as_ref().unwrap_or(&self.settings)), timezone: None, access, key_open: false },
+            None => {
+                let before = session_state_step::rollback_baseline(self.unit.as_ref(), &self.settings);
+                Scope { before: Arc::clone(before), timezone: None, access, key_open: false }
+            }
         }
     }
     /// Starts an implicit transaction with the statement that runs next, unless one or an explicit one is under way. Until
@@ -837,16 +843,16 @@ impl SessionState {
         match pin_fetch_action(from == Rows::Token, from == Rows::Newest, prepare_only) {
             PinFetchAction::TokenOnly => Ok((TimeBasis::default(), None)),
             PinFetchAction::FreshPrepare { default_sql_clock } => {
-                self.service.fresh_prepare_basis(default_sql_clock.then_some(current_time), await_floor, &self.work).await
+                self.service.fresh_prepare_basis(session_state_step::default_sql_instant(default_sql_clock, current_time), await_floor, &self.work).await
             }
             PinFetchAction::FreshSnapshot { default_sql_clock } => {
-                self.service.fresh_snapshot_basis(default_sql_clock.then_some(current_time), &self.work).await
+                self.service.fresh_snapshot_basis(session_state_step::default_sql_instant(default_sql_clock, current_time), &self.work).await
             }
         }
     }
 
     async fn pin_mode(&self, options: &ReadOptions, prepare_only: bool) -> Result<QueryBasis<QueryCapture<Database>>> {
-        let floor = options.await_floor.as_ref().or(self.read_floor.as_ref()).map(|floor| &floor.value);
+        let floor = session_state_step::read_floor(options.await_floor.as_ref(), self.read_floor.as_ref()).map(|floor| &floor.value);
         let await_floor = floor.map(|floor| self.service.placed_floor(floor)).transpose()?.flatten();
         let (explicit_clock, current_time) = self.resolve_pin_clock(options).await?;
         let (snapshot, capture) = self.fetch_pin_snapshot(options, explicit_clock.is_some(), current_time, await_floor, prepare_only).await?;
@@ -945,10 +951,8 @@ impl SessionState {
         Ok(QueryBasis { snapshot: self.service.snapshot_basis()?, capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time, timezone: self.effective_timezone().to_owned(), search_path: self.settings().search_path().to_vec() })
     }
     pub fn require_live_clock(&self) -> Result<()> {
-        if self.clock().is_fixed() {
-            return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write with a pinned CLOCK_TIME"));
-        }
-        Ok(())
+        session_state_step::live_write_clock(self.clock().is_fixed())
+            .map_err(|()| Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write with a pinned CLOCK_TIME"))
     }
     pub async fn execute_bound_dml(
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>, reuse_plan: bool,
@@ -1227,7 +1231,7 @@ impl SessionState {
         self.ensure_open()?;
         if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
         self.require_write()?;
-        let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(self.settings().timezone()))?;
+        let timezone = rtdb_lang::normalize_timezone(session_state_step::setting_or(options.default_timezone.as_deref(), self.settings().timezone()))?;
         let binding = self.sql_binding(&timezone);
         operations.iter_mut().for_each(|operation| operation.bind_sql(&binding));
         let database = options.database.unwrap_or_else(|| self.database().to_owned());

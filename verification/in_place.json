@@ -148676,6 +148676,15 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::session::state::session_state_step::basis_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::schema_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::snapshot_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::rollback_baseline": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::default_sql_instant": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::live_write_clock": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::txn::client_step::ledger_kind": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::txn::client_step::statement_budget_ns": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::admission::admission_step::authorized_request": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::session::state::session_state_step::own_identity": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::key_at_risk": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::placed_cut": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -149113,6 +149122,69 @@
           "find": "WritePath::Session, WriteUse::unknown()",
           "replace": "WritePath::Session, WriteUse { erases: false, writes: true, reads: false }",
           "defect": "Open a transaction without read authority."
+        },
+        "session_basis_bytes_defect": {
+          "function": "rtdb_session::session::state::session_state_step::basis_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "zone.checked_add(256)",
+          "replace": "zone.checked_add(128)",
+          "defect": "Undercharge the retained basis header."
+        },
+        "session_schema_bytes_defect": {
+          "function": "rtdb_session::session::state::session_state_step::schema_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "with_text.checked_add(slot)",
+          "replace": "with_text.checked_add(0)",
+          "defect": "Omit the search path string slot."
+        },
+        "session_snapshot_bytes_defect": {
+          "function": "rtdb_session::session::state::session_state_step::snapshot_bytes",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "with_values.checked_add(256)",
+          "replace": "with_values.checked_add(0)",
+          "defect": "Drop the per-database snapshot overhead."
+        },
+        "session_rollback_baseline_defect": {
+          "function": "rtdb_session::session::state::session_state_step::rollback_baseline",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(before) => before,",
+          "replace": "Some(_) => current,",
+          "defect": "Lose settings from before the implicit unit."
+        },
+        "session_default_sql_instant_defect": {
+          "function": "rtdb_session::session::state::session_state_step::default_sql_instant",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if use_default { Some(now) } else { None }",
+          "replace": "if use_default { None } else { Some(now) }",
+          "defect": "Supply the default SQL instant on the wrong fetch path."
+        },
+        "session_live_write_clock_defect": {
+          "function": "rtdb_session::session::state::session_state_step::live_write_clock",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if fixed { Err(()) } else { Ok(()) }",
+          "replace": "if fixed { Ok(()) } else { Err(()) }",
+          "defect": "Allow writes under a pinned clock."
+        },
+        "session_ledger_kind_defect": {
+          "function": "rtdb_session::txn::client_step::ledger_kind",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "if resumable { client } else { session }",
+          "replace": "if resumable { session } else { client }",
+          "defect": "Swap client and minted ledger namespaces."
+        },
+        "session_statement_budget_ns_defect": {
+          "function": "rtdb_session::txn::client_step::statement_budget_ns",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "Some(duration_ns) => duration_ns,",
+          "replace": "Some(_) => 0,",
+          "defect": "Ignore a nonzero statement timeout."
+        },
+        "session_authorized_request_defect": {
+          "function": "rtdb_session::admission::admission_step::authorized_request",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(refusal) => Err(refusal),",
+          "replace": "Err(_) => Ok(request),",
+          "defect": "Forward a native write after authorization failed."
         },
         "session_own_identity_defect": {
           "function": "rtdb_session::session::state::session_state_step::own_identity",

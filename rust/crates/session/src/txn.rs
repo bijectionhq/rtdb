@@ -164,7 +164,7 @@ impl SubmissionKey {
     /// never enters the key: like a Native keyed write, a SQL submission is decided in its principal's receipt namespace (`Principal::receipt_namespace`), which the request carries as the slot's
     /// namespace, so the Control birth binding of `(actor, key)` names exactly the slot the original commit decided in.
     pub fn ledger_key(&self) -> RetryIdentity {
-        self.identity().ledger_key(match self { Self::Client(_) => KeyKind::Client, Self::Session(_) => KeyKind::Session })
+        self.identity().ledger_key(client_step::ledger_kind(self.resumable(), KeyKind::Client, KeyKind::Session))
     }
 }
 
@@ -196,7 +196,7 @@ impl SubmittingMachine {
 
     /// A submission state machine starting at `now`, with budget `min(now + statement_timeout, not_after)`.
     pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
-        let timeout_ns = statement_timeout.map_or(0, |duration| duration.as_nanos());
+        let timeout_ns = client_step::statement_budget_ns(statement_timeout.map(|duration| duration.as_nanos()));
         Self {
             budget: budget::start(now, key.not_after(), timeout_ns),
             key,

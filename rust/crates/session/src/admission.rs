@@ -261,9 +261,9 @@ impl Admitted<'_> {
         let ports = &self.ports;
         self.check_still_attached()?;
         let cancellation = ports.cancellation;
-        let context = cancellation.run_until_cancelled(ports.node.wire_query_context(
+        let context = admission_step::uncancelled(cancellation.run_until_cancelled(ports.node.wire_query_context(
             ports.database.name(), ports.principal, false, cancellation,
-        )).await.ok_or_else(interrupted)??;
+        )).await).map_err(|refusal| refusal.unwrap_or_else(interrupted))?;
         self.check_still_attached()?;
         let answer = ports.database.serving().feed()
             .changes_with_delivery(change, context, self.reader_scope(), cancellation).await?;
@@ -289,8 +289,8 @@ impl Admitted<'_> {
 
     fn admitted_write(&self, request: NativeWrite) -> Result<NativeWrite> {
         self.check_still_attached()?;
-        self.authorize_write(&request)?;
-        Ok(request)
+        let authorization = self.authorize_write(&request);
+        admission_step::authorized_request(request, authorization)
     }
 
     fn authorize_write(&self, request: &NativeWrite) -> Result<(RightSet, DatabaseAdmission)> {
@@ -334,8 +334,7 @@ impl Admitted<'_> {
             .transaction_writer()
             .tx_status(&key, anchor.as_ref(), ports.cancellation)
             .await?;
-        self.check_still_attached().map_err(WriteEnd::behind)?;
-        Ok(receipt)
+        confirm_transact_reply(receipt, || self.check_still_attached())
     }
 
     fn transaction_writer(&self) -> TransactionWriter<'_> {
