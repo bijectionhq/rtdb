@@ -7,6 +7,9 @@ use rtdb_format_keys::{
 };
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::ordered_hex::invalid_storage_key};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owner_step;
+
 macro_rules! named_by_artefact_id {
     ($($record:ty),*) => {$(
         impl $record {
@@ -37,7 +40,8 @@ pub fn artefact_owner(trie: &TrieKey, record: &crate::trie::proto::ArtefactRecor
             }
             let members = record.pack_members.iter().map(|key| key.parse()).collect::<Result<Vec<_>>>()?;
             let pack = ArtefactPack::new(members)?;
-            if !pack.members().contains(trie) || !pack.members().iter().map(ToString::to_string).eq(record.pack_members.iter().cloned()) {
+            let canonical_members = pack.members().iter().map(ToString::to_string).eq(record.pack_members.iter().map(String::as_str));
+            if !owner_step::accepts_pack(pack.members().contains(trie), canonical_members) {
                 return Err(invalid_storage_key("artefact pack owner"));
             }
             Ok(ArtefactOwner::Pack(pack))

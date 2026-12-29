@@ -16462,6 +16462,12 @@ rust/crates/format/src/alp.rs	run_extent	shell	folds the integers of a run in ei
 rust/crates/format/src/alp.rs	scan	shell	rows_from and page_part decide; visits each page that a range meets
 rust/crates/format/src/alp.rs	scan_decimal	shell	walks the runs and the exceptions of one decimal page
 rust/crates/format/src/alp.rs	selected	shell	appends each run of a range
+rust/crates/format/src/artefact.rs	artefact_id	shell	Constructs ArtefactId from the generated ordinal and encoding accessors.
+rust/crates/format/src/artefact.rs	artefact_owner	shell	Decodes the scope and maps it to the typed owner. pack_members_len_valid bounds parsing, ArtefactPack::new validates members and accepts_pack checks membership and canonical spelling.
+rust/crates/format/src/artefact.rs	names	shell	Passes the ordinals and encoding equality to artefact_record_names.
+rust/crates/format/src/artefact.rs	recorded_artefact_key	shell	Resolves the owner and forwards the recorded identity and version to owner_artefact_key.
+rust/crates/format/src/artefact.rs	typed_format_generation	shell	Forwards the optional generation to FormatGeneration::new for nonzero admission.
+rust/crates/format/src/artefact.rs	typed_owner_view	shell	Borrows the recorded overlay for OwnerView::from_metadata_overlay.
 rust/crates/format/src/batch.rs	admit	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_empty_delete_units	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_empty_retry_horizons	shell	batch_step decides

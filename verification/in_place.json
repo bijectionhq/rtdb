@@ -60058,6 +60058,7 @@
         "rtdb_format::alp::alp_step::shortest": "rust/crates/format/src/alp/alp_step.rs",
         "rtdb_format::alp::alp_step::sums_exactly": "rust/crates/format/src/alp/alp_step.rs",
         "rtdb_format::alp::alp_step::widened": "rust/crates/format/src/alp/alp_step.rs",
+        "rtdb_format::artefact::owner_step::accepts_pack": "rust/crates/format/src/artefact/owner_step.rs",
         "rtdb_format::batch::batch_step::copy_schema_bytes": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::event_charges_bound": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::event_read_column_bytes": "rust/crates/format/src/batch/batch_step.rs",
@@ -61164,6 +61165,20 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_artefact_pack_missing_trie": {
+          "function": "rtdb_format::artefact::owner_step::accepts_pack",
+          "file": "rust/crates/format/src/artefact/owner_step.rs",
+          "find": "    contains_trie && canonical_members\n",
+          "replace": "    canonical_members\n",
+          "defect": "Accepts a canonical pack that omits the entry's trie."
+        },
+        "format_artefact_pack_noncanonical": {
+          "function": "rtdb_format::artefact::owner_step::accepts_pack",
+          "file": "rust/crates/format/src/artefact/owner_step.rs",
+          "find": "    contains_trie && canonical_members\n",
+          "replace": "    contains_trie\n",
+          "defect": "Accepts a pack whose recorded members differ from their canonical spelling or order."
+        },
         "format_statistics_w46_step_names_children": {
           "function": "rtdb_format::statistics::statistics_w46_step::names_children",
           "file": "rust/crates/format/src/statistics_w46_step.rs",
