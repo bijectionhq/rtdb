@@ -1,5 +1,5 @@
 {
-  "summary": "What a restore to an ordered cut appends, for the awake route and the parked one: nothing at the head, exactly one marker with the ordered cap below the head, and a refusal where no published root holds the head.",
+  "summary": "Both restore routes leave the head unchanged when the cut reaches it. Below the head they require a root and rewind to the requested cut. Readers skip only positions strictly between the cut and the marker.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/restore.rs"
   ],
@@ -9,10 +9,45 @@
   "required_functions": {
     "proof::order_step::at_head": "rust/crates/restore-plan/src/order_step.rs",
     "proof::order_step::ordered": "rust/crates/restore-plan/src/order_step.rs",
+    "proof::interval::UndoneSpan::valid": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::contains": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::advance": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::laws::a_rewind_skips_exactly_the_ordered_interval": "verification/verus/restore_order/laws.rs",
     "proof::laws::a_marker_undoes_the_head_and_keeps_the_cut": "verification/verus/restore_order/laws.rs",
     "proof::laws::an_order_without_a_marker_reaches_the_head": "verification/verus/restore_order/laws.rs"
   },
   "controls": {
+    "code_and_contract_keep_the_first_version": {
+      "defect": "A rewind to zero keeps version one when it lies strictly below the head.",
+      "mutate": [
+        {"file": "rust/crates/restore-plan/src/order_step.rs", "find": "} else if rooted {\n        RestoreOrder::Rewind(cut)", "replace": "} else if rooted {\n        RestoreOrder::Rewind(if cut == 0 && head > 1 { 1 } else { cut })"},
+        {"file": "rust/crates/restore-plan/src/order_step.rs", "find": "(false, true) => RestoreOrder::Rewind(cut),", "replace": "(false, true) => RestoreOrder::Rewind(if cut == 0 && head > 1 { 1 } else { cut }),"}
+      ],
+      "expect": [{"file": "verification/verus/restore_order/laws.rs", "function": "a_rewind_skips_exactly_the_ordered_interval", "category": "assertion failed"}]
+    },
+    "code_and_contract_rewind_without_a_root": {
+      "defect": "Both the order and its specification issue a rewind below an unrooted head.",
+      "mutate": [
+        {"file": "rust/crates/restore-plan/src/order_step.rs", "find": "} else {\n        RestoreOrder::Unrooted", "replace": "} else {\n        RestoreOrder::Rewind(cut)"},
+        {"file": "rust/crates/restore-plan/src/order_step.rs", "find": "(false, false) => RestoreOrder::Unrooted,", "replace": "(false, false) => RestoreOrder::Rewind(cut),"}
+      ],
+      "expect": [{"file": "verification/verus/restore_order/laws.rs", "function": "an_order_without_a_marker_reaches_the_head", "category": "assertion failed"}]
+    },
+    "empty_span_is_valid": {
+      "defect": "A marker at its own cap passes interval validation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "pub fn valid(self) -> bool {\n        self.cap < self.marker", "replace": "pub fn valid(self) -> bool {\n        self.cap <= self.marker"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "valid", "category": "postcondition not satisfied"}]
+    },
+    "reader_loses_the_marker": {
+      "defect": "The reader treats the marker itself as undone.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "self.cap < position && position < self.marker", "replace": "self.cap < position && position <= self.marker"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "contains", "category": "postcondition not satisfied"}]
+    },
+    "reader_returns_to_the_cap": {
+      "defect": "A forward scan moves backwards to the cap from an undone position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "if self.contains(position) { self.marker } else { position }", "replace": "if self.contains(position) { self.cap } else { position }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "advance", "category": "postcondition not satisfied"}]
+    },
     "a_cut_below_the_head_appends_nothing": {
       "defect": "A restore below a head without a root answers that nothing had to be done.",
       "mutate": [
