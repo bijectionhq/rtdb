@@ -31,10 +31,11 @@ mod writer;
 pub use admin::{Admin, Operator, OperatorError, SourceId, StoreAdmin, StoreId, destruction_message};
 pub use errors::no_head;
 pub use frame::{AppendBatch, Frame, FRAME_HEADER_BYTES};
+pub use logkeeper_contract::{MAX_APPEND_BYTES, MAX_APPEND_RECORDS, SegmentId};
 pub use packet::CommittedPacket;
 pub use proof::{DurableRoot, LogCursor, LostCut, root_digest};
 pub use refusal::{MutationError, StorageRefusal};
-pub use rtdb_frame_evidence::{MAX_APPEND_BYTES, MAX_APPEND_RECORDS, SegmentId, commit_proof::{CommitProof, ProofKind}};
+pub use rtdb_frame_evidence::commit_proof::{CommitProof, ProofKind};
 pub use stream::{CommitHint, CommitPage, CommitStream, FeedCursor};
 pub use writer::{AppendOutcome, Claim, Generation, RollReason, Settlement, VerifiedAppend, Writer};
 

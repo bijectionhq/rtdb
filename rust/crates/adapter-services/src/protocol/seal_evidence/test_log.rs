@@ -7,9 +7,9 @@ use rtdb_frame_evidence::frame_header::{
     ContinuingHeader, ContinuingTime, DecisionKind, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment, LocalHeader,
     LocalPlace, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt,
 };
-use rtdb_frame_evidence::{SegmentId, stored_frame::StoredFrame};
+use rtdb_frame_evidence::stored_frame::StoredFrame;
 use rtdb_history::lineage::{Audience, AudienceSalt, Birth, BirthStatement, BirthTerms};
-use rtdb_log::{AppendBatch, AppendOutcome, CommittedPacket, Frame, RtdbLog, Writer};
+use rtdb_log::{AppendBatch, AppendOutcome, CommittedPacket, Frame, RtdbLog, SegmentId, Writer};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, Version, WriterEpoch};
 use rtdb_value::timestamp::Timestamp;
 

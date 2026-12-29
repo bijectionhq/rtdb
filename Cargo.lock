@@ -5799,6 +5799,7 @@ dependencies = [
  "bytes",
  "futures",
  "logkeeper",
+ "logkeeper-contract",
  "logkeeper-testkit",
  "rtdb-domain",
  "rtdb-frame-evidence",

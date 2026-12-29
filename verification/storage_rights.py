@@ -457,6 +457,11 @@ OBJECT_ACTS = {
     "CompleteMultipartUpload", "AbortMultipartUpload", "ListParts", "GetObjectRetention", "PutObjectRetention",
 }
 
+LOG_KEY_DENIALS = {
+    "Node": ("KeyHomesNeverDelete", {"s3:DeleteObject", "s3:DeleteObjectVersion"}),
+    "Worker": ("WorkersReadNoLogOrCustodyKeys", {"s3:GetObject", "s3:GetObjectVersion"}),
+}
+
 
 def requests(role, act, right, target, principal, regions):
     """The requests that AWS judges for one act: the act itself, and what S3 asks of the bucket's KMS key for the caller."""
@@ -536,6 +541,13 @@ def right_faults(root, rights, rows, sources):
                         why = f"denied by {denied}" if denied else "no grant"
                         faults.setdefault((role, act, place), set()).add(f"{request['action']} on {request['resource']}: {why}")
         blind_writes(role, principal, policies, sent, faults)
+        if role in LOG_KEY_DENIALS:
+            sid, actions = LOG_KEY_DENIALS[role]
+            objects = {bucket_arn(bucket) + "/*" for bucket, _ in where["LogKeyBuckets"]}
+            if not any(statement.get("Sid") == sid and statement["Effect"] == "Deny" and not statement.get("Condition")
+                       and set(listed(statement.get("Action", []))) == actions and objects <= set(listed(statement.get("Resource", [])))
+                       for statement in principal["held"]):
+                faults.setdefault((role, "deny", sid), set()).add(f"{pool}: expected every object in both log key buckets")
         if role == "Control":
             for statement in control:
                 if principal["held"].count(statement) != 1:

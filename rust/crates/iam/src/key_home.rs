@@ -1,9 +1,9 @@
 //! The IAM statements of RTDB's key home: who reads, creates, replaces and unwraps which key.
 //!
-//! There are two homes, each with two buckets and a multi-Region KMS key of its own. The log's holds the segment keys and the
-//! KEKs that wrap them, and Logkeeper says who may do what there. RTDB's holds every other key. Each key
-//! object lies under `keys/<domain>/` in both buckets of its home. Of the log's home this module says three things: what else a
-//! node and a follower ask its buckets, that no worker reads there, and that no node deletes there.
+//! Each home has two buckets and its own multi-Region KMS key.
+//! Logkeeper grants access to the segment keys and the KEKs that wrap them.
+//! RTDB checks the posture of the log's buckets and denies worker reads and node deletes across both buckets.
+//! RTDB keeps every other key under `keys/<domain>/` in its own buckets.
 //!
 //! | below `keys/<domain>/`                          | what                                  | who writes                              |
 //! |-------------------------------------------------|---------------------------------------|-----------------------------------------|
@@ -69,14 +69,18 @@ fn pool_pattern(keys: PoolKeys, cell: &str, pool: &str) -> String {
 }
 
 impl Keys {
-    /// The pattern below `keys/<domain>/`.
-    fn pattern(self, cell: &str, pool: &str) -> String {
-        match area_of(self) {
+    /// The home and the object pattern relative to each of its buckets.
+    fn pattern(self, domain: &str, cell: &str, pool: &str) -> (Home, String) {
+        let pattern = match area_of(self) {
             Area::Whole => "*".into(),
             Area::Directory(directory) => format!("{}/*", directory_name(directory)),
             Area::Custody => format!("{}/*/{}/*", directory::LINEAGES, directory::CUSTODY),
             Area::Tokens => format!("{}/*", "?".repeat(64)),
             Area::Pool(keys) => pool_pattern(keys, cell, pool),
+        };
+        match home_of(self) {
+            Home::Rtdb => (Home::Rtdb, format!("{KEY_HOME_PREFIX}/{domain}/{pattern}")),
+            Home::Log => (Home::Log, pattern),
         }
     }
 }
@@ -140,8 +144,8 @@ impl Place {
             Self::DomainKeys => homes.domain_keys.clone(),
             Self::Objects(keys) => {
                 let pool = if needs_pool(keys) { pool.expect("pool scope was bound before rendering") } else { "" };
-                let (domain, pattern) = (facts.domain.as_str(), keys.pattern(facts.cell.as_str(), pool));
-                buckets(home_of(keys)).iter().map(|bucket| format!("{bucket}/{KEY_HOME_PREFIX}/{domain}/{pattern}")).collect()
+                let (home, pattern) = keys.pattern(facts.domain.as_str(), facts.cell.as_str(), pool);
+                buckets(home).iter().map(|bucket| format!("{bucket}/{pattern}")).collect()
             }
         }
     }
@@ -155,9 +159,10 @@ impl Place {
         match self {
             Self::Buckets(home) => buckets(home).into(),
             Self::DomainKeys => "domain_keys".into(),
-            Self::Objects(keys) => format!(
-                r#"[for bucket in {} : "${{bucket}}/{KEY_HOME_PREFIX}/${{domain}}/{}"]"#, buckets(home_of(keys)), keys.pattern("${cell}", "${pool}"),
-            ),
+            Self::Objects(keys) => {
+                let (home, pattern) = keys.pattern("${domain}", "${cell}", "${pool}");
+                format!(r#"[for bucket in {} : "${{bucket}}/{pattern}"]"#, buckets(home))
+            }
         }
     }
 }
@@ -255,7 +260,7 @@ fn node_objects() -> Vec<Statement> {
 fn worker_objects() -> Vec<Statement> {
     vec![
         read("KeyObjectsRead", &[Keys::Lineages, Keys::LineageKeks, Keys::Keyrings, Keys::Tokens]),
-        refuse("WorkersReadNoLogOrCustodyKeys", &[GET, "s3:GetObjectVersion"], &objects(&[Keys::All(Home::Log), Keys::Custody])),
+        refuse("WorkersReadNoLogOrCustodyKeys", &[GET, "s3:GetObjectVersion"], &objects(&[Keys::Custody, Keys::All(Home::Log)])),
         create("KeyringCreateOnly", &[Keys::Keyrings]),
         replace("KeyringCompareAndSwap", &[Keys::Keyrings]),
     ]

@@ -670,6 +670,8 @@ value KeyGeneration {
 -- A keeper writes hints in Logkeeper's registers bucket and reads segment key objects in the log's key home. It holds no right in RTDB's registers bucket, and it lists no bucket.
 -- The rights of a node, a follower and a keeper on Logkeeper's objects and KMS key are the statements that Logkeeper's own client_rights states for a client of that access. RTDB adds none to them.
 -- Workers and Control hold no grant on the log's key home or its KMS key.
+-- In both of the log's key buckets, RTDB explicitly denies nodes permission to delete and workers permission to read any object or version.
+-- In RTDB's own buckets the deletion denial covers the domain's keys and the read denial covers its custody keys.
 -- Each member account uses the home domain under the same conditional-write and process-role restrictions.
 -- Direct member access is scoped by the exact cell OU account set and the owning account's pool namespace.
 -- The home issuer reads the account admission register in the physical register space and cannot write it.

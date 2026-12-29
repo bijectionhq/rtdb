@@ -23,7 +23,7 @@
   "node_retirement": [
     {"Sid": "LineageTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}},
     {"Sid": "GenerationTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}, "Condition": {"Null": {"s3:if-match": "false"}}},
-    {"Sid": "KeyHomesNeverDelete", "Effect": "Deny", "Action": ["s3:DeleteObject", "s3:DeleteObjectVersion"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/*"]))}}
+    {"Sid": "KeyHomesNeverDelete", "Effect": "Deny", "Action": ["s3:DeleteObject", "s3:DeleteObjectVersion"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/*"], [for bucket in log_key_buckets : "${bucket}/*"]))}}
   ],
   "worker": [
     {"Sid": "KeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"], "Resource": ${jsonencode(key_buckets)}},
@@ -32,7 +32,7 @@
     {"Sid": "LineageKekUnwrap", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}},
     {"Sid": "TokenKeyUnwrap", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:domain": ${jsonencode(domain)}}}},
     {"Sid": "KeyObjectsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage-kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"]))}},
-    {"Sid": "WorkersReadNoLogOrCustodyKeys", "Effect": "Deny", "Action": ["s3:GetObject", "s3:GetObjectVersion"], "Resource": ${jsonencode(concat([for bucket in log_key_buckets : "${bucket}/keys/${domain}/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*/custody/*"]))}},
+    {"Sid": "WorkersReadNoLogOrCustodyKeys", "Effect": "Deny", "Action": ["s3:GetObject", "s3:GetObjectVersion"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*/custody/*"], [for bucket in log_key_buckets : "${bucket}/*"]))}},
     {"Sid": "KeyringCreateOnly", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
     {"Sid": "KeyringCompareAndSwap", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}}
   ],
@@ -64,7 +64,7 @@
   "member_worker": [
     {"Sid": "KeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration", "s3:ListBucket"], "Resource": ${jsonencode(key_buckets)}},
     {"Sid": "KeyObjectsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage-kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"]))}},
-    {"Sid": "WorkersReadNoLogOrCustodyKeys", "Effect": "Deny", "Action": ["s3:GetObject", "s3:GetObjectVersion"], "Resource": ${jsonencode(concat([for bucket in log_key_buckets : "${bucket}/keys/${domain}/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*/custody/*"]))}},
+    {"Sid": "WorkersReadNoLogOrCustodyKeys", "Effect": "Deny", "Action": ["s3:GetObject", "s3:GetObjectVersion"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*/custody/*"], [for bucket in log_key_buckets : "${bucket}/*"]))}},
     {"Sid": "KeyringCreateOnly", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
     {"Sid": "KeyringCompareAndSwap", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}}
   ],

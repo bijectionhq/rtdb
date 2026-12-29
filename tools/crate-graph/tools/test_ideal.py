@@ -772,7 +772,7 @@ class Architecture(unittest.TestCase):
                     permitted = {
                         'logkeeper': {'rtdb-log', 'rtdb-local-log', 'rtdb-engine-memory', 'rtdb-cell', 'rtdb-host'},
                         'logkeeper-local': {'rtdb-local-log', 'rtdb-engine-memory'},
-                        'logkeeper-contract': {'rtdb-cell', 'rtdb-host'},
+                        'logkeeper-contract': {'rtdb-log', 'rtdb-cell', 'rtdb-host'},
                         'logkeeper-testkit': {'rtdb-log', 'rtdb-testkit', 'rtdb-sim', 'rtdb-acceptance', 'rtdb-cell', 'rtdb-host'},
                     }.get(dst, set()) if kind != 'build' else set()
                     if kind != 'build':

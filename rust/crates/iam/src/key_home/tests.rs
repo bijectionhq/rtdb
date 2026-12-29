@@ -9,9 +9,8 @@ fn section(pool: Option<&str>, name: &str) -> Vec<Value> {
     concrete(Policy::KeyHome(root), &facts(pool)).unwrap()[name].as_array().unwrap_or_else(|| panic!("no section {name} in {root:?}")).clone()
 }
 
-/// An object of the storage domain `d1` in the first bucket of a home.
+/// An object of the storage domain `d1` in RTDB's first bucket.
 fn rtdb(path: &str) -> String { format!("arn:aws:s3:::cell-keys/keys/d1/{path}") }
-fn log(path: &str) -> String { format!("arn:aws:s3:::cell-log-keys/keys/d1/{path}") }
 
 fn names(statement: &Value, action: &str, resource: &str) -> bool {
     let reaches = |field: &str| strings(&statement[field]).iter().any(|pattern| covers(pattern, resource));
@@ -26,8 +25,8 @@ fn allowed(statements: &[Value], action: &str, resource: &str) -> Vec<String> {
     named.iter().map(|statement| statement["Sid"].as_str().unwrap().to_owned()).collect()
 }
 
-/// One key of each kind. No statement here reaches one of the log's, whose rights are Logkeeper's to state.
-fn keys() -> [(&'static str, String); 10] {
+/// One key of each kind in RTDB's home and an opaque object in the log's.
+fn keys() -> [(&'static str, String); 9] {
     let (lineage, tokens) = ("a".repeat(32), "b".repeat(64));
     [
         ("lineage", rtdb(&format!("{}/{lineage}", directory::LINEAGES))),
@@ -38,8 +37,7 @@ fn keys() -> [(&'static str, String); 10] {
         ("recovery", rtdb(&format!("{}/{tokens}/00000000000000000001", directory::RECOVERY_KEYS))),
         ("due signing", rtdb(&format!("{}/1", POOL_SIGNER.directory("c1", "p1")))),
         ("session state", rtdb(&format!("{}/1", SESSION_STATE.directory("c1", "p1")))),
-        ("segment", log("log/l1/seg/s1")),
-        ("log KEK", log("kek/p1/g2")),
+        ("log object", "arn:aws:s3:::cell-log-keys/opaque".to_owned()),
     ]
 }
 
@@ -76,7 +74,7 @@ fn a_node_replaces_only_keyrings_and_the_keys_that_it_retires() {
 
 #[test]
 fn the_logs_buckets_answer_a_node_and_a_follower_two_questions_and_no_worker() {
-    let (bucket, segment) = ("arn:aws:s3:::cell-log-keys", log("log/l1/seg/s1"));
+    let bucket = "arn:aws:s3:::cell-log-keys";
     for name in ["node_open", "follower", "member_node", "member_follower"] {
         let asked = section(None, name).into_iter()
             .filter(|statement| statement["Effect"] == "Allow" && strings(&statement["Resource"]).iter().any(|resource| resource == bucket))
@@ -84,8 +82,25 @@ fn the_logs_buckets_answer_a_node_and_a_follower_two_questions_and_no_worker() {
         assert_eq!(asked, ["s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"], "{name}");
     }
     for name in ["worker", "member_worker"] {
-        let denial = statement(&section(None, name), "WorkersReadNoLogOrCustodyKeys");
-        assert!(denial["Effect"] == "Deny" && names(&denial, "s3:GetObject", &segment), "{denial}");
+        assert!(section(None, name).iter().all(|rule| !strings(&rule["Resource"]).iter().any(|resource| resource == bucket)));
+    }
+}
+
+#[test]
+fn node_deletes_and_worker_reads_are_denied_across_both_log_key_buckets() {
+    let homes = facts(None).key_home;
+    for (name, sid, actions, path) in [
+        ("node_retirement", "KeyHomesNeverDelete", ["s3:DeleteObject", "s3:DeleteObjectVersion"], "*"),
+        ("worker", "WorkersReadNoLogOrCustodyKeys", ["s3:GetObject", "s3:GetObjectVersion"], "lineage/*/custody/*"),
+        ("member_worker", "WorkersReadNoLogOrCustodyKeys", ["s3:GetObject", "s3:GetObjectVersion"], "lineage/*/custody/*"),
+    ] {
+        let denial = statement(&section(None, name), sid);
+        assert_eq!(denial["Effect"], "Deny");
+        assert_eq!(strings(&denial["Action"]), actions);
+        let expected = homes.key_buckets.iter().map(|bucket| format!("{bucket}/keys/d1/{path}"))
+            .chain(homes.log_key_buckets.iter().map(|bucket| format!("{bucket}/*"))).collect::<Vec<_>>();
+        assert_eq!(strings(&denial["Resource"]), expected, "{name}");
+        assert!(denial.get("Condition").is_none());
     }
 }
 

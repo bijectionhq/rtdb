@@ -792,10 +792,21 @@ run "members_receive_the_exported_log_register_grants" {
         if contains(["LineageTombstone", "GenerationTombstone"], statement.Sid) &&
       statement.Action == ["s3:PutObject"] && try(statement.Condition == { Null = { "s3:if-match" = "false" } }, false)]) == 2 &&
       one([for statement in local.grants.node_disposal : statement.Effect if statement.Sid == "KeyHomesNeverDelete"]) == "Deny" &&
+      one([for statement in local.grants.node_disposal : statement.Action if statement.Sid == "KeyHomesNeverDelete"]) == ["s3:DeleteObject", "s3:DeleteObjectVersion"] &&
       toset(one([for statement in local.grants.node_disposal : statement.Resource if statement.Sid == "KeyHomesNeverDelete"])) ==
-      toset([for bucket in concat(local.key_buckets, local.log_key_buckets) : "${bucket}/keys/main/*"])
+      toset(concat([for bucket in local.key_buckets : "${bucket}/keys/main/*"], [for bucket in local.log_key_buckets : "${bucket}/*"]))
     )
     error_message = "Node disposal can only retire key-home objects by conditional tombstone and cannot delete their paths."
+  }
+  assert {
+    condition = alltrue([
+      for rules in [local.grants.worker, local.key_home_resource_policy.member_worker] :
+      one([for statement in rules : statement.Effect if statement.Sid == "WorkersReadNoLogOrCustodyKeys"]) == "Deny" &&
+      one([for statement in rules : statement.Action if statement.Sid == "WorkersReadNoLogOrCustodyKeys"]) == ["s3:GetObject", "s3:GetObjectVersion"] &&
+      toset(one([for statement in rules : statement.Resource if statement.Sid == "WorkersReadNoLogOrCustodyKeys"])) ==
+      toset(concat([for bucket in local.key_buckets : "${bucket}/keys/main/lineage/*/custody/*"], [for bucket in local.log_key_buckets : "${bucket}/*"]))
+    ])
+    error_message = "Workers cannot read custody keys or any object or version in either log key bucket."
   }
   assert {
     condition = one(aws_prometheus_resource_policy.members).workspace_id == "ws-11111111" && jsondecode(one(aws_prometheus_resource_policy.members).policy_document).Statement == [{

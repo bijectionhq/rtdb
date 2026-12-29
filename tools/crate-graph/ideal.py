@@ -379,7 +379,7 @@ EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi', 'rtdb-ffi-ephemeral', 'rtdb-f
 
 # Only these ports remain when Band 2 is complete.
 LOGKEEPER_PORTS = {
-    'rtdb-log': {'logkeeper', 'logkeeper-testkit'},
+    'rtdb-log': {'logkeeper', 'logkeeper-contract', 'logkeeper-testkit'},
     'rtdb-local-log': {'logkeeper', 'logkeeper-local'},
     'rtdb-engine-memory': {'logkeeper', 'logkeeper-local'},
     # Both take these only behind a feature that no production build enables: `test-support` of the cell and `memory` of the

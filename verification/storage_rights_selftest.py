@@ -16,6 +16,8 @@ CLUSTER = json.loads((ROOT / storage_rights.TOPOLOGY).read_text())["external_con
 STORE = storage_rights.OPEN
 KEYS = "key-home-policy.generated.json.tftpl"
 _KEY = '${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/'
+_LOG_OBJECTS = '[for bucket in log_key_buckets : "${bucket}/*"]'
+_NARROW_LOG = '[for bucket in log_key_buckets : "${bucket}/subset/*"]'
 LINEAGE = '"Sid": "LineageTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ' + _KEY + 'lineage/*"])}, "Condition": '
 KEY_HOME_USE = ('"Sid": "KeyHomeKeyUse", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, '
                 '"Condition": {"StringEquals": {')
@@ -35,6 +37,8 @@ PLANTED = [
     (f"{CELL}/grants.tf", 'Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]\n        Resource = local.data_objects',
      'Action   = ["s3:DeleteObject"]\n        Resource = local.data_objects', "Node DeleteObjectVersion Data"),
     (f"{CELL}/{KEYS}", LINEAGE + '{"Null": {"s3:if-match": "false"}}', LINEAGE + '{"StringEquals": {"s3:if-none-match": "*"}}', "Node ReplaceObject LineageKeys"),
+    (f"{CELL}/{KEYS}", '/${domain}/*"], ' + _LOG_OBJECTS, '/${domain}/*"], ' + _NARROW_LOG, "Node deny KeyHomesNeverDelete"),
+    (f"{CELL}/{KEYS}", 'custody/*"], ' + _LOG_OBJECTS, 'custody/*"], ' + _NARROW_LOG, "Worker deny WorkersReadNoLogOrCustodyKeys"),
     (f"{CELL}/{KEYS}", '"Sid": "DomainKeyUse", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"]',
      '"Sid": "DomainKeyUse", "Effect": "Allow", "Action": ["kms:Decrypt"]', "Node Encrypt DomainKey"),
     (f"{CELL}/{KEYS}", KEY_HOME_USE + '"kms:EncryptionContext:scope"', KEY_HOME_USE + '"kms:EncryptionContext:domain"', "Node Encrypt KeyHomeKey"),

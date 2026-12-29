@@ -1065,7 +1065,8 @@ Remove its entry when an edge disappears.
 No build script may depend on the engine, and a dev edge grants no production access.
 
 Band 2 leaves only the designated `LOGKEEPER_PORTS` for normal and dev dependencies.
-`rtdb-log` uses `logkeeper` and takes `logkeeper-testkit` only behind `test-support`.
+`rtdb-log` uses `logkeeper` and takes the append limits and segment identifier from `logkeeper-contract`.
+It takes `logkeeper-testkit` only behind `test-support`.
 `rtdb-local-log` and `rtdb-engine-memory` use `logkeeper` and `logkeeper-local`, because each opens a log in its own process.
 `rtdb-cell` and `rtdb-host` use `logkeeper`, `logkeeper-contract` and `logkeeper-testkit` as optional dependencies: the cell only behind `test-support`, and the host only behind `memory`.
 No production build enables either feature, and `production_features.py` refuses one that links `logkeeper-testkit`.

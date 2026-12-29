@@ -72,7 +72,7 @@ pub(crate) enum PoolKeys {
     SessionState,
 }
 
-/// Where the keys of a pattern lie below `keys/<domain>/`.
+/// The area below RTDB's domain prefix or, for the log, the whole bucket.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

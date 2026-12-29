@@ -39,9 +39,9 @@ impl Generation {
 
 impl Generation {
     /// The segment that this generation writes. Logkeeper lays a generation out as `version u64 ‖ segment u128`.
-    pub fn segment(self) -> rtdb_frame_evidence::SegmentId {
+    pub fn segment(self) -> logkeeper_contract::SegmentId {
         let segment = adapter_step::segment_bytes(&self.id);
-        rtdb_frame_evidence::SegmentId(u128::from_be_bytes(segment))
+        logkeeper_contract::SegmentId(u128::from_be_bytes(segment))
     }
 }
 

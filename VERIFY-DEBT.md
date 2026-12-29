@@ -13916,3 +13916,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 29B, shared writer and clock fixtures (unverified)
   - [ ] Check the writer unit and erasure integration targets with test-support, including append blocking, parking, loss and retention cases.
   - [ ] Run manual clock, hosted cell and differential fixtures with test-support and deterministic features.
+
+- [ ] refactor(boundary): deny log_key_buckets bucket-wide and remove logkeeper re-exports from frame-evidence (unverified)
+  - [ ] Run `cargo test -p rtdb-iam -p rtdb-frame-evidence -p rtdb-log -p rtdb-adapter-services`, including the Rust renderer's byte comparison against the checked-in templates.
+  - [ ] Run `terraform -chdir=aws/terraform/rtdb-cell test`, `python3 verification/storage_rights.py` and `python3 verification/storage_rights_selftest.py` for both regional denies and the narrowed-prefix faults.
+  - [ ] Run `python3 -I -B tools/crate-graph/check.py` and `python3 -I -B tools/crate-graph/tools/test_ideal.py` for the direct contract dependency.
+  - [ ] Run Verus with `python3 verification/rtdb/run_area.py w40_c03_steps` and its controls.
+    Run `for crate in iam frame-evidence log adapter-services; do python3 verification/in_place.py rust/crates/$crate --verify && python3 verification/in_place.py rust/crates/$crate --controls || break; done`.

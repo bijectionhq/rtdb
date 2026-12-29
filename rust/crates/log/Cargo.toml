@@ -12,13 +12,14 @@ verify = true
 [features]
 stream = ["logkeeper/stream"]
 test-support = ["dep:logkeeper-testkit"]
-verus = ["logkeeper/verus", "rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
+verus = ["logkeeper/verus", "logkeeper-contract/verus", "rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
 logkeeper.workspace = true
+logkeeper-contract.workspace = true
 logkeeper-testkit = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
