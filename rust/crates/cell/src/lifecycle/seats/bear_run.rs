@@ -191,8 +191,26 @@ impl<H, F> BearRun<H, F> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<E, I, H, F> Law<Act<E, I>, Told<E, I, H, F>, End<H, F>> for BearRun<H, F> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, BearRun, End, Law, Told};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<E, I, H, F> Law<Act<E, I>, Told<E, I, H, F>, End<H, F>> for BearRun<H, F> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act<E, I>) -> bool { false }
+            open spec fn answers(_request: Act<E, I>, _answer: Told<E, I, H, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: End<H, F>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<E, I, H, F> Plan<Act<E, I>, Told<E, I, H, F>, End<H, F>> for BearRun<H, F> {

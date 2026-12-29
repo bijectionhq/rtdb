@@ -344,9 +344,29 @@ impl<P, F> SeatRun<P, F> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<H, P, L, V, S, A, R, F> Law<Act<H, P, L, V, S>, Told<H, P, L, V, S, A, R, F>, Result<End<A, R>, Unfinished<F>>>
     for SeatRun<P, F> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, End, Law, SeatRun, Told, Unfinished};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<H, P, L, V, S, A, R, F> Law<Act<H, P, L, V, S>, Told<H, P, L, V, S, A, R, F>, Result<End<A, R>, Unfinished<F>>>
+            for SeatRun<P, F>
+        {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act<H, P, L, V, S>) -> bool { false }
+            open spec fn answers(_request: Act<H, P, L, V, S>, _answer: Told<H, P, L, V, S, A, R, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<End<A, R>, Unfinished<F>>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<H, P, L, V, S, A, R, F> Plan<Act<H, P, L, V, S>, Told<H, P, L, V, S, A, R, F>, Result<End<A, R>, Unfinished<F>>>

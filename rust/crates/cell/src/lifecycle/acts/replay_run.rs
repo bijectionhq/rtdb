@@ -230,8 +230,26 @@ impl<B, F> ReplayRun<B, F> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<B, D, F> Law<Act, Told<B, D, F>, End<B, D, F>> for ReplayRun<B, F> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, End, Law, ReplayRun, Told};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<B, D, F> Law<Act, Told<B, D, F>, End<B, D, F>> for ReplayRun<B, F> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act) -> bool { false }
+            open spec fn answers(_request: Act, _answer: Told<B, D, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: End<B, D, F>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<B, D, F> Plan<Act, Told<B, D, F>, End<B, D, F>> for ReplayRun<B, F> {

@@ -205,8 +205,26 @@ impl<D, F> ParkRun<D, F> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<P, C, D, F> Law<Act<P, C, D>, Told<P, C, D, F>, Result<D, Unfinished<F>>> for ParkRun<D, F> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, Law, ParkRun, Told, Unfinished};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<P, C, D, F> Law<Act<P, C, D>, Told<P, C, D, F>, Result<D, Unfinished<F>>> for ParkRun<D, F> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act<P, C, D>) -> bool { false }
+            open spec fn answers(_request: Act<P, C, D>, _answer: Told<P, C, D, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<D, Unfinished<F>>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<P, C, D, F> Plan<Act<P, C, D>, Told<P, C, D, F>, Result<D, Unfinished<F>>> for ParkRun<D, F> {

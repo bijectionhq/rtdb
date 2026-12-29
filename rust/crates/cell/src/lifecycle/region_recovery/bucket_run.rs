@@ -169,8 +169,26 @@ impl BucketRun {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<E, D, F> Law<Act<E, D>, Told<E, D, F>, Result<End, Unfinished<F>>> for BucketRun {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, BucketRun, End, Law, Told, Unfinished};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<E, D, F> Law<Act<E, D>, Told<E, D, F>, Result<End, Unfinished<F>>> for BucketRun {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act<E, D>) -> bool { false }
+            open spec fn answers(_request: Act<E, D>, _answer: Told<E, D, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<End, Unfinished<F>>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<E, D, F> Plan<Act<E, D>, Told<E, D, F>, Result<End, Unfinished<F>>> for BucketRun {

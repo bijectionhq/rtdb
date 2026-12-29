@@ -378,8 +378,26 @@ impl<H, F> WakeRun<H, F> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<H, S, T, R, O, F> Law<Act<H, S, T, R>, Told<H, S, T, R, O, F>, Result<End<O>, Unfinished<F>>> for WakeRun<H, F> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, End, Law, Told, Unfinished, WakeRun};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<H, S, T, R, O, F> Law<Act<H, S, T, R>, Told<H, S, T, R, O, F>, Result<End<O>, Unfinished<F>>> for WakeRun<H, F> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act<H, S, T, R>) -> bool { false }
+            open spec fn answers(_request: Act<H, S, T, R>, _answer: Told<H, S, T, R, O, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<End<O>, Unfinished<F>>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<H, S, T, R, O, F> Plan<Act<H, S, T, R>, Told<H, S, T, R, O, F>, Result<End<O>, Unfinished<F>>> for WakeRun<H, F> {

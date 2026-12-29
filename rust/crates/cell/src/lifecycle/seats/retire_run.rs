@@ -208,8 +208,26 @@ impl<F> RetireRun<F> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<H, N, F> Law<Act<H, N>, Told<H, N, F>, Result<(), Unfinished<F>>> for RetireRun<F> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, Law, RetireRun, Told, Unfinished};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<H, N, F> Law<Act<H, N>, Told<H, N, F>, Result<(), Unfinished<F>>> for RetireRun<F> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act<H, N>) -> bool { false }
+            open spec fn answers(_request: Act<H, N>, _answer: Told<H, N, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<(), Unfinished<F>>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<H, N, F> Plan<Act<H, N>, Told<H, N, F>, Result<(), Unfinished<F>>> for RetireRun<F> {

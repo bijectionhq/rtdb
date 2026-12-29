@@ -493,8 +493,26 @@ impl<N, F> UnboundRun<N, F> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<R, N, V, F> Law<Act<R, N, V>, Told<R, N, V, F>, Result<End<N>, Unfinished<F>>> for UnboundRun<N, F> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, End, Law, Told, UnboundRun, Unfinished};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<R, N, V, F> Law<Act<R, N, V>, Told<R, N, V, F>, Result<End<N>, Unfinished<F>>> for UnboundRun<N, F> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act<R, N, V>) -> bool { false }
+            open spec fn answers(_request: Act<R, N, V>, _answer: Told<R, N, V, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<End<N>, Unfinished<F>>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<R, N, V, F> Plan<Act<R, N, V>, Told<R, N, V, F>, Result<End<N>, Unfinished<F>>> for UnboundRun<N, F> {

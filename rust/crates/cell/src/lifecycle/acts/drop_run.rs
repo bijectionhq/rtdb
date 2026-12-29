@@ -222,8 +222,26 @@ impl DropRun {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<B, D, C, O, F> Law<Act<B, D, C>, Told<B, D, C, O, F>, Result<O, Unfinished<F>>> for DropRun {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, DropRun, Law, Told, Unfinished};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<B, D, C, O, F> Law<Act<B, D, C>, Told<B, D, C, O, F>, Result<O, Unfinished<F>>> for DropRun {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act<B, D, C>) -> bool { false }
+            open spec fn answers(_request: Act<B, D, C>, _answer: Told<B, D, C, O, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<O, Unfinished<F>>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<B, D, C, O, F> Plan<Act<B, D, C>, Told<B, D, C, O, F>, Result<O, Unfinished<F>>> for DropRun {

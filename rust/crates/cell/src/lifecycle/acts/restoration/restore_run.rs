@@ -280,8 +280,26 @@ fn go<R, S, E>(order: Order, frontier: u64) -> Step<R, S, E> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<R, S, E> Law<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Ask, End, Law, RestoreRun, Told};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<R, S, E> Law<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Ask) -> bool { false }
+            open spec fn answers(_request: Ask, _answer: Told<R, S, E>) -> bool { false }
+            open spec fn meets(_goal: (), _end: End<R, S, E>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<R, S, E> Plan<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> {

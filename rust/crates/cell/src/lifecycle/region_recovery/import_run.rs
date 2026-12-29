@@ -362,8 +362,26 @@ impl<F> ImportRun<F> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<K, W, H, P, F> Law<Act<K, W, H>, Told<K, W, H, P, F>, Result<P, Unfinished<F>>> for ImportRun<F> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, ImportRun, Law, Told, Unfinished};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<K, W, H, P, F> Law<Act<K, W, H>, Told<K, W, H, P, F>, Result<P, Unfinished<F>>> for ImportRun<F> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act<K, W, H>) -> bool { false }
+            open spec fn answers(_request: Act<K, W, H>, _answer: Told<K, W, H, P, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<P, Unfinished<F>>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<K, W, H, P, F> Plan<Act<K, W, H>, Told<K, W, H, P, F>, Result<P, Unfinished<F>>> for ImportRun<F> {

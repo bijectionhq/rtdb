@@ -14001,3 +14001,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
     Replay w33_c09_steps, w34_c03_steps, w40_c05_steps and adapter_submit_judge with their mutation controls and refresh the verification census.
 
 - [ ] Replay the keyed_index oracle_remove_both control and the matching in-place keyed_oracle_remove_both control against the removal postcondition (unverified).
+
+- [ ] Fix Verus Law cfg gates on 18 areas_only Plan files in rtdb-fold-persisted and rtdb-cell (unverified)
+  `cargo verus focus --package rtdb-fold-persisted --features verus` and `cargo verus focus --package rtdb-cell --features verus`, plus standalone `fold_area` and `cell_model` area proofs.

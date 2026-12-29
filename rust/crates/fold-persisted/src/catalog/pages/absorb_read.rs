@@ -109,8 +109,26 @@ pub fn begin<U>(outputs: usize, empty: U) -> Step<U> {
     Next::Ask(Ask::OnRecord, AbsorbRead::OnRecord { outputs, empty })
 }
 
-#[cfg(not(all(verus_keep_ghost, fold_area)))]
+#[cfg(not(verus_keep_ghost))]
 impl<U> Law<Ask<U>, Told<U>, Result<End<U>, Stray>> for AbsorbRead<U> {}
+
+#[cfg(all(verus_keep_ghost, not(fold_area)))]
+#[verifier::external]
+mod external_law {
+    use super::{AbsorbRead, Ask, End, Law, Stray, Told};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<U> Law<Ask<U>, Told<U>, Result<End<U>, Stray>> for AbsorbRead<U> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Ask<U>) -> bool { false }
+            open spec fn answers(_request: Ask<U>, _answer: Told<U>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<End<U>, Stray>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
 impl<U> Plan<Ask<U>, Told<U>, Result<End<U>, Stray>> for AbsorbRead<U> {

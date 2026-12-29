@@ -196,8 +196,26 @@ impl<F> SuspendRun<F> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<C, F> Law<Act, Told<C, F>, Result<C, Unfinished<F>>> for SuspendRun<F> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, Law, SuspendRun, Told, Unfinished};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<C, F> Law<Act, Told<C, F>, Result<C, Unfinished<F>>> for SuspendRun<F> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act) -> bool { false }
+            open spec fn answers(_request: Act, _answer: Told<C, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<C, Unfinished<F>>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<C, F> Plan<Act, Told<C, F>, Result<C, Unfinished<F>>> for SuspendRun<F> {

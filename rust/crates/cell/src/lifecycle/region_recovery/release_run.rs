@@ -240,8 +240,26 @@ impl ReleaseRun {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<T, F> Law<Act<T>, Told<T, F>, Result<(), Unfinished<F>>> for ReleaseRun {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, Law, ReleaseRun, Told, Unfinished};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<T, F> Law<Act<T>, Told<T, F>, Result<(), Unfinished<F>>> for ReleaseRun {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act<T>) -> bool { false }
+            open spec fn answers(_request: Act<T>, _answer: Told<T, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: Result<(), Unfinished<F>>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<T, F> Plan<Act<T>, Told<T, F>, Result<(), Unfinished<F>>> for ReleaseRun {

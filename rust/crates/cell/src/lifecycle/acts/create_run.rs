@@ -236,8 +236,26 @@ impl<T, B> CreateRun<T, B> {
     }
 }
 
-#[cfg(not(all(verus_keep_ghost, cell_model)))]
+#[cfg(not(verus_keep_ghost))]
 impl<T, B, F> Law<Act, Told<T, B, F>, End<T, B, F>> for CreateRun<T, B> {}
+
+#[cfg(all(verus_keep_ghost, not(cell_model)))]
+#[verifier::external]
+mod external_law {
+    use super::{Act, CreateRun, End, Law, Told};
+    use vstd::prelude::*;
+    verus! {
+        #[verifier::external]
+        impl<T, B, F> Law<Act, Told<T, B, F>, End<T, B, F>> for CreateRun<T, B> {
+            type Goal = ();
+            open spec fn goal(&self) -> () { () }
+            open spec fn awaits(&self, _request: Act) -> bool { false }
+            open spec fn answers(_request: Act, _answer: Told<T, B, F>) -> bool { false }
+            open spec fn meets(_goal: (), _end: End<T, B, F>) -> bool { false }
+            open spec fn left(&self) -> (nat, nat) { (0, 0) }
+        }
+    }
+}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<T, B, F> Plan<Act, Told<T, B, F>, End<T, B, F>> for CreateRun<T, B> {
