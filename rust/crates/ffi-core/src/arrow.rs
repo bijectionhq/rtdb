@@ -74,7 +74,7 @@ pub(crate) fn export_schema(schema: &Schema, memory: &Arc<MemoryBudget>) -> Resu
     let clean = prepare_export_schema(schema, &mut annotations)?;
     let mut annotations = annotations.into_iter();
     let exported = export_tree::<SchemaHeader>(clean.as_ref(), |schema| {
-        retain_schema(schema, Arc::clone(&reservation), &mut annotations)
+        schema_attachment(schema, Arc::clone(&reservation), &mut annotations)
     })?;
     if annotations.next().is_some() { return Err(super::invalid("Unused Arrow C export annotations")); }
     Ok(exported)
@@ -196,10 +196,7 @@ pub(crate) fn export_declared_array(batch: DeclaredBatch, memory: &Arc<MemoryBud
     let data = StructArray::from(batch.batch().clone()).into_data();
     let reservation = memory.reserve(super::add(size_of::<ArrayExport>() + 64, c_array_bound(&data)?)?)?;
     let owner = Arc::new(ArrayExport { _batch: batch, _reservation: reservation });
-    export_tree::<ArrayHeader>(&data, |array| {
-        attach_export_owner(array, Arc::clone(&owner));
-        Ok(())
-    })
+    export_tree::<ArrayHeader>(&data, |_| Ok(Arc::clone(&owner)))
 }
 
 fn array_data_scratch_bound(array: &dyn Array) -> Result<usize> {
@@ -397,38 +394,41 @@ fn export_slots_preserve_child_order_and_skip_absent_dictionaries() {
 
 /// Install leases in postorder on a fresh arrow-rs export.
 /// On error the root still owns all nodes, including those already leased.
-fn export_tree<H: ExportHeader>(source: &H::Source, mut attach: impl FnMut(&mut H::Arrow) -> Result<()>) -> Result<H::Arrow> {
+fn export_tree<H: ExportHeader>(source: &H::Source, mut prepare: impl FnMut(&H::Arrow) -> Result<H::Attachment>) -> Result<H::Arrow> {
     #[allow(unsafe_code)]
-    fn visit<H: ExportHeader>(node: &mut H::Arrow, attach: &mut impl FnMut(&mut H::Arrow) -> Result<()>) -> Result<()> {
+    fn visit<H: ExportHeader>(node: &mut H::Arrow, prepare: &mut impl FnMut(&H::Arrow) -> Result<H::Attachment>) -> Result<()> {
         for slot in header::<H>(node).slots() {
             // SAFETY: H::export initialized each child and present dictionary
             // slot with a distinct, exclusively owned node of the same type.
             // No visitor sees the parent until all its descendants are visited.
             let child = unsafe { &mut **slot };
-            visit::<H>(child, attach)?;
+            visit::<H>(child, prepare)?;
         }
-        attach(node)
+        let attachment = prepare(node)?;
+        // SAFETY: H matches the layout of this fresh, exclusively owned Arrow node.
+        // The slot iterator and the read-only preparation borrow have ended.
+        let header = unsafe { &mut *std::ptr::from_mut(node).cast::<H>() };
+        let lease = header.lease(attachment);
+        *header.private_data() = Box::into_raw(lease).cast();
+        *header.release() = Some(release_export::<H>);
+        Ok(())
     }
 
     let mut root = H::export(source)?;
-    visit::<H>(&mut root, &mut attach)?;
+    visit::<H>(&mut root, &mut prepare)?;
     Ok(root)
 }
 
-#[allow(unsafe_code)]
-fn attach_export_owner(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
-    let lease = Box::new(ArrayLease { private: array.private_data(), release: array.release(), _owner: owner });
-    // SAFETY: the ArrayHeader callback restores the saved pair before invoking Arrow's release.
-    unsafe {
-        array.set_private_data(Box::into_raw(lease).cast());
-        array.set_release(Some(release_export::<ArrayHeader>));
-    }
+struct SchemaAttachment {
+    flags: i64,
+    full_format: Option<CString>,
+    reservation: Arc<MemoryReservation>,
 }
-#[allow(unsafe_code)]
-fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservation>, annotations: &mut impl Iterator<Item = ExportAnnotation>) -> Result<()> {
-    let header = schema_header(schema);
-    let format = header.format;
-    let mut flags = header.flags;
+
+fn schema_attachment(
+    schema: &FFI_ArrowSchema, reservation: Arc<MemoryReservation>, annotations: &mut impl Iterator<Item = ExportAnnotation>,
+) -> Result<SchemaAttachment> {
+    let mut flags = schema_header(schema).flags;
     let full_format = if schema.format() == "+m" {
         let Some(ExportAnnotation::MapKeysSorted(sorted)) = annotations.next() else {
             return Err(super::invalid("Map C schema traversal disagrees with native schema"));
@@ -445,17 +445,7 @@ fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservatio
             Some(CString::new(text).map_err(|_| super::invalid("Invalid decimal C format"))?)
         } else { None }
     } else { None };
-    let lease = Box::new(SchemaLease { private: schema.private_data(), release: schema.release(), format, full_format, _reservation: reservation });
-    // SAFETY: exclusive ArrowSchema access. The lease owns any replacement string
-    // and restores the original pointer and callback pair on release.
-    unsafe {
-        let header = &mut *std::ptr::from_mut(schema).cast::<SchemaHeader>();
-        header.flags = flags;
-        if let Some(full_format) = &lease.full_format { header.format = full_format.as_ptr(); }
-        schema.set_private_data(Box::into_raw(lease).cast());
-        schema.set_release(Some(release_export::<SchemaHeader>));
-    }
-    Ok(())
+    Ok(SchemaAttachment { flags, full_format, reservation })
 }
 
 /// # Safety
@@ -463,30 +453,34 @@ fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservatio
 /// On a fresh export, slots must enumerate each child and present dictionary exactly once.
 /// Each slot must stay readable and point to a distinct, exclusively owned Arrow subtree
 /// that remains live while other subtrees are visited.
-/// For a leased node, private must recover the original boxed Lease pointer and release
-/// must access the actual callback field.
+/// The lease must save the original callback and private data and own any replacement pointers.
+/// From the first header change through installation, lease, private_data and release
+/// must not unwind. The accessors must return the actual C fields.
 /// Restore must reinstate Arrow's original callback, private data and any replaced pointers
 /// before the callback runs.
 #[allow(unsafe_code)]
 unsafe trait ExportHeader: Sized + 'static {
     type Source;
     type Arrow;
+    type Attachment;
     type Lease;
 
     fn export(source: &Self::Source) -> Result<Self::Arrow>;
     fn slots(&self) -> impl Iterator<Item = *const *mut Self::Arrow> + '_;
     fn release(&mut self) -> &mut Option<Release<Self::Arrow>>;
-    fn private(&self) -> *mut Self::Lease;
+    fn lease(&mut self, attachment: Self::Attachment) -> Box<Self::Lease>;
+    fn private_data(&mut self) -> &mut *mut c_void;
     fn restore(&mut self, lease: &Self::Lease);
 }
 
 // SAFETY: ArrayHeader mirrors ArrowArray field for field. FFI_ArrowArray::new
-// owns its children and dictionary. The callback and ArrayLease pointer are
-// the same pair installed by attach_export_owner, which replaces no buffers.
+// owns its children and dictionary. ArrayLease saves the callback and private
+// data without changing any buffer. The accessors are direct field borrows.
 #[allow(unsafe_code)]
 unsafe impl ExportHeader for ArrayHeader {
     type Source = ArrayData;
     type Arrow = FFI_ArrowArray;
+    type Attachment = Arc<ArrayExport>;
     type Lease = ArrayLease;
 
     fn export(source: &ArrayData) -> Result<FFI_ArrowArray> { Ok(FFI_ArrowArray::new(source)) }
@@ -496,7 +490,12 @@ unsafe impl ExportHeader for ArrayHeader {
     }
 
     fn release(&mut self) -> &mut Option<Release<Self::Arrow>> { &mut self.release }
-    fn private(&self) -> *mut ArrayLease { self.private_data.cast() }
+    fn private_data(&mut self) -> &mut *mut c_void { &mut self.private_data }
+
+    fn lease(&mut self, owner: Arc<ArrayExport>) -> Box<ArrayLease> {
+        Box::new(ArrayLease { private: self.private_data, release: self.release, _owner: owner })
+    }
+
     fn restore(&mut self, lease: &ArrayLease) {
         self.private_data = lease.private;
         self.release = lease.release;
@@ -505,11 +504,13 @@ unsafe impl ExportHeader for ArrayHeader {
 
 // SAFETY: SchemaHeader mirrors ArrowSchema field for field. Conversion from
 // Schema owns its children and dictionary. SchemaLease saves the callback,
-// private data and format that retain_schema replaces on this node.
+// private data and format before any change, and owns the replacement string.
+// Only field accesses and pointer assignment follow allocation.
 #[allow(unsafe_code)]
 unsafe impl ExportHeader for SchemaHeader {
     type Source = Schema;
     type Arrow = FFI_ArrowSchema;
+    type Attachment = SchemaAttachment;
     type Lease = SchemaLease;
 
     fn export(source: &Schema) -> Result<FFI_ArrowSchema> { FFI_ArrowSchema::try_from(source).map_err(arrow_error) }
@@ -519,7 +520,18 @@ unsafe impl ExportHeader for SchemaHeader {
     }
 
     fn release(&mut self) -> &mut Option<Release<Self::Arrow>> { &mut self.release }
-    fn private(&self) -> *mut SchemaLease { self.private_data.cast() }
+    fn private_data(&mut self) -> &mut *mut c_void { &mut self.private_data }
+
+    fn lease(&mut self, attachment: SchemaAttachment) -> Box<SchemaLease> {
+        let lease = Box::new(SchemaLease {
+            private: self.private_data, release: self.release, format: self.format,
+            full_format: attachment.full_format, _reservation: attachment.reservation,
+        });
+        self.flags = attachment.flags;
+        if let Some(full_format) = &lease.full_format { self.format = full_format.as_ptr(); }
+        lease
+    }
+
     fn restore(&mut self, lease: &SchemaLease) {
         self.format = lease.format;
         self.private_data = lease.private;
@@ -556,7 +568,7 @@ unsafe extern "C" fn release_export<H: ExportHeader>(pointer: *mut H::Arrow) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
         let Some(header) = pointer.cast::<H>().as_mut() else { return; };
         if header.release().is_none() { return; }
-        let lease = Box::from_raw(header.private());
+        let lease = Box::from_raw((*header.private_data()).cast::<H::Lease>());
         header.restore(&lease);
         if let Some(release) = *header.release() {
             release(std::ptr::from_mut(header).cast());
@@ -1253,6 +1265,32 @@ fn c_schema_preserves_nested_map_key_ordering() {
 
 #[cfg(test)]
 #[test]
+fn refused_parent_releases_children_with_replaced_decimal_formats() {
+    let schema = Schema::new(vec![arrow_schema::Field::new("amount", DataType::Decimal256(5, 2), false)]);
+    let memory = MemoryBudget::new(1 << 20);
+    let reservation = memory.reserve(schema_bound(&schema).unwrap()).unwrap();
+    let mut annotations = std::iter::once(ExportAnnotation::Decimal(DecimalParameters {
+        precision: 300, scale: -129, bit_width: 256,
+    }));
+    let mut reached_parent = false;
+    let result = export_tree::<SchemaHeader>(&schema, |node| {
+        if node.format() == "+s" {
+            reached_parent = true;
+            assert_eq!(node.child(0).format(), "d:300,-129,256");
+            assert_eq!(Arc::strong_count(&reservation), 2);
+            return Err(super::invalid("Refused parent"));
+        }
+        schema_attachment(node, Arc::clone(&reservation), &mut annotations)
+    });
+    assert!(reached_parent);
+    assert!(result.is_err());
+    assert_eq!(Arc::strong_count(&reservation), 1);
+    drop(reservation);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[cfg(test)]
+#[test]
 fn failed_schema_export_releases_earlier_leases_and_stops_before_the_parent() {
     use arrow_schema::Field;
 
@@ -1269,7 +1307,7 @@ fn failed_schema_export_releases_earlier_leases_and_stops_before_the_parent() {
         if node.name() == Some("missing") {
             assert_eq!(Arc::strong_count(&reservation), 2);
         }
-        retain_schema(node, Arc::clone(&reservation), &mut std::iter::empty())
+        schema_attachment(node, Arc::clone(&reservation), &mut std::iter::empty())
     });
     assert!(result.is_err());
     assert_eq!(visited, ["first", "missing"]);
