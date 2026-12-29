@@ -3533,10 +3533,7 @@ impl<'a> flatbuffers::Follow<'a> for Field<'a> {
     #[inline]
     #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
+        Self { _tab: super::WireTable { buf, loc }.raw() }
     }
 }
 
@@ -3593,13 +3590,8 @@ impl<'a> Field<'a> {
     }
     /// This is the type of the decoded value if the field is dictionary encoded.
     #[inline]
-    #[allow(unsafe_code)]
     pub fn type_(&self) -> Option<flatbuffers::Table<'a>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Table<'a>>>(Field::VT_TYPE_, None)
-        }
+        super::WireTable::from(self._tab).union_table(Self::VT_TYPE_)
     }
     /// Present only if the field is dictionary encoded.
     #[inline]
@@ -4249,10 +4241,7 @@ impl<'a> flatbuffers::Follow<'a> for Schema<'a> {
     #[inline]
     #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
+        Self { _tab: super::WireTable { buf, loc }.raw() }
     }
 }
 

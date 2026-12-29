@@ -75,6 +75,24 @@ impl<'a> From<flatbuffers::Table<'a>> for WireTable<'a> {
 }
 
 impl<'a> WireTable<'a> {
+    /// Check only the raw layout here. Typed wrappers rely on their parent
+    /// or root verifier for the schema of the fields they expose.
+    #[inline]
+    #[allow(unsafe_code)]
+    fn raw(self) -> flatbuffers::Table<'a> {
+        let opts = flatbuffers::VerifierOptions::default();
+        let mut verifier = flatbuffers::Verifier::new(&opts, self.buf);
+        visit_table(&mut verifier, self.loc).expect("verified table header").finish();
+        // SAFETY: visit_table checked the signed offset at this position and
+        // the complete vtable it points to in the same immutable buffer.
+        unsafe { flatbuffers::Table::new(self.buf, self.loc) }
+    }
+
+    #[inline]
+    fn union_table(&self, slot: flatbuffers::VOffsetT) -> Option<flatbuffers::Table<'a>> {
+        self.child(slot).map(Self::raw)
+    }
+
     #[inline]
     fn position(&self, slot: flatbuffers::VOffsetT) -> Option<usize> {
         // The parent verified the schema. Ask FlatBuffers only for this slot's

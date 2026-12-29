@@ -39,10 +39,12 @@ Dictionary and sparse index types follow the slot's little-endian forward offset
 Typed record and dictionary batch headers follow checked offsets in the original message buffer.
 Standalone record batches and dictionary data use the same checked slot reader for scalars, vectors and compression.
 Fields and both tensor formats share one mapping from type tags to wrappers.
-`MessageBuffer` follows a root without repeating verification only on the immutable bytes it verified at construction.
+`MessageBuffer` rechecks the root table header and relies on the immutable bytes it verified at construction for the nested schema.
 Message, Schema and Decimal expose shared table references for locating fields.
 An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.
 Every table verifier checks the vtable's object size word even for an empty table, whose inline object still contains a signed offset.
+Raw union accessors follow checked slot-relative offsets in the original buffer.
+They share one checked raw table constructor with the standalone table readers.
 Scalar table accessors read bounded little-endian slices at verified vtable offsets and use schema defaults only for absent slots.
 String accessors follow the slot-relative offset and borrow the length-prefixed bytes through checked UTF-8 conversion.
 Custom metadata and tensor shapes use a borrowed `TableVector` of four-byte offsets.

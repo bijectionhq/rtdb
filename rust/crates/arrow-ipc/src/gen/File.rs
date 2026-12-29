@@ -138,10 +138,7 @@ impl<'a> flatbuffers::Follow<'a> for Footer<'a> {
     #[inline]
     #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
+        Self { _tab: super::WireTable { buf, loc }.raw() }
     }
 }
 

@@ -1147,7 +1147,11 @@ mod tests {
         let fields = crate::root_as_schema(builder.finished_data()).unwrap().fields().unwrap();
         assert!(fields.get(0).type_().is_none());
         assert!(fields.get(0).type_as_int().is_none());
-        assert!(fields.get(1).type_().is_some());
+        let unknown_table = fields.get(1).type_().unwrap();
+        let known_table = fields.get(2).type_().unwrap();
+        assert!(std::ptr::eq(unknown_table.buf(), builder.finished_data()));
+        assert!(std::ptr::eq(known_table.buf(), builder.finished_data()));
+        assert_eq!(unknown_table.loc(), known_table.loc());
         assert!(fields.get(1).type_as_int().is_none());
         assert!(fields.get(2).type_as_decimal().is_none());
         assert_eq!(fields.get(2).type_as_int().unwrap().bitWidth(), 32);

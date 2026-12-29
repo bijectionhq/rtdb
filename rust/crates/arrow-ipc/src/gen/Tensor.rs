@@ -160,10 +160,7 @@ impl<'a> flatbuffers::Follow<'a> for Tensor<'a> {
     #[inline]
     #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
+        Self { _tab: super::WireTable { buf, loc }.raw() }
     }
 }
 
@@ -204,14 +201,8 @@ impl<'a> Tensor<'a> {
     /// The type of data contained in a value cell. Currently only fixed-width
     /// value types are supported, no strings or nested types
     #[inline]
-    #[allow(unsafe_code)]
     pub fn type_(&self) -> flatbuffers::Table<'a> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Table<'a>>>(Tensor::VT_TYPE_, None)
-                .unwrap()
-        }
+        super::WireTable::from(self._tab).union_table(Self::VT_TYPE_).expect("required tensor value type")
     }
     /// The dimensions of the tensor, optionally named
     #[inline]

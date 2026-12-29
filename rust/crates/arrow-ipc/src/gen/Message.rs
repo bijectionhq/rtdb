@@ -861,10 +861,7 @@ impl<'a> flatbuffers::Follow<'a> for Message<'a> {
     #[inline]
     #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
+        Self { _tab: super::WireTable { buf, loc }.raw() }
     }
 }
 
@@ -909,16 +906,8 @@ impl<'a> Message<'a> {
             .map_or(MessageHeader::NONE, |[byte]| MessageHeader(byte))
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn header(&self) -> Option<flatbuffers::Table<'a>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Table<'a>>>(
-                    Message::VT_HEADER,
-                    None,
-                )
-        }
+        super::WireTable::from(self._tab).union_table(Self::VT_HEADER)
     }
     #[inline]
     pub fn bodyLength(&self) -> i64 {

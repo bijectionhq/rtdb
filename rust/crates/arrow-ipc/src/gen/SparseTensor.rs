@@ -898,10 +898,7 @@ impl<'a> flatbuffers::Follow<'a> for SparseTensor<'a> {
     #[inline]
     #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
+        Self { _tab: super::WireTable { buf, loc }.raw() }
     }
 }
 
@@ -947,17 +944,8 @@ impl<'a> SparseTensor<'a> {
     /// Currently only fixed-width value types are supported,
     /// no strings or nested types.
     #[inline]
-    #[allow(unsafe_code)]
     pub fn type_(&self) -> flatbuffers::Table<'a> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Table<'a>>>(
-                    SparseTensor::VT_TYPE_,
-                    None,
-                )
-                .unwrap()
-        }
+        super::WireTable::from(self._tab).union_table(Self::VT_TYPE_).expect("required sparse tensor value type")
     }
     /// The dimensions of the tensor, optionally named.
     #[inline]
@@ -977,17 +965,8 @@ impl<'a> SparseTensor<'a> {
     }
     /// Sparse tensor index
     #[inline]
-    #[allow(unsafe_code)]
     pub fn sparseIndex(&self) -> flatbuffers::Table<'a> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Table<'a>>>(
-                    SparseTensor::VT_SPARSEINDEX,
-                    None,
-                )
-                .unwrap()
-        }
+        super::WireTable::from(self._tab).union_table(Self::VT_SPARSEINDEX).expect("required sparse tensor index")
     }
     /// The location and size of the tensor's data
     #[inline]
