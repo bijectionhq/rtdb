@@ -87,12 +87,138 @@
     "proof::laws::dues_follow_no_second_database": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::a_wait_never_ends_before_it_began": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::backfill_step::span_form": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::span_step": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::receipt_step::resumes": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::source_covers": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::marker_follows": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs"
   },
   "controls": {
+    "lower_bound_disjoined": {
+      "defect": "Allow a disjunction to carry a lower bound.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "Junction::Or => !lower,", "replace": "Junction::Or => true,"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "span_form", "category": "postcondition not satisfied"}]
+    },
+    "ignore_column_on_right": {
+      "defect": "Miss a comparison whose constant is on the left.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "|| (matches!(right, Operand::Column) && is_constant(left))", "replace": "|| (matches!(right, Operand::Column) && is_constant(right))"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "holds_constant", "category": "postcondition not satisfied"}]
+    },
+    "accept_negated_membership": {
+      "defect": "Treat a negated list as positive membership.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "!negated && matches!(subject, Operand::Column) && constants", "replace": "matches!(subject, Operand::Column) && constants"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "list_test", "category": "postcondition not satisfied"}]
+    },
+    "push_two_columns": {
+      "defect": "Push a predicate over two columns through one substitution.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "if columns == 1 { parts }", "replace": "if columns <= 2 { parts }"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "goes_beneath", "category": "postcondition not satisfied"}]
+    },
+    "require_both_projections": {
+      "defect": "Require a positional projection even for a backfill.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "    positional || backfill\n", "replace": "    positional && backfill\n"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "never_fails", "category": "postcondition not satisfied"}]
+    },
+    "ignore_drop_history": {
+      "defect": "Reuse the plan across a change in drop history.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "same_table && columns && backfills && drops", "replace": "same_table && columns && backfills"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "reads_alike", "category": "postcondition not satisfied"}]
+    },
+    "omit_history_overhead": {
+      "defect": "Forget the fixed charge for a historical name.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill_span.rs", "find": "named_bytes(prior, name, 128)", "replace": "named_bytes(prior, name, 0)"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill_span.rs", "function": "retyped_bytes", "category": "postcondition not satisfied"}]
+    },
+    "omit_stored_type": {
+      "defect": "Leave the stored type out of a current column charge.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill_span.rs", "find": ".saturating_add(value).saturating_add(stored)", "replace": ".saturating_add(value)"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill_span.rs", "function": "column_bytes", "category": "postcondition not satisfied"}]
+    },
+    "skip_single_row": {
+      "defect": "Skip the only row in a singleton batch.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "{ rows != 0 }", "replace": "{ rows > 1 }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "has_first_row", "category": "postcondition not satisfied"}]
+    },
+    "saturate_argument_sum": {
+      "defect": "Return a capped size on addition overflow.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "held.checked_add(extra)", "replace": "Some(held.saturating_add(extra))"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "plus", "category": "postcondition not satisfied"}]
+    },
+    "drop_slot_width": {
+      "defect": "Charge one byte per slot regardless of width.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "count.checked_mul(width)", "replace": "Some(count)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "all_of", "category": "postcondition not satisfied"}]
+    },
+    "halve_payload_charge": {
+      "defect": "Reserve four copies of the payload instead of eight.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "all_of(size, 8)", "replace": "all_of(size, 4)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "with_eightfold", "category": "postcondition not satisfied"}]
+    },
+    "use_entry_overhead_for_field": {
+      "defect": "Apply the smaller metadata overhead to a field.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "with_eightfold(held, size, 2048)", "replace": "with_eightfold(held, size, 128)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "with_field", "category": "postcondition not satisfied"}]
+    },
+    "count_used_as_spare": {
+      "defect": "Charge every occupied slot again.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "{ capacity - used }", "replace": "{ capacity }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "spare_places", "category": "postcondition not satisfied"}]
+    },
+    "omit_list_header": {
+      "defect": "Omit the fixed header from retained list storage.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "plus(256, bytes)", "replace": "Some(bytes)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "list_bytes", "category": "postcondition not satisfied"}]
+    },
+    "restore_checks_reversed_positions": {
+      "defect": "Validate the source as the successor of its marker.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "marker_follows(source, lsn, 32, true, true)", "replace": "marker_follows(lsn, source, 32, true, true)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "restore_coordinates", "category": "assertion failed"}]
+    },
+    "restore_skips_predecessor": {
+      "defect": "Compare the successor only with the suspended epoch.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "restore_proof(predecessor, successor, marker, cut, opening)", "replace": "restore_proof(suspended, successor, marker, cut, opening)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "a_cold_restore_retires_the_suspended_epoch", "category": "assertion failed"}]
+    },
+    "charge_row_count_as_width": {
+      "defect": "Use the batch height as the slot width.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "first_row_charge(rows, count, width)", "replace": "first_row_charge(rows, count, rows)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "first_row_charge_ignores_later_rows", "category": "assertion failed"}]
+    },
+    "erase_version_distinction": {
+      "defect": "Claim that positive evidence also proves version zero.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "!receipt_step::proved(0, sealed, framed)", "replace": "receipt_step::proved(0, sealed, framed)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "evidence_tells_zero_from_every_other_version", "category": "postcondition not satisfied"}]
+    },
+    "resume_past_later_fence": {
+      "defect": "Infer passage of a later fence from passage of an earlier one.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "earlier <= fence, receipt_step::past(at, fence)", "replace": "fence <= earlier, receipt_step::past(at, fence)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "a_resumption_is_past_earlier_fences", "category": "postcondition not satisfied"}]
+    },
+    "read_stored_id_in_execution_mode": {
+      "defect": "Use execution rules to read a stored unsigned id.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "IdType::Unsigned, cell, same_width, false, owned", "replace": "IdType::Unsigned, cell, same_width, true, owned"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "no_stored_id_is_unsigned", "category": "postcondition not satisfied"}]
+    },
+    "ownership_changes_execution": {
+      "defect": "Turn off execution mode when taking ownership.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "kind(ty, cell, same_width, execution, true)", "replace": "kind(ty, cell, same_width, false, true)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "owning_reads_no_id_otherwise", "category": "postcondition not satisfied"}]
+    },
+    "follow_first_database_twice": {
+      "defect": "Check the first database twice and leave the second unconstrained.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "due_step::all_follow(followed, other)", "replace": "due_step::all_follow(followed, one)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "dues_follow_no_second_database", "category": "postcondition not satisfied"}]
+    },
+    "subtract_wait": {
+      "defect": "Move a due backward by its wait.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "due_step::stated(now + delay)", "replace": "due_step::stated(now - delay)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "a_wait_never_ends_before_it_began", "category": "postcondition not satisfied"}]
+    },
+    "unheld_starts_at_one": {
+      "defect": "Start an absent table at generation one.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "replay_step::first_position(None)", "replace": "replay_step::first_position(Some(1u64))"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "an_unheld_table_hides_no_version", "category": "postcondition not satisfied"}]
+    },
     "restore_source_future_frame": {
       "defect": "Accept a matching opening after the retained source end.",
       "mutate": [
