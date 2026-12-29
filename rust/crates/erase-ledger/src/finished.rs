@@ -8,18 +8,16 @@
 use vstd::prelude::*;
 
 /// An erase that the ledger lists. `owes` is its legal deadline while no receipt of it is published.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Listed {
     pub at: u64,
     pub owes: Option<i64>,
 }
 
 /// What a ledger says of the erases through one position.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Through {
     /// Each of them settled.
     Settled,
@@ -30,9 +28,8 @@ pub enum Through {
 }
 
 /// The kind of evidence that a member database is done with an erase.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Evidence {
     /// Its files are audited through the erase.
     Covered,
@@ -42,9 +39,8 @@ pub enum Evidence {
 }
 
 /// One database of the scope of an erase.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Member {
     pub issuer: bool,
     pub evidence: Option<Evidence>,
@@ -210,9 +206,8 @@ pub fn is_discharged(claims: bool, members: &[Member]) -> bool {
 }
 
 /// What is still to be written before the log of a database shows the punctures of an erase.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: finished_erase
 pub enum PunctureLeft {
     Nothing,
@@ -270,9 +265,8 @@ pub fn puncture_left(marked: bool, swept: u64, unfinished: bool, carried: bool) 
 }
 
 /// The checked facts of an archived purge receipt. Every fact must hold before the receipt counts as settled.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReceiptCheck {
     pub same_erase: bool,
     pub replica_matches: bool,

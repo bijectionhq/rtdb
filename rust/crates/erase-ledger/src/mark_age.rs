@@ -10,9 +10,8 @@
 use vstd::prelude::*;
 
 /// How a refresh reads an ancestor's masking mark.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AncestorMarks {
     /// As this node read it within [`L_KEY`](rtdb_keys::keyrings::L_KEY): a writer's own reading of the chain, which clears no answer.
     Leased,

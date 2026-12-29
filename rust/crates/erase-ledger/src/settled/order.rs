@@ -16,9 +16,8 @@ use vstd::prelude::*;
 use crate::retirement::window::following;
 
 /// One reading of the review, in the order in which they are made.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     /// The receipt is archived, covers the entry, and its whole review still passes.
     Receipt,
@@ -31,9 +30,8 @@ pub enum Step {
 }
 
 /// How far a ledger is settled: the position of the last settled entry, and its number, which counts the entries through it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settled {
     pub through: u64,
     pub entries: u64,

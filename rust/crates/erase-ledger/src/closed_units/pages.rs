@@ -199,9 +199,8 @@ pub(crate) fn gather(all: &mut Vec<[u8; 32]>, more: &[[u8; 32]]) {
 }
 
 /// What one run says of a unit.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Said {
     /// Its filter does not admit the unit.
     NotAdmitted,
@@ -212,9 +211,8 @@ pub(crate) enum Said {
 }
 
 /// What all runs together say of a unit.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Answer { Closed, Open, NotKnown }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
