@@ -256,8 +256,10 @@ async fn a_replacement_opens_with_the_addresses_its_source_signed() {
     let epoch = writer.authority().unwrap();
     writer.writes().admit_schemas(epoch).await.unwrap();
     // Only a typed row is addressed by its place and its id, so only typed writes are signed here.
-    apply(&mut writer, DATABASE, 100, define()).await;
-    let mut expected = vec![(DATABASE, apply(&mut writer, DATABASE, 1, typed_docs::put(b"left", 1, "flushed", None)).await.basis.version())];
+    let mut expected = vec![
+        (DATABASE, apply(&mut writer, DATABASE, 100, define()).await.basis.version()),
+        (DATABASE, apply(&mut writer, DATABASE, 1, typed_docs::put(b"left", 1, "flushed", None)).await.basis.version()),
+    ];
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     expected.push((DATABASE, apply(&mut writer, DATABASE, 2, typed_docs::put(b"left", 2, "suffix", None)).await.basis.version()));
     assert_eq!(held(&writer.head()), expected, "the source signs each commit");
@@ -1270,7 +1272,7 @@ async fn recovered_over(mut image: CertifiedImage, unit: [u8; 32], owes: bool) -
 
     let mut next = cell.writer(REPLACEMENT, 2).await;
     cell.pass_writes_of(&next);
-    next.flush_writer().flush().await.unwrap();
+    next.forks().retained_root(None).await.unwrap();
     let durable = cell.logs.durable_root(REPLACEMENT).await.unwrap().expect("the boundary flush installed a durable root");
     let object = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), REPLACEMENT).await.unwrap().unwrap();
     let ColdRoot::Root(root) = object.decode().unwrap() else { panic!("a root of the replacement's own") };
@@ -1317,7 +1319,7 @@ async fn the_boundary_root_of_a_writer_carries_the_erase_it_resolves_above_the_b
 
     let mut next = cell.writer(REPLACEMENT, 2).await;
     cell.pass_writes_of(&next);
-    next.flush_writer().flush().await.unwrap();
+    next.forks().retained_root(None).await.unwrap();
     let roots: Vec<_> = root_objects(cell.store.as_ref(), REPLACEMENT).await.unwrap().into_iter()
         .filter_map(|(_, root)| match root.unwrap() { ColdRoot::Root(root) => Some(root), _ => None }).collect();
     let at_boundary = roots.iter().find(|root| root.through == boundary).expect("the boundary cut published its root");

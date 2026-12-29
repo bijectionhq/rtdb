@@ -4673,6 +4673,7 @@ async fn a_family_erase_that_comes_while_an_earlier_one_is_resolved_is_resolved_
     cell.pass_writes_of(&fork);
     let receipt = fork.writes().apply_resolution(&part).await.unwrap();
     fork.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await.unwrap();
+    end_idle_hold(&fork).await;
 
     let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(SECOND)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));

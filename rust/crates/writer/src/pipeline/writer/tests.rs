@@ -1814,7 +1814,7 @@ async fn a_full_successor_upload_overlaps_retirement_and_remains_recoverable_on_
         }
         let pending = writer.state().cut.as_ref().unwrap();
         assert!(pending.through() > first);
-        let boundary = pending.at;
+        let boundary = pending.through();
         let frozen = pending.hi.unwrap();
         gate.add_permits(1);
         while gate.available_permits() != 0 { tokio::task::yield_now().await; }

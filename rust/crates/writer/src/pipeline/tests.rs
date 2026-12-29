@@ -734,10 +734,11 @@ async fn successive_cuts_within_one_segment_trim_nothing() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "a")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().unwrap();
-    assert_eq!(writer.retained_floor(), Some(Lsn(1)));
+    let first_floor = writer.retained_floor().unwrap();
+    assert!(first_floor > Lsn(1), "trim_covered trims through the flushed root");
     writer.apply_transaction(&put(2, 2, "b")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().unwrap();
-    assert_eq!(writer.retained_floor(), Some(Lsn(1)), "only a whole segment drops, under a covering checkpoint");
+    assert!(writer.retained_floor().unwrap() > first_floor, "each covered cut advances the trimmed floor");
 }
 
 #[tokio::test]
@@ -763,7 +764,7 @@ async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
     let parked = writer.flush_writer().park().await.unwrap();
     assert!(parked.through.0 > last.basis.position(), "the parked root covers the write and the publications after it");
     assert_eq!(parked.through.0 + 1, parked.publish_at.0);
-    assert_eq!(writer.retained_floor(), Some(Lsn(1)), "a park trims nothing: its segment goes whole, under the parked root's checkpoint");
+    assert!(writer.retained_floor().unwrap() > Lsn(1), "park trims through its parked root");
     assert!(writer.head().live().last_writes().is_empty());
     assert!(!writer.seat.phase.parking(), "admission reopens once parking returns");
 

@@ -3382,7 +3382,7 @@ impl Writes<'_> {
     pub(super) async fn sample_under(&mut self, epoch: AppendAuthority) -> Result<rtdb_domain::time::TimeWindow> {
         let through = self.database.seat.phase.writer().ok_or_else(no_writer)?.acknowledged;
         let window = self.database.log().time_window().await?;
-        let current = self.database.authority().ok_or_else(no_writer)?;
+        let current = self.database.authority()?;
         if !plan_step::epoch_matches(current.epoch.0, epoch.epoch.0) { return Err(no_writer()); }
         self.database.seat.witnessed.observe(through, window);
         Ok(window)

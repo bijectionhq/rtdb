@@ -2123,10 +2123,10 @@ async fn erase_unit(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit
 }
 
 /// [`erase_unit`] under a retry key of its own, for a test that erases more than once.
-async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit: &[u8], retry: u8) {
-    let epoch = writer.adapter_writer().await.unwrap().epoch;
+async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, _database: Uuid, unit: &[u8], retry: u8) {
+    let adapter = writer.adapter_writer().await.unwrap();
     let submit = rtdb_submit::submit::Submit {
-        database_id: rtdb_catalog::page_names::database_id(database).0,
+        database_id: adapter.db_log,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
         guards: vec![],
         ops: vec![rtdb_submit::submit::Mutation::Erase(rtdb_submit::submit::EraseScope { scope_keys: BTreeSet::from([unit.to_vec()]) })],
@@ -2135,9 +2135,13 @@ async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, u
         blinding: None,
     };
     loop {
-        match writer.adapter_submit(epoch, [4; 32], submit.clone(), None, rtdb_domain::scope::DecisionScope::unrestricted()).await {
+        match writer.adapter_submit(adapter.epoch, [4; 32], submit.clone(), None, rtdb_domain::scope::DecisionScope::unrestricted()).await {
             Err(pending) if pending.code == rtdb_tx::errors::ERASE_STAMP_PENDING => cell.wait_out(&pending),
-            answered => { answered.unwrap(); return; }
+            answered => {
+                let (receipt, _) = answered.unwrap();
+                assert!(matches!(receipt.adapter, Some(rtdb_submit::submit::Evidence::Applied { .. })), "erase_unit failed: {receipt:?}");
+                return;
+            }
         }
     }
 }
