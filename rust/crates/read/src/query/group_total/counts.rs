@@ -5,9 +5,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     InvalidMultiplicity,
     Overflow,
@@ -72,8 +71,8 @@ pub fn next_count(prior: i64, delta: i128) -> Result<i64, Refusal> {
 }
 
 /// The complete edit of one key in the sparse dependency map.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum CountPatch {
     Unchanged,
     Remove,
@@ -107,17 +106,16 @@ pub(super) fn install_patch<T>(seed: &mut T, candidate: T, accepted: bool) -> bo
 }
 
 /// The rows that a relation holds, copies counted, against the most that it may hold.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldRows {
     live: usize,
     max: usize,
 }
 
 /// The change of the rows by one batch. It may leave the bounds on the way and come back.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct RowsMoved {
     by: i128,
 }

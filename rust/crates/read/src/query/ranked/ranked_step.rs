@@ -25,9 +25,8 @@ pub enum RankOrder {
 }
 
 /// The order of a projected page at an adapter boundary.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RankedPageOrder {
     Text,
     Vector,
@@ -107,9 +106,8 @@ pub(super) fn projected_end(order: RankedPageOrder, resume: Option<Option<bool>>
 }
 
 /// Pure tag mirroring `After`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AfterKind {
     Version,
     Row,

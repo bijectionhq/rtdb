@@ -10,9 +10,8 @@ pub(crate) use crate::distance::valid_distance;
 pub use crate::distance::valid_distance_spec;
 
 /// Tag for `VectorRoute` without carrying fallback diagnostics.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorRouteKind {
     Unknown,
     Flat,
@@ -42,9 +41,8 @@ pub(super) struct VectorReport {
 }
 
 /// Decision for `SpatialJoin::admits_progress` before checking cursor advancement.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpatialProgressDecision {
     Reject,
     Done,

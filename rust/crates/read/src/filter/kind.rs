@@ -11,9 +11,8 @@ use vstd::prelude::*;
 
 /// The kind of a column, of a list item or of an operand.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub enum Kind {
     Bool,
     Int64,
@@ -32,8 +31,7 @@ pub enum Kind {
 
 /// Why a test over a column cannot be meant.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     Operand { wants: Kind, given: Kind },
     Item { wants: Kind, given: Kind },
