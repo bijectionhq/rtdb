@@ -234,7 +234,11 @@ impl BudgetAlloc {
         allocate: impl FnOnce() -> std::result::Result<NonNull<[u8]>, AllocError>,
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
         self.credit.charge(additional).map_err(|_| AllocError)?;
-        allocate().inspect_err(|_| self.credit.release(additional))
+        let result = allocate();
+        if let Some(bytes) = step::allocation_refund(additional, result.is_err()) {
+            self.credit.release(bytes);
+        }
+        result
     }
 
     fn fund_growth(
@@ -244,7 +248,7 @@ impl BudgetAlloc {
         grow: impl FnOnce() -> std::result::Result<NonNull<[u8]>, AllocError>,
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
         debug_assert!(new_layout.size() >= old_layout.size());
-        self.fund(step::without(new_layout.size(), old_layout.size()), grow)
+        self.fund(step::growth_charge(old_layout.size(), new_layout.size()), grow)
     }
 }
 

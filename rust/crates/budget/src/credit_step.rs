@@ -128,3 +128,23 @@ pub(crate) fn lacks_room(length: usize, capacity: usize, more: usize) -> bool {
 pub(crate) fn resize_room(length: usize, capacity: usize, resized: usize) -> Option<usize> {
     if length < resized && capacity < resized { Some(resized - length) } else { None }
 }
+
+/// Growth keeps the old allocation charged and funds only the increase.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        new_size <= old_size ==> out == 0,
+        old_size < new_size ==> old_size as int + out as int == new_size as int,
+))]
+pub(crate) fn growth_charge(old_size: usize, new_size: usize) -> usize {
+    without(new_size, old_size)
+}
+
+/// A failed allocation returns exactly the charge admitted for this attempt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> failed,
+        out matches Some(bytes) ==> bytes == additional,
+))]
+pub(crate) fn allocation_refund(additional: usize, failed: bool) -> Option<usize> {
+    if failed { Some(additional) } else { None }
+}

@@ -3356,6 +3356,8 @@ rust/crates/budget/src/credit.rs	deallocate	shell	frees and gives the charge bac
 rust/crates/budget/src/credit.rs	flush	shell	settles a credit without slack
 rust/crates/budget/src/credit.rs	flush_unused	shell	gives back the slack under the lock
 rust/crates/budget/src/credit.rs	freeze_funded_vec	shell	moves one allocation and its charge to a frozen owner
+rust/crates/budget/src/credit.rs	fund	shell	charges before invoking the allocator and releases the refund selected by credit_step::allocation_refund
+rust/crates/budget/src/credit.rs	fund_growth	shell	passes the layout sizes to credit_step::growth_charge and funds the growth callback
 rust/crates/budget/src/credit.rs	grow	shell	charges the difference, grows, and gives it back where that failed
 rust/crates/budget/src/credit.rs	grow_zeroed	shell	charges the difference, grows, and gives it back where that failed
 rust/crates/budget/src/credit.rs	into_or_split_reservation	shell	takes the reservation of a sole owner, or splits a shared one

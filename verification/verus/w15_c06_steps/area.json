@@ -69,11 +69,13 @@
     "proof::credit_step::from_slack": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::without": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::refill_size": "rust/crates/budget/src/credit_step.rs",
+    "proof::credit_step::allocation_refund": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::asks_less": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::returned": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::together": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::settles": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::kept_slack": "rust/crates/budget/src/credit_step.rs",
+    "proof::credit_step::growth_charge": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::is_charged": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::lacks_room": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::resize_room": "rust/crates/budget/src/credit_step.rs",
@@ -1035,6 +1037,23 @@
         }
       ]
     },
+    "w15_c06_credit_allocation_refund": {
+      "defect": "Refund successful allocations instead of failed attempts.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "find": "if failed { Some(additional) } else { None }",
+          "replace": "if failed { None } else { Some(additional) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "function": "allocation_refund",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w15_c06_credit_asks_less": {
       "defect": "Asks again for what was refused.",
       "mutate": [
@@ -1116,6 +1135,23 @@
         {
           "file": "rust/crates/budget/src/credit_step.rs",
           "function": "kept_slack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c06_credit_growth_charge": {
+      "defect": "Charge the full new layout again on growth.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "find": "    without(new_size, old_size)",
+          "replace": "    new_size"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "function": "growth_charge",
           "category": "postcondition not satisfied"
         }
       ]

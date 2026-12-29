@@ -14962,8 +14962,10 @@
         "rtdb_budget::arena::arena_step::place": "rust/crates/budget/src/arena/arena_step.rs",
         "rtdb_budget::arena::arena_step::retry_size": "rust/crates/budget/src/arena/arena_step.rs",
         "rtdb_budget::arena::arena_step::wanted": "rust/crates/budget/src/arena/arena_step.rs",
+        "rtdb_budget::credit::credit_step::allocation_refund": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::asks_less": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::from_slack": "rust/crates/budget/src/credit_step.rs",
+        "rtdb_budget::credit::credit_step::growth_charge": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::is_charged": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::kept_slack": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::lacks_room": "rust/crates/budget/src/credit_step.rs",
@@ -15716,6 +15718,12 @@
           "find": "        UpKind::Prepaid => true,",
           "replace": "        UpKind::Prepaid => false,"
         },
+        "w15_c06_credit_allocation_refund": {
+          "function": "rtdb_budget::credit::credit_step::allocation_refund",
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "find": "if failed { Some(additional) } else { None }",
+          "replace": "if failed { None } else { Some(additional) }"
+        },
         "w15_c06_credit_asks_less": {
           "function": "rtdb_budget::credit::credit_step::asks_less",
           "file": "rust/crates/budget/src/credit_step.rs",
@@ -15727,6 +15735,12 @@
           "file": "rust/crates/budget/src/credit_step.rs",
           "find": "Some(slack - bytes)",
           "replace": "Some(slack)"
+        },
+        "w15_c06_credit_growth_charge": {
+          "function": "rtdb_budget::credit::credit_step::growth_charge",
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "find": "    without(new_size, old_size)",
+          "replace": "    new_size"
         },
         "w15_c06_credit_is_charged": {
           "function": "rtdb_budget::credit::credit_step::is_charged",
