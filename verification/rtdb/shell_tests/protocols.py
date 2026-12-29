@@ -1198,12 +1198,23 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
-    def test_retained_genesis_checks_reach_logkeeper_even_without_a_previous_head(self):
+    def test_feed_positions_come_from_the_scoped_log(self):
+        sample = "a hot sample retains its generation and standing revision through classification"
+        scope = "feed observation and keeper reads use the log and database of the pool"
+        page = "the keeper page preserves source and store before a wait advances its cursor"
+        cursor = "a keeper joins at zero and continues only from its own stored position"
         for law, original, replacement in (
-            ("the first hot feed observation must authenticate its genesis",
-             "return self.verify_genesis(genesis);", "return Ok(());"),
-            ("the feed authenticates its scoped genesis through Logkeeper",
-             "genesis.verify_kept(self.log.verifier.as_ref()).is_ok()", "true"),
+            (sample, "log.tip(id).await.map_err(StorageRefusal::anomaly)?", "Lsn(0)"),
+            (sample, "if log.state(id).await.map_err(StorageRefusal::anomaly)?.as_ref() != Some(state)", "if false"),
+            (sample, "if observed.tag != current.tag", "if false"),
+            (sample, "hint.map(|at| at.0), through.0", "None, through.0"),
+            (scope, "self.own.log.commits(source)", "other.log.commits(source)"),
+            (scope, "self.own.scope.db(db), feed_key, hint", "self.own.scope.db(other), feed_key, hint"),
+            (page, "page.from.store != page.next.store", "false"),
+            (page, "if cursor.is_continued_by(&page)", "if true"),
+            (page, "if advance {\n                position.take(keeper, &page);", "if true {\n                position.take(keeper, &page);"),
+            (cursor, "page.from.source == self.keeper && page.from.sequence == 0", "page.from.source == self.keeper"),
+            (cursor, "page.continues(FeedCursor { source: self.keeper, store, sequence: wal_seq })", "true"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
@@ -1338,14 +1349,6 @@ class ProtocolsShellTests(ShellCase):
             "self.segment.0 == other.segment.0 && self.seal.equivocates(&other.seal)",
             ("self.seal.equivocates(&other.seal)",),
         )
-        for check, mutant in (
-            ("advance::classify(&held, &target)", "advance::classify(&target, &target)"),
-            ("VerifiedSeal::verify(genesis, candidate).is_ok()", "true"),
-            ("if end.last == seal.previous_last", "if end.last <= seal.previous_last"),
-        ):
-            self.check_rejected_replacements(
-                "seal-evidence", "the keeper path accepts only links and genuine reseals", check, (mutant,)
-            )
         self.check_rejected_replacements(
             "seal-evidence", "the adapter authenticates the held seal under the cursor database's genesis",
             "VerifiedSeal::verify(&genesis, &seal).map_err(|_| incomplete())",

@@ -148,12 +148,34 @@
     },
     {
       "paths": [
-        "rust/crates/pool-feed/src/lib.rs"
+        "rust/crates/cell-registers/src/feed_standing.rs"
       ],
       "require": {
-        "the first hot feed observation must authenticate its genesis": "(?s)pub fn verify_head\\(.*?Head::Open\\s*\\{ segment, writer, genesis \\} => \\{.*?return self\\.verify_genesis\\(genesis\\);",
-        "the feed authenticates its scoped genesis through Logkeeper": "(?s)pub fn verify_genesis\\(.*?if !feed_step::genesis_scope_valid\\(\\s+genesis\\.verify_kept\\(self\\.log\\.verifier\\.as_ref\\(\\)\\)\\.is_ok\\(\\),\\s+genesis\\.log_ref\\.cluster\\s*== log_address::cluster\\(&self\\.log\\.scope\\.cell\\),\\s+genesis\\.log_ref\\.owner\\s*== log_address::group_id\\(&self\\.log\\.scope\\.pool\\),\\s+\\) \\{\\s+return Err\\(Cause::Corrupted\\);",
-        "the keeper path accepts only links and genuine reseals": "self\\.verify_genesis\\(genesis\\)\\?;\\s+VerifiedSeal::verify\\(genesis,\\s+seal\\)\\.map_err\\(\\|_\\|\\s+Cause::Corrupted\\)\\s+\\}[\\s\\S]*?let\\s+target\\s+=\\s+self\\.verify_seal\\(genesis,\\s+seal\\)\\?;[\\s\\S]*?prior\\.filter\\(\\|held\\|\\s+held\\.end\\(\\)\\.segment\\s+==\\s+segment_id\\)[\\s\\S]*?let\\s+step\\s+=\\s+advance::classify\\(&held,\\s+&target\\)\\.map_err\\(\\|_\\|\\s+Cause::Corrupted\\)\\?;\\s+if\\s+step\\s+!=\\s+SealStep::Wait\\s+\\{\\s+return\\s+Ok\\(step\\);\\s+\\}\\s+held\\.end\\(\\)[\\s\\S]*?seals_after\\(&segment,\\s+end\\.last,\\s+segment\\.genesis\\.last_allowed,\\s+64\\)[\\s\\S]*?end\\s+=\\s+advance::bridge\\(end,\\s+&target,\\s+&page,\\s+\\|candidate\\|\\s+VerifiedSeal::verify\\(genesis,\\s+candidate\\)\\.is_ok\\(\\)\\)\\s+\\.ok_or\\(Cause::Corrupted\\)\\?;\\s+if\\s+end\\.last\\s+==\\s+seal\\.previous_last\\s+\\{\\s+return\\s+Ok\\(SealStep::Advance\\);\\s+\\}"
+        "a hot sample retains its generation and standing revision through classification": "async fn sampled\\(log: &dyn RtdbLog, id: DatabaseId, state: &State\\) -> Result<Lsn> \\{\\s*match state \\{\\s*State::Writing\\(_\\) => \\{\\s*let at = log\\.tip\\(id\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*if log\\.state\\(id\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?\\.as_ref\\(\\) != Some\\(state\\) \\{\\s*return Err\\(StorageRefusal::Changed\\.anomaly\\(\\)\\);\\s*\\}\\s*Ok\\(at\\)\\s*\\}\\s*State::Parked \\{ through, \\.\\. \\} \\| State::Closed \\{ through \\} \\| State::Lost \\{ through \\} => Ok\\(\\*through\\),\\s*\\}\\s*\\}[\\s\\S]*?let cell = Cell::new\\(db\\.cell\\.as_str\\(\\)\\);\\s*let id = DatabaseId\\(db\\.db\\.into_bytes\\(\\)\\);\\s*let observed = records\\.read_standing\\(&cell, Db\\(db\\.db\\)\\)\\.await\\?\\.ok_or_else\\(disagreement\\)\\?;\\s*let Some\\(state\\) = log\\.state\\(id\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\? else \\{ return Ok\\(None\\) \\};\\s*let through = sampled\\(log, id, &state\\)\\.await\\?;\\s*if !step::reaches_hint\\(matches!\\(state, State::Lost \\{ \\.\\. \\}\\), hint\\.map\\(\\|at\\| at\\.0\\), through\\.0\\) \\{\\s*return Err\\(StorageRefusal::Transient\\.anomaly\\(\\)\\);\\s*\\}\\s*let current = records\\.read_standing\\(&cell, Db\\(db\\.db\\)\\)\\.await\\?\\.ok_or_else\\(disagreement\\)\\?;\\s*if observed\\.tag != current\\.tag \\{ return Err\\(StorageRefusal::Changed\\.anomaly\\(\\)\\); \\}\\s*let standing = project\\(&observed\\.value\\.standing\\(\\)\\?, through\\)\\?;\\s*let kind = classify_head\\(&state, &standing\\)\\?;\\s*Ok\\(Some\\(FeedChange \\{\\s*birth: observed\\.value\\.birth\\(\\)\\.map\\(bytes::Bytes::copy_from_slice\\),\\s*db, feed_key, head_version: observed\\.value\\.revision\\(\\), writer_epoch: observed\\.value\\.last_epoch\\(\\),\\s*state, through, kind, source_id: 0, source_seq: 0,\\s*\\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-custody/src/pools.rs"
+      ],
+      "require": {
+        "feed observation and keeper reads use the log and database of the pool": "impl CommitSource for PoolCustody \\{\\s*async fn keepers\\(&self\\) -> Result<KeeperRoster> \\{ self\\.directory\\.sources\\(&self\\.own\\.scope\\)\\.await \\}\\s*async fn read_commits\\(&self, source: SourceId, since: u64, max: u32\\) -> std::result::Result<CommitPage, StorageRefusal> \\{\\s*self\\.own\\.log\\.commits\\(source\\)\\.read_commits\\(since, max\\)\\.await\\s*\\}[\\s\\S]*?async fn observe\\(&self, db: Uuid, feed_key: Bytes, hint: Option<Lsn>\\) -> Result<Option<FeedChange>> \\{\\s*read_feed_change\\(&self\\.records, self\\.own\\.log\\.as_ref\\(\\), self\\.own\\.scope\\.db\\(db\\), feed_key, hint\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/pool-feed/src/commits.rs"
+      ],
+      "require": {
+        "the keeper page preserves source and store before a wait advances its cursor": "async fn read_commits\\(&self, cursor: &KeeperCursor, max: usize\\) -> std::result::Result<CommitPage, StorageRefusal> \\{\\s*let max = page_step::request_size\\(max, MAX_COMMITS\\);\\s*let page = self\\.source\\.read_commits\\(cursor\\.keeper, cursor\\.since\\(\\), max\\)\\.await\\?;\\s*if rtdb_buggify::buggify!\\(\"pool_feed::delay_commit_reply\"\\) \\{\\s*rtdb_effects::yield_now\\(\\)\\.await;\\s*\\}\\s*if page\\.from\\.source != cursor\\.keeper \\|\\| page\\.next\\.source != cursor\\.keeper \\|\\| page\\.from\\.store != page\\.next\\.store\\s*\\|\\| !page_step::admit_commits\\(page\\.from\\.sequence, page\\.next\\.sequence, page\\.hints\\.len\\(\\), max\\) \\{\\s*return Err\\(StorageRefusal::IntegrityFault\\);\\s*\\}\\s*Ok\\(page\\)\\s*\\}[\\s\\S]*?let selected = if cursor\\.is_continued_by\\(&page\\) \\{\\s*Some\\(self\\.names_selected\\(selection, &page\\)\\.await\\?\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*let \\(next, advance\\) = page_step::wait_page\\(poll, selected, page\\.is_current\\(\\)\\);\\s*poll = next;\\s*if advance \\{\\s*position\\.take\\(keeper, &page\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/pool-feed/src/position.rs"
+      ],
+      "require": {
+        "a keeper joins at zero and continues only from its own stored position": "pub\\(crate\\) fn is_continued_by\\(&self, page: &CommitPage\\) -> bool \\{\\s*match self\\.point \\{\\s*KeeperPoint::Joined => page\\.from\\.source == self\\.keeper && page\\.from\\.sequence == 0,\\s*KeeperPoint::At \\{ store, wal_seq \\} => page\\.continues\\(FeedCursor \\{ source: self\\.keeper, store, sequence: wal_seq \\}\\),\\s*\\}\\s*\\}"
       }
     },
     {
