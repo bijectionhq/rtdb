@@ -34,6 +34,41 @@
     "proof::laws::a_gather_is_bounded": "verification/verus/w26_c03_steps/laws.rs"
   },
   "controls": {
+    "w26_c03_reverse_end": {
+      "defect": "Invert end-key presence on cursor readback.",
+      "mutate": [{"file": "verification/verus/w26_c03_steps/laws.rs", "find": "told(position_step::tagged(present)) == Some(present)", "replace": "told(position_step::tagged(present)) == Some(!present)"}],
+      "expect": [{"file": "verification/verus/w26_c03_steps/laws.rs", "function": "a_written_end_is_read_back", "category": "postcondition not satisfied"}]
+    },
+    "w26_c03_wrong_tag": {
+      "defect": "Assign each accepted tag to the opposite cursor form.",
+      "mutate": [{"file": "verification/verus/w26_c03_steps/laws.rs", "find": "ensures tag == position_step::tagged(present)", "replace": "ensures tag == position_step::tagged(!present)"}],
+      "expect": [{"file": "verification/verus/w26_c03_steps/laws.rs", "function": "only_written_tags_are_read", "category": "postcondition not satisfied"}]
+    },
+    "w26_c03_ignore_record_kind": {
+      "defect": "Identify records of different kinds by their shared digest.",
+      "mutate": [{"file": "verification/verus/w26_c03_steps/laws.rs", "find": "recovery_point_step::numbered(one) == recovery_point_step::numbered(other),", "replace": "recovery_point_step::numbered(one) != recovery_point_step::numbered(other),"}],
+      "expect": [{"file": "verification/verus/w26_c03_steps/laws.rs", "function": "a_mark_names_one_record", "category": "postcondition not satisfied"}]
+    },
+    "w26_c03_keep_full_set": {
+      "defect": "Assume forgetting makes room while retaining every copy at the limit.",
+      "mutate": [{"file": "verification/verus/w26_c03_steps/laws.rs", "find": "!recovery_point_step::filled(0, most)", "replace": "!recovery_point_step::filled(most, most)"}],
+      "expect": [{"file": "verification/verus/w26_c03_steps/laws.rs", "function": "a_forgotten_set_has_room", "category": "postcondition not satisfied"}]
+    },
+    "w26_c03_report_cut": {
+      "defect": "Report differences in the cut section itself.",
+      "mutate": [{"file": "verification/verus/w26_c03_steps/laws.rs", "find": "<==> (!cut && !same)", "replace": "<==> !same"}],
+      "expect": [{"file": "verification/verus/w26_c03_steps/laws.rs", "function": "every_other_difference_is_told", "category": "postcondition not satisfied"}]
+    },
+    "w26_c03_bypass_permission": {
+      "defect": "Infer a point read even when the scan forbids inference.",
+      "mutate": [{"file": "verification/verus/w26_c03_steps/laws.rs", "find": "may_infer(full, stored, permitted) && known", "replace": "may_infer(full, stored, true) && known"}],
+      "expect": [{"file": "verification/verus/w26_c03_steps/laws.rs", "function": "no_other_scan_becomes_one_of_points", "category": "postcondition not satisfied"}]
+    },
+    "w26_c03_exclude_last_key": {
+      "defect": "Exclude a gather of exactly 128 keys.",
+      "mutate": [{"file": "verification/verus/w26_c03_steps/laws.rs", "find": "keys != 0 && keys < 129", "replace": "keys != 0 && keys < 128"}],
+      "expect": [{"file": "verification/verus/w26_c03_steps/laws.rs", "function": "a_gather_is_bounded", "category": "postcondition not satisfied"}]
+    },
     "w26_c03_position_presence_tag": {
       "defect": "Writes every value as absent.",
       "mutate": [

@@ -54,6 +54,36 @@
     "proof::laws::more_digits_keep_an_admitted_coefficient": "verification/verus/w26_c18_steps/laws.rs"
   },
   "controls": {
+    "w26_c18_request_more": {
+      "defect": "Request more bytes after decoding a complete frame.",
+      "mutate": [{"file": "verification/verus/w26_c18_steps/laws.rs", "find": "mark_codec_step::answer(decoded) != Ok(None)", "replace": "mark_codec_step::answer(decoded) == Ok(None)"}],
+      "expect": [{"file": "verification/verus/w26_c18_steps/laws.rs", "function": "a_complete_frame_never_needs_more_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w26_c18_tag_maximum": {
+      "defect": "Allow a tag even when the length already fills the word.",
+      "mutate": [{"file": "verification/verus/w26_c18_steps/laws.rs", "find": "<==> length != u64::MAX", "replace": "<==> length <= u64::MAX"}],
+      "expect": [{"file": "verification/verus/w26_c18_steps/laws.rs", "function": "the_tag_only_exceeds_the_largest_length", "category": "postcondition not satisfied"}]
+    },
+    "w26_c18_skip_end_width": {
+      "defect": "Locate the range end using its own width instead of the prefix width.",
+      "mutate": [{"file": "verification/verus/w26_c18_steps/laws.rs", "find": "with_end(prefix, end).skip(prefix.len() as int)", "replace": "with_end(prefix, end).skip(end.len() as int)"}],
+      "expect": [{"file": "verification/verus/w26_c18_steps/laws.rs", "function": "a_range_keeps_both_parts", "category": "postcondition not satisfied"}]
+    },
+    "w26_c18_drain_liveness": {
+      "defect": "Drain the liveness probe in place of readiness.",
+      "mutate": [{"file": "verification/verus/w26_c18_steps/laws.rs", "find": "<==> probe == checks_step::Probe::Ready", "replace": "<==> probe == checks_step::Probe::Alive"}],
+      "expect": [{"file": "verification/verus/w26_c18_steps/laws.rs", "function": "only_readiness_drains", "category": "postcondition not satisfied"}]
+    },
+    "w26_c18_exclude_full_scale": {
+      "defect": "Exclude a stored scale equal to the column precision.",
+      "mutate": [{"file": "verification/verus/w26_c18_steps/laws.rs", "find": "0 <= stored <= precision <= 38", "replace": "0 <= stored < precision <= 38"}],
+      "expect": [{"file": "verification/verus/w26_c18_steps/laws.rs", "function": "a_stored_scale_fits_the_column", "category": "postcondition not satisfied"}]
+    },
+    "w26_c18_shrink_limit": {
+      "defect": "Assume a smaller limit preserves every admitted coefficient.",
+      "mutate": [{"file": "verification/verus/w26_c18_steps/laws.rs", "find": "within(value, small), small <= large", "replace": "within(value, small), small >= large"}],
+      "expect": [{"file": "verification/verus/w26_c18_steps/laws.rs", "function": "more_digits_keep_an_admitted_coefficient", "category": "postcondition not satisfied"}]
+    },
     "w26_c18_mark_codec_empty_frame": {
       "defect": "Treats a one-byte frame as empty.",
       "mutate": [

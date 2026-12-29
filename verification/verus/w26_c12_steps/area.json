@@ -70,6 +70,41 @@
     "proof::laws::section_cost_is_exact": "verification/verus/w26_c12_steps/laws.rs"
   },
   "controls": {
+    "w26_c12_reverse_scale": {
+      "defect": "Use the signed binary shift as the denominator exponent.",
+      "mutate": [{"file": "verification/verus/w26_c12_steps/laws.rs", "find": "== -exact_step::binary_shift(0, trailing)", "replace": "== exact_step::binary_shift(0, trailing)"}],
+      "expect": [{"file": "verification/verus/w26_c12_steps/laws.rs", "function": "subnormal_scale_agrees", "category": "postcondition not satisfied"}]
+    },
+    "w26_c12_skip_first_normal": {
+      "defect": "Extend the subnormal shift through the second normal exponent.",
+      "mutate": [{"file": "verification/verus/w26_c12_steps/laws.rs", "find": "exact_step::binary_shift(1, trailing)", "replace": "exact_step::binary_shift(2, trailing)"}],
+      "expect": [{"file": "verification/verus/w26_c12_steps/laws.rs", "function": "normal_boundary_preserves_shift", "category": "postcondition not satisfied"}]
+    },
+    "w26_c12_carry_low_field": {
+      "defect": "Allow the low field to carry into the next high field.",
+      "mutate": [{"file": "verification/verus/w26_c12_steps/laws.rs", "find": "low < 10000000000, other_low", "replace": "low <= 10000000000, other_low"}],
+      "expect": [{"file": "verification/verus/w26_c12_steps/laws.rs", "function": "incident_suffix_is_unique", "category": "postcondition not satisfied"}]
+    },
+    "w26_c12_ignore_log": {
+      "defect": "Match equal positions without checking log identity.",
+      "mutate": [{"file": "verification/verus/w26_c12_steps/laws.rs", "find": "at_position(split_history_step::same_log(a, b), pos, pos)", "replace": "at_position(true, pos, pos)"}],
+      "expect": [{"file": "verification/verus/w26_c12_steps/laws.rs", "function": "a_matching_position_cannot_cross_logs", "category": "postcondition not satisfied"}]
+    },
+    "w26_c12_require_both_excesses": {
+      "defect": "Require both estimates to exceed the room before reporting excess.",
+      "mutate": [{"file": "verification/verus/w26_c12_steps/laws.rs", "find": "over(left, room) || text_room_step::over(right, room)", "replace": "over(left, room) && text_room_step::over(right, room)"}],
+      "expect": [{"file": "verification/verus/w26_c12_steps/laws.rs", "function": "largest_reports_either_excess", "category": "postcondition not satisfied"}]
+    },
+    "w26_c12_exceed_max_room": {
+      "defect": "Claim a saturated estimate exceeds even the largest possible room.",
+      "mutate": [{"file": "verification/verus/w26_c12_steps/laws.rs", "find": "is None, room < usize::MAX", "replace": "is None, room <= usize::MAX"}],
+      "expect": [{"file": "verification/verus/w26_c12_steps/laws.rs", "function": "refused_charge_fills_record", "category": "postcondition not satisfied"}]
+    },
+    "w26_c12_omit_resume_byte": {
+      "defect": "Undercharge a resumed section by one byte.",
+      "mutate": [{"file": "verification/verus/w26_c12_steps/laws.rs", "find": "if resume { 256u64 } else { 0u64 }", "replace": "if resume { 255u64 } else { 0u64 }"}],
+      "expect": [{"file": "verification/verus/w26_c12_steps/laws.rs", "function": "section_cost_is_exact", "category": "postcondition not satisfied"}]
+    },
     "w26_c12_number_negative": {
       "defect": "Reverses the sign of a written double.",
       "mutate": [
