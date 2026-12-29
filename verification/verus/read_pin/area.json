@@ -17,6 +17,21 @@
     "proof::laws::the_last_pin_frees_the_version": "verification/verus/read_pin/laws.rs"
   },
   "controls": {
+    "a_reader_replaces_prior_pins": {
+      "defect": "Start a new bucket on the first join and lose the pins already held at this version.",
+      "mutate": [{"file": "verification/verus/read_pin/laws.rs", "find": "join(before, mine)", "replace": "join(None, mine)"}],
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "a_reader_keeps_its_hold", "category": "postcondition not satisfied"}]
+    },
+    "a_departure_restores_the_old_floor": {
+      "defect": "Restore the count but forget the earlier time of the reader that left.",
+      "mutate": [{"file": "verification/verus/read_pin/laws.rs", "find": "    leave(both)\n}", "replace": "    Some(joined)\n}"}],
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "a_reader_keeps_its_hold", "category": "postcondition not satisfied"}]
+    },
+    "a_full_bucket_ignores_an_earlier_reader": {
+      "defect": "Freeze the time as well as the count when a reader joins at capacity.",
+      "mutate": [{"file": "verification/verus/read_pin/laws.rs", "find": "join(Some(full), time)", "replace": "full"}],
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "a_full_bucket_still_tracks_the_floor", "category": "postcondition not satisfied"}]
+    },
     "the_first_reader_counts_twice": {
       "defect": "Retain the version after its only reader leaves.",
       "mutate": [{
@@ -28,7 +43,7 @@
         "find": "None => Held { pins: 1, time }",
         "replace": "None => Held { pins: 2, time }"
       }],
-      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "the_last_pin_frees_the_version", "category": "assertion failed"}]
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "the_last_pin_frees_the_version", "category": "postcondition not satisfied"}]
     },
     "a_departure_keeps_its_count": {
       "defect": "Leave a phantom reader in every shared bucket after a departure.",
@@ -41,7 +56,7 @@
         "find": "pins: held.pins - 1, time: held.time",
         "replace": "pins: held.pins, time: held.time"
       }],
-      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "a_temporary_reader_preserves_the_bucket", "category": "assertion failed"}]
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "a_temporary_reader_preserves_the_bucket", "category": "postcondition not satisfied"}]
     },
     "a_full_bucket_restarts_at_one": {
       "defect": "Reset a saturated count so that the next departure could free a shared version.",
@@ -54,7 +69,7 @@
         "find": "{ held.pins + 1 } else { held.pins }",
         "replace": "{ held.pins + 1 } else { 1 }"
       }],
-      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "a_full_bucket_still_tracks_the_floor", "category": "assertion failed"}]
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "a_full_bucket_still_tracks_the_floor", "category": "postcondition not satisfied"}]
     },
     "an_earlier_new_reader_is_ignored": {
       "defect": "Keep the old time when a joining reader needs earlier history.",
@@ -64,7 +79,7 @@
     "the_other_version_is_ignored": {
       "defect": "Use only the surviving bucket when computing the floor across versions.",
       "mutate": [{"file": "verification/verus/read_pin/laws.rs", "find": "earlier(elsewhere, held.time)", "replace": "earlier(held.time, held.time)"}],
-      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "floors_compose", "category": "assertion failed"}]
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "floors_compose", "category": "postcondition not satisfied"}]
     },
     "a_version_hides_an_earlier_pin": {
       "defect": "The reduction discards the earliest time in favor of a later version.",
