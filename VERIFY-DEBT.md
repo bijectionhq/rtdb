@@ -13589,3 +13589,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `cargo test --locked -p rtdb-frame-evidence stored_frame`.
   - [ ] Run `python3 verification/rtdb/shell_gate.py --selftest` for `frame-address`, whose law now follows `FrameHeader::address` in taking the RTDB `Lsn` as it is.
   - [ ] Run `python3 verification/rtdb/census.py`.
+- **fix(verification): `segment_collection` no longer requires the deleted law `selection::exact` (2026-12-29, by reading).** `9179ddb4dc` removed the variant `Cut` of `Selection`, and `exact` spoke of nothing else. `meet_iff` and `recheck` still state the intersection over the two variants that are left.
+  Nothing was compiled or proved, and the count in `TRACE.md` was written by hand.
+  - [ ] Run `python3 -B verification/rtdb/run_area.py segment_collection` with its controls, and `python3 verification/rtdb/check_verus_bindings.py`.

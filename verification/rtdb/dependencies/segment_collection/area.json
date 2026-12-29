@@ -52,7 +52,6 @@
     "proof::register::PublishedRoot::admits": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RootRegister::publication": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RootRegister::published_image": "rust/crates/reclaim-ledger/src/collection/register.rs",
-    "proof::selection::exact": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
     "proof::selection::meet_iff": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
     "proof::selection::recheck": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
     "proof::selection::Selection::registered": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
