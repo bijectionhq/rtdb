@@ -19,7 +19,8 @@ use rtdb_value::{float_bits::{field_of, fraction_of, magnitude_of, place_of, sca
 pub const INFINITE: u64 = 0x7ff0_0000_0000_0000;
 
 /// What lies past the whole steps, against half a step.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Rest {
     Less,

@@ -1553,7 +1553,7 @@ The table says what is registered. A run record says what passed.
 | [`row_identity`](../verus/row_identity/area.json) | 35 | 35 | `rust/crates/storage-encoding/src/id/entity.rs`, `rust/crates/storage-encoding/src/id/iid.rs`, `rust/crates/storage-encoding/src/id/placement_rule.rs`, `rust/crates/storage-encoding/src/id/receipts.rs`, `rust/crates/storage-encoding/src/id/table.rs` |
 | [`row_mask`](../verus/row_mask/area.json) | 3 | 3 | `rust/crates/eval/src/row_mask.rs` |
 | [`row_need`](../verus/row_need/area.json) | 12 | 12 | `rust/crates/plan/src/row_need.rs` |
-| [`row_placing`](../verus/row_placing/area.json) | 15 | 10 | `rust/crates/storage-encoding/src/id/place.rs`, `rust/crates/storage-encoding/src/id/placement_class.rs`, `rust/crates/storage-encoding/src/id/placing.rs` |
+| [`row_placing`](../verus/row_placing/area.json) | 16 | 11 | `rust/crates/storage-encoding/src/id/place.rs`, `rust/crates/storage-encoding/src/id/placement_class.rs`, `rust/crates/storage-encoding/src/id/placing.rs` |
 | [`row_runs`](../verus/row_runs/area.json) | 27 | 24 | `rust/crates/columnar/src/row_runs.rs`, `rust/crates/columnar/src/spans/access.rs`, `rust/crates/columnar/src/spans_step.rs` |
 | [`row_shown`](../verus/row_shown/area.json) | 3 | 5 | `rust/crates/tx/src/transact/row_shown.rs` |
 | [`row_slice`](../verus/row_slice/area.json) | 13 | 14 | `rust/crates/query-operators/src/row_slice.rs` |

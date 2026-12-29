@@ -47,7 +47,8 @@ pub(super) fn subtree(lo: u64, hi: u64, first: u64, end: u64) -> Subtree {
 }
 
 /// How many hashes of a proof the walk has taken.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 struct Taken {
     left: usize,

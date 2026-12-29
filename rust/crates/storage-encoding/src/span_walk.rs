@@ -16,7 +16,8 @@ pub struct SpanWalk {
 }
 
 /// A run that does not begin at the next position, holds nothing or goes past the last one.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct OutOfPlace;
 

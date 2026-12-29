@@ -18,6 +18,7 @@
     "proof::laws::an_id_placed_row_ignores_other_values": "verification/verus/row_placing/laws.rs",
     "proof::placing::addressed": "rust/crates/storage-encoding/src/id/placing.rs",
     "proof::laws::a_named_place_wins": "verification/verus/row_placing/laws.rs",
+    "proof::laws::a_missing_place_uses_the_noted_iid": "verification/verus/row_placing/laws.rs",
     "proof::placement_class::PlacementClass::is_home": "rust/crates/storage-encoding/src/id/placement_class.rs",
     "proof::placement_class::PlacementClass::column": "rust/crates/storage-encoding/src/id/placement_class.rs",
     "proof::placement_class::PlacementClass::group": "rust/crates/storage-encoding/src/id/placement_class.rs",
@@ -26,6 +27,19 @@
     "proof::laws::tables_under_one_name_share_a_place": "verification/verus/row_placing/laws.rs"
   },
   "controls": {
+    "a_delete_forgets_the_noted_iid": {
+      "defect": "A delete with no named place loses the iid noted by an earlier write.",
+      "mutate": [{
+        "file": "rust/crates/storage-encoding/src/id/placing.rs",
+        "find": "(None, Some(iid)) => Addressed::At(iid),",
+        "replace": "(None, Some(_)) => Addressed::Refused,"
+      }],
+      "expect": [{
+        "file": "rust/crates/storage-encoding/src/id/placing.rs",
+        "function": "addressed",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "storage_id_place_default": {
       "defect": "The default place uses a zero prefix instead of Home.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/id/place.rs", "find": "fn default() -> Self { Self::Home }", "replace": "fn default() -> Self { Self::At([0; 4]) }"}],

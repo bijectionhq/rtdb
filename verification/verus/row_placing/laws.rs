@@ -36,6 +36,18 @@ pub fn a_named_place_wins(named: u64, noted: Option<u64>) {
     assert(at == Addressed::At(named));
 }
 
+/// A delete missing the placement column can still use the iid noted by an earlier write.
+pub fn a_missing_place_uses_the_noted_iid(id: u64, iid: u64) {
+    let decision = (
+        locality(PlacedBy::Column, id, None),
+        addressed(PlacedBy::Column, None, Some(iid)),
+    );
+    let borrowed = &decision;
+    let (place, delete) = *borrowed;
+    assert(place is Missing);
+    assert(delete == Addressed::At(iid));
+}
+
 /// Two tables whose places are taken under one name put one locality value at one place, whichever columns place them.
 /// `one` and `other` are the derivation of a lineage at that value.
 pub fn tables_under_one_name_share_a_place<F: FnOnce(&str) -> [u8; 4], G: FnOnce(&str) -> [u8; 4]>(
