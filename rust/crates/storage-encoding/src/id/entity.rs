@@ -235,7 +235,9 @@ fn reaches(tag: u8, payload: &[u8], bound: &[u8]) -> bool {
     #[cfg(verus_keep_ghost)]
     proof! {
         let handle = seq![tag] + payload@;
+        reveal(rtdb_scalar::lex::precedes);
         before_is_precedes(handle, bound@);
+        assert(handle.len() == 1 + payload@.len());
         assert(handle[0] == tag);
         assert(handle.drop_first() =~= payload@);
         if bound@.len() > 0 {

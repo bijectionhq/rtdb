@@ -316,6 +316,16 @@ impl TryFrom<KeyRangeFields> for KeyRange {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+impl KeyRange {
+    pub closed spec fn start_spec(self) -> Vec<u8> { self.start }
+    pub closed spec fn end_spec(self) -> Option<Vec<u8>> { self.end }
+}
+
+impl KeyRangeFields {
+    pub closed spec fn start_spec(self) -> Vec<u8> { self.start }
+    pub closed spec fn end_spec(self) -> Option<Vec<u8>> { self.end }
+}
+
 impl vstd::std_specs::convert::FromSpecImpl<KeyRange> for KeyRangeFields {
     open spec fn obeys_from_spec() -> bool { true }
     closed spec fn from_spec(source: KeyRange) -> Self {
@@ -327,8 +337,8 @@ impl vstd::std_specs::convert::FromSpecImpl<KeyRange> for KeyRangeFields {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl From<KeyRange> for KeyRangeFields {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.start == range.start,
-        out.end == range.end,
+        out.start_spec() == range.start_spec(),
+        out.end_spec() == range.end_spec(),
     ))]
     fn from(range: KeyRange) -> Self {
         Self { start: range.start, end: range.end }

@@ -20,6 +20,11 @@ pub(super) struct InstantParts { pub(super) seconds: i64, pub(super) nanos: u32 
 
 #[cfg(verus_keep_ghost)]
 verus! {
+impl InstantParts {
+    pub closed spec fn seconds_spec(self) -> i64 { self.seconds }
+    pub closed spec fn nanos_spec(self) -> u32 { self.nanos }
+}
+
 impl vstd::std_specs::convert::FromSpecImpl<Instant> for InstantParts {
     open spec fn obeys_from_spec() -> bool { true }
     closed spec fn from_spec(source: Instant) -> Self {
@@ -31,8 +36,8 @@ impl vstd::std_specs::convert::FromSpecImpl<Instant> for InstantParts {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl From<Instant> for InstantParts {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.seconds == value.second(),
-        out.nanos == value.nano(),
+        out.seconds_spec() == value.second(),
+        out.nanos_spec() == value.nano(),
     ))]
     fn from(value: Instant) -> Self { Self { seconds: value.seconds, nanos: value.nanos } }
 }
