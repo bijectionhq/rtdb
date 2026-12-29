@@ -41,24 +41,26 @@ pub(super) enum Carriage {
     /// It fits as it is.
     Whole,
     /// It fits only where compression makes it small enough.
-    Compressed,
+    Compressed(usize),
     /// It is longer than any record that a reader decodes.
-    Never,
+    Never(usize),
 }
 
 /// `stored` is the room of a payload, and `decoded` that of a record before compression.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Whole <==> length <= stored,
-    out is Never <==> length > stored && length > decoded,
-    out is Compressed <==> stored < length <= decoded,
+    match out {
+        Carriage::Whole => length <= stored,
+        Carriage::Never(room) => length > stored && length > decoded && room == decoded,
+        Carriage::Compressed(room) => stored < length <= decoded && room == stored,
+    },
 ))]
 pub(super) fn carriage(length: usize, stored: usize, decoded: usize) -> Carriage {
     if length <= stored {
         Carriage::Whole
     } else if length > decoded {
-        Carriage::Never
+        Carriage::Never(decoded)
     } else {
-        Carriage::Compressed
+        Carriage::Compressed(stored)
     }
 }
 
@@ -70,6 +72,41 @@ pub(super) fn remaining_bytes(limit: usize, beside: usize) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> bytes >= limit / 2))]
 pub(super) fn try_compression(bytes: usize, limit: usize) -> bool {
     bytes >= limit / 2
+}
+
+/// The room carried by a refusal or compression request excludes adjacent fields.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Carriage::Whole => length == 0 || length + beside <= stored,
+        Carriage::Never(room) => length > 0 && length + beside > stored && length + beside > decoded
+            && room == (if beside <= decoded { decoded - beside } else { 0 }),
+        Carriage::Compressed(room) => length > 0 && stored < length + beside <= decoded
+            && room == (if beside <= stored { stored - beside } else { 0 }),
+    },
+))]
+pub(super) fn record_plan(length: usize, beside: usize, stored: usize, decoded: usize) -> Carriage {
+    carriage(length, remaining_bytes(stored, beside), remaining_bytes(decoded, beside))
+}
+
+pub(super) enum PayloadPlan {
+    Reject,
+    Plain,
+    TryCompression,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Reject <==> bytes > decoded,
+    out is Plain <==> bytes <= decoded && bytes < payload / 2,
+    out is TryCompression <==> bytes <= decoded && bytes >= payload / 2,
+))]
+pub(super) fn payload_plan(bytes: usize, payload: usize, decoded: usize) -> PayloadPlan {
+    if !within_room(bytes, decoded) {
+        PayloadPlan::Reject
+    } else if try_compression(bytes, payload) {
+        PayloadPlan::TryCompression
+    } else {
+        PayloadPlan::Plain
+    }
 }
 
 /// Whether an installed root that covers `through` lets the record at `at` go.
@@ -135,6 +172,24 @@ pub(super) fn placed_at(derived: Option<u64>, logged: u64) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adjacent_fields_reduce_both_record_limits() {
+        assert!(matches!(record_plan(3, 1, 4, 8), Carriage::Whole));
+        assert!(matches!(record_plan(7, 1, 4, 8), Carriage::Compressed(3)));
+        assert!(matches!(record_plan(8, 1, 4, 8), Carriage::Never(7)));
+        assert!(matches!(record_plan(1, 5, 4, 8), Carriage::Compressed(0)));
+        assert!(matches!(record_plan(0, usize::MAX, 4, 8), Carriage::Whole));
+        assert!(matches!(record_plan(1, usize::MAX, 4, 8), Carriage::Never(0)));
+    }
+
+    #[test]
+    fn decoded_limit_preempts_compression() {
+        assert!(matches!(payload_plan(3, 8, 9), PayloadPlan::Plain));
+        assert!(matches!(payload_plan(4, 8, 9), PayloadPlan::TryCompression));
+        assert!(matches!(payload_plan(9, 8, 9), PayloadPlan::TryCompression));
+        assert!(matches!(payload_plan(10, 8, 9), PayloadPlan::Reject));
+    }
 
     #[test]
     fn witness_fields_keep_their_wire_positions() {

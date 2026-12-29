@@ -31621,7 +31621,7 @@ rust/crates/tx/src/record_codec.rs	coordinates	shell	Dispatches the coordinate_r
 rust/crates/tx/src/record_codec.rs	corrupted	shell	Attaches the supplied reason to the log corruption anomaly.
 rust/crates/tx/src/record_codec.rs	erased	shell	Locks the plain record fixture's set of punctured positions and returns its membership result for the supplied LSN.
 rust/crates/tx/src/record_codec.rs	frame_digest	shell	Decodes the stored frame and reads its header digest.
-rust/crates/tx/src/record_codec.rs	frame_payload	shell	Uses within_room for both size limits and try_compression before record_frame encodes the witnesses and body.
+rust/crates/tx/src/record_codec.rs	frame_payload	shell	Applies payload_plan before encoding the witnesses and body, then checks the encoded size with within_room.
 rust/crates/tx/src/record_codec.rs	from_anomaly	shell	Projects the two unsupported-extension codes into extension_kind.
 rust/crates/tx/src/record_codec.rs	invalid_entry	shell	Constructs the malformed log header anomaly.
 rust/crates/tx/src/record_codec.rs	open	shell	Opens the positioned frame, propagates key erasure and checks writer_matches before charging its bytes.
@@ -31630,7 +31630,7 @@ rust/crates/tx/src/record_codec.rs	open_image	shell	Decodes the image, checks th
 rust/crates/tx/src/record_codec.rs	open_restore_opening	shell	Passes the checked opening, commitment and ciphertext to the restore reader.
 rust/crates/tx/src/record_codec.rs	protected	shell	Borrows the configured protection or reports the missing record opening.
 rust/crates/tx/src/record_codec.rs	puncture	shell	Looks up the released position and forwards its opening and ciphertext to record protection.
-rust/crates/tx/src/record_codec.rs	record_excess	shell	Uses remaining_bytes and carriage to choose the bound, measuring compressed bytes only for Compressed.
+rust/crates/tx/src/record_codec.rs	record_excess	shell	Uses the room returned by record_plan and measures compressed bytes only for Compressed.
 rust/crates/tx/src/record_codec.rs	require_record_fits	shell	Maps the excess returned by record_excess to a size refusal.
 rust/crates/tx/src/record_codec.rs	restored	shell	Checks ordered_window before rebuilding both durable clock representations.
 rust/crates/tx/src/record_codec.rs	sampled	shell	Projects the sampled bounds into restored.

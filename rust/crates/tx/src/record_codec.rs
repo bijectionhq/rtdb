@@ -35,7 +35,7 @@ mod fixture_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_frame;
 
-use codec_step::{Carriage, CoordinateReader};
+use codec_step::{Carriage, CoordinateReader, PayloadPlan};
 use record_frame::MAX_DECODED_RECORD_BYTES;
 
 /// The most bytes that one record may take as it is stored.
@@ -388,8 +388,11 @@ pub fn frame_digest(frame: &Frame) -> Result<[u8; 32]> {
 
 /// The plaintext that a frame seals.
 pub fn frame_payload(epoch: WriterEpoch, record: &[u8], witnessed: &[FoldedWitness], masking: bool) -> Result<Vec<u8>> {
-    if !codec_step::within_room(record.len(), MAX_DECODED_RECORD_BYTES) { return Err(too_large(MAX_DECODED_RECORD_BYTES)); }
-    let packed = if codec_step::try_compression(record.len(), PAYLOAD_BYTES) { Some(compress(record)?) } else { None };
+    let packed = match codec_step::payload_plan(record.len(), PAYLOAD_BYTES, MAX_DECODED_RECORD_BYTES) {
+        PayloadPlan::Reject => return Err(too_large(MAX_DECODED_RECORD_BYTES)),
+        PayloadPlan::Plain => None,
+        PayloadPlan::TryCompression => Some(compress(record)?),
+    };
     let rows: Vec<_> = witnessed.iter().map(FoldedWitness::wire).collect();
     let plain = record_frame::encode(masking, epoch.0, &rows, record, packed.as_deref()).ok_or_else(invalid_entry)?;
     if !codec_step::within_room(plain.len(), PAYLOAD_BYTES) { return Err(too_large(PAYLOAD_BYTES)); }
@@ -423,17 +426,14 @@ pub struct RecordExcess {
 /// How far `record` is over what one payload can carry when `beside` more bytes go with it. It compresses as
 /// [`frame_payload`] does, and only a record that does not fit as it is.
 pub fn record_excess(record: &[u8], beside: usize) -> Result<Option<RecordExcess>> {
-    let stored = codec_step::remaining_bytes(RECORD_ROOM, beside);
-    let decoded = codec_step::remaining_bytes(MAX_DECODED_RECORD_BYTES, beside);
-    match codec_step::carriage(record.len(), stored, decoded) {
-        Carriage::Whole => return Ok(None),
-        Carriage::Never => {
-            return Ok(Some(RecordExcess { bytes: record.len(), room: decoded, max: MAX_DECODED_RECORD_BYTES }));
+    match codec_step::record_plan(record.len(), beside, RECORD_ROOM, MAX_DECODED_RECORD_BYTES) {
+        Carriage::Whole => Ok(None),
+        Carriage::Never(room) => Ok(Some(RecordExcess { bytes: record.len(), room, max: MAX_DECODED_RECORD_BYTES })),
+        Carriage::Compressed(room) => {
+            let bytes = compress(record)?.len();
+            Ok((!codec_step::within_room(bytes, room)).then_some(RecordExcess { bytes, room, max: PAYLOAD_BYTES }))
         }
-        Carriage::Compressed => {}
     }
-    let packed = compress(record)?.len();
-    Ok((!codec_step::within_room(packed, stored)).then_some(RecordExcess { bytes: packed, room: stored, max: PAYLOAD_BYTES }))
 }
 
 /// Refuses a record that no payload can carry, before anything is staged on it or sent.
