@@ -13,17 +13,16 @@
 use vstd::prelude::*;
 
 /// How far one database has come: its head's version and the last position committed under it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FeedPoint {
     pub version: u64,
     pub committed: u64,
 }
 
 /// The last point a head read saw that the follower had not been given.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub struct HeadReads {
     seen: Option<FeedPoint>,
     /// The previous read gave no head.
@@ -32,18 +31,16 @@ pub struct HeadReads {
 
 /// That the follower was given every change of some databases acknowledged by a time. The databases are those the follower
 /// was resumed with and those named by its first pages. It says nothing of any other database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Claim {
     through_us: i64,
     pages: u64,
 }
 
 /// One read of every followed head.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 struct Sweep {
     at_us: i64,
     pages: u64,
@@ -52,8 +49,8 @@ struct Sweep {
 }
 
 /// The reads of every followed head, taken together. Times are Unix microseconds.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub struct HeadSweeps {
     /// What the last sweep that found nothing missing showed.
     proved: Option<Claim>,
