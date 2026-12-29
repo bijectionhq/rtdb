@@ -157381,6 +157381,258 @@
         "rtdb_tx::record_codec::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs"
       },
       "controls": {
+        "tx_claim_step_unchanged": {
+          "function": "rtdb_tx::claim_step::unchanged",
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "return false;",
+          "replace": "return true;",
+          "defect": "Accepts a claim even after finding a changed version."
+        },
+        "tx_claim_step_written_after": {
+          "function": "rtdb_tx::claim_step::written_after",
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "Some(place) => place > position,",
+          "replace": "Some(place) => place >= position,",
+          "defect": "Treats a write at the cut as a later write."
+        },
+        "tx_due_room_due_room_counted": {
+          "function": "rtdb_tx::due_room::DueRoom::counted",
+          "file": "rust/crates/tx/src/due_room.rs",
+          "find": "fn counted(&self) -> bool { self.counted }",
+          "replace": "fn counted(&self) -> bool { self.any }",
+          "defect": "Reports the first-row allowance as evidence of a counted row."
+        },
+        "tx_due_room_due_room_none": {
+          "function": "rtdb_tx::due_room::DueRoom::none",
+          "file": "rust/crates/tx/src/due_room.rs",
+          "find": "left: Some(0), any: false",
+          "replace": "left: Some(0), any: true",
+          "defect": "Lets an empty budget admit an oversized row."
+        },
+        "tx_due_room_due_room_of": {
+          "function": "rtdb_tx::due_room::DueRoom::of",
+          "file": "rust/crates/tx/src/due_room.rs",
+          "find": "left: Some(bytes), any: true",
+          "replace": "left: Some(bytes), any: false",
+          "defect": "Denies the first row its size exemption."
+        },
+        "tx_due_room_due_room_take": {
+          "function": "rtdb_tx::due_room::DueRoom::take",
+          "file": "rust/crates/tx/src/due_room.rs",
+          "find": "self.any = false;",
+          "replace": "self.any = true;",
+          "defect": "Preserves the size exemption after a successful take."
+        },
+        "tx_replay_replay_order_admits_entry": {
+          "function": "rtdb_tx::replay::replay_order::admits_entry",
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    position == next && current_epoch <= entry_epoch",
+          "replace": "    position == next && current_epoch < entry_epoch",
+          "defect": "Rejects the next entry in the current epoch."
+        },
+        "tx_replay_replay_order_after_trim": {
+          "function": "rtdb_tx::replay::replay_order::after_trim",
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "if checkpoint > target {",
+          "replace": "if checkpoint >= target {",
+          "defect": "Rejects a checkpoint exactly at the replay target."
+        },
+        "tx_replay_roots_journals": {
+          "function": "rtdb_tx::replay::roots::journals",
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "    through < applied_at && applied_at <= head && same",
+          "replace": "    through < applied_at && applied_at < head && same",
+          "defect": "Omits a matching publication applied at the prefix head."
+        },
+        "tx_replay_roots_keeps_older": {
+          "function": "rtdb_tx::replay::roots::keeps_older",
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "    floor <= applied_at",
+          "replace": "    floor < applied_at",
+          "defect": "Discards the older root at the trim floor."
+        },
+        "tx_replay_roots_lease_within": {
+          "function": "rtdb_tx::replay::roots::lease_within",
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "fn lease_within(lease: i64, floor: i64) -> bool {\n    lease <= floor",
+          "replace": "fn lease_within(lease: i64, floor: i64) -> bool {\n    lease < floor",
+          "defect": "Rejects a lease exactly at the history floor."
+        },
+        "tx_replay_roots_names": {
+          "function": "rtdb_tx::replay::roots::names",
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "if held_through != through {\n        return false;",
+          "replace": "if held_through != through {\n        return true;",
+          "defect": "Equates roots covering different positions."
+        },
+        "tx_replay_roots_on_stream": {
+          "function": "rtdb_tx::replay::roots::on_stream",
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "fn on_stream(through: u64, applied: u64, frontier: u64, version: Option<u64>) -> bool {\n    through < applied",
+          "replace": "fn on_stream(through: u64, applied: u64, frontier: u64, version: Option<u64>) -> bool {\n    through <= applied",
+          "defect": "Allows a publication to cover its own position."
+        },
+        "tx_replay_roots_positioned": {
+          "function": "rtdb_tx::replay::roots::positioned",
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "None => through < applied && through + 1 == applied,",
+          "replace": "None => through < applied,",
+          "defect": "Allows a gap before a publication outside a cut."
+        },
+        "tx_replay_roots_refused": {
+          "function": "rtdb_tx::replay::roots::refused",
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "Some(Refused::TimeMismatch)",
+          "replace": "None",
+          "defect": "Admits an otherwise valid publication with the wrong time."
+        },
+        "tx_replay_unseen_unseen": {
+          "function": "rtdb_tx::replay::unseen::unseen",
+          "file": "rust/crates/tx/src/replay/unseen.rs",
+          "find": "Unseen::From { first: known + 1 }",
+          "replace": "Unseen::From { first: known }",
+          "defect": "Starts the unseen range at an already answered version."
+        },
+        "tx_system_time_assign": {
+          "function": "rtdb_tx::system_time::assign",
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if hint < bound { hint } else { bound }",
+          "replace": "if hint > bound { hint } else { bound }",
+          "defect": "Lets a hint exceed the configured lead."
+        },
+        "tx_system_time_finish_assignment": {
+          "function": "rtdb_tx::system_time::finish_assignment",
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if assigned == i64::MAX {",
+          "replace": "if assigned >= i64::MAX - 1 {",
+          "defect": "Rejects the last addressable tick as exhausted."
+        },
+        "tx_system_time_predecessor": {
+          "function": "rtdb_tx::system_time::predecessor",
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "bound.checked_sub(1)",
+          "replace": "bound.checked_sub(0)",
+          "defect": "Returns the bound itself as its predecessor."
+        },
+        "tx_system_time_settled": {
+          "function": "rtdb_tx::system_time::settled",
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "Some(last) => asked <= last,",
+          "replace": "Some(last) => asked < last,",
+          "defect": "Leaves the last commit time unsettled."
+        },
+        "tx_system_time_supplied_bound": {
+          "function": "rtdb_tx::system_time::supplied_bound",
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "None => i64::MAX,",
+          "replace": "None => observed,",
+          "defect": "Caps an unrestricted hint at the observed time."
+        },
+        "tx_text_name_step_forgets": {
+          "function": "rtdb_tx::text_name_step::forgets",
+          "file": "rust/crates/tx/src/text_name_step.rs",
+          "find": "    left_behind && !said.moves && !said.corrects",
+          "replace": "    left_behind && !said.moves",
+          "defect": "Forgets counts even when the record corrects them."
+        },
+        "tx_text_name_step_unheld_correction": {
+          "function": "rtdb_tx::text_name_step::unheld_correction",
+          "file": "rust/crates/tx/src/text_name_step.rs",
+          "find": "Unheld::Unexplained => Correction::Refuse,",
+          "replace": "Unheld::Unexplained => Correction::LeaveOut,",
+          "defect": "Silently skips an unexplained correction."
+        },
+        "tx_text_place_step_fits": {
+          "function": "rtdb_tx::text_place_step::fits",
+          "file": "rust/crates/tx/src/text_place_step.rs",
+          "find": "(Edit::Advance, Held::Rows) | (Edit::Count, Held::Nothing) => true,",
+          "replace": "(Edit::Advance, Held::Rows) | (Edit::Count, Held::Nothing) => false,",
+          "defect": "Rejects both valid pairings of edits and held counts."
+        },
+        "tx_text_place_step_needs_every_row": {
+          "function": "rtdb_tx::text_place_step::needs_every_row",
+          "file": "rust/crates/tx/src/text_place_step.rs",
+          "find": "Held::Sums => due,",
+          "replace": "Held::Sums => !due,",
+          "defect": "Skips the full scan when a boundary passes under held sums."
+        },
+        "tx_text_place_step_rows_to_read": {
+          "function": "rtdb_tx::text_place_step::rows_to_read",
+          "file": "rust/crates/tx/src/text_place_step.rs",
+          "find": "if at.due { Rows::Due }",
+          "replace": "if at.due { Rows::Written }",
+          "defect": "Omits due rows outside the write set."
+        },
+        "tx_text_place_step_step": {
+          "function": "rtdb_tx::text_place_step::step",
+          "file": "rust/crates/tx/src/text_place_step.rs",
+          "find": "if at.shared { return PlaceStep::Partial; }",
+          "replace": "if at.shared { return PlaceStep::Count; }",
+          "defect": "Recounts a shared place instead of updating partial counts."
+        },
+        "tx_time_window_opening_bounds_cross": {
+          "function": "rtdb_tx::time_window::opening::bounds_cross",
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "find": "(Some(opens), Some(ends)) => ends <= opens,",
+          "replace": "(Some(opens), Some(ends)) => ends < opens,",
+          "defect": "Treats a window with equal bounds as nonempty."
+        },
+        "tx_time_window_opening_opening_wait": {
+          "function": "rtdb_tx::time_window::opening::opening_wait",
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "find": "if lower < opens { Some((opens as i128",
+          "replace": "if lower <= opens { Some((opens as i128",
+          "defect": "Returns a zero delay when the window has just opened."
+        },
+        "tx_transact_cut_step_claim_source": {
+          "function": "rtdb_tx::transact::cut_step::claim_source",
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "find": "(true, Some(refusal)) => Err(refusal),",
+          "replace": "(_, Some(refusal)) => Err(refusal),",
+          "defect": "Applies an undo refusal to a different database."
+        },
+        "tx_transact_cut_step_cut_source": {
+          "function": "rtdb_tx::transact::cut_step::cut_source",
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "find": "if !same_database || version > applied {",
+          "replace": "if !same_database || version >= applied {",
+          "defect": "Marks the applied version as unknown."
+        },
+        "tx_transact_cut_step_recorded_time": {
+          "function": "rtdb_tx::transact::cut_step::recorded_time",
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "find": "None => if position == 0 { Some(i64::MIN) }",
+          "replace": "None => if position == 0 { Some(0) }",
+          "defect": "Substitutes zero for the initial time at position zero."
+        },
+        "tx_transact_index_change_change": {
+          "function": "rtdb_tx::transact::index_change::change",
+          "file": "rust/crates/tx/src/transact/index_change.rs",
+          "find": "Some(false) => Change::Install,",
+          "replace": "Some(false) => Change::Keep,",
+          "defect": "Keeps an index that requires installation."
+        },
+        "tx_transact_index_change_renews": {
+          "function": "rtdb_tx::transact::index_change::renews",
+          "file": "rust/crates/tx/src/transact/index_change.rs",
+          "find": "{ was_dropped && !dropped }",
+          "replace": "{ was_dropped && dropped }",
+          "defect": "Counts a still-dropped index as renewed."
+        },
+        "tx_transact_record_shape_is_erasure_stated": {
+          "function": "rtdb_tx::transact::record_shape::is_erasure_stated",
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "Some(deadline) => erases && deadline >= committed,",
+          "replace": "Some(deadline) => erases && deadline > committed,",
+          "defect": "Rejects an erase due at commit time."
+        },
+        "tx_transact_record_shape_is_outcome_kept": {
+          "function": "rtdb_tx::transact::record_shape::is_outcome_kept",
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "!refused || !metadata && (framed || !effects)",
+          "replace": "!refused || !metadata && (framed || effects)",
+          "defect": "Allows unframed effects on a refusal without metadata."
+        },
         "identical_receipt_changes_stamp": {
           "function": "rtdb_tx::transact::answer::receipt_injective",
           "file": "rust/crates/tx/src/transact/answer.rs",
