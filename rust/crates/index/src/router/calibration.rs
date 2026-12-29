@@ -25,6 +25,7 @@ impl RouterCalibration {
     pub closed spec fn measured(self) -> bool { self.trials@.len() > 0 }
 
     /// Every trial before `past` meets recall on at most the first `limit` neighbours.
+    #[verifier::opaque]
     spec fn all_met(self, past: int, limit: usize, bits: u64, cells: int) -> bool
         decreases past,
     {
@@ -77,6 +78,12 @@ impl RouterCalibration {
         if !self.uses_trials(limit, bits) { return leaves; }
         let mut budget = 0usize;
         let mut at = 0usize;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|cells: int| #[trigger] self.all_met(0, limit, bits, cells) by {
+                reveal(RouterCalibration::all_met);
+            }
+        }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 at <= self.trials@.len(),
@@ -96,6 +103,7 @@ impl RouterCalibration {
                 assert(nearest@ =~= trial@.subrange(0, count as int));
                 assert forall|cells: int| 0 <= cells implies
                     (#[trigger] self.all_met(at + 1, limit, bits, cells) <==> next <= cells) by {
+                    reveal(RouterCalibration::all_met);
                     assert(self.all_met(at as int, limit, bits, cells) == (budget <= cells));
                     assert(router_rules::meets_recall(nearest@, bits, cells) == (needed <= cells));
                 }
