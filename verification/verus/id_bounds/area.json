@@ -30,6 +30,21 @@
     "proof::early_page::a_term_joins": "rust/crates/query/src/sections/query_witness/early_page.rs"
   },
   "controls": {
+    "id_order_always_ascending": {
+      "defect": "Assumes a descending walk over one place returns IDs in ascending order.",
+      "mutate": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "find": "ensures leads(descending, row_key_spec(place, a), row_key_spec(place, b)) == leads(descending, a, b),", "replace": "ensures leads(descending, row_key_spec(place, a), row_key_spec(place, b)) == leads(false, a, b),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "function": "one_place_walks_by_id", "category": "postcondition not satisfied"}]
+    },
+    "id_bound_excludes_last_match": {
+      "defect": "Makes the inclusive ID bound strict and drops the row at the boundary.",
+      "mutate": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "find": "}, row) == Some(true)) == !leads(descending, id@, held@),", "replace": "}, row) == Some(true)) == leads(descending, held@, id@),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "function": "the_bound_holds_what_was_met", "category": "postcondition not satisfied"}]
+    },
+    "either_term_satisfies_conjunction": {
+      "defect": "Lets a row pass when only one side of the extended conjunction is true.",
+      "mutate": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "find": "== (truth(Filter::And(terms), row) == Some(true) && truth(term, row) == Some(true)),", "replace": "== (truth(Filter::And(terms), row) == Some(true) || truth(term, row) == Some(true)),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "function": "a_term_joins", "category": "postcondition not satisfied"}]
+    },
     "a_value_that_is_no_id_is_skipped": {
       "defect": "A list with a value that is no id is taken for the ids that are left of it.",
       "mutate": [

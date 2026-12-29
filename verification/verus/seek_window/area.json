@@ -25,6 +25,11 @@
     "proof::window::under": "rust/crates/query/src/sections/index_seek/window.rs"
   },
   "controls": {
+    "successor_excludes_the_same_value": {
+      "defect": "Excludes keys at the bound itself from the interval below its encoded successor.",
+      "mutate": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "find": "lex::before(code(held) + tail, successor_spec(code(value))) == (held == value || key_before(held, value)),", "replace": "lex::before(code(held) + tail, successor_spec(code(value))) == key_before(held, value),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "function": "beside", "category": "postcondition not satisfied"}]
+    },
     "a_window_forgets_the_lower_cut": {
       "defect": "A window drops the lower cut of a comparison, so it reads rows below the bound.",
       "mutate": [

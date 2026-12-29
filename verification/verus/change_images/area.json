@@ -52,6 +52,16 @@
     "proof::row_history::sought_rows": "rust/crates/query/src/judge/row_history.rs"
   },
   "controls": {
+    "masked_row_grows_the_history": {
+      "defect": "Counts every appended version as retained, even a version removed by a mask.",
+      "mutate": [{"file": "rust/crates/query/src/judge/row_history.rs", "find": "kept(before).len() == pasts(before, clock).len(),", "replace": "kept(before).len() == pasts(before, clock).len(), kept(before.push(next)).len() == kept(before).len() + 1,"}],
+      "expect": [{"file": "rust/crates/query/src/judge/row_history.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
+    "history_append_replaces_earlier_rows": {
+      "defect": "Keeps only the last row when extending a history.",
+      "mutate": [{"file": "rust/crates/query/src/judge/row_history.rs", "find": "ensures forall|row: R| #[trigger] rows.push(last).contains(row) <==> rows.contains(row) || row == last,", "replace": "ensures forall|row: R| #[trigger] rows.push(last).contains(row) <==> row == last,"}],
+      "expect": [{"file": "rust/crates/query/src/judge/row_history.rs", "function": "pushed", "category": "postcondition not satisfied"}]
+    },
     "a_late_read_counts_a_dead_row": {
       "defect": "The clock filter loses the row's expiry.",
       "mutate": [{"file":"rust/crates/domain/src/liveness.rs", "find":"Some(clock) => expiry_live_at(Some(expiry), clock),", "replace":"Some(clock) => expiry_live_at(None, clock),"}],
