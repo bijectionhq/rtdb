@@ -43,6 +43,7 @@
     "proof::handle_step::kept_refusal": "rust/crates/database/src/handle_step.rs",
     "proof::content_step::remembered": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::needs_ledger": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::needs_open": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::verdict": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::joined": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::searches_units": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -99,6 +100,11 @@
     "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
   },
   "controls": {
+    "reopen_held_object": {
+      "defect": "The audit opens a puncturable object even when it is already held.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs", "find": "    puncturable && !held\n}", "replace": "    puncturable\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs", "function": "needs_open", "category": "postcondition not satisfied"}]
+    },
     "fold_unshared": {
       "defect": "A shared name restarts its text statistics.",
       "mutate": [

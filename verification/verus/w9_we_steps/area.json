@@ -85,6 +85,11 @@
     "proof::erasure_step::follow_up_reviews_need_prior": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::member_needs_archive_review": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::disposed_archive_action": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::owes_discharge": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::attests_mask": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::recovery_confirmed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::stable_coverage": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::archive_audit_stands": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::evidence_step::born_above_version": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::within_head": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::decision_step::lags_an_erase_error": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -120,6 +125,16 @@
     "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
+    "unsettled_recovery_confirmed": {
+      "defect": "A matching keyring digest suffices while recovery is still unsettled.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find": "    same_digest && settled\n}", "replace": "    same_digest\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function": "recovery_confirmed", "category": "postcondition not satisfied"}]
+    },
+    "changed_origins_accepted": {
+      "defect": "The second reading accepts a change in coverage origins.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find": "    covered && losses && origins\n}", "replace": "    covered && losses\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function": "stable_coverage", "category": "postcondition not satisfied"}]
+    },
     "future_cut_treated_as_applied": {
       "defect": "The head test and its contract agree to admit records beyond the applied prefix.",
       "mutate": [

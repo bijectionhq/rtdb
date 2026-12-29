@@ -135,6 +135,10 @@
     "proof::swap_step::repair_target_terminal": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
     "proof::swap_step::swap_admission_from_before": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
     "proof::swap_step::sketch_object_eligible": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+    "proof::swap_step::retry_moved": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+    "proof::swap_step::requires_publisher": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+    "proof::swap_step::retain_dependencies": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+    "proof::swap_step::patch_original_page": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
     "proof::laws::selective_arrow_binding_matches_full_binding": "verification/verus/w12_csde_steps/laws.rs",
     "proof::laws::statement_read_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
     "proof::laws::attached_connection_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
@@ -155,6 +159,26 @@
     "proof::observed_line_step::frame_position": "rust/crates/cell/src/observed_line/observed_line_step.rs"
   },
   "controls": {
+    "retry_unknown_prior_use": {
+      "defect": "A moved successor allows a retry despite unknown prior use.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "find": "    moved && !unknown && rebuilds < limit\n}", "replace": "    moved && rebuilds < limit\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "function": "retry_moved", "category": "postcondition not satisfied"}]
+    },
+    "retry_at_rebuild_limit": {
+      "defect": "A moved successor allows one more retry at the rebuild limit.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "find": "    moved && !unknown && rebuilds < limit\n}", "replace": "    moved && !unknown && rebuilds <= limit\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "function": "retry_moved", "category": "postcondition not satisfied"}]
+    },
+    "publish_without_dependencies": {
+      "defect": "Deferred work requires a publisher even with no dependencies.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "find": "    deferred != 0 && dependencies != 0\n}", "replace": "    deferred != 0\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "function": "requires_publisher", "category": "postcondition not satisfied"}]
+    },
+    "patch_overlaid_original": {
+      "defect": "A reached page is patched again despite an existing overlay.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "find": "    reached && !overlaid\n}", "replace": "    reached\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "function": "patch_original_page", "category": "postcondition not satisfied"}]
+    },
     "cell_inconclusive_fork_spent": {
       "defect": "A failed settlement read permanently spends the id of a refused fork.",
       "mutate": [

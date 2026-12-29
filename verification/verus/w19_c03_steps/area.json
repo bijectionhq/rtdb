@@ -45,6 +45,7 @@
     "proof::patch_step::loses_none": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::patch_step::has_fixed_pages": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::patch_step::names_patches": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+    "proof::patch_step::retain_entry": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::checkpoint_step::stands_for": "rust/crates/gc/src/checkpoint_step.rs",
     "proof::laws::a_changed_digest_rejects_the_descriptor": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::crossed_bounds_are_empty": "verification/verus/w19_c03_steps/laws.rs",
@@ -77,6 +78,11 @@
     "proof::laws::a_covered_floor_stays_covered": "verification/verus/w19_c03_steps/laws.rs"
   },
   "controls": {
+    "keep_retracted_entry": {
+      "defect": "The patch retains a retracted entry whenever it was not erased.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs", "find": "    !erased && !retracted\n}", "replace": "    !erased\n}"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs", "function": "retain_entry", "category": "postcondition not satisfied"}]
+    },
     "range_reverses_cuts": {
       "defect": "Interchanges the two bounds passed to the standard range iterator.",
       "mutate": [
