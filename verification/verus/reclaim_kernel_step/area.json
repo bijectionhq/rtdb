@@ -147,6 +147,136 @@
     "proof::laws::a_way_follows_births": "verification/verus/reclaim_kernel_step/laws.rs"
   },
   "controls": {
+    "narrowing_changes_object": {
+      "defect": "Claim that narrowing the read bound changes the object covered by deletion evidence.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(narrowed.of_object() == object);", "replace": "assert(narrowed.of_object() != object);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_deletion_rests_on_evidence_about_its_own_object", "category": "assertion failed"}]
+    },
+    "supersession_without_basis": {
+      "defect": "Require supersession when the newest publication lacks a checked basis.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "!listing.objects[w.newest as int].2.basis) ==> policy.superseding is None,", "replace": "!listing.objects[w.newest as int].2.basis) ==> policy.superseding is Some,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "supersession_needs_the_selected_basis", "category": "postcondition not satisfied"}]
+    },
+    "duplicate_fallback_allows_key_deletion": {
+      "defect": "Treat the conflicting delete and fallback decisions for key seven as an exact projection.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(!exact_at_key(entries, 7u64));", "replace": "assert(exact_at_key(entries, 7u64));"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "duplicate_fallback_is_not_exact", "category": "assertion failed"}]
+    },
+    "replacement_anchor_precedes_target": {
+      "defect": "Place the surviving restore anchor before the retired publication.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "policy.anchor matches Some(a) && target < a < listing.points.len()", "replace": "policy.anchor matches Some(a) && a < target < listing.points.len()"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_replaced_root_goes_only_under_a_later_one_that_the_window_passed", "category": "postcondition not satisfied"}]
+    },
+    "restore_excludes_newest_anchor": {
+      "defect": "Reject a restore anchor at the newest publication.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(i <= roots.newest);", "replace": "assert(i < roots.newest);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "restore_selects_the_latest_usable_checkpoint", "category": "assertion failed"}]
+    },
+    "covered_upload_excludes_root_position": {
+      "defect": "Exclude an upload whose last record is exactly at the published root.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "        content <= root.at,", "replace": "        content < root.at,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_covered_upload_holds_no_record_above_the_root", "category": "postcondition not satisfied"}]
+    },
+    "rootless_upload_loses_lease": {
+      "defect": "Clear the lease before checking coverage without a published root.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "upload_covered_step(UploadStep { epoch, content, expires }, None, ended)", "replace": "upload_covered_step(UploadStep { epoch, content, expires: 0 }, None, ended)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_leased_upload_stays_while_no_root_is_published", "category": "assertion failed"}]
+    },
+    "active_upload_treated_as_ended": {
+      "defect": "Move the ended tenure cutoff past the active upload epoch.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "Some(TenuresEnded { below: epoch, through })", "replace": "Some(TenuresEnded { below: u64::MAX, through })"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "an_upload_that_names_no_version_stays_while_its_own_tenure_writes", "category": "assertion failed"}]
+    },
+    "retirement_requires_explicit_coverage": {
+      "defect": "Reject settled endings that legitimately skip coverage.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(coverage_settled(facts));", "replace": "assert(facts.coverage_known);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "retire_and_gone_cover_every_ending", "category": "assertion failed"}]
+    },
+    "held_deadline_reset": {
+      "defect": "Replace the actual retention deadline with zero.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "Some(deadline) => step == Disposal::<i64, u64>::AwaitHeld(deadline),", "replace": "Some(deadline) => step == Disposal::<i64, u64>::AwaitHeld(0),"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_held_database_awaits_its_deadline", "category": "assertion failed"}]
+    },
+    "loss_discards_named_successor": {
+      "defect": "Construct the loss without its supplied successor.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "let ending = lost_step(Some(successor));", "replace": "let ending = lost_step::<u64>(None);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_loss_names_its_successor", "category": "assertion failed"}]
+    },
+    "loss_waits_for_coverage_first": {
+      "defect": "Wait for coverage before the lost database's successor has rooted or ended.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(step == Disposal::<i64, u64>::AwaitSuccessor(successor));", "replace": "assert(step == Disposal::<i64, u64>::AwaitCoverage);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_loss_awaits_an_unrooted_successor", "category": "assertion failed"}]
+    },
+    "resumed_loss_retires_roots_twice": {
+      "defect": "Include the root objects again when resuming a final retirement.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "                include_root_objects: false,", "replace": "                include_root_objects: true,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears", "category": "assertion failed"}]
+    },
+    "queued_successor_already_visited": {
+      "defect": "Require newly queued successors to have been visited already.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "implies !old_visited.contains(#[trigger] frontier@[k]) && successors@.contains(frontier@[k])", "replace": "implies old_visited.contains(#[trigger] frontier@[k]) && successors@.contains(frontier@[k])"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "reach_step_pushes_only_unvisited_successors", "category": "assertion failed"}]
+    },
+    "returned_successor_must_stay_queued": {
+      "defect": "Require even the successor returned by this step to remain on the frontier.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "==> frontier@.contains(x) || out == Some(x));", "replace": "==> frontier@.contains(x));"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "reach_step_drops_no_unvisited_successor", "category": "assertion failed"}]
+    },
+    "repeat_last_visit": {
+      "defect": "Require the next step to return the same identifier again.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(b != Some(x));", "replace": "assert(b == Some(x));"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "reach_step_returns_an_id_at_most_once", "category": "assertion failed"}]
+    },
+    "forget_previous_visits": {
+      "defect": "Claim that a step clears all previous visits.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "#[trigger] before.contains(x) implies visited@.contains(x) by {", "replace": "#[trigger] before.contains(x) implies !visited@.contains(x) by {"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "reach_step_only_grows_the_visited_set", "category": "assertion failed"}]
+    },
+    "visited_uses_nonmembership": {
+      "defect": "Interpret a successful visit lookup as absence from the visited set.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(found == visited@.contains(id));", "replace": "assert(found != visited@.contains(id));"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "is_visited_is_membership", "category": "assertion failed"}]
+    },
+    "closed_walk_skips_sharing_neighbor": {
+      "defect": "Exclude the sharing neighbor from the predecessor's onward list.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(on.contains(x));", "replace": "assert(!on.contains(x));"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_closed_walk_met_whoever_shares", "category": "assertion failed"}]
+    },
+    "walk_reverses_birth_edge": {
+      "defect": "Reverse the birth relation between a predecessor and its successor.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(born(via, x));", "replace": "assert(born(x, via));"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_way_follows_births", "category": "assertion failed"}]
+    },
+    "removal_projection_loses_reader": {
+      "defect": "Replace the reached reader's identifier with zero in the removal result.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "find": "Removal::KeepReached(found) => (2int, found as int),", "replace": "Removal::KeepReached(found) => (2int, 0int),"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "function": "removal_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "loss_projection_omits_successor": {
+      "defect": "Encode a named loss successor as absent.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "find": "Some(named_successor) => Some(named_successor as nat),", "replace": "Some(named_successor) => None,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "function": "lost_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "owed_projection_closes_pending_record": {
+      "defect": "Encode a required erase record as a closed mark.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "find": "OwedStep::Record => 1int,", "replace": "OwedStep::Record => 0int,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "function": "owed_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "suspension_projection_retires_newer_writer": {
+      "defect": "Encode a newer writer as retired.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "find": "SuspendWriter::Newer => 1int,", "replace": "SuspendWriter::Newer => 2int,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "function": "suspend_writer_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "drop_projection_substitutes_current_epoch": {
+      "defect": "Use the current epoch in place of the suspended writer's epoch.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "find": "match suspended { Some(epoch) => Some(epoch as nat), None => None };", "replace": "match suspended { Some(epoch) => Some(current as nat), None => None };"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "function": "drop_writer_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "unread_projection_excuses_pending_incident": {
+      "defect": "Encode an unread incident that still needs recording as excused.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "find": "UnreadStep::Record => 1int,", "replace": "UnreadStep::Record => 2int,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/link_projection.rs", "function": "unread_projects_to_the_link", "category": "assertion failed"}]
+    },
     "deletion_ignores_live_claim": {
       "defect": "Omit the live claim when deciding whether deletion is safe.",
       "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "unrooted_tail, live_claim);\n    if matches!(step, Removal::Delete)", "replace": "unrooted_tail, false);\n    if matches!(step, Removal::Delete)"}],
