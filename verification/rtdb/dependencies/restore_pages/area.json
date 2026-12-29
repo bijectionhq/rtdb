@@ -71,6 +71,57 @@
     "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell/src/seal_history/restore_walk.rs"
   },
   "controls": {
+    "continuation_names_current_marker": {
+      "defect": "A continuation repeats the last marker instead of naming its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "rows.last().named() == Some(self.next()),",
+          "replace": "rows.last().marker_version.0 == self.next(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extension_retains_marker_as_cap": {
+      "defect": "The cap carried across a page break is replaced with the restore version.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "caps(rows.push(next)) == caps(rows).push(next.cap_position.0),",
+          "replace": "caps(rows.push(next)) == caps(rows).push(next.marker_version.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "function": "extend_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suffix_still_starts_at_the_head": {
+      "defect": "Removing the newest records is claimed to preserve the original authenticated start.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "ensures chain(origin, rows.take(count)),",
+          "replace": "ensures chain(origin, rows.skip(count)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "restore_floor_claims_birth": {
       "defect": "A terminal floor becomes a claim of birth.",
       "mutate": [

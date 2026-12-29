@@ -321,6 +321,23 @@
     "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "restore_width_excludes_one_word": {
+      "defect": "A canonical restore opening is claimed to omit one of its eight-byte words.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "self.image().len() == self.width(),",
+          "replace": "self.image().len() + 8 == self.width(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "function": "inverse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "foreign_opening_reserves_a_slot": {
       "defect": "A first write claims a restore slot under a different database.",
       "mutate": [

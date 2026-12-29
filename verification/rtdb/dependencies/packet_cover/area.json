@@ -70,6 +70,7 @@
     "proof::path::VerifiedSeal::checked_for_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
     "proof::path::admits_replay": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
     "proof::path::span_residual": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::check::CommitEvidence::is_committed": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
     "proof::check::at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
     "proof::check::certifies": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
     "proof::check::admit_segment": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
@@ -86,6 +87,91 @@
     "proof::commit::attests": "rust/crates/frame-evidence/src/writer_evidence/commit.rs"
   },
   "controls": {
+    "every_link_strictly_advances": {
+      "defect": "Even an empty path is claimed to strictly advance the signed end.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": "ensures seal.last.0 <= end_of(segment, seal, links, n).last.0,",
+          "replace": "ensures seal.last.0 < end_of(segment, seal, links, n).last.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_ends_at_previous_batch": {
+      "defect": "The verified tip names the preceding batch end.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "ensures self.tip().last == self.value().last,",
+          "replace": "ensures self.tip().last == self.value().previous_last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "function": "endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "singleton_span_has_no_owner": {
+      "defect": "Two different owners are indistinguishable on a single-record span.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "== (start == other && end == stop && (start.0 <= end.0 ==> a == b)),",
+          "replace": "== (start == other && end == stop && (start.0 < end.0 ==> a == b)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "function": "span_residual",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roll_boundary_ignores_chain": {
+      "defect": "Matching positions are claimed to identify nonempty checkpoints even when the chains differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "(a == b && start.0 <= a.last.0 && other.0 <= b.last.0),",
+          "replace": "(a.last == b.last && start.0 <= a.last.0 && other.0 <= b.last.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "function": "boundary_residual",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_signature_alone_proves_commitment": {
+      "defect": "A signature with no evidence of commitment counts as a committed decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "Self::SignedOnly => false",
+          "replace": "Self::SignedOnly => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "function": "is_committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "batch_ends_at_predecessor": {"defect": "The batch ends at the preceding position.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "self.seal.seal().last.0", "replace": "self.seal.seal().previous_last.0"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "end", "category": "postcondition not satisfied"}]},
     "batch_returns_previous_chain": {"defect": "The previous chain replaces the signed endpoint.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "self.seal.seal().chain", "replace": "self.seal.seal().previous"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "chain", "category": "postcondition not satisfied"}]},
     "batch_starts_at_its_end": {"defect": "The predecessor includes the entire batch.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "self.seal.seal().previous_last.0", "replace": "self.seal.seal().last.0"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "previous_end", "category": "postcondition not satisfied"}]},

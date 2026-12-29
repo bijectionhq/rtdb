@@ -18,6 +18,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::coordinates::streams_have_their_numbers": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameStream::ordinal": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameCoordinates::aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameCoordinates::aligned_at": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
@@ -95,6 +96,23 @@
     "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
+    "frame_evidence_distinct_streams_share_an_ordinal": {
+      "defect": "Assigns the first stream's ordinal to the second even when they are Home and Control.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+          "find": "ensures numbers_apart(one, number(one), other, number(other)),",
+          "replace": "ensures numbers_apart(one, number(one), other, number(one)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+          "function": "streams_have_their_numbers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "frame_payload_foreign_database": {
       "defect": "Accepts a payload from another database.",
       "mutate": [
