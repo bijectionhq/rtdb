@@ -46,6 +46,31 @@
     "proof::laws::a_closed_node_has_no_reply": "verification/verus/w23_c17_steps/laws.rs"
   },
   "controls": {
+    "projection_omits_name": {
+      "defect": "Project the schema with an empty name while charging the actual name.",
+      "mutate": [{"file": "verification/verus/w23_c17_steps/laws.rs", "find": "let projected = funding::schema_bound(prior, ty, name);\n    let named", "replace": "let projected = funding::schema_bound(prior, ty, 0);\n    let named"}],
+      "expect": [{"file": "verification/verus/w23_c17_steps/laws.rs", "function": "result_projection_covers_the_plan_name_and_owned_type", "category": "assertion failed"}]
+    },
+    "settlement_drops_prior_fields": {
+      "defect": "Settle only the current field and lose prior schema charges.",
+      "mutate": [{"file": "verification/verus/w23_c17_steps/laws.rs", "find": "funding::schema_bytes(prior, field)", "replace": "funding::schema_bytes(0, field)"}],
+      "expect": [{"file": "verification/verus/w23_c17_steps/laws.rs", "function": "settling_a_smaller_field_keeps_the_projection", "category": "assertion failed"}]
+    },
+    "relayout_uses_array_as_owner": {
+      "defect": "Substitute the source array identifier for its funding owner.",
+      "mutate": [{"file": "verification/verus/w23_c17_steps/laws.rs", "find": "funding::relayout(Some((array, owner)))", "replace": "funding::relayout(Some((array, array)))"}],
+      "expect": [{"file": "verification/verus/w23_c17_steps/laws.rs", "function": "a_relayout_charges_only_the_source_buffers_it_keeps", "category": "assertion failed"}]
+    },
+    "release_checks_before_close": {
+      "defect": "Check whether the pool is empty before releasing the permit.",
+      "mutate": [{"file": "verification/verus/w23_c17_steps/laws.rs", "find": "ingress_step::empty(ingress_step::after_close(used))", "replace": "ingress_step::empty(used)"}],
+      "expect": [{"file": "verification/verus/w23_c17_steps/laws.rs", "function": "releasing_a_permit_removes_only_the_last_pool_entry", "category": "postcondition not satisfied"}]
+    },
+    "closed_node_counts_header": {
+      "defect": "Count a framing byte as reply data on a closed node.",
+      "mutate": [{"file": "verification/verus/w23_c17_steps/laws.rs", "find": "!ingress_step::has_reply(0)", "replace": "!ingress_step::has_reply(1)"}],
+      "expect": [{"file": "verification/verus/w23_c17_steps/laws.rs", "function": "a_closed_node_has_no_reply", "category": "postcondition not satisfied"}]
+    },
     "result_conformance_drops_owner": {
       "defect": "A conformed array loses its original funding.",
       "mutate": [{"file":"rust/crates/query-operators/src/result/funding.rs","find":"(array, scratch, EmittedFunding::Shared(owner))","replace":"(array, scratch, EmittedFunding::Copy)"}],

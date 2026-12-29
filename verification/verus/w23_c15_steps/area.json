@@ -91,6 +91,46 @@
     "proof::morsel_step::slice_charge": "rust/crates/query-operators/src/morsel_step.rs"
   },
   "controls": {
+    "worker_limit_excludes_caller": {
+      "defect": "Count only spawned workers when the configured limit is zero.",
+      "mutate": [{"file": "verification/verus/w23_c15_steps/laws.rs", "find": "1 <= morsel_step::worker_count(limit, total) <= total", "replace": "1 <= morsel_step::limited(limit, total) <= total"}],
+      "expect": [{"file": "verification/verus/w23_c15_steps/laws.rs", "function": "bounded_workers_include_the_caller", "category": "postcondition not satisfied"}]
+    },
+    "erase_charge_forgets_prior_use": {
+      "defect": "Start the next erase charge from zero after exhausting the budget.",
+      "mutate": [{"file": "verification/verus/w23_c15_steps/laws.rs", "find": "parts_step::charged(used, more)", "replace": "parts_step::charged(0, more)"}],
+      "expect": [{"file": "verification/verus/w23_c15_steps/laws.rs", "function": "charging_never_restores_a_spent_budget", "category": "postcondition not satisfied"}]
+    },
+    "dispatch_ignores_live_count": {
+      "defect": "Use the dispatch limit even when fewer candidates are live.",
+      "mutate": [{"file": "verification/verus/w23_c15_steps/laws.rs", "find": "pool_kek_step::bound(live, limit)", "replace": "limit"}],
+      "expect": [{"file": "verification/verus/w23_c15_steps/laws.rs", "function": "a_send_has_a_live_candidate", "category": "postcondition not satisfied"}]
+    },
+    "read_settles_rotation": {
+      "defect": "Treat a current generation as a completed rotation.",
+      "mutate": [{"file": "verification/verus/w23_c15_steps/laws.rs", "find": "pool_kek_step::rotation(answer) is None", "replace": "pool_kek_step::rotation(answer) is Some"}],
+      "expect": [{"file": "verification/verus/w23_c15_steps/laws.rs", "function": "a_read_cannot_settle_a_rotation", "category": "postcondition not satisfied"}]
+    },
+    "birth_swaps_edge_coordinates": {
+      "defect": "Recover the log position as the birth version.",
+      "mutate": [{"file": "verification/verus/w23_c15_steps/laws.rs", "find": "frontier(Some((through, version)))", "replace": "frontier(Some((version, through)))"}],
+      "expect": [{"file": "verification/verus/w23_c15_steps/laws.rs", "function": "a_birth_recovers_the_version_of_its_edge", "category": "postcondition not satisfied"}]
+    },
+    "cap_reuses_valid_time": {
+      "defect": "Compare both caps using the first valid-time ceiling.",
+      "mutate": [{"file": "verification/verus/w23_c15_steps/laws.rs", "find": "fork_child_step::equivalent(a, b)", "replace": "fork_child_step::equivalent(a, (b.0, b.1, b.2, a.3))"}],
+      "expect": [{"file": "verification/verus/w23_c15_steps/laws.rs", "function": "a_distinct_time_prevents_cap_reuse", "category": "postcondition not satisfied"}]
+    },
+    "octet_repeats_low_digit": {
+      "defect": "Decode the low digit twice and skip an invalid high digit.",
+      "mutate": [{"file": "verification/verus/w23_c15_steps/laws.rs", "find": "body_step::decoded(high, low)", "replace": "body_step::decoded(low, low)"}],
+      "expect": [{"file": "verification/verus/w23_c15_steps/laws.rs", "function": "invalid_high_digit_rejects_the_octet", "category": "postcondition not satisfied"}]
+    },
+    "exact_page_misses_checkpoint": {
+      "defect": "Delay a checkpoint when the page fills the interval exactly.",
+      "mutate": [{"file": "verification/verus/w23_c15_steps/laws.rs", "find": "<==> remaining <= rows", "replace": "<==> remaining < rows"}],
+      "expect": [{"file": "verification/verus/w23_c15_steps/laws.rs", "function": "a_span_exhausts_the_interval_exactly_when_it_fits_in_the_page", "category": "postcondition not satisfied"}]
+    },
     "w23_c15_morsel_thread_limit": {
       "defect": "Ignores the default thread ceiling.",
       "mutate": [

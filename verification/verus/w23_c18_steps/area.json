@@ -61,6 +61,31 @@
     "proof::laws::an_empty_list_preserves_the_prepared_array": "verification/verus/w23_c18_steps/laws.rs"
   },
   "controls": {
+    "reservation_includes_limit": {
+      "defect": "Select the position at the exclusive reservation limit.",
+      "mutate": [{"file": "verification/verus/w23_c18_steps/laws.rs", "find": "projection_step::in_bounds(row, limit)", "replace": "row <= limit"}],
+      "expect": [{"file": "verification/verus/w23_c18_steps/laws.rs", "function": "bounded_reservation_covers_each_selected_position", "category": "postcondition not satisfied"}]
+    },
+    "second_observation_drops_grant": {
+      "defect": "Apply the clock floor again without the original grant.",
+      "mutate": [{"file": "verification/verus/w23_c18_steps/laws.rs", "find": "census_time_spec(grant, judgment_step::census_time_spec", "replace": "census_time_spec(None, judgment_step::census_time_spec"}],
+      "expect": [{"file": "verification/verus/w23_c18_steps/laws.rs", "function": "assigned_census_time_survives_a_second_observation", "category": "postcondition not satisfied"}]
+    },
+    "producer_repeats_high_word": {
+      "defect": "Read the high half again at the low half of the producer word.",
+      "mutate": [{"file": "verification/verus/w23_c18_steps/laws.rs", "find": "% 4294967296 == files_step::word32(space, at + 4)", "replace": "% 4294967296 == files_step::word32(space, at)"}],
+      "expect": [{"file": "verification/verus/w23_c18_steps/laws.rs", "function": "a_producer_word_retains_both_halves", "category": "postcondition not satisfied"}]
+    },
+    "catalog_looks_up_element_as_array": {
+      "defect": "Use the element OID for the reverse array lookup.",
+      "mutate": [{"file": "verification/verus/w23_c18_steps/laws.rs", "find": "ensures pg_type_step::element_of(array) == Some(element)", "replace": "ensures pg_type_step::element_of(element) == Some(element)"}],
+      "expect": [{"file": "verification/verus/w23_c18_steps/laws.rs", "function": "every_catalog_array_identifies_its_element", "category": "postcondition not satisfied"}]
+    },
+    "empty_list_loses_array_type": {
+      "defect": "Classify the prepared type using the element OID instead of the array OID.",
+      "mutate": [{"file": "verification/verus/w23_c18_steps/laws.rs", "find": "pg_type_step::element_of(array) is Some, true", "replace": "pg_type_step::element_of(element) is Some, true"}],
+      "expect": [{"file": "verification/verus/w23_c18_steps/laws.rs", "function": "an_empty_list_preserves_the_prepared_array", "category": "postcondition not satisfied"}]
+    },
     "w23_c18_projection_cached_leg": {
       "defect": "Discards a cached put leg.",
       "mutate": [
