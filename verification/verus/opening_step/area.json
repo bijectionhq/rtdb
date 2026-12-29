@@ -1,5 +1,5 @@
 {
-  "summary": "An opening replays every record above its root. Only a founder at the end of the log can use preloaded ledgers. Replayed epochs must lie at or below the writer tenure.",
+  "summary": "An opening replays every record above its root. Only a founder at the end of the log can use preloaded ledgers. Replayed epochs must lie at or below the writer tenure. Without replay, a reused prefix already reaches the won head.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/dr-export/src/image_export.rs"
@@ -14,10 +14,29 @@
     "proof::cut_step::contribution": "rust/crates/dr-export/src/image_export/cut_step.rs",
     "proof::cut_step::certify": "rust/crates/dr-export/src/image_export/cut_step.rs",
     "proof::laws::root_at_cut": "verification/verus/opening_step/laws.rs",
+    "proof::warm_prefix::reusable": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+    "proof::laws::reuse_without_replay": "verification/verus/opening_step/laws.rs",
     "proof::opening_step::founder": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
     "proof::opening_step::epoch_admitted": "rust/crates/writer/src/pipeline/seat/opening_step.rs"
   },
   "controls": {
+    "reuse_without_a_comparable_root": {
+      "defect": "A prefix with neither a matching root nor branch evidence is reused.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
+          "function": "reusable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "opening_skips_records": {
       "defect": "Skip replay above the installed root.",
       "mutate": [

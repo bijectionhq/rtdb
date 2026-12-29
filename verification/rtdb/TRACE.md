@@ -1306,7 +1306,7 @@ The table says what is registered. A run record says what passed.
 | [`one_table`](../verus/one_table/area.json) | 17 | 20 | `rust/crates/storage-encoding/src/keyed.rs` |
 | [`one_type`](../verus/one_type/area.json) | 4 | 8 | `rust/crates/columnar/src/one_type.rs` |
 | [`open_units`](../verus/open_units/area.json) | 4 | 3 | `rust/crates/query/src/erase/open_units.rs` |
-| [`opening_step`](../verus/opening_step/area.json) | 10 | 10 | `rust/crates/dr-export/src/image_export/cut_step.rs`, `rust/crates/writer/src/pipeline/seat/opening_step.rs` |
+| [`opening_step`](../verus/opening_step/area.json) | 10 | 11 | `rust/crates/dr-export/src/image_export/cut_step.rs`, `rust/crates/writer/src/pipeline/seat/opening_step.rs`, `rust/crates/writer/src/pipeline/seat/warm_prefix.rs` |
 | [`operator_evidence`](../verus/operator_evidence/area.json) | 4 | 3 | `rust/crates/cell/src/decide/evidence_step.rs` |
 | [`operator_names`](../verus/operator_names/area.json) | 14 | 12 | `rust/crates/domain/src/names/syntax.rs` |
 | [`operator_permit`](../verus/operator_permit/area.json) | 6 | 6 | `rust/crates/trust/src/operator_step.rs` |
