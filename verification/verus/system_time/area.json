@@ -178,6 +178,51 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs"
   },
   "controls": {
+    "cursor_ignores_decisions": {
+      "defect": "Resume skips the distance reserved by decisions beyond the mapped head.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "head.checked_add(decided - current)?", "replace": "head.checked_add(0)?"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "after", "category": "postcondition not satisfied"}]
+    },
+    "cursor_repeats_decision": {
+      "defect": "The next record reuses the last decided position.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "?.checked_add(1)?;", "replace": "?.checked_add(0)?;"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "after", "category": "postcondition not satisfied"}]
+    },
+    "cursor_reports_stale_version": {
+      "defect": "The sequencer resumes at the mapped version even after later decisions.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "Some((decided, next))\n}", "replace": "Some((current, next))\n}"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "after", "category": "postcondition not satisfied"}]
+    },
+    "cursor_swaps_epoch_and_head": {
+      "defect": "The sampled position becomes the writer authority.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "Self { database, epoch, head }", "replace": "Self { database, epoch: WriterEpoch(head), head }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "cursor_discards_acknowledgement": {
+      "defect": "An earlier landed claim displaces a later acknowledged position.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "Some(last) if last > acknowledged => last,", "replace": "Some(last) => last,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "recovers", "category": "postcondition not satisfied"}]
+    },
+    "cursor_reports_replay_epoch": {
+      "defect": "The serving token reports the last record's epoch instead of its own tenure.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "fn epoch(&self) -> u64 { self.tip.epoch.0 }", "replace": "fn epoch(&self) -> u64 { self.replayed.epoch() }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "cursor_rewinds_to_image": {
+      "defect": "The resumed writer acknowledges only the opening image.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "        self.tip.head\n    }", "replace": "        self.replayed.image()\n    }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
+    "cursor_accepts_old_prefix": {
+      "defect": "The pipeline can capture a prefix behind the serving head.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "{ prefix_head == self.tip.head }", "replace": "{ prefix_head <= self.tip.head }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "captures", "category": "postcondition not satisfied"}]
+    },
+    "cursor_ignores_acknowledged_end": {
+      "defect": "The writer starts with an acknowledged end different from the serving head.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": " && self.captures(acknowledged)", "replace": ""}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "starts", "category": "postcondition not satisfied"}]
+    },
     "unmarked_history_refused": {
       "defect": "Replay refuses an empty coverage requirement.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(_, None) => true,", "replace": "(_, None) => false,"}],

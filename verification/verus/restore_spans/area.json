@@ -158,6 +158,51 @@
     "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
+    "restore_excludes_exact_image": {
+      "defect": "An image at the first retained boundary cannot open.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "if image < start {", "replace": "if image <= start {"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "opened", "category": "postcondition not satisfied"}]
+    },
+    "restore_forgets_epoch_change": {
+      "defect": "The restored visit retains the preceding record's epoch.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "head: position,\n            epoch,", "replace": "head: position,\n            epoch: self.epoch,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "restore_rewrites_coverage_epoch": {
+      "defect": "Recording a covered root resets the authority of the last visited record.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "epoch: self.epoch,\n            covered,", "replace": "epoch: 0,\n            covered,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "covering", "category": "postcondition not satisfied"}]
+    },
+    "restore_loses_floor": {
+      "defect": "A completed replay substitutes its starting position for the retention floor.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "            floor,\n            covered,", "replace": "            floor: self.start,\n            covered,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "replayed", "category": "postcondition not satisfied"}]
+    },
+    "restore_loses_winner": {
+      "defect": "The finished history reports no covered root.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "        self.covered\n    }", "replace": "        None\n    }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "covered", "category": "postcondition not satisfied"}]
+    },
+    "restore_opens_short_tip": {
+      "defect": "The writer opens below the installed root.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "if opened <= self.head {", "replace": "if opened >= self.head {"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "opens", "category": "postcondition not satisfied"}]
+    },
+    "restore_forgets_opened_root": {
+      "defect": "An opening drops the installed root that bounds its replay image.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "tip: self, opened: Some(opened)", "replace": "tip: self, opened: None"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "opens", "category": "postcondition not satisfied"}]
+    },
+    "restore_refuses_older_image": {
+      "defect": "A replay from an earlier image cannot serve even after reaching the tip.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "if replayed.image() > opened {", "replace": "if replayed.image() != opened {"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "serving", "category": "postcondition not satisfied"}]
+    },
+    "restore_reports_epoch_as_tip": {
+      "defect": "The retained tip reports its writer epoch as the replay target.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "fn head(&self) -> u64 { self.tip.head }", "replace": "fn head(&self) -> u64 { self.tip.epoch.0 }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
     "older_root_covers_restore": {
       "defect": "A restored history can satisfy a newer coverage requirement with an older root.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(Some(have), Some(need)) => need <= have,", "replace": "(Some(have), Some(need)) => need >= have,"}],
