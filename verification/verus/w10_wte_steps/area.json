@@ -28,12 +28,9 @@
     "proof::pipeline_step::exact_mirror_eligible": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::prefix_status": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::saturating_duration_micros": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-    "proof::seat_step::look_needs_catch_up": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::fork_inherited_root_matches": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-    "proof::seat_step::needs_reseal_flags": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::birth_filter_consistent": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-    "proof::seat_step::empty_birth_needs_put": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::ports_step::local_head_status_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
     "proof::ports_step::local_head_stand_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
     "proof::ports_step::local_head_covers_floors": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
@@ -278,19 +275,19 @@
         }
       ]
     },
-    "w10_seat_step_look_needs_catch_up_allows_equal": {
-      "defect": "look_needs_catch_up requests catch-up when prefix_head already equals through.",
+    "fork_accepts_other_frontier": {
+      "defect": "Accept a parent root whose frontier differs from the fork.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "find": "pub fn look_needs_catch_up(prefix_head: u64, through: u64) -> bool {\n    prefix_head < through\n}",
-          "replace": "pub fn look_needs_catch_up(prefix_head: u64, through: u64) -> bool {\n    prefix_head <= through\n}"
+          "find": "    through == fork_at && frontier == fork_frontier && same_root\n",
+          "replace": "    through == fork_at && same_root\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "function": "look_needs_catch_up",
+          "function": "fork_inherited_root_matches",
           "category": "postcondition not satisfied"
         }
       ]
@@ -329,19 +326,19 @@
         }
       ]
     },
-    "w10_seat_step_needs_reseal_flags_ignores_quarantine": {
-      "defect": "needs_reseal_flags ignores local quarantine state.",
+    "fork_accepts_other_position": {
+      "defect": "Use an inherited root at a different position.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "find": "pub fn needs_reseal_flags(quarantined: bool, seat_needs_reseal: bool) -> bool {\n    quarantined || seat_needs_reseal\n}",
-          "replace": "pub fn needs_reseal_flags(quarantined: bool, seat_needs_reseal: bool) -> bool {\n    seat_needs_reseal\n}"
+          "find": "    through == fork_at && frontier == fork_frontier && same_root\n",
+          "replace": "    frontier == fork_frontier && same_root\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "function": "needs_reseal_flags",
+          "function": "fork_inherited_root_matches",
           "category": "postcondition not satisfied"
         }
       ]
@@ -363,19 +360,19 @@
         }
       ]
     },
-    "w10_seat_step_empty_birth_needs_put_ignores_unwritten": {
-      "defect": "empty_birth_needs_put writes a birth root even after records were written.",
+    "fork_preloads_own_ledgers": {
+      "defect": "Preload own ledgers even when there are ancestors.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "find": "pub fn empty_birth_needs_put(is_empty_cold: bool, unwritten: bool) -> bool {\n    is_empty_cold && unwritten\n}",
-          "replace": "pub fn empty_birth_needs_put(is_empty_cold: bool, unwritten: bool) -> bool {\n    is_empty_cold\n}"
+          "find": "    depth == 0 && !has_lost\n",
+          "replace": "    !has_lost\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "function": "empty_birth_needs_put",
+          "function": "preload_own_ledgers_eligible",
           "category": "postcondition not satisfied"
         }
       ]

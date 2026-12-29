@@ -41,9 +41,6 @@
     "proof::submit_step::other_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
     "proof::submit_step::past_head": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
     "proof::evidence_step::is_deposed": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-    "proof::evidence_step::asks_log_end": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-    "proof::evidence_step::follows_log": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-    "proof::evidence_step::witness_of": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::judged": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::is_foreground": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::record_step::gives_back": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
@@ -59,7 +56,6 @@
     "proof::laws::a_tip_never_passes_its_commit": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_smaller_batch_never_reaches_further": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_held_slot_counts_in_its_class_alone": "verification/verus/w16_c01_steps/laws.rs",
-    "proof::evidence_step::settled_root": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::roots_step::policy_current": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "proof::roots_step::revocation_retry_step": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "proof::roots_step::retry_revocations": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
@@ -460,53 +456,53 @@
         }
       ]
     },
-    "w16_c01_evidence_asks_log_end": {
-      "defect": "Asks the log although the seat has told that it owes nothing.",
+    "replay_withdraws_without_writer": {
+      "defect": "Report deposition without a seated writer.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-          "find": "    !serves && !told\n",
-          "replace": "    !serves\n"
+          "find": "Some(epoch) => applied > epoch,\n        None => false",
+          "replace": "Some(epoch) => applied > epoch,\n        None => true"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-          "function": "asks_log_end",
+          "function": "is_deposed",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w16_c01_evidence_follows_log": {
-      "defect": "Answers from the register while a recovery still reads the log.",
+    "replay_unseated_is_foreground": {
+      "defect": "Use foreground replay without a writer.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-          "find": "    seated || !ready || recovering\n",
-          "replace": "    seated || !ready\n"
+          "find": "Some(serves) => serves,\n        None => false",
+          "replace": "Some(serves) => serves,\n        None => true"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-          "function": "follows_log",
+          "function": "is_foreground",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w16_c01_evidence_witness_of": {
-      "defect": "Answers without a check where no writer and no seat stand.",
+    "unrecorded_receipt_is_current": {
+      "defect": "Report an unrecorded answer as current.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-          "find": "        None => Witness::Settled,\n",
-          "replace": "        None => Witness::Writer,\n"
+          "find": "None => Judged::Waiting",
+          "replace": "None => Judged::Recorded"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-          "function": "witness_of",
+          "function": "judged",
           "category": "postcondition not satisfied"
         }
       ]
@@ -698,19 +694,19 @@
         }
       ]
     },
-    "settle_unready_root": {
-      "defect": "Settles an unseated root before it is ready.",
+    "recorded_receipt_keeps_waiting": {
+      "defect": "Withhold an answer recorded on this history.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-          "find": "!seated && ready\n}",
-          "replace": "!seated\n}"
+          "find": "Some(true) => Judged::Recorded",
+          "replace": "Some(true) => Judged::Waiting"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-          "function": "settled_root",
+          "function": "judged",
           "category": "postcondition not satisfied"
         }
       ]

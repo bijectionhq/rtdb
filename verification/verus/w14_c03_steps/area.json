@@ -83,13 +83,11 @@
     "proof::recovery_step::clock_nanos": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::recovery_step::lasted": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::recovery_step::whole_seconds": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
-    "proof::recovery_step::sealed_end": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::recovery_step::still_fails": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::recovery_step::operator_knows": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::recovery_step::hears": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::recovery_step::advised": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::recovery_step::serves_at_prefix": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
-    "proof::recovery_step::is_fenced": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::fork_step::retained_frontier": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
     "proof::fork_step::birth_floor": "rust/crates/writer/src/pipeline/fork/fork_step.rs"
   },
@@ -1102,19 +1100,19 @@
         }
       ]
     },
-    "w14_c03_recovery_sealed_end": {
-      "defect": "Asks the head for one position too many.",
+    "recovery_accepts_an_earlier_ack": {
+      "defect": "Permit service before the applied head is acknowledged.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
-          "find": "pub(crate) fn sealed_end(base: u64) -> u64 { if base == 0 { 0 } else { base - 1 } }",
-          "replace": "pub(crate) fn sealed_end(base: u64) -> u64 { base }"
+          "find": "    acknowledged == head && epoch >= prefix_epoch",
+          "replace": "    acknowledged <= head && epoch >= prefix_epoch"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
-          "function": "sealed_end",
+          "function": "serves_at_prefix",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1204,19 +1202,19 @@
         }
       ]
     },
-    "w14_c03_recovery_is_fenced": {
-      "defect": "Withdraws the writer that still holds the segment.",
+    "recovery_accepts_an_older_writer": {
+      "defect": "Serve without checking the epoch of the replayed prefix.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
-          "find": "pub(crate) fn is_fenced(unfenced: bool, fence_seen: bool) -> bool { !unfenced && fence_seen }",
-          "replace": "pub(crate) fn is_fenced(unfenced: bool, fence_seen: bool) -> bool { unfenced && fence_seen }"
+          "find": "    acknowledged == head && epoch >= prefix_epoch",
+          "replace": "    acknowledged == head"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
-          "function": "is_fenced",
+          "function": "serves_at_prefix",
           "category": "postcondition not satisfied"
         }
       ]
