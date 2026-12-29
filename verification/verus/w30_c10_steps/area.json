@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the evidence of a cut.",
+  "summary": "Which database supplies a birth record, when a missing birth leaves an unknown predecessor, and which cuts the birth record states or covers.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/cut_evidence.rs"
   ],
@@ -11,10 +11,97 @@
     "silent"
   ],
   "required_functions": {
-    "proof::cut_evidence_w30_step::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-    "proof::cut_evidence_w30_step::asks_parked_log": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-    "proof::cut_evidence_w30_step::fenced_after": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
-    "proof::cut_evidence_w30_step::by_successor": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs"
+    "proof::birth_place::birth_at": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+    "proof::birth_place::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+    "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::born_above_version": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::own_birth::says": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs"
   },
-  "controls": {}
+  "controls": {
+    "nearest_instead_of_oldest": {
+      "defect": "A search stops at the nearest ancestor even when the list extends farther.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+          "find": "BirthAt::Listed(listed - 1)",
+          "replace": "BirthAt::Listed(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+          "function": "birth_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lower_identifier_is_local": {
+      "defect": "A request for a lower database identifier reads the local birth record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+          "find": "    asked == own\n}",
+          "replace": "    asked <= own\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+          "function": "is_own_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_birth_implies_replacement": {
+      "defect": "A missing birth alone makes the predecessor unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    !has_birth && replaced\n}",
+          "replace": "    !has_birth\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "unknown_predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_zero_inherited": {
+      "defect": "Nonzero versions below birth are treated as local.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    version < birth_version\n}",
+          "replace": "    version == 0 && version < birth_version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "born_above_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_cut_uncovered": {
+      "defect": "A birth record denies the history preceding its stated cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "        BirthWord::Holds\n",
+          "replace": "        BirthWord::Silent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "says",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
 }

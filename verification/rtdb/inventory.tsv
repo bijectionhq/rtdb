@@ -11829,7 +11829,9 @@ rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs	seal_index	verus	
 rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs	w29_c07_steps	verus	keep	r-w1-core	W29-C07: Pure decisions for historical cuts, birth evidence, filtered fork births, encounter covers and disposal records. (w29_c07_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/births_run.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
-rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs	w9_we_steps	verus	keep	r-w1-core	W9-WE-1..7: pure verified decision steps and state machines for effects (guidance, deterministic), erasure (passes/erasure/plan, passes/erasure), and writer (pipeline/cut_evidence, pipeline/writer/decisions, pipeline/writer/submission) (w9_we_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
