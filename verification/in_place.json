@@ -65592,7 +65592,7 @@
           "replace": "ensures !canonical(chunks.drop_last()),",
           "defect": "Claims that removing the last chunk breaks canonical order."
         },
-        "format_segment_bitmap_chunks_ascend": {
+        "format_segment_bitmap_chunks_chunks_ascend": {
           "function": "rtdb_format::segment_bitmap::chunks::chunks_ascend",
           "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
           "find": "first_word(chunks[i]) <= first_word(chunks[j]),",
