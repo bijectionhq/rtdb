@@ -1268,24 +1268,30 @@ class ReadShellTests(ShellCase):
         for law, original, mutant in (
             ("one root cache cannot rebind its object store", "self.objects.set(store)", "self.objects.replace(store)"),
             ("a second store binding refuses the opener", "parent_roots.read_objects(Arc::clone(&store))?;", "let _ = parent_roots.read_objects(Arc::clone(&store));"),
-            ("a cold follower opens under its own log verifier", "replication: own_log.verifier.now().replication(),", "replication: rtdb_log::physical::Replication::Standard,"),
-            ("the installed writer takes its new log seat", "database.db_log = database.db_log.seated(seat);", "database.db_log = database.db_log.clone();"),
+            ("a cold follower uses its own pool log and seat for cut views",
+             "let own_log = lifecycle.pools.of(&pool).await?;", "let own_log = lifecycle.pools.of(&other).await?;"),
+            ("a cold follower uses its own pool log and seat for cut views",
+             "pool.clone(), own_log, opener.clone(),", "pool.clone(), other_log, opener.clone(),"),
+            ("the installed writer takes its new log seat",
+             "self.database.db_log = self.database.db_log.seated(seat);", ""),
+            ("the installed writer takes its new log seat",
+             "writer.database() != self.database.db_log.database_id()", "false"),
+            ("serving and analytical openers use their seat and their own memory",
+             "let mut ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node,",
+             "let mut ports = runtime.pool_ports(seat.registers, &seat.cell, other, seat.node,"),
         ):
             self.check_rejected_replacements("view-cache", law, original, (mutant,))
-        both = "the opener of a serving node and that of an analytical reader carry the seat profile"
-        reader = (
-            "keyrings, {}, cache, effects, Some(&incidents))?;\n    opened.units = seat.checking_statements(opened.units);\n"
-            "    let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));\n"
-            "    "
-        )
-        for law, before in (
-            (both, "let opener = "),
-            ("the follower carries the seat profile into the opener", reader.replace("{}", "memory")),
-            (both, reader.replace("{}", "analytical_memory")),
+        for law, memory in (
+            ("the follower opener checks statements and uses the ports of its seat", "memory"),
+            ("serving and analytical openers use their seat and their own memory", "analytical_memory"),
         ):
-            original = before + "DatabaseOpener::new(OpenerParts {\n        replication: seat.replication,"
+            original = (
+                f"keyrings, {memory}, cache, effects, Some(&incidents))?;\n    opened.units = seat.checking_statements(opened.units);\n"
+                "    let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));"
+            )
             self.check_rejected_replacements(
-                "view-cache", law, original, (original.replace("seat.replication", "rtdb_log::physical::Replication::Standard"),),
+                "view-cache", law, original,
+                (original.replace("seat.pool", "other"), original.replace("seat.checking_statements(opened.units)", "opened.units")),
             )
 
     def test_residence_rejects_sealing_outside_the_discovered_lineage(self):
