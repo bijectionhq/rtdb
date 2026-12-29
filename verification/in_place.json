@@ -83963,6 +83963,48 @@
         "rtdb_geometry::pattern_step::takes": "rust/crates/geometry/src/pattern_step.rs"
       },
       "controls": {
+        "geometry_cover_discards_refinement": {
+          "function": "rtdb_geometry::cells::cover::refine",
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "find": "    Ok(kept)\n}",
+          "replace": "    Ok(Vec::new())\n}",
+          "defect": "Discard the final cover even when a leaf is required."
+        },
+        "geometry_cover_drops_boundary_children": {
+          "function": "rtdb_geometry::cells::cover::split",
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "find": "Ok((state, Some((inside, boundary))))",
+          "replace": "Ok((state, Some((inside, Vec::new()))))",
+          "defect": "Drop every boundary child from a successful split."
+        },
+        "geometry_polar_bounds_lose_west": {
+          "function": "rtdb_geometry::predicates::answers::widened",
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "find": "[west, south, HALF_TURN, north]",
+          "replace": "[0.0, south, HALF_TURN, north]",
+          "defect": "Exclude western longitudes when a widened box reaches a pole."
+        },
+        "geometry_boundary_hides_area": {
+          "function": "rtdb_geometry::topology::exposed::is_hidden",
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "find": "matches!(place, Rel::Boundary) && !bounds_an_area",
+          "replace": "matches!(place, Rel::Boundary) && bounds_an_area",
+          "defect": "Reverse which boundary contacts hide an edge."
+        },
+        "geometry_pole_uses_second_latitude": {
+          "function": "rtdb_geometry::topology::poles::pole_of",
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "find": "if at_most(POLE, p[1]) || at_most(p[1], south) { return Some(p[1]); }",
+          "replace": "if at_most(POLE, p[1]) || at_most(p[1], south) { return Some(q[1]); }",
+          "defect": "Report the second latitude when the first endpoint is polar."
+        },
+        "geometry_polygon_skips_shell": {
+          "function": "rtdb_geometry::topology::regions::PolygonCheck::next",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "pub(crate) fn next(&self) -> RingCheck {\n        match self.phase {\n            CheckPhase::Shell => RingCheck::InShell(self.i),",
+          "replace": "pub(crate) fn next(&self) -> RingCheck {\n        match self.phase {\n            CheckPhase::Shell => RingCheck::Done(None),",
+          "defect": "Report a clean polygon while a shell check is pending."
+        },
         "geometry_boundary_uses_seam": {
           "function": "rtdb_geometry::predicates::answers::nearest_edges",
           "file": "rust/crates/geometry/src/predicates/answers.rs",
@@ -98353,6 +98395,20 @@
         "rtdb_index_section::zone_rules::SectionZoneMap::with": "rust/crates/index-section/src/zone_rules.rs"
       },
       "controls": {
+        "index_section_page_counts_empty_key": {
+          "function": "rtdb_index_section::section::page_rows::PageRows::leaves",
+          "file": "rust/crates/index-section/src/section/page_rows.rs",
+          "find": "let another = kept > self.settled;",
+          "replace": "let another = kept >= self.settled;",
+          "defect": "Count a key with no surviving entries toward the requested rows."
+        },
+        "index_section_net_starts_positive": {
+          "function": "rtdb_index_section::section::selection::Net::nothing",
+          "file": "rust/crates/index-section/src/section/selection.rs",
+          "find": "Self { sum: 0, assertion: None }",
+          "replace": "Self { sum: 1, assertion: None }",
+          "defect": "Give an empty version a positive balance."
+        },
         "index_section_wrong_shift": {
           "function": "rtdb_index_section::version::word",
           "file": "rust/crates/index-section/src/version.rs",
@@ -122148,6 +122204,76 @@
         "rtdb_query_operators::first_rows::settled": "rust/crates/query-operators/src/first_rows.rs"
       },
       "controls": {
+        "query_operators_arrange_loses_room": {
+          "function": "rtdb_query_operators::first_rows::arranged",
+          "file": "rust/crates/query-operators/src/first_rows.rs",
+          "find": "heap::arrange(&mut first.heap, row_at, later);",
+          "replace": "heap::arrange(&mut first.heap, row_at, later);\n    first.room = 0;",
+          "defect": "Reset the row limit when the heap first fills."
+        },
+        "query_operators_sift_loses_place": {
+          "function": "rtdb_query_operators::first_rows::settled",
+          "file": "rust/crates/query-operators/src/first_rows.rs",
+          "find": "heap::sift(&mut first.heap, 0, row_at, later);",
+          "replace": "heap::sift(&mut first.heap, 0, row_at, later);\n    let _ = first.heap.pop();",
+          "defect": "Drop a row position after sifting the replacement."
+        },
+        "query_operators_deal_swaps_coordinates": {
+          "function": "rtdb_query_operators::hash_split::Split::deal",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "dealt[part].push((page, row));",
+          "replace": "dealt[part].push((row, page));",
+          "defect": "Exchange page and row numbers in each hash partition."
+        },
+        "query_operators_sum_doubles_member": {
+          "function": "rtdb_query_operators::keys::member_hash::add_member",
+          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "find": "sum as u64 + member as u64",
+          "replace": "sum as u64 + 2 * member as u64",
+          "defect": "Count each unordered member twice."
+        },
+        "query_operators_end_hides_continuation": {
+          "function": "rtdb_query_operators::page_hits::end",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
+          "find": "return Ended::Page { hits, more };",
+          "replace": "return Ended::Page { hits, more: false };",
+          "defect": "Report a final page even when more hits remain."
+        },
+        "query_operators_chains_skip_head": {
+          "function": "rtdb_query_operators::row_chains::Chains::len",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "ensures out == self.count()))]\n    pub fn len(&self) -> usize { self.rows.len() }",
+          "replace": "ensures out == self.count()))]\n    pub fn len(&self) -> usize { self.rows.len().saturating_sub(1) }",
+          "defect": "Omit the first stored row from the chain length."
+        },
+        "query_operators_runs_count_only_one": {
+          "function": "rtdb_query_operators::row_chains::Runs::len",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "ensures out == self.chains().count()))]\n    pub fn len(&self) -> usize { self.rows.len() }",
+          "replace": "ensures out == self.chains().count()))]\n    pub fn len(&self) -> usize { if self.rows.len() == 0 { 0 } else { 1 } }",
+          "defect": "Report one row for every nonempty collection of runs."
+        },
+        "query_operators_search_skips_eligible": {
+          "function": "rtdb_query_operators::take_once::Search::step",
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "find": "if stands_for(self.all, rows.item(row).taken) { Step::Ask(row) }",
+          "replace": "if !stands_for(self.all, rows.item(row).taken) { Step::Ask(row) }",
+          "defect": "Skip eligible rows and ask about consumed rows."
+        },
+        "query_operators_take_ignores_change": {
+          "function": "rtdb_query_operators::take_once::take",
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "find": "if taken != held.taken { rows.keep",
+          "replace": "if taken == held.taken { rows.keep",
+          "defect": "Skip the write when a row first becomes taken."
+        },
+        "query_operators_take_reopens_row": {
+          "function": "rtdb_query_operators::take_once::taken_after",
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "find": "if all { true } else { taken }",
+          "replace": "if all { true } else { !taken }",
+          "defect": "Toggle the consumption mark when all is false."
+        },
         "query_operators_page_reverses_more": {
           "function": "rtdb_query_operators::page_hits::a_page_is_whole",
           "file": "rust/crates/query-operators/src/page_hits.rs",
@@ -129689,6 +129815,83 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "read_ascent_has_prior_key": {
+          "function": "rtdb_read::count_contributors::ascent::Ascent::new",
+          "file": "rust/crates/read/src/count_contributors/ascent.rs",
+          "find": "Self { last: None }",
+          "replace": "Self { last: Some(&[]) }",
+          "defect": "Start the ascending scan with an empty key already recorded."
+        },
+        "read_listed_accepts_new_places": {
+          "function": "rtdb_read::filter::places::joins",
+          "file": "rust/crates/read/src/filter/places.rs",
+          "find": "Places::Listed => false,",
+          "replace": "Places::Listed => true,",
+          "defect": "Allow an unlisted place to join a listed selection."
+        },
+        "read_listed_is_open": {
+          "function": "rtdb_read::filter::places::is_closed",
+          "file": "rust/crates/read/src/filter/places.rs",
+          "find": "Places::Listed => true,",
+          "replace": "Places::Listed => false,",
+          "defect": "Treat an explicit list of places as open."
+        },
+        "read_decimal_forgets_scale": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::new",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "Self { scale, total: DecimalSum::default(), rows: Vec::new() }",
+          "replace": "Self { scale: 0, total: DecimalSum::default(), rows: Vec::new() }",
+          "defect": "Initialize every decimal group at scale zero."
+        },
+        "read_decimal_reports_coarser_scale": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::scale",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "fn scale(&self) -> u8 { self.scale }",
+          "replace": "fn scale(&self) -> u8 { self.scale.saturating_sub(1) }",
+          "defect": "Report a scale one digit coarser for positive scales."
+        },
+        "read_decimal_keeps_excluded_scale": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::finest_beside",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "if top != scale && self.rows_of(top) > 0 {",
+          "replace": "if top == scale && self.rows_of(top) > 0 {",
+          "defect": "Select the excluded scale as the finest remaining scale."
+        },
+        "read_decimal_loses_new_count": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::by_scale",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "let held = if at == scale { next } else { self.rows_of(at) };",
+          "replace": "let held = if at == scale { 0 } else { self.rows_of(at) };",
+          "defect": "Zero the updated scale count when materializing mixed scales."
+        },
+        "read_decimal_ignores_amount": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::change",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "self.total = self.total.changed(unscaled, scale, delta).ok_or(Refusal::Overflow)?;",
+          "replace": "self.total = self.total.changed(0, scale, delta).ok_or(Refusal::Overflow)?;",
+          "defect": "Count a fixed-scale contribution without adding its value."
+        },
+        "read_decimal_accepts_excess_precision": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::change_widening",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "if scale > MAX_DECIMAL_PRECISION {\n            return Err(Refusal::InvalidMeasure);",
+          "replace": "if scale > MAX_DECIMAL_PRECISION {\n            return Ok(());",
+          "defect": "Accept a nonzero change above the maximum decimal precision."
+        },
+        "read_records_staged_commit": {
+          "function": "rtdb_read::query_witness::recordable::recordable",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
+          "find": "Compared::Committed => !stopped && !asked.staged,",
+          "replace": "Compared::Committed => !stopped,",
+          "defect": "Allow a staged read to supply a committed witness."
+        },
+        "read_minimum_loses_anchor": {
+          "function": "rtdb_read::summary_witness::quiet::outdone",
+          "file": "rust/crates/read/src/summary_witness/quiet.rs",
+          "find": "(Extreme::Least, Ordering::Less) | (Extreme::Greatest, Ordering::Greater) => true,",
+          "replace": "(Extreme::Least, Ordering::Greater) | (Extreme::Greatest, Ordering::Greater) => true,",
+          "defect": "Dismiss a candidate smaller than the minimum anchor."
+        },
         "cursor_reject_leading_zero": {
           "function": "rtdb_read::query::binding::same_digest",
           "file": "rust/crates/read/src/query/binding.rs",
