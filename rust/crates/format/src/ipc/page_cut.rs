@@ -14,6 +14,7 @@ pub(super) type Piece = (Option<usize>, u64);
 #[cfg(verus_keep_ghost)]
 verus! {
 
+#[verifier::opaque]
 pub(super) open spec fn total(pieces: Seq<Piece>) -> int
     decreases pieces.len(),
 {
@@ -37,6 +38,7 @@ pub(super) proof fn one_piece_more(pieces: Seq<Piece>, next: Piece)
 {
     let all = pieces.push(next);
     assert(all.drop_last() =~= pieces);
+    assert(total(all) == total(pieces) + next.1) by { reveal(total); }
     assert(all.take(pieces.len() as int) =~= pieces);
     assert forall|at: int| 0 <= at < pieces.len() implies #[trigger] start_of(all, at) == start_of(pieces, at) by {
         assert(all.take(at) =~= pieces.take(at));
@@ -73,6 +75,7 @@ pub(super) open spec fn rises(starts: Seq<Option<u64>>, body: u64) -> bool {
         ==> ((#[trigger] starts[i]) matches Some(a) ==> ((#[trigger] starts[j]) matches Some(b) ==> a <= b))
 }
 
+#[verifier::opaque]
 pub(super) open spec fn sum(lengths: Seq<u32>) -> int
     decreases lengths.len(),
 {
@@ -94,6 +97,8 @@ pub(super) fn cut_file(blocks: &[(u64, u64)], length: u64) -> Option<Vec<Piece>>
     let mut pieces: Vec<Piece> = Vec::new();
     let mut end = 0u64;
     let mut block = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(total(pieces@) == 0) by { reveal(total); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             block <= blocks@.len(), end <= length, total(pieces@) == end,
@@ -170,6 +175,8 @@ pub(super) fn cut_record(metadata: u64, body: u64, starts: &[Option<u64>]) -> Op
     let mut opened = 0u64;
     let mut last = 0u64;
     let mut column = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(total(pieces@) == 0) by { reveal(total); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             column <= starts@.len(), metadata + body <= u64::MAX, last <= body, total(pieces@) == opened,
@@ -231,6 +238,8 @@ pub(super) fn cut_record(metadata: u64, body: u64, starts: &[Option<u64>]) -> Op
 pub(super) fn chunk_lengths(length: u64) -> Vec<u32> {
     let mut lengths: Vec<u32> = Vec::new();
     let mut left = length;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(sum(lengths@) == 0) by { reveal(sum); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             sum(lengths@) + left == length,
@@ -245,7 +254,10 @@ pub(super) fn chunk_lengths(length: u64) -> Vec<u32> {
         proof_decl! { let ghost before = lengths@; }
         lengths.push(take);
         #[cfg(verus_keep_ghost)]
-        proof! { assert(lengths@.drop_last() =~= before); }
+        proof! {
+            assert(lengths@.drop_last() =~= before);
+            assert(sum(lengths@) == sum(before) + take) by { reveal(sum); }
+        }
         left -= take as u64;
     }
     lengths

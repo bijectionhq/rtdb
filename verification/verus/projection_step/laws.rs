@@ -30,6 +30,7 @@ pub proof fn a_page_holds_what_is_read(steps: Seq<Step>, count: int)
         forall|a: int, b: int| 0 <= a < b < kept_of(steps, count).len() ==> kept_of(steps, count)[a] < kept_of(steps, count)[b],
     decreases count,
 {
+    reveal(kept_of);
     if count > 0 {
         a_page_holds_what_is_read(steps, count - 1);
         let (before, last) = (kept_of(steps, count - 1), (count - 1) as usize);
@@ -60,6 +61,7 @@ pub proof fn all_that_is_wanted_is_read(steps: Seq<Step>, wanted: Seq<usize>, co
     ensures read_of(steps, wanted, count) == wanted.take(count),
     decreases count,
 {
+    reveal(read_of);
     if count > 0 {
         all_that_is_wanted_is_read(steps, wanted, count - 1);
         assert(!(steps[wanted[count - 1] as int] is Skip));
@@ -141,6 +143,7 @@ proof fn full_width(steps: Seq<Step>, count: int)
         kept_of(steps, count).len() == count <==> (forall|i: int| 0 <= i < count ==> !(#[trigger] steps[i] is Skip)),
     decreases count,
 {
+    reveal(kept_of);
     if count > 0 {
         full_width(steps, count - 1);
         assert forall|i: int| 0 <= i < count && kept_of(steps, count).len() == count

@@ -11,6 +11,7 @@ proof fn every_byte_lies_in_one_piece(pieces: Seq<Piece>, byte: int) -> (at: int
     ensures 0 <= at < pieces.len(), start_of(pieces, at) <= byte < start_of(pieces, at) + pieces[at].1,
     decreases pieces.len(),
 {
+    assert(pieces.len() > 0) by { reveal(total); }
     let before = pieces.drop_last();
     let last = pieces.len() - 1;
     assert(before.push(pieces[last]) =~= pieces);

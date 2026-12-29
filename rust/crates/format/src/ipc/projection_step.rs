@@ -39,6 +39,7 @@ pub open spec fn below(parent: Step, put_struct: bool, named: bool) -> Step {
 }
 
 /// The places of the first `count` columns that are read, in the order of the file.
+#[verifier::opaque]
 pub open spec fn kept_of(steps: Seq<Step>, count: int) -> Seq<usize>
     decreases count,
 {
@@ -48,6 +49,7 @@ pub open spec fn kept_of(steps: Seq<Step>, count: int) -> Seq<usize>
 }
 
 /// Those of the first `count` wanted columns that are read, in the order in which they were asked for.
+#[verifier::opaque]
 pub open spec fn read_of(steps: Seq<Step>, wanted: Seq<usize>, count: int) -> Seq<usize>
     decreases count,
 {
@@ -62,6 +64,7 @@ pub proof fn a_kept_column_is_found(steps: Seq<Step>, at: int, count: int)
     ensures kept_of(steps, at).len() < kept_of(steps, count).len(), kept_of(steps, count)[kept_of(steps, at).len() as int] == at,
     decreases count,
 {
+    reveal(kept_of);
     if at < count - 1 { a_kept_column_is_found(steps, at, count - 1); }
 }
 
@@ -151,7 +154,7 @@ pub fn kept(steps: &[Step]) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
     let mut at = 0usize;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ =~= kept_of(steps@, 0)); }
+    proof! { assert(out@ =~= kept_of(steps@, 0)) by { reveal(kept_of); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant at <= steps@.len(), out@ == kept_of(steps@, at as int),
         decreases steps@.len() - at,
@@ -160,7 +163,7 @@ pub fn kept(steps: &[Step]) -> Vec<usize> {
         if !matches!(steps[at], Step::Skip) { out.push(at); }
         at += 1;
         #[cfg(verus_keep_ghost)]
-        proof! { assert(out@ =~= kept_of(steps@, at as int)); }
+        proof! { assert(out@ =~= kept_of(steps@, at as int)) by { reveal(kept_of); } }
     }
     out
 }
@@ -179,6 +182,8 @@ pub fn asked(steps: &[Step], wanted: &[usize]) -> Option<Vec<usize>> {
     let mut before: Vec<usize> = Vec::new();
     let mut count = 0usize;
     let mut at = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(kept_of(steps@, 0).len() == 0) by { reveal(kept_of); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= steps@.len(), before@.len() == at, count <= at, count == kept_of(steps@, at as int).len(),
@@ -189,11 +194,15 @@ pub fn asked(steps: &[Step], wanted: &[usize]) -> Option<Vec<usize>> {
         before.push(count);
         if !matches!(steps[at], Step::Skip) { count += 1; }
         at += 1;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(count == kept_of(steps@, at as int).len()) by { reveal(kept_of); } }
     }
     let mut places: Vec<usize> = Vec::new();
     let mut next = 0usize;
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost kept = kept_of(steps@, steps@.len() as int); }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(read_of(steps@, wanted@, 0).len() == 0) by { reveal(read_of); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= wanted@.len(), before@.len() == steps@.len(), steps@.len() <= usize::MAX,
@@ -208,6 +217,8 @@ pub fn asked(steps: &[Step], wanted: &[usize]) -> Option<Vec<usize>> {
     while next < wanted.len() {
         let column = wanted[next];
         if column >= steps.len() { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(read_of); }
         if !matches!(steps[column], Step::Skip) {
             #[cfg(verus_keep_ghost)]
             proof! { a_kept_column_is_found(steps@, column as int, steps@.len() as int); }
