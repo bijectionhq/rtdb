@@ -165,6 +165,8 @@ impl Decision {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReadAnswer {
     Rows(Vec<Row>),
+    /// A page of rows that another one follows, after `resume`.
+    Page { rows: Vec<Row>, resume: rtdb_client_api::filter::Keyset },
     Ranked(Vec<Row>),
     Nearest(Vec<Row>),
     Fused(Vec<Row>),
@@ -179,6 +181,9 @@ pub enum ReadAnswer {
 impl ReadAnswer {
     pub fn complete<C: std::fmt::Debug, D: std::fmt::Debug>(answer: Answer<rtdb_client_api::AdapterRow, C, D>) -> Result<Self> {
         use checks::WholeAnswer;
+        if let Answer::Rows { rows, resume: Some(resume) } = answer {
+            return Ok(Self::Page { rows: rows.into_iter().map(|(row, _)| row).collect(), resume });
+        }
         let whole = checks::whole_answer(answer).map_err(|other| format!("unexpected typed answer {other:?}"))?;
         Ok(match whole {
             WholeAnswer::Rows(rows) => Self::Rows(rows.into_iter().map(|(row, _)| row).collect()),
@@ -379,9 +384,9 @@ impl Observations {
         }
     }
 
-    fn answer(&mut self, answer: ReadAnswer, expected: &Expected) {
+    fn answer(&mut self, asked: &Query, answer: ReadAnswer, expected: &Expected) {
         match (answer, expected) {
-            (result, Expected::Read(expected)) => assert_eq!(&result, expected),
+            (result, Expected::Read(expected)) => assert_eq!(&result, expected, "{asked:?}"),
             (
                 ReadAnswer::Rows(rows)
                 | ReadAnswer::Ranked(rows)
@@ -494,13 +499,13 @@ impl Observations {
             }
             Evidence::WitnessedRead { query, save } => {
                 let read = runner.read(Database::Parent, None, query).await?;
-                self.answer(read.answer, expected);
+                self.answer(query, read.answer, expected);
                 let witness = checks::sealed_witness(read.witness).expect("the answer has a sealed witness");
                 assert!(self.witnesses.insert(*save, witness).is_none());
             }
             Evidence::RecordedRead { query, save } => {
                 let read = runner.read(Database::Parent, None, query).await?;
-                self.answer(read.answer, expected);
+                self.answer(query, read.answer, expected);
                 let held = read.query_witness.expect("the complete read records its answer");
                 assert!(self.answers.insert(*save, held).is_none());
             }
@@ -535,7 +540,7 @@ impl Observations {
         assert!(checks::at_cut(cut, position), "expected cut {cut:?}, received {}", position);
         assert!(checks::row_shape(expected, &query.shape, &answer),
             "{}: wrong answer shape: {:?}", vector.name, answer);
-        self.answer(answer, expected);
+        self.answer(query, answer, expected);
     }
 
     async fn contributors<R: Runner>(&self, runner: &mut R, query: &Query, at: Mark,

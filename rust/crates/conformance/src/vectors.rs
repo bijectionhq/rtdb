@@ -859,12 +859,13 @@ impl Fixture {
             },
         );
         page1.predicate.filter = filter.clone();
+        let skipped = Keyset(vec![Value::Binary(PrimaryKey { prefix: HERE.to_vec(), suffix: vec![2] }.encoded())]);
         let mut page2 = shape(
             &def,
             Shape::PrimaryRows {
                 project: Projection::All,
                 limit: 1,
-                after: Some(rtdb_client_api::filter::Keyset(vec![Value::Binary(PrimaryKey { prefix: HERE.to_vec(), suffix: vec![2] }.encoded())])),
+                after: Some(skipped.clone()),
                 include_system_from: true,
             },
         );
@@ -885,7 +886,7 @@ impl Fixture {
                     ),
                     "seeded",
                 ),
-                read(Some("seeded"), page1, Expected::Rows { cells: vec![] }),
+                read(Some("seeded"), page1, Expected::Read(ReadAnswer::Page { rows: vec![], resume: skipped })),
                 read(Some("seeded"), page2, cells(HERE, 3, [("body", Value::Utf8("hit".into()))])),
             ],
         }
@@ -1530,11 +1531,11 @@ impl Fixture {
             guards: vec![Guard::Absent { predicate }], ..self.batch(retry, vec![put(&def, row(HERE, 2, "kept"))])
         };
         let mut operation = vec![applied(self.batch(2, vec![put(&def, row(HERE, 1, "kept"))]), "written")];
-        for (retry, unnamed) in (3..).zip([at(vec![]), at(vec![1; most + 1]), of(HERE.to_vec()), of(vec![1; most + 1])]) {
+        for (retry, unnamed) in (3..).zip([at(vec![]), at(vec![1; most + 1]), of(vec![]), of(vec![1; most + 1])]) {
             operation.push(counted(&unnamed, ReadAnswer::InvalidQuery));
             operation.push(submit(guarded(retry, unnamed), Expected::Refused(Refusal::InvalidMutation { mutation: 0 })));
         }
-        operation.extend([(at(HERE.to_vec()), 1), (of(b"tenant".to_vec()), 1), (at(vec![1; most]), 0), (of(vec![]), 0)]
+        operation.extend([(at(HERE.to_vec()), 1), (of(b"tenant".to_vec()), 1), (of(HERE.to_vec()), 1), (at(vec![1; most]), 0), (of(vec![1; most]), 0)]
             .map(|(named, count)| counted(&named, ReadAnswer::Count(count))));
         let id = |value| Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value }), ..predicate(&def, HERE) };
         let unnamed = id(Value::Id(vec![]));
@@ -1545,7 +1546,7 @@ impl Fixture {
         operation.push(applied(guarded(9, at(vec![1; most])), "guarded"));
         operation.push(applied(guarded(10, id(Value::Null)), "null"));
         Vector {
-            name: "a selection names places and families that a row can have",
+            name: "a selection names places and prefixes that a row can have",
             features: &[],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation,
