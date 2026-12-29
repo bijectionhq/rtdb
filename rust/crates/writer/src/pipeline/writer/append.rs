@@ -373,16 +373,24 @@ impl Authority {
                     return Ok(vec![sealed]);
                 }
                 Encoding::Continuing => {
-                    let capture = rtdb_tx::log_entry::capture_continuing(
-                        &codec, write.at, self.stream, generation.segment(), &outstanding, &write.entry,
-                    ).map_err(AttemptError::Local)?;
-                    // A root publication carries no reading, so the next record takes it.
-                    if capture.witnessed().is_empty() { self.seat.witnessed.uncarry(write.at); }
+                    let capture = self.capture_continuing(&codec, &write, generation, &outstanding)?;
                     captures.push((write, capture));
                 }
             }
         }
         Box::pin(encode_group(self.runtime.as_ref(), captures, expected)).await.map_err(AttemptError::Local)
+    }
+
+    fn capture_continuing(
+        &self, codec: &Arc<RecordCodec>, write: &Append, generation: Generation,
+        outstanding: &[rtdb_tx::record_codec::FoldedWitness],
+    ) -> std::result::Result<CapturedFrame, AttemptError> {
+        let capture = rtdb_tx::log_entry::capture_continuing(
+            codec, write.at, self.stream, generation.segment(), outstanding, &write.entry,
+        ).map_err(AttemptError::Local)?;
+        // A root publication carries no reading, so the next record takes it.
+        if capture.witnessed().is_empty() { self.seat.witnessed.uncarry(write.at); }
+        Ok(capture)
     }
 
     /// Seals a batch that the log did not take again, for the generation that the seat holds now.
@@ -874,7 +882,7 @@ impl PublicationClaim {
     /// The epoch that this group's records carry, while `current` is the tenure that sent them. The records carry the epoch of
     /// their generation, which a roll moves within a tenure.
     fn epoch_of(&self, current: Option<WriterEpoch>) -> Option<WriterEpoch> {
-        current.filter(|current| *current == self.writer_epoch.epoch).map(|_| self.group.epoch())
+        current.filter(|current| append_step::same_epoch(current.0, self.writer_epoch.epoch.0)).map(|_| self.group.epoch())
     }
 
     fn require_group(&self, database: &WriterCore, cut: &acknowledged::Cut) -> Result<()> {

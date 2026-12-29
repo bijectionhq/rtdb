@@ -37718,6 +37718,7 @@ rust/crates/writer/src/pipeline/writer.rs	append_sections_before	shell	thin asyn
 rust/crates/writer/src/pipeline/writer.rs	apply	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	apply_router	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	apply_router_once	shell	reads, decides and commits one router order; plan_step decides whether it was overtaken
+rust/crates/writer/src/pipeline/writer.rs	archive_owed_packs	shell	Offers the settled authority to archive_full_packs when a settled prefix is available.
 rust/crates/writer/src/pipeline/writer.rs	asks_owner_time	shell	asks_owner_time of the step decides; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/writer.rs	asks_to_leave	shell	matches the controls that end the writer
 rust/crates/writer/src/pipeline/writer.rs	authority	shell	Projects the optional receipt namespace of an admitted order into WriteAuthority and returns no authority for other orders.
@@ -37764,6 +37765,7 @@ rust/crates/writer/src/pipeline/writer.rs	fail	shell	thin channel plumbing for a
 rust/crates/writer/src/pipeline/writer.rs	finish_applied_erase	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	finish_attempt	shell	Returns successful replies directly and follows park_step::refusal_action on errors, retrying after a successful wait or lookup.
 rust/crates/writer/src/pipeline/writer.rs	finish_cut	shell	advances one cut step; plan_step decides its schedule and its effects
+rust/crates/writer/src/pipeline/writer.rs	finish_trim	shell	Installs the prepared trim and hands off a queued successor upload or retires the task.
 rust/crates/writer/src/pipeline/writer.rs	fixture	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	flush	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	flush_pressure	shell	thin shell; verified plan_step::flush_window_exhausted decides
@@ -37778,6 +37780,7 @@ rust/crates/writer/src/pipeline/writer.rs	hear_control	shell	takes one waiting c
 rust/crates/writer/src/pipeline/writer.rs	hold_due	shell	passes values on without a branch of its own
 rust/crates/writer/src/pipeline/writer.rs	hold_publication_pages	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	holding	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	holds_lease	shell	Borrows the published snapshot and asks its seat whether the backend lease still holds.
 rust/crates/writer/src/pipeline/writer.rs	idle_cut_due	shell	takes its decision from the verified `allows_idle_cut`, and moves values around it
 rust/crates/writer/src/pipeline/writer.rs	idle_delay	shell	passes the call on with its own arguments; open callees: idle_delay (writer/src/pipeline/flush.rs)
 rust/crates/writer/src/pipeline/writer.rs	inherited_receipt	shell	Checks adjacent losses and passes the final edge and applied head to continues_loss_step before lookup. Ancestor::inherits_origin places any receipt.
@@ -37932,19 +37935,23 @@ rust/crates/writer/src/pipeline/writer/append.rs	acknowledge_publication	shell	h
 rust/crates/writer/src/pipeline/writer/append.rs	admit_frames	shell	Checks the sealed tail, packs frames and records in order, then runs suspension and timely admission against the latest witnessed lower bound.
 rust/crates/writer/src/pipeline/writer/append.rs	announce	shell	Arms the collected work and reports text and count observations after installation.
 rust/crates/writer/src/pipeline/writer/append.rs	append	shell	coordinates writer authority, log preparation and expiry invitations
+rust/crates/writer/src/pipeline/writer/append.rs	append_batch	shell	Supplies the first position and cloned frames to AppendBatch::new and maps an empty group to Invalid.
 rust/crates/writer/src/pipeline/writer/append.rs	apply_frame	shell	Executes frame_work and tail_frame, collecting replay receipts, binding exact frame digests and advancing the acknowledged packet chain.
 rust/crates/writer/src/pipeline/writer/append.rs	apply_frames	shell	Drives promotion or replay for the group and requires the consumed prefix to name an acknowledged packet.
 rust/crates/writer/src/pipeline/writer/append.rs	begin	shell	asks the keepers for the time; claim_holds decides
+rust/crates/writer/src/pipeline/writer/append.rs	capture_continuing	shell	Passes the entry and witnessed samples to the log codec and releases the carrier when capture folded no sample.
 rust/crates/writer/src/pipeline/writer/append.rs	charge	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	check_member_order	shell	Propagates the acknowledged entry and stream version checks as local order errors.
 rust/crates/writer/src/pipeline/writer/append.rs	client_append	shell	reads the group while is_erasure_work of the verified append_w33_step holds and names the class
 rust/crates/writer/src/pipeline/writer/append.rs	collect_effects	shell	Collects row expiry, bound work, text places and count reports from the accepted frames before their admissions drop.
 rust/crates/writer/src/pipeline/writer/append.rs	commit_group	shell	passes the call on with its own arguments; open callees: land (this file)
 rust/crates/writer/src/pipeline/writer/append.rs	commit_one	shell	hands the sealed group and its evidence to the publication pipeline
+rust/crates/writer/src/pipeline/writer/append.rs	confirm	shell	Passes the current ownership witness to confirmed and maps absence to no_writer.
 rust/crates/writer/src/pipeline/writer/append.rs	encode_genesis_special	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	encode_group	shell	orchestrates frame encoding and checks the sealed positions and final digest
 rust/crates/writer/src/pipeline/writer/append.rs	encode_group_parallel	shell	seal_tasks of the verified append_w29_step decides how many tasks; orchestrates frame encoding and joins the chunks in order
 rust/crates/writer/src/pipeline/writer/append.rs	encode_one_captured	shell	orchestrates frame encoding and checks the sealed positions and final digest
+rust/crates/writer/src/pipeline/writer/append.rs	epoch_of	shell	Projects the group epoch only when same_epoch confirms the serving tenure.
 rust/crates/writer/src/pipeline/writer/append.rs	finish_ticket	shell	Applies ticket_step to publish the sent extent on drop or cancel the exact unsent ticket.
 rust/crates/writer/src/pipeline/writer/append.rs	gate_ticket	shell	Classifies the hold frames and checks the fence against the family reads and through position of this batch.
 rust/crates/writer/src/pipeline/writer/append.rs	group_anchors	shell	Catches up a missing prefix and collects witness and control anchors under the installed stream coordinates.
@@ -37968,12 +37975,16 @@ rust/crates/writer/src/pipeline/writer/append.rs	poll	shell	passes the call on w
 rust/crates/writer/src/pipeline/writer/append.rs	prepare	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	prepare_inner	shell	Seals and admits the group, reserves its budget and arms the earliest row expiry before committing the cursor and charge.
 rust/crates/writer/src/pipeline/writer/append.rs	prepare_send	shell	Obtains the gate ticket and seat, then begins a fresh watch for the earliest_step deadline and releases unsent tickets on refusal.
+rust/crates/writer/src/pipeline/writer/append.rs	publish_accepted	shell	Checks the claim and installs the group, announces its effects, confirms ownership before acknowledgement and logs timings.
 rust/crates/writer/src/pipeline/writer/append.rs	publish_staged	shell	hands the sealed group and its evidence to the publication pipeline
 rust/crates/writer/src/pipeline/writer/append.rs	publish_staged_burst	shell	hands the sealed group and its evidence to the publication pipeline
 rust/crates/writer/src/pipeline/writer/append.rs	records_client_command	shell	projects the recorded command, encoded sections and acknowledgement evidence
 rust/crates/writer/src/pipeline/writer/append.rs	records_erasure	shell	projects the recorded command, encoded sections and acknowledgement evidence
 rust/crates/writer/src/pipeline/writer/append.rs	refresh_published	shell	coordinates writer authority, log preparation and expiry invitations
+rust/crates/writer/src/pipeline/writer/append.rs	require_group	shell	Rechecks ownership and maps belongs_to failure to the typed order anomaly.
 rust/crates/writer/src/pipeline/writer/append.rs	require_timely	shell	Reads reservation end evidence for a late group and translates send_timing into the typed append refusal.
+rust/crates/writer/src/pipeline/writer/append.rs	seal_again	shell	Reseals the prepared frames under the new generation and runs admit_frames before rebuilding the cut.
+rust/crates/writer/src/pipeline/writer/append.rs	seal_under	shell	Uses encoding to route each epoch-stamped write to singleton genesis sealing or continuing capture and group encoding.
 rust/crates/writer/src/pipeline/writer/append.rs	seal_writes	shell	Visits every write in order, gathers continuing captures for encode_group or returns the singleton encoding admitted by encoding.
 rust/crates/writer/src/pipeline/writer/append.rs	sealed_tail	shell	orchestrates frame encoding and checks the sealed positions and final digest
 rust/crates/writer/src/pipeline/writer/append.rs	send	shell	Reseals stale groups and acquires a fresh gate ticket before the final seat check. Passes the handoff result to finish_ticket before observation.
@@ -38188,6 +38199,7 @@ rust/crates/writer/src/pipeline/writer/ports.rs	require_region	shell	thin writer
 rust/crates/writer/src/pipeline/writer/ports.rs	require_scope_in_pool	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	resolve_restore_time	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	restore_cap_time	shell	sends one request to the writer and waits for its answer
+rust/crates/writer/src/pipeline/writer/ports.rs	restore_cut	shell	Forwards the scoped restore through the ordered call_after_cut port.
 rust/crates/writer/src/pipeline/writer/ports.rs	restore_points	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	restore_to	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	restrict	shell	sends one request to the writer and waits for its answer
@@ -38267,6 +38279,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	discard_carried_above	shell	p
 rust/crates/writer/src/pipeline/writer/recovery.rs	elapsed	shell	reads the clock of the watch under its lock
 rust/crates/writer/src/pipeline/writer/recovery.rs	ended	shell	passes the outcome of an attempt to judge, or marks that the writer serves
 rust/crates/writer/src/pipeline/writer/recovery.rs	judge	shell	lasting::after decides whether to tell and recovery_step::lasted how long; stores both under the lock
+rust/crates/writer/src/pipeline/writer/recovery.rs	log_corrupted	shell	Reports a log integrity incident, ends the watches and installs the sticky regression fault.
 rust/crates/writer/src/pipeline/writer/recovery.rs	note_recovery_began	shell	starts the watch of a writer that has an epoch to recover
 rust/crates/writer/src/pipeline/writer/recovery.rs	of	shell	Projects typed log answers and anomaly kinds into Refused and RefusalKind. Only the definite segment diagnostic returned by answers::attempt selects a key wait or a reseal. The group-commit laws bind all three projections.
 rust/crates/writer/src/pipeline/writer/recovery.rs	over	shell	lasting::after decides; stores its answer under the lock
@@ -38275,6 +38288,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	recover_prefix	shell	SeatReco
 rust/crates/writer/src/pipeline/writer/recovery.rs	recover_unsettled	shell	withdraws the pipeline and marks the seat as recovering
 rust/crates/writer/src/pipeline/writer/recovery.rs	recover_writer	shell	runs one recovery between two calls of the watcher, then cuts the owed boundary; open callees: recover_prefix (this file)
 rust/crates/writer/src/pipeline/writer/recovery.rs	recovering_epoch	shell	reads the epoch of a recovering seat
+rust/crates/writer/src/pipeline/writer/recovery.rs	require_current	shell	Rechecks the seat, withdraws on ends_writer and reports an integrity fault through log_corrupted.
 rust/crates/writer/src/pipeline/writer/recovery.rs	reset_context	shell	recovery_step::serves_at_prefix decides; reads the other facts of the seat and the prefix
 rust/crates/writer/src/pipeline/writer/recovery.rs	restore_prefix	shell	the acts between the replay and the serving check in their order; a deadline reservation that is not settled goes to the next recovery
 rust/crates/writer/src/pipeline/writer/recovery.rs	resume_in_place	shell	cursor::after decides the slot through resume_position; withdraws what the writer decided
@@ -38282,6 +38296,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	resume_position	shell	cursor:
 rust/crates/writer/src/pipeline/writer/recovery.rs	runs	shell	passes one unfinished attempt to judge and wakes the timer
 rust/crates/writer/src/pipeline/writer/recovery.rs	serve_recovered	shell	Kept::serving and resume_position decide; installs the pipeline and the resume position of the token
 rust/crates/writer/src/pipeline/writer/recovery.rs	serves	shell	lasting::after decides; stores its answer under the lock
+rust/crates/writer/src/pipeline/writer/recovery.rs	settle_claims	shell	Dispatches the seat settlement result to retry, withdrawal or corruption reporting and returns the admitted frontier.
 rust/crates/writer/src/pipeline/writer/recovery.rs	successor_pipeline	shell	cursor::Serving::captures decides; refuses another head
 rust/crates/writer/src/pipeline/writer/recovery.rs	tell	shell	records one incident and one log line; recovery_step::whole_seconds rounds the time
 rust/crates/writer/src/pipeline/writer/recovery.rs	told	shell	recovery_step::operator_knows decides; reads the watch under its lock
@@ -38337,6 +38352,7 @@ rust/crates/writer/src/pipeline/writer/stages.rs	opened	shell	Opens the judged r
 rust/crates/writer/src/pipeline/writer/stages/answer.rs	of	shell	Requires the prefix and takes the cut and ancestor list from one durable transaction state.
 rust/crates/writer/src/pipeline/writer/stages/answer.rs	recorded	shell	Wraps only the stored receipt that opens against current evidence.
 rust/crates/writer/src/pipeline/writer/stages/answer.rs	retried	shell	Opens RetryVerdict against current evidence and maps Replay to Answer while returning KeyConflict's receipt unchanged on the conflict branch.
+rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	of	shell	Projects the database and through position of the verified log cursor with the supplied epoch.
 rust/crates/writer/src/pipeline/writer/submission.rs	abandon	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	abort_burst	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	admit	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
