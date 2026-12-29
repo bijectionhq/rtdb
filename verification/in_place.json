@@ -77769,6 +77769,195 @@
           "replace": "        MeetPoint::D => c,\n        MeetPoint::Crossing(p) => p,\n",
           "defect": "Gives the third end where two arcs meet at the fourth."
         },
+        "geometry_drop_distinct_direction": {
+          "function": "rtdb_geometry::arcs::signs::add",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "if same_ray {",
+          "replace": "if !same_ray {",
+          "defect": "Discards a new meeting direction when it differs from the first recorded ray."
+        },
+        "geometry_any_crossing_is_odd": {
+          "function": "rtdb_geometry::arcs::signs::crosses_oddly",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "yes = yes != crossed;",
+          "replace": "yes = yes || crossed;",
+          "defect": "Leaves the parity odd after a second crossing."
+        },
+        "geometry_skip_vertex_crossing": {
+          "function": "rtdb_geometry::arcs::signs::edge_or_vertex_crossing",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "if sign < 0 {",
+          "replace": "if sign <= 0 {",
+          "defect": "Rejects all shared vertices before applying the vertex crossing rule."
+        },
+        "geometry_reverse_reference_side": {
+          "function": "rtdb_geometry::arcs::signs::has_on_its_left",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "Ok((state, inside != crossed))",
+          "replace": "Ok((state, inside == crossed))",
+          "defect": "Reverses the side carried from the chosen corner to the reference."
+        },
+        "geometry_keep_left_after_crossing": {
+          "function": "rtdb_geometry::arcs::signs::located",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "Some(left != crossed)",
+          "replace": "Some(left || crossed)",
+          "defect": "Keeps a point on the left after an odd crossing from a left reference."
+        },
+        "geometry_crossing_at_endpoint": {
+          "function": "rtdb_geometry::arcs::signs::meet",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "found.push(MeetPoint::Crossing(p));",
+          "replace": "found.push(MeetPoint::A);",
+          "defect": "Reports the first endpoint as the interior crossing of two arcs."
+        },
+        "geometry_unanimous_turns": {
+          "function": "rtdb_geometry::arcs::signs::ordered_ccw",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "Ok((state, count >= 2))",
+          "replace": "Ok((state, count >= 3))",
+          "defect": "Rejects counterclockwise order when exactly two turns qualify."
+        },
+        "geometry_degenerate_vertex_crossing": {
+          "function": "rtdb_geometry::arcs::signs::vertex_crossing",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "if ab { return Ok((state, false)); }",
+          "replace": "if ab { return Ok((state, true)); }",
+          "defect": "Counts a zero-length first arc as a crossing."
+        },
+        "geometry_omit_fourth_side": {
+          "function": "rtdb_geometry::boxes::around_sides",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "joined(&sides[2], &sides[3])",
+          "replace": "joined(&sides[2], &sides[2])",
+          "defect": "Drops latitude extrema contributed only by the fourth side."
+        },
+        "geometry_edge_east_minimum": {
+          "function": "rtdb_geometry::boxes::edge_box",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "let east = greatest(a[0], b[0]);",
+          "replace": "let east = least(a[0], b[0]);",
+          "defect": "Places the eastern bound at the western endpoint before padding."
+        },
+        "geometry_direct_overlap_rejected": {
+          "function": "rtdb_geometry::boxes::meet_round",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "if boxes_meet(a, b) {\n        return true;",
+          "replace": "if boxes_meet(a, b) {\n        return false;",
+          "defect": "Rejects boxes that already overlap without a longitude shift."
+        },
+        "geometry_disjoint_pair_is_hit": {
+          "function": "rtdb_geometry::boxes::some_boxes_meet",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "if boxes_meet(&a[i], &b[k]) {",
+          "replace": "if !boxes_meet(&a[i], &b[k]) {",
+          "defect": "Reports a hit for two disjoint singleton lists."
+        },
+        "geometry_omit_required_turn": {
+          "function": "rtdb_geometry::boxes::turns_beyond",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "if past_seam || at_most(onward[0], past_east)",
+          "replace": "if at_most(onward[0], past_east)",
+          "defect": "Omits the extra eastward turn required when indexed boxes extend past the seam."
+        },
+        "geometry_pole_without_extension": {
+          "function": "rtdb_geometry::boxes::up_to_the_pole",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "let widest = joined(edges, &polar);",
+          "replace": "let widest = joined(edges, edges);",
+          "defect": "Leaves the envelope short of the pole when the edges stop below it."
+        },
+        "geometry_reverse_width_order": {
+          "function": "rtdb_geometry::boxes::wider",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "at_most(of_b, of_a)",
+          "replace": "at_most(of_a, of_b)",
+          "defect": "Selects the box with the smaller longest side."
+        },
+        "geometry_one_sided_opposition": {
+          "function": "rtdb_geometry::predicates::box_sides::are_opposite",
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "find": "at_most(low, cross) && at_most(cross, bound)",
+          "replace": "at_most(low, cross) || at_most(cross, bound)",
+          "defect": "Accepts a cross product outside the angular tolerance for opposite meridians."
+        },
+        "geometry_partial_span_kept": {
+          "function": "rtdb_geometry::predicates::box_sides::keeps",
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "find": "at_most(sides[at].0, from) && at_most(to, sides[at].1)",
+          "replace": "at_most(sides[at].0, from) || at_most(to, sides[at].1)",
+          "defect": "Keeps a span even when no single turn contains both ends."
+        },
+        "geometry_misreport_shell_failure": {
+          "function": "rtdb_geometry::topology::regions::PolygonCheck::advance",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "self.phase = CheckPhase::Found(Defect::Shell);",
+          "replace": "self.phase = CheckPhase::Found(Defect::Holes);",
+          "defect": "Reports a failed shell check as a conflict between holes."
+        },
+        "geometry_skip_first_hole": {
+          "function": "rtdb_geometry::topology::regions::PolygonCheck::new",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "if count <= 1 {",
+          "replace": "if count <= 2 {",
+          "defect": "Starts a polygon with one hole in the completed state."
+        },
+        "geometry_reverse_ring_flip": {
+          "function": "rtdb_geometry::topology::regions::RingInfo::region",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "(self.left[k] != flips) == self.region_left",
+          "replace": "(self.left[k] == flips) == self.region_left",
+          "defect": "Flips the sampled side when the ring orientation is unchanged."
+        },
+        "geometry_self_as_other": {
+          "function": "rtdb_geometry::topology::regions::inside_other",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "i != own && matches!(relations[i], Rel::Inside)",
+          "replace": "i == own && matches!(relations[i], Rel::Inside)",
+          "defect": "Counts only the current polygon when looking for another containing polygon."
+        },
+        "geometry_reject_matching_rings": {
+          "function": "rtdb_geometry::topology::regions::lying",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "Some(Rel::Outside) => Lie::Told(true)",
+          "replace": "Some(Rel::Outside) => Lie::Told(false)",
+          "defect": "Rejects a matching first ring even when the other ring lies outside and there is no conflict."
+        },
+        "geometry_split_shared_endpoint": {
+          "function": "rtdb_geometry::topology::regions::merged",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "from <= out[last - 1].1",
+          "replace": "from < out[last - 1].1",
+          "defect": "Leaves two closed ranges separate when they share an endpoint."
+        },
+        "geometry_polygon_boundary_outside": {
+          "function": "rtdb_geometry::topology::regions::polygon_relation",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "return Rel::Boundary;",
+          "replace": "return Rel::Outside;",
+          "defect": "Classifies a point on the polygon boundary as outside."
+        },
+        "geometry_left_inside_both_sides": {
+          "function": "rtdb_geometry::topology::regions::region_relation",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "Rel::Inside => if left { Rel::Inside } else { Rel::Outside }",
+          "replace": "Rel::Inside => Rel::Inside",
+          "defect": "Includes a left-side interior point in the right-side region."
+        },
+        "geometry_reverse_span_slope": {
+          "function": "rtdb_geometry::topology::regions::rising",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "from < to && !is_above(fractions[to], fractions[from])",
+          "replace": "from < to && !is_above(fractions[from], fractions[to])",
+          "defect": "Requires a nontrivial span to descend."
+        },
+        "geometry_union_loses_boundary": {
+          "function": "rtdb_geometry::topology::regions::union_relation",
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "out = Rel::Boundary;",
+          "replace": "out = Rel::Outside;",
+          "defect": "Loses a boundary hit when no member of the union contains the point in its interior."
+        },
         "a_box_has_no_eastern_side": {
           "function": "rtdb_geometry::boxes::holds",
           "file": "rust/crates/geometry/src/boxes.rs",
