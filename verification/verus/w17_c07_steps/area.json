@@ -88,6 +88,51 @@
     "proof::derive_step::reads_every_version": "rust/crates/tx-derive/src/derive_step.rs"
   },
   "controls": {
+    "law_discard_restored_marker": {
+      "defect": "Infer identical openings from equal tags without comparing the two restored markers.",
+      "mutate": [{"file": "verification/verus/w17_c07_steps/laws.rs", "find": "floors_step::restored_marker(one) == floors_step::restored_marker(other)", "replace": "(floors_step::restored_marker(one) is Some) == (floors_step::restored_marker(other) is Some)"}],
+      "expect": [{"file": "verification/verus/w17_c07_steps/laws.rs", "function": "an_opening_is_read_from_its_part", "category": "postcondition not satisfied"}]
+    },
+    "law_permit_changed_content": {
+      "defect": "Claim that two contents bound by the same seal differ.",
+      "mutate": [{"file": "verification/verus/w17_c07_steps/laws.rs", "find": "version == later, content == changed", "replace": "version == later, content != changed"}],
+      "expect": [{"file": "verification/verus/w17_c07_steps/laws.rs", "function": "a_seal_binds_one_content", "category": "postcondition not satisfied"}]
+    },
+    "law_invert_presence": {
+      "defect": "Encode the field mark with the opposite truth value.",
+      "mutate": [{"file": "verification/verus/w17_c07_steps/laws.rs", "find": "codec_step::truth(present)", "replace": "codec_step::truth(!present)"}],
+      "expect": [{"file": "verification/verus/w17_c07_steps/laws.rs", "function": "a_mark_is_the_tag_of_a_truth_value", "category": "postcondition not satisfied"}]
+    },
+    "law_count_first_twice": {
+      "defect": "Count the first byte length twice and omit the second.",
+      "mutate": [{"file": "verification/verus/w17_c07_steps/laws.rs", "find": "derive_step::capped(other + more)", "replace": "derive_step::capped(one + more)"}],
+      "expect": [{"file": "verification/verus/w17_c07_steps/laws.rs", "function": "counted_bytes_ignore_their_order", "category": "postcondition not satisfied"}]
+    },
+    "law_reverse_wait": {
+      "defect": "Require the boundary to precede the earlier time.",
+      "mutate": [{"file": "verification/verus/w17_c07_steps/laws.rs", "find": "derive_step::waits(earlier, at)", "replace": "derive_step::waits(at, earlier)"}],
+      "expect": [{"file": "verification/verus/w17_c07_steps/laws.rs", "function": "a_boundary_ahead_was_always_ahead", "category": "postcondition not satisfied"}]
+    },
+    "law_wrap_oversized_input": {
+      "defect": "Wrap an unaddressable size to zero.",
+      "mutate": [{"file": "verification/verus/w17_c07_steps/laws.rs", "find": "None => derive_step::capped(bytes) == usize::MAX", "replace": "None => derive_step::capped(bytes) == 0"}],
+      "expect": [{"file": "verification/verus/w17_c07_steps/laws.rs", "function": "a_size_that_fits_is_not_capped", "category": "postcondition not satisfied"}]
+    },
+    "law_swap_words": {
+      "defect": "Read the low word from the upper half of the joined number.",
+      "mutate": [{"file": "verification/verus/w17_c07_steps/laws.rs", "find": "codec_step::upper(codec_step::both(high, low)) == high", "replace": "codec_step::upper(codec_step::both(high, low)) == low"}],
+      "expect": [{"file": "verification/verus/w17_c07_steps/laws.rs", "function": "a_joined_number_has_its_words", "category": "postcondition not satisfied"}]
+    },
+    "law_advance_window": {
+      "defect": "Place an interior position in the next window.",
+      "mutate": [{"file": "verification/verus/w17_c07_steps/laws.rs", "find": "window_of(other) == input_step::window_of(position)", "replace": "window_of(other) == input_step::window_of(position) + 1048576"}],
+      "expect": [{"file": "verification/verus/w17_c07_steps/laws.rs", "function": "a_window_holds_its_positions", "category": "postcondition not satisfied"}]
+    },
+    "law_exclude_last_byte": {
+      "defect": "Require a second byte after the current byte even at the end of the object.",
+      "mutate": [{"file": "verification/verus/w17_c07_steps/laws.rs", "find": "position < input_step::window_of(position)", "replace": "position + 1 < input_step::window_of(position)"}],
+      "expect": [{"file": "verification/verus/w17_c07_steps/laws.rs", "function": "a_window_reaches_past_its_position", "category": "postcondition not satisfied"}]
+    },
     "w17_c07_floors_statement_items": {
       "defect": "Writes the array of a statement one item short.",
       "mutate": [

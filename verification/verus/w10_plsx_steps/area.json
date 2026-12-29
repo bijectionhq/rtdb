@@ -167,6 +167,46 @@
     "proof::laws::flight_service_ticket_and_closed_session_sound": "verification/verus/w10_plsx_steps/laws.rs"
   },
   "controls": {
+    "law_allow_empty_reference_set": {
+      "defect": "Treat a predicate with no column references as reading only one side.",
+      "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "!(ref_count > 0 && all_in_side)", "replace": "!(ref_count >= 0 && all_in_side)"}],
+      "expect": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "function": "rules_volatility_and_reads_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_reject_last_inline_slot": {
+      "defect": "Require an extra free slot after an inline push.",
+      "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "inline_len + 1 <= inline_cap", "replace": "inline_len + 1 < inline_cap"}],
+      "expect": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "function": "expr_any_of_and_visit_bounds_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_omit_document_collision": {
+      "defect": "Skip the collision between the identifier and document roles.",
+      "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "iid != valid_to && iid != document", "replace": "iid != valid_to"}],
+      "expect": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "function": "relation_cross_and_patch_gaps_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_exclude_full_byte": {
+      "defect": "Reject the byte formed from two maximum hex digits.",
+      "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "high as int * 16 + low as int <= 255", "replace": "high as int * 16 + low as int < 255"}],
+      "expect": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "function": "cast_hex_and_precision_bounds_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_round_bitmap_down": {
+      "defect": "Round the bitmap length down to whole bytes.",
+      "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "((len as int + 7) / 8) * 2", "replace": "(len as int / 8) * 2"}],
+      "expect": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "function": "comparison_scratch_and_signum_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_advance_pipeline_split": {
+      "defect": "Advance the split one step into the remaining pipeline.",
+      "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "&& first_proj as int + 1 < tail_count as int", "replace": "&& first_proj as int + 2 < tail_count as int"}],
+      "expect": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "function": "query_bind_pipeline_and_returning_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_exclude_last_priority": {
+      "defect": "Exclude the highest scheduling priority.",
+      "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "prio <= 4u8", "replace": "prio < 4u8"}],
+      "expect": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "function": "xtql_unify_priority_and_truth_fold_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_omit_ticket_headroom": {
+      "defect": "Omit the envelope allowance from the ticket charge.",
+      "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "< (type_len as int + value_bound as int + 128)", "replace": "< (type_len as int + value_bound as int)"}],
+      "expect": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "function": "flight_service_ticket_and_closed_session_sound", "category": "postcondition not satisfied"}]
+    },
     "cast_millis_become_micros": {
       "defect": "Three fractional places select a microsecond step.",
       "mutate": [{

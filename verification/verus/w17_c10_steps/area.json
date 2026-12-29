@@ -85,6 +85,46 @@
     "proof::laws::a_flat_position_is_measured_in_each_frame": "verification/verus/w17_c10_steps/laws.rs"
   },
   "controls": {
+    "law_charge_refused_retry": {
+      "defect": "Charge the requested places despite a second refusal.",
+      "mutate": [{"file": "verification/verus/w17_c10_steps/laws.rs", "find": "places_after(false, needed, paid_step::places_after", "replace": "places_after(true, needed, paid_step::places_after"}],
+      "expect": [{"file": "verification/verus/w17_c10_steps/laws.rs", "function": "two_refused_moves_change_no_claim", "category": "postcondition not satisfied"}]
+    },
+    "law_charge_original_request": {
+      "defect": "Bill the successful retry at the original request size.",
+      "mutate": [{"file": "verification/verus/w17_c10_steps/laws.rs", "find": "places_after(true, needed, old) == needed", "replace": "places_after(true, needed, old) == asked"}],
+      "expect": [{"file": "verification/verus/w17_c10_steps/laws.rs", "function": "a_second_try_pays_for_what_is_needed", "category": "postcondition not satisfied"}]
+    },
+    "law_omit_entry_overhead": {
+      "defect": "Count the two texts without the metadata entry overhead.",
+      "mutate": [{"file": "verification/verus/w17_c10_steps/laws.rs", "find": "entry_bytes(key, value) == 512 + ipc_step::text_bytes(key)", "replace": "entry_bytes(key, value) == ipc_step::text_bytes(key)"}],
+      "expect": [{"file": "verification/verus/w17_c10_steps/laws.rs", "function": "an_entry_covers_its_texts", "category": "postcondition not satisfied"}]
+    },
+    "law_drop_middle_charge": {
+      "defect": "Omit the middle charge when regrouping the sum.",
+      "mutate": [{"file": "verification/verus/w17_c10_steps/laws.rs", "find": "select_step::capped(one + select_step::capped(other + third))", "replace": "select_step::capped(one + third)"}],
+      "expect": [{"file": "verification/verus/w17_c10_steps/laws.rs", "function": "charges_ignore_their_order", "category": "postcondition not satisfied"}]
+    },
+    "law_require_row_surcharge": {
+      "defect": "Require a higher charge even for zero delivered rows.",
+      "mutate": [{"file": "verification/verus/w17_c10_steps/laws.rs", "find": "<= select_step::capped(interest_step::residency(evidence, Some(rows)))", "replace": "< select_step::capped(interest_step::residency(evidence, Some(rows)))"}],
+      "expect": [{"file": "verification/verus/w17_c10_steps/laws.rs", "function": "delivered_rows_never_lower_a_charge", "category": "postcondition not satisfied"}]
+    },
+    "law_confirm_silence": {
+      "defect": "Treat an absent binding as confirmation.",
+      "mutate": [{"file": "verification/verus/w17_c10_steps/laws.rs", "find": "&& !births_step::confirmed(said)", "replace": "&& births_step::confirmed(said)"}],
+      "expect": [{"file": "verification/verus/w17_c10_steps/laws.rs", "function": "silence_refuses_nothing_and_confirms_nothing", "category": "postcondition not satisfied"}]
+    },
+    "law_distinct_frame_edges": {
+      "defect": "Require two valid edge kinds for the same frame to differ.",
+      "mutate": [{"file": "verification/verus/w17_c10_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w17_c10_steps/laws.rs", "function": "a_frame_measures_along_one_kind_of_edges", "category": "postcondition not satisfied"}]
+    },
+    "law_sphere_accepts_heights": {
+      "defect": "Assign unrestricted heights to the spherical frame.",
+      "mutate": [{"file": "verification/verus/w17_c10_steps/laws.rs", "find": "Ordinates::Other) <==> frame is Cartesian", "replace": "Ordinates::Other) <==> frame is Sphere"}],
+      "expect": [{"file": "verification/verus/w17_c10_steps/laws.rs", "function": "a_flat_position_is_measured_in_each_frame", "category": "postcondition not satisfied"}]
+    },
     "w17_c10_select_membership_bytes": {
       "defect": "Retains the upper registry bound without charging its bytes.",
       "mutate": [
