@@ -13837,3 +13837,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 28B, scalar timestamps for the journal and lineage (unverified)
   - [ ] Check the locked scalar leaf with and without Serde, the journal and lineage consumers, and value and storage-encoding tests for timestamp limits, ordering, serialization and typed errors.
   - [ ] Replay all areas mounting the scalar timestamp, timestamp order or lawful keys, including temporal_fields and event_time, and refresh in-place verification from solver runs.
+
+- [ ] fix(storage-encoding): scope Clippy allowances to the verified keyed oracle (unverified)
+  - [ ] Run `cargo clippy --locked -p rtdb-storage-encoding --lib` and `cargo test --locked -p rtdb-storage-encoding keyed::tests`.
+  - [ ] Replay the `keyed_index` and in-place oracle controls, including `record_increment`.

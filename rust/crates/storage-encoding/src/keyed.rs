@@ -615,6 +615,7 @@ pub fn alter<K, V, M: Rows<K, V>, Change: FnOnce(Option<V>) -> Option<V>>(map: &
 
 #[cfg_attr(not(test), expect(dead_code, reason = "All builds compile the same oracle, but only the collection tests call it."))]
 #[path = "keyed/oracle.rs"]
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod oracle;
 
