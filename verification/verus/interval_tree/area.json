@@ -45,6 +45,26 @@
     "proof::laws::what_was_removed_is_gone": "verification/verus/interval_tree/laws.rs"
   },
   "controls": {
+    "probe_discards_matches": {
+      "defect": "Discard all matching interest ids after probing the edited tree.",
+      "mutate": [{"file": "verification/verus/interval_tree/laws.rs", "find": "    found\n}", "replace": "    Vec::new()\n}"}],
+      "expect": [{"file": "verification/verus/interval_tree/laws.rs", "function": "what_was_added_is_found", "category": "postcondition not satisfied"}]
+    },
+    "removal_keeps_original_tree": {
+      "defect": "Return the input tree with the requested interval still present.",
+      "mutate": [{"file": "verification/verus/interval_tree/laws.rs", "find": "    remove(by, tree, &entry)\n}", "replace": "    tree\n}"}],
+      "expect": [{"file": "verification/verus/interval_tree/laws.rs", "function": "what_was_removed_is_gone", "category": "postcondition not satisfied"}]
+    },
+    "removal_drops_neighbors": {
+      "defect": "Clear the entire tree when removing a single interval.",
+      "mutate": [{"file": "verification/verus/interval_tree/laws.rs", "find": "    remove(by, tree, &entry)\n}", "replace": "    None\n}"}],
+      "expect": [{"file": "verification/verus/interval_tree/laws.rs", "function": "what_was_removed_is_gone", "category": "postcondition not satisfied"}]
+    },
+    "removal_matches_id_alone": {
+      "defect": "Assume removal also clears the same id at a different start.",
+      "mutate": [{"file": "verification/verus/interval_tree/laws.rs", "find": "has(tree, e) && !level(*by, e, entry)", "replace": "has(tree, e) && e.id != entry.id"}],
+      "expect": [{"file": "verification/verus/interval_tree/laws.rs", "function": "what_was_removed_is_gone", "category": "postcondition not satisfied"}]
+    },
     "a_copied_end_is_open": {
       "defect": "A copied end is open, so nothing is skipped by it and nothing is what was told.",
       "mutate": [

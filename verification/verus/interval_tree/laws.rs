@@ -2,7 +2,7 @@ use core::cmp::Ordering;
 use vstd::prelude::*;
 
 use crate::{
-    interval_tree::{Entry, Order, Ranked, Tree, flip, has, holds, insert, lawful, probe, remove, sound},
+    interval_tree::{Entry, Order, Ranked, Tree, end_key, flip, has, holds, insert, lawful, level, probe, remove, sound},
     keyset::{a_chained_position, a_mirrored_position, between},
     position::{self, Keys},
 };
@@ -37,12 +37,14 @@ pub(crate) proof fn positions_serve_as_bounds<V>(by: Positions<V>)
     }
 }
 
-/// An interval that was added is found by every key that it holds, whatever else was added and removed meanwhile.
+/// A probe still finds an interval after edits at other starts or under other ids.
 pub(crate) fn what_was_added_is_found<T, O: Order<T>>(
     by: &O, tree: Tree<T>, entry: Entry<T>, other: Entry<T>, gone: Entry<T>, key: &T,
-)
+) -> (out: Vec<u64>)
     requires
-        lawful::<T, O>(*by), sound(*by, tree), entry.id != other.id, entry.id != gone.id, holds(*by, entry, *key),
+        lawful::<T, O>(*by), sound(*by, tree), holds(*by, entry, *key),
+        !level(*by, entry, other), !level(*by, entry, gone),
+    ensures out@.contains(entry.id),
 {
     let first = Some(insert(by, tree, entry));
     assert(has(first, entry));
@@ -53,14 +55,25 @@ pub(crate) fn what_was_added_is_found<T, O: Order<T>>(
     let mut found: Vec<u64> = Vec::new();
     probe(by, &last, key, &mut found);
     assert(found@.contains(entry.id));
+    found
 }
 
-/// An interval that was removed is found no more under its start.
-pub(crate) fn what_was_removed_is_gone<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: Entry<T>)
-    requires lawful::<T, O>(*by), sound(*by, tree), crate::interval_tree::level(*by, entry, entry),
+/// Removal clears the id at this start, regardless of the end, and preserves every other entry.
+pub(crate) fn what_was_removed_is_gone<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: Entry<T>) -> (out: Tree<T>)
+    requires lawful::<T, O>(*by), sound(*by, tree),
+    ensures
+        !has(out, entry),
+        forall|e: Entry<T>| #[trigger] has(out, e) == (has(tree, e) && !level(*by, e, entry)),
 {
-    let out = remove(by, tree, &entry);
-    assert(!(has(out, entry)));
+    proof {
+        if entry.after is Some {
+            reveal(lawful);
+            let start = end_key(&entry.after->0);
+            assert(by.rank(start, start) == flip(by.rank(start, start)));
+        }
+        assert(level(*by, entry, entry));
+    }
+    remove(by, tree, &entry)
 }
 
 }
