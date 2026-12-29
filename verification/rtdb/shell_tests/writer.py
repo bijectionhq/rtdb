@@ -2661,10 +2661,11 @@ class WriterShellTests(ShellCase):
                 ))
 
     def test_parked_trim_defers_only_retained_unknown_and_unavailable(self):
-        deferred = """Err(error)
-                if error.code == crate::errors::PARK_TAIL_RETAINED
-                    || error.code == rtdb_log::errors::LOG_UNKNOWN
-                    || error.code == rtdb_log::errors::LOG_UNAVAILABLE => Ok(()),"""
+        deferred = """Err(error) if drop_scope::defer_parked(
+                error.code == crate::errors::PARK_TAIL_RETAINED,
+                error.code == rtdb_log::errors::LOG_UNKNOWN,
+                error.code == rtdb_log::errors::LOG_UNAVAILABLE,
+            ) => Ok(()),"""
         for shell, law in (
             ("registered-retained-roots", "the writer gives up nothing past the end of its trim basis"),
             ("retained-trust-predecessor", "a writer resumes retirement owed below the installed parked root"),
@@ -2675,10 +2676,15 @@ class WriterShellTests(ShellCase):
                     "",
                     "Err(_) => Ok(()),",
                     deferred.replace("error.code == crate::errors::PARK_TAIL_RETAINED", "false"),
-                    deferred.replace(" || error.code == rtdb_log::errors::LOG_UNKNOWN", ""),
-                    deferred.replace(" || error.code == rtdb_log::errors::LOG_UNAVAILABLE", ""),
+                    deferred.replace("error.code == rtdb_log::errors::LOG_UNKNOWN", "false"),
+                    deferred.replace("error.code == rtdb_log::errors::LOG_UNAVAILABLE", "false"),
                     deferred.replace("=> Ok(()),", "|| error.code == crate::errors::ROOT_DAMAGED => Ok(()),"),
                 ))
+                self.check_rejected_replacements(
+                    shell, "only retained, unknown or unavailable logs defer parked retirement",
+                    "    retained || unknown || unavailable\n}",
+                    ("    true\n}", "    retained || unknown\n}", "    retained && unknown || unavailable\n}"),
+                )
                 self.check_rejected_replacements(shell, law, deferred + "\n            Err(error) => Err(error),",
                                                  (deferred + "\n            Err(_) => Ok(()),",))
 
@@ -4348,6 +4354,8 @@ class WriterShellTests(ShellCase):
             ("the first non erase remains sticky and prevents resume",
              "ResumeStep::NonErase(position) => Err(StandingRefusal::NonEraseObserved { position }),", "ResumeStep::NonErase(_) => Ok(0),"),
             ("a non erasure increments the incident metric and names its position",
+             "Ok(Scanned::Commits(lsn)) => {", "Ok(Scanned::Commits(_)) => { let lsn = head;"),
+            ("a non erasure increments the incident metric and names its position",
              'self.database.options.incidents.record(rtdb_observe::Incident::new(\n                    crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,\n                    crate::errors::SUSPENSION_NON_ERASE_RECORD.name,\n                    format!("The record at {} commits more than erasure under a suspension", lsn.0),\n                ).with_database(self.database.options.database.to_string()));', ""),
             ("the restore parks the admitted version before passing its successor to the seat",
              "stands_at(found, expected_version)", "stands_at(found, found)"),
@@ -4391,11 +4399,19 @@ class WriterShellTests(ShellCase):
             ("only a covered range skips the suspended scan",
              "read_frontier::needs_scan(from.0, through.0)", "false"),
             ("a writer extends the release cut without regression",
-             "self.database.seat.segments_read = frontier;", "self.database.seat.segments_read = through.0;"),
+             "self.database.seat.records_read = frontier;", "self.database.seat.records_read = through.0;"),
+            ("a decided suspension limits drop to the read head or the existing floor",
+             "read_frontier::drop_limit(self.seat.records_read, self.require_prefix()?.floor.0)",
+             "read_frontier::drop_limit(self.seat.records_read, self.require_prefix()?.head.0)"),
+            ("a rolled segment is released only when its reading found erasure",
+             "read_frontier::release(reading, self.database.seat.records_read, through.0)",
+             "read_frontier::release(reading, 0, through.0)"),
             ("a rolled segment that a suspended writer keeps is judged against the deadline of an open erase",
              "self.database.write_view().page_kept_records(through).await", "Ok(())"),
             ("a park over an unread suspended tail is judged against the deadline of an open erase",
              "                self.page_kept_records(end).await?;\n", ""),
+            ("kept suspended records raise their incident through the reclaim port on keeper time",
+             "let time = Arc::clone(self.database.log());", "let time = Arc::clone(other.log());"),
             ("kept suspended records raise their incident through the reclaim port on keeper time",
              "        self.database.options.reclaim.page_kept_suspension(&time, self.database.options.database, end.0, erase_by).await;\n", ""),
             ("a park refuses a suspended tail it could not read",
@@ -4405,7 +4421,26 @@ class WriterShellTests(ShellCase):
             ("a park refuses a suspended tail it could not read",
              "                Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,", "                return Ok(None);\n                Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,"),
             ("a drop reads the rolled segments of a suspended writer before it takes the release limit",
-             "        self.database.seat_lifecycle().release_read_segments().await?;\n", ""),
+             "        self.database.seat_lifecycle().release_read_records(cursor.through()).await?;\n", ""),
+            ("a drop reads the rolled segments of a suspended writer before it takes the release limit",
+             "drop_scope::within_limit(cursor.through().0, self.database.drop_limit()?.0)", "true"),
+            ("a drop reads the rolled segments of a suspended writer before it takes the release limit",
+             "packet.verify(self.log.as_ref()).map(Some)", "Ok(Some(unchecked))"),
+            ("the release limit includes only whole packets through the read frontier",
+             "-> bool { through <= limit }", "-> bool { through >= limit }"),
+            ("the release limit includes only whole packets through the read frontier",
+             "-> bool { last == through }", "-> bool { last >= through }"),
+            ("retirement skips the empty parked prefix",
+             "if through == 0 { None } else { Some(through) }", "Some(through)"),
+            ("a trim packet has a positive first position and a checked nonempty range",
+             "if first == 0 { None } else { first.checked_add(index) }", "first.checked_add(index)"),
+            ("the verified trim cursor must end at the packet's last position in its database",
+             "    last == through && same_database\n}", "    same_database\n}"),
+            ("trim uses the verified cursor of the nonempty committed packet",
+             "adapter_step::packet_last(first.0, count, one_database)", "Some(0)"),
+            ("trim uses the verified cursor of the nonempty committed packet",
+             "if !adapter_step::packet_cursor(self.last.0, cursor.through().0, self.database == cursor.database()) {",
+             "if false {"),
             ("a park reads its suspended tail through the end it cuts",
              "self.database.write_view().non_erase_through(end).await?;", "None;"),
             ("an erase park records what its writer read past the fence",
