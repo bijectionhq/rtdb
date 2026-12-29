@@ -4,8 +4,6 @@ mod dealt;
 mod input_io;
 pub(crate) mod layout;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod merge_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod merge_w33_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod merge_w35_step;
@@ -32,14 +30,15 @@ use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
     rtdb_reclaim::row_fate::{RowFate, RowRead, row_fate},
 };
-use crate::failure::UnjudgedRow;
+use crate::merge_step;
+use crate::unjudged_row::UnjudgedRow;
 use bijection_effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_file_rewrite::{HeldUnits, findings::EvidenceRewrite};
 use crate::{CompactionJob, RecencyMode, SnapshotSource, UnaccountedFile};
 use rtdb_catalog::account::{Accounted, Grants, Tally};
-use crate::compact::{key::same_time_key, row_fate::{Fate, Found, judge}, step::{MergeStep, needs_same_time_resolution, resolve_same_time}};
+use crate::compact::{key::same_time_key, row_fate::{Fate, Found, judge}, step::{MergeStep, needs_same_time_resolution, resolve_same_time, row_bytes}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget};
 use dealt::Dealt;
@@ -299,17 +298,6 @@ const MERGE_COPIES: usize = 9;
 /// page at one path, and a merge holds the pages of a path together. The rest is for the index entries that it holds.
 pub const FULL_MERGE_BYTES: usize = (rtdb_catalog::LEVEL_ZERO_FILES as usize + 1) * MERGE_COPIES * rtdb_format::page_limit::PAGE_BYTES
     + crate::key_tables::HELD_SECTION_BYTES as usize;
-
-/// What encoding an event may hold at once: its document's decoded cells, and the event itself.
-pub(crate) fn row_bytes(event: &PageEvent) -> Result<usize> {
-    merge_step::row_size(
-        event.document_bytes()?,
-        0,
-        event.delete_units().map_or(0, <[u8]>::len),
-        std::mem::size_of::<PageEvent>() + 128,
-    )
-    .ok_or_else(|| crate::invalid("Compaction row size overflow"))
-}
 
 /// What a kept row takes beside its page. Its values stay in the buffers of the page, which are charged for as long as a row points
 /// into them.

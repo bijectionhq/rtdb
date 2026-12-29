@@ -7,7 +7,6 @@ use rtdb_storage_encoding::id::Iid;
 use rtdb_value::{time::Interval, error::Result, timestamp::Timestamp};
 
 use super::{fate_step::CellsSeen, row_fate::{Found, merged}, same_time_step::{PartsSeen, part_stays}};
-use crate::merge::row_bytes;
 
 #[path = "resolution_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -140,6 +139,17 @@ fn mark_erase(
     marker.valid_time = Interval::ALL;
     result.push(marker);
     Ok(())
+}
+
+/// What encoding an event may hold at once: its document's decoded cells, and the event itself.
+pub(crate) fn row_bytes(event: &PageEvent) -> Result<usize> {
+    crate::merge_step::row_size(
+        event.document_bytes()?,
+        0,
+        event.delete_units().map_or(0, <[u8]>::len),
+        std::mem::size_of::<PageEvent>() + 128,
+    )
+    .ok_or_else(|| crate::invalid("Compaction row size overflow"))
 }
 
 fn reserve_row(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {

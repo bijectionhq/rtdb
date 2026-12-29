@@ -21,7 +21,8 @@ use {rtdb_storage_encoding::{
 }, rtdb_scalar::decimal_shape::DecimalShape, rtdb_value::error::{Anomaly, Result}};
 use super::{CastPlan, cast_err, kind_of, kind_of_target, cast_to_target};
 
-use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, check_row, filled_column, primitive_column};
+use crate::lift::check_row;
+use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, filled_column, primitive_column};
 use crate::cast_step::{self, ArrowIntCastKind, TimestampZoneStep};
 use crate::cast_table::{Cast, Kind, cast_of};
 use crate::context::EvalContext;

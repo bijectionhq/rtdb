@@ -109095,8 +109095,8 @@
         "rtdb_maintenance::jobs::renewal::renewal_step::stops": "rust/crates/maintenance/src/jobs/renewal_step.rs",
         "rtdb_maintenance::jobs::section_step::owes_cold": "rust/crates/maintenance/src/jobs/section_step.rs",
         "rtdb_maintenance::jobs::section_step::verdict": "rust/crates/maintenance/src/jobs/section_step.rs",
-        "rtdb_maintenance::jobs::standing_step::all_in_time": "rust/crates/maintenance/src/jobs/standing_step.rs",
-        "rtdb_maintenance::jobs::standing_step::measured_rate": "rust/crates/maintenance/src/jobs/standing_step.rs",
+        "rtdb_maintenance::standing_step::all_in_time": "rust/crates/maintenance/src/standing_step.rs",
+        "rtdb_maintenance::standing_step::measured_rate": "rust/crates/maintenance/src/standing_step.rs",
         "rtdb_maintenance::jobs::untaken::untaken_step::artefact": "rust/crates/maintenance/src/jobs/untaken_step.rs",
         "rtdb_maintenance::jobs::untaken::untaken_step::cold_erasure": "rust/crates/maintenance/src/jobs/untaken_step.rs",
         "rtdb_maintenance::jobs::untaken::untaken_step::cold_offload": "rust/crates/maintenance/src/jobs/untaken_step.rs",
@@ -109159,21 +109159,21 @@
         "rtdb_maintenance::merge::layout::layout_step::tree_route": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::trie_empty": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::visit": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
-        "rtdb_maintenance::merge::merge_step::ceiling_micros": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::dated": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::ends_empty": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::gives_up_retention": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::leaves_cold_form": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::limits_positive": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::one_page": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::page_has_room": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::prunes_blind": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::records_written": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::retains_pages": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::retains_tasks": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::row_size": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::spills_retained": "rust/crates/maintenance/src/merge/merge_step.rs",
-        "rtdb_maintenance::merge::merge_step::spills_to_normalize": "rust/crates/maintenance/src/merge/merge_step.rs",
+        "rtdb_maintenance::merge_step::ceiling_micros": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::dated": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::ends_empty": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::gives_up_retention": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::leaves_cold_form": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::limits_positive": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::one_page": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::page_has_room": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::prunes_blind": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::records_written": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::retains_pages": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::retains_tasks": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::row_size": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::spills_retained": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::spills_to_normalize": "rust/crates/maintenance/src/merge_step.rs",
         "rtdb_maintenance::merge::merge_w33_step::is_shared_time": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
         "rtdb_maintenance::merge::merge_w33_step::keeps_retry_horizons": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
         "rtdb_maintenance::merge::merge_w33_step::notes_erase_times": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
@@ -109278,8 +109278,8 @@
           "defect": "Reuse an ordinal held by a file that stays."
         },
         "deadline_rejects_exact_finish": {
-          "function": "rtdb_maintenance::jobs::standing_step::all_in_time",
-          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "function": "rtdb_maintenance::standing_step::all_in_time",
+          "file": "rust/crates/maintenance/src/standing_step.rs",
           "find": "now as i128 + micros as i128 > order[at].erase_by as i128",
           "replace": "now as i128 + micros as i128 >= order[at].erase_by as i128",
           "defect": "Report a rewrite finishing exactly at its deadline as late."
@@ -109559,8 +109559,8 @@
           "replace": "!covered"
         },
         "a_slow_removal_is_told_as_the_fastest": {
-          "function": "rtdb_maintenance::jobs::standing_step::measured_rate",
-          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "function": "rtdb_maintenance::standing_step::measured_rate",
+          "file": "rust/crates/maintenance/src/standing_step.rs",
           "find": "if rate > u64::MAX as u128 { u64::MAX } else { rate as u64 }",
           "replace": "u64::MAX"
         },
@@ -110195,92 +110195,92 @@
           "defect": "An empty catalog schedules a wake without a receipt."
         },
         "w14_c07_merge_ceiling_micros": {
-          "function": "rtdb_maintenance::merge::merge_step::ceiling_micros",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::ceiling_micros",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    if year < 0 { None } else { day.checked_mul(86_400_000_000) }\n}",
           "replace": "    if year <= 0 { None } else { day.checked_mul(86_400_000_000) }\n}"
         },
         "w14_c07_merge_dated": {
-          "function": "rtdb_maintenance::merge::merge_step::dated",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::dated",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    year >= 0 && holds\n}",
           "replace": "    year >= 0\n}"
         },
         "w14_c07_merge_ends_empty": {
-          "function": "rtdb_maintenance::merge::merge_step::ends_empty",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::ends_empty",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    retained && pages == 0\n}",
           "replace": "    retained\n}"
         },
         "w14_c07_merge_gives_up_retention": {
-          "function": "rtdb_maintenance::merge::merge_step::gives_up_retention",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::gives_up_retention",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    exhausted && (data > 0 || metadata > 0)\n}",
           "replace": "    exhausted && data > 0\n}"
         },
         "w14_c07_merge_leaves_cold_form": {
-          "function": "rtdb_maintenance::merge::merge_step::leaves_cold_form",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::leaves_cold_form",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    differs && refused\n}",
           "replace": "    refused\n}"
         },
         "w14_c07_merge_limits_positive": {
-          "function": "rtdb_maintenance::merge::merge_step::limits_positive",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::limits_positive",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    page > 0 && temporary > 0\n}",
           "replace": "    temporary > 0\n}"
         },
         "w14_c07_merge_one_page": {
-          "function": "rtdb_maintenance::merge::merge_step::one_page",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::one_page",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    rows <= page\n}",
           "replace": "    rows < page\n}"
         },
         "w14_c07_merge_page_has_room": {
-          "function": "rtdb_maintenance::merge::merge_step::page_has_room",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::page_has_room",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    used <= limit && bytes <= limit - used\n}",
           "replace": "    used <= limit && bytes <= limit\n}"
         },
         "w14_c07_merge_prunes_blind": {
-          "function": "rtdb_maintenance::merge::merge_step::prunes_blind",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::prunes_blind",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    pruning && sections && !projections\n}",
           "replace": "    pruning && !projections\n}"
         },
         "w14_c07_merge_records_written": {
-          "function": "rtdb_maintenance::merge::merge_step::records_written",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::records_written",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    !pruning && partitions && sections\n}",
           "replace": "    partitions && sections\n}"
         },
         "w14_c07_merge_retains_pages": {
-          "function": "rtdb_maintenance::merge::merge_step::retains_pages",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::retains_pages",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    supported && (tasks == 1 || several_tasks)\n}",
           "replace": "    supported && tasks == 1\n}"
         },
         "w14_c07_merge_retains_tasks": {
-          "function": "rtdb_maintenance::merge::merge_step::retains_tasks",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::retains_tasks",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    preserves && 2 <= tasks && tasks <= most\n}",
           "replace": "    preserves && 2 <= tasks\n}"
         },
         "w14_c07_merge_row_size": {
-          "function": "rtdb_maintenance::merge::merge_step::row_size",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::row_size",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "held.checked_add(event)",
           "replace": "Some(held)"
         },
         "w14_c07_merge_spills_retained": {
-          "function": "rtdb_maintenance::merge::merge_step::spills_retained",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::spills_retained",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    retained && several_tasks && exhausted\n}",
           "replace": "    several_tasks && exhausted\n}"
         },
         "w14_c07_merge_spills_to_normalize": {
-          "function": "rtdb_maintenance::merge::merge_step::spills_to_normalize",
-          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "rtdb_maintenance::merge_step::spills_to_normalize",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
           "find": "    retained && exhausted\n}",
           "replace": "    exhausted\n}"
         },

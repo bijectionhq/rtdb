@@ -1,8 +1,17 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind};
+use rtdb_value::error::{Anomaly, BusyKind, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind};
 
 pub use rtdb_lang::errors::INVALID_SLEEP_DURATION;
+
+pub fn cancelled() -> Anomaly {
+    Anomaly::from_code(QUERY_CANCELLED, "Query execution was cancelled")
+}
+
+pub(crate) fn join_size_error() -> Anomaly {
+    Anomaly::from_code(JOIN_SIZE, "Join output exceeds addressable memory")
+}
+
 pub const CARDINALITY_VIOLATION: Code = Code::new(
     "rtdb.query-operators/cardinality-violation",
     Kind::Incorrect(IncorrectKind::Invalid),

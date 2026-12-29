@@ -442,7 +442,7 @@ impl<'a> OffloadView<'a> {
                 file.admitted.0,
             ),
             below_floor: self.is_below_floor(file),
-            lapsing: super::file_horizon(file).is_some(),
+            lapsing: crate::job::file_horizon(file).is_some(),
             owes_section: file.descriptor.trie_key.as_deref().is_some_and(|trie| self.owing.contains(trie)),
         }
     }

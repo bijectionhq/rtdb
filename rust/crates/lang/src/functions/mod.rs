@@ -22,8 +22,30 @@ pub mod volatile_effects;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{LogicalType, ScalarType}};
 
 use crate::catalog::{
-    FunctionDef, Nameable, Params, ResultRule, TableFnDef, TableFnId, TypePattern, WindowDef,
+    FunctionCatalog, FunctionCatalogBuilder, FunctionDef, Nameable, Params, ResultRule, TableFnDef, TableFnId, TypePattern, WindowDef,
 };
+
+impl FunctionCatalogBuilder {
+    pub fn with_builtins() -> Self {
+        Self::from_builtins(builtin_scalars(), crate::aggregate::builtin_aggregates(), builtin_windows(), builtin_table_fns())
+    }
+}
+
+impl FunctionCatalog {
+    /// Builds the catalog containing all built-in RTDB callables (used directly in crate tests).
+    #[allow(clippy::expect_used, reason = "The built-in names are fixed in this crate, and a clash must stop the start.")]
+    pub fn builtins() -> Self {
+        FunctionCatalogBuilder::with_builtins()
+            .build()
+            .expect("built-in RTDB function catalog has no name clashes")
+    }
+
+    /// Returns a process-wide immutable reference to the built-in RTDB function catalog.
+    pub fn shared_builtins() -> &'static Self {
+        static BUILTINS: std::sync::OnceLock<FunctionCatalog> = std::sync::OnceLock::new();
+        BUILTINS.get_or_init(Self::builtins)
+    }
+}
 
 /// The type of operand `index` of a call.
 fn operand(args: &[LogicalType], index: usize) -> Result<&LogicalType> {

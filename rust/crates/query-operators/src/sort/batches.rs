@@ -1632,7 +1632,7 @@ mod bound_tests {
         #[async_trait]
         impl BatchCursor for Interrupted {
             async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-                self.0.take().map(Some).ok_or_else(crate::expression_execution::cancelled)
+                self.0.take().map(Some).ok_or_else(crate::errors::cancelled)
             }
         }
 

@@ -21,7 +21,8 @@ use {
     },
 };
 
-use crate::arrow_kernel::{ArrowInput, check_row, filled_column};
+use crate::lift::check_row;
+use crate::arrow_kernel::{ArrowInput, filled_column};
 use crate::comparison_step::{self, IdEqAnyStart, IdEqAnyStep, IdEqArray, TruthInput, sql_truth};
 use crate::context::EvalContext;
 use crate::kernel::{Operand, RowFn};

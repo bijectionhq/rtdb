@@ -13,6 +13,7 @@ use rtdb_budget::credit::Credit;
 use rtdb_columnar::{ChargedColumn, FundedColumn, FundedColumnBuilder, FundedPrimitiveBuilder};
 use {rtdb_storage_encoding::{coercion::Width, value::Value}, rtdb_value::error::Result};
 
+use crate::lift::check_row;
 use crate::{EvalContext, kernel::Operand, kernel_step::{self, ColumnRead}};
 
 pub(crate) enum ArrowInput<'a, A, V> {
@@ -90,13 +91,6 @@ where
         }
         builder.finish()
     })
-}
-
-pub(crate) fn check_row(row: usize, ctx: &EvalContext<'_>) -> Result<()> {
-    if kernel_step::poll_due(row) {
-        ctx.check_cancelled()?;
-    }
-    Ok(())
 }
 
 use arrow_array::types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type};

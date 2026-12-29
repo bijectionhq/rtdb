@@ -29,7 +29,9 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
+use crate::job::file_horizon;
 use crate::CompactionJob;
+pub use crate::job::JobKind;
 use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY;
 
 use crate::DerivedJob;
@@ -46,9 +48,6 @@ mod receipt;
 mod refusals;
 mod renewal;
 mod removal_pace;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod standing_step;
 mod refusal_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod section_step;
@@ -61,10 +60,6 @@ pub use untaken::UntakenJobs;
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;
-
-pub(crate) fn file_horizon(file: &rtdb_fold_persisted::catalog::CatalogFile) -> Option<Timestamp> {
-    file.descriptor.summary.as_ref().and_then(|summary| summary.earliest_retry_horizon).map(Timestamp)
-}
 
 impl ReceiptWork {
     /// With no folded floor this gives the earliest wake for the whole catalog.
@@ -163,38 +158,6 @@ impl JobRoot {
 pub enum RetirementOwner {
     Local(JobRoot),
     Unavailable(u32),
-}
-
-/// A job, by its identity at its root.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum JobKind {
-    /// The compaction of `table` whose output trie is `output`.
-    Compaction { table: TableRef, output: String },
-    /// An intrinsic entity-history job names one trie and has no declaration generation or pack repair.
-    Artefact { table: TableRef, kind: String, generation: Option<u64>, tries: Vec<String>, repair: bool },
-    /// One live trie's missing section of an index maintained at the root.
-    Sections { key: SectionKey, trie: String },
-    /// Offload aged compacted cold runs of `table` from the hot catalog into an immutable `ColdManifest`.
-    ColdOffload { table: TableRef },
-    /// The successor of `key`'s table's cold manifest `manifest` recording `key`'s section on every run of it that owes it:
-    /// cold runs are sectioned where they lie.
-    ColdSections { key: SectionKey, manifest: String },
-    /// The successor of `table`'s cold manifest `manifest` settling every run's erasure through the table's latest erase,
-    /// once the erase job's audit settled each erase after the manifest's settlement (`spec/erasure.allium`
-    /// `SettleColdErasure`).
-    ColdErasure { table: TableRef, manifest: String },
-}
-
-impl JobKind {
-    pub(crate) fn table(&self) -> &TableRef {
-        match self {
-            Self::Compaction { table, .. }
-            | Self::Artefact { table, .. }
-            | Self::ColdOffload { table }
-            | Self::ColdErasure { table, .. } => table,
-            Self::Sections { key, .. } | Self::ColdSections { key, .. } => &key.table,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 #[allow(clippy::indexing_slicing, reason = "The label scan proves its index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod failure_step;
+pub use crate::unjudged_row::UnjudgedRow;
 pub use failure_step::RemovalState;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -53,32 +54,9 @@ impl CompactionFailure {
 
 }
 
-/// A stored row with a cell that cannot be read, by its page in the file and its internal id.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UnjudgedRow {
-    pub page: u64,
-    pub iid: String,
-    /// The column of the cell. Without one the cell is that of the row's units.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub column: Option<String>,
-    /// Where the cell lies if not in this file: another version of the row, which the index entries are made of too.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub elsewhere: Option<String>,
-}
-
 impl UnjudgedRow {
     pub(crate) fn new(page: usize, iid: rtdb_storage_encoding::id::Iid, column: Option<String>) -> Self {
         Self { page: failure_step::page_number(page), iid: iid.to_string(), column, elsewhere: None }
-    }
-}
-
-/// The row and its cell, as the refusal and the operator's report name them.
-impl std::fmt::Display for UnjudgedRow {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "the row {}, whose ", self.iid)?;
-        match &self.column { Some(column) => write!(formatter, "column {column}")?, None => formatter.write_str("units")? }
-        if let Some(place) = &self.elsewhere { write!(formatter, " of another version in {place}")?; }
-        formatter.write_str(" cannot be read")
     }
 }
 
@@ -263,13 +241,13 @@ impl std::fmt::Display for RefusedTable {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusedJob {
     pub database: uuid::Uuid,
-    pub job: crate::jobs::JobKind,
+    pub job: crate::job::JobKind,
 }
 
 /// What an operator reads: the job, what waits, for how long and what to do.
 impl std::fmt::Display for RefusedJob {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use crate::jobs::JobKind;
+        use crate::job::JobKind;
 
         let (what, waits) = match &self.job {
             JobKind::Compaction { .. } => ("A compaction", "Its files stay live"),
@@ -289,7 +267,7 @@ impl std::fmt::Display for RefusedJob {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StarvedJob {
     pub database: uuid::Uuid,
-    pub job: crate::jobs::JobKind,
+    pub job: crate::job::JobKind,
 }
 
 /// The refusal of a derived publication whose uploads collection may soon take.
@@ -301,7 +279,7 @@ pub fn late_publication() -> Anomaly {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LateJob {
     pub database: uuid::Uuid,
-    pub job: crate::jobs::JobKind,
+    pub job: crate::job::JobKind,
 }
 
 /// The index sections of a table that stay without a build.
@@ -329,8 +307,8 @@ impl std::fmt::Display for UnbuiltSection {
 }
 
 /// What `job` is, and what stands or grows while it cannot run.
-fn stopped(job: &crate::jobs::JobKind) -> (&'static str, &'static str) {
-    use crate::jobs::JobKind;
+fn stopped(job: &crate::job::JobKind) -> (&'static str, &'static str) {
+    use crate::job::JobKind;
 
     match job {
         JobKind::Compaction { .. } => ("A compaction", "Its files stay live, so the table's files and the cost of its reads grow. Once \

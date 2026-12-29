@@ -15,6 +15,7 @@ use {
     rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, expression_value, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, periods, poll_nested_batch},
 };
 use crate::batch_join_step::{self, KeptRowsStep, ProbeMode};
+use crate::errors::join_size_error as size_error;
 use crate::expression_execution::ExpressionExecution;
 use crate::flat_keys::KeyColumn;
 use crate::hash_split::{Step, Walk};
@@ -1525,8 +1526,6 @@ fn gather_matches_with(
     }
     ColumnBatch::settled(columns, count, reservation).map(Some)
 }
-
-pub(crate) fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SIZE, "Join output exceeds addressable memory") }
 
 #[test]
 fn join_probe_positions_keep_identity_gaps_and_fanout_in_output_order() {

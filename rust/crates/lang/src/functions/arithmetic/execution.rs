@@ -23,7 +23,8 @@ use {rtdb_scalar::{
 }};
 
 use crate::arithmetic_step::{self, RangeVerdict, RoundScalePlan, TickScale};
-use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primitive_column};
+use crate::lift::check_row;
+use crate::arrow_kernel::{NumericInput, SignedInput, primitive, primitive_column};
 use crate::common_type::Number;
 use crate::context::EvalContext;
 use crate::date_shift;

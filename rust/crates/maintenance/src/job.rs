@@ -1,4 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use rtdb_index::section::SectionKey;
+use serde::{Deserialize, Serialize};
 use rtdb_catalog::{DroppedBelow, PublishRecord, RetryFloor, proto::publication};
 use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_catalog::CatalogTrie;
@@ -26,6 +28,42 @@ use crate::walk::{each, unless_failed};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyMode { Partition, Preserve }
+
+/// A job, by its identity at its root.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum JobKind {
+    /// The compaction of `table` whose output trie is `output`.
+    Compaction { table: TableRef, output: String },
+    /// An intrinsic entity-history job names one trie and has no declaration generation or pack repair.
+    Artefact { table: TableRef, kind: String, generation: Option<u64>, tries: Vec<String>, repair: bool },
+    /// One live trie's missing section of an index maintained at the root.
+    Sections { key: SectionKey, trie: String },
+    /// Offload aged compacted cold runs of `table` from the hot catalog into an immutable `ColdManifest`.
+    ColdOffload { table: TableRef },
+    /// The successor of `key`'s table's cold manifest `manifest` recording `key`'s section on every run of it that owes it:
+    /// cold runs are sectioned where they lie.
+    ColdSections { key: SectionKey, manifest: String },
+    /// The successor of `table`'s cold manifest `manifest` settling every run's erasure through the table's latest erase,
+    /// once the erase job's audit settled each erase after the manifest's settlement (`spec/erasure.allium`
+    /// `SettleColdErasure`).
+    ColdErasure { table: TableRef, manifest: String },
+}
+
+impl JobKind {
+    pub(crate) fn table(&self) -> &TableRef {
+        match self {
+            Self::Compaction { table, .. }
+            | Self::Artefact { table, .. }
+            | Self::ColdOffload { table }
+            | Self::ColdErasure { table, .. } => table,
+            Self::Sections { key, .. } | Self::ColdSections { key, .. } => &key.table,
+        }
+    }
+}
+
+pub(crate) fn file_horizon(file: &CatalogFile) -> Option<Timestamp> {
+    file.descriptor.summary.as_ref().and_then(|summary| summary.earliest_retry_horizon).map(Timestamp)
+}
 
 /// The files of a database that a rewrite could not account for, as one plan treats them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -901,7 +939,7 @@ pub fn plan_receipt_reclamation_jobs(
     if *tries.table() != rtdb_fold_core::temporal::time_map::receipts_table() {
         return Ok(Vec::new());
     }
-    let expired = |file: &CatalogFile| rtdb_domain::retry_identity::expired(crate::jobs::file_horizon(file), Some(retry_floor));
+    let expired = |file: &CatalogFile| rtdb_domain::retry_identity::expired(file_horizon(file), Some(retry_floor));
     files_in_turn(tries, turn, RECEIPT_RECLAMATION_REWRITES_PER_PLAN, taken, witness.is_some(), expired)
         .map(|file| {
             let meta = &file.meta;

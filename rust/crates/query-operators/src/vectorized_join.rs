@@ -83,7 +83,7 @@ fn append_row(runs: &mut Runs<u32>, first: Option<usize>, ordinal: usize) -> Res
             runs.extend(head, 0)
         }
     };
-    appended.ok_or_else(crate::batch_join::size_error)?;
+    appended.ok_or_else(crate::errors::join_size_error)?;
     Ok(())
 }
 
@@ -142,7 +142,7 @@ impl FlatJoinIndex {
     }
 
     fn insert_first(&mut self, vacancy: Vacancy, cell: KeyCell<'_>, ordinal: usize) -> Result<()> {
-        let first = Place::new(ordinal).ok_or_else(crate::batch_join::size_error)?;
+        let first = Place::new(ordinal).ok_or_else(crate::errors::join_size_error)?;
         let stored = match (&mut self.firsts, cell) {
             (FirstRows::Words(slots), KeyCell::I64(value)) => slots.store(vacancy, WordKey { word: value as u64, first }),
             (FirstRows::Words(slots), KeyCell::Bool(value)) => slots.store(vacancy, WordKey { word: vectorized_join_step::boolean_word(value), first }),

@@ -18,6 +18,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
 }};
 use tokio_util::sync::CancellationToken;
 
+pub use crate::errors::cancelled;
 use crate::{RuntimeSchema, expression_execution_step, invalid};
 
 pub trait ExpressionContext: BatchWork + Send {
@@ -495,8 +496,4 @@ impl ParameterValues for ExpressionInputs<'_> {
 /// Outer row bindings past addressable memory: a program limit (SQLSTATE 54000), not a malformed query.
 pub fn outer_bindings_size() -> Anomaly {
     Anomaly::from_code(crate::errors::EXPRESSION_SIZE, "Outer row bindings exceed addressable memory")
-}
-
-pub fn cancelled() -> Anomaly {
-    Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query execution was cancelled")
 }

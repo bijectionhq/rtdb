@@ -125,7 +125,7 @@ impl<W: BatchWork + ?Sized> BatchWork for ScopedMorselWork<'_, W> {
     #[inline]
     fn check_cancelled(&self) -> Result<()> {
         if self.aborted.load(Ordering::Relaxed) {
-            return Err(crate::expression_execution::cancelled());
+            return Err(crate::errors::cancelled());
         }
         self.inner.check_cancelled()
     }
@@ -379,7 +379,7 @@ mod tests {
         let state = group.consume((), &[0, 1, 2], &|| {
             assert!(group.outcome::<()>(Err(crate::broken("morsel two")), Some(2)).is_none());
             assert!(group.outcome::<()>(Err(crate::cardinality_violation()), Some(1)).is_none());
-            Err(crate::expression_execution::cancelled())
+            Err(crate::errors::cancelled())
         }, &|_, _, _, _| panic!("cancelled before processing"));
         assert!(state.is_none());
         let Err(cause) = group.finish(vec![state]) else { panic!("lost the worker failure") };

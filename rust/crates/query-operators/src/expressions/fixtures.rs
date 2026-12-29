@@ -67,7 +67,7 @@ struct FixtureContext {
 impl BatchWork for FixtureContext {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     fn check_cancelled(&self) -> Result<()> {
-        if self.cancellation.is_cancelled() || self.owner.is_cancelled() { return Err(crate::expression_execution::cancelled()); }
+        if self.cancellation.is_cancelled() || self.owner.is_cancelled() { return Err(crate::errors::cancelled()); }
         Ok(())
     }
 }

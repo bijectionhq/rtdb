@@ -27,10 +27,18 @@
     },
     {
       "paths": [
+        "rust/crates/maintenance/src/job.rs"
+      ],
+      "require": {
+        "the retry horizon comes from the file summary": "(?s)fn file_horizon\\(file: &CatalogFile\\) -> Option<Timestamp> \\{\\s*file\\.descriptor\\.summary\\.as_ref\\(\\)\\.and_then\\(\\|summary\\| summary\\.earliest_retry_horizon\\)\\.map\\(Timestamp\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/maintenance/src/jobs.rs"
       ],
       "require": {
-        "reached files cannot hide a later witness": "(?s)fn file_horizon\\(file: &rtdb_fold_persisted::catalog::CatalogFile\\) -> Option<Timestamp> \\{\\s*file\\.descriptor\\.summary\\.as_ref\\(\\)\\.and_then\\(\\|summary\\| summary\\.earliest_retry_horizon\\)\\.map\\(Timestamp\\)\\s*\\}.*?pub fn from_files\\(.*?\\) -> Self \\{\\s*receipt::from_summaries\\(tries\\.files\\(\\), floor, file_horizon\\)\\s*\\}"
+        "reached files cannot hide a later witness": "(?s)use crate::job::file_horizon;.*?pub fn from_files\\(.*?\\) -> Self \\{\\s*receipt::from_summaries\\(tries\\.files\\(\\), floor, file_horizon\\)\\s*\\}"
       }
     },
     {
@@ -54,7 +62,7 @@
         "rust/crates/maintenance/src/job.rs"
       ],
       "require": {
-        "quiet receipt rewriting uses the planning floor and four-file limit": "(?s)let retry_floor = meta\\.as_ref\\(\\)\\.and_then\\(DbHead::witnessed_lo\\);.*?plan_receipt_reclamation_jobs.*?job\\.retry_floor = retry_floor\\.map\\(RetryFloor\\);.*?const RECEIPT_RECLAMATION_REWRITES_PER_PLAN: usize = 4;.*?let expired = \\|file: &CatalogFile\\| rtdb_domain::retry_identity::expired\\(crate::jobs::file_horizon\\(file\\), Some\\(retry_floor\\)\\);\\s*files_in_turn\\(tries, turn, RECEIPT_RECLAMATION_REWRITES_PER_PLAN, taken, witness\\.is_some\\(\\), expired\\)"
+        "quiet receipt rewriting uses the planning floor and four-file limit": "(?s)let retry_floor = meta\\.as_ref\\(\\)\\.and_then\\(DbHead::witnessed_lo\\);.*?plan_receipt_reclamation_jobs.*?job\\.retry_floor = retry_floor\\.map\\(RetryFloor\\);.*?const RECEIPT_RECLAMATION_REWRITES_PER_PLAN: usize = 4;.*?let expired = \\|file: &CatalogFile\\| rtdb_domain::retry_identity::expired\\(file_horizon\\(file\\), Some\\(retry_floor\\)\\);\\s*files_in_turn\\(tries, turn, RECEIPT_RECLAMATION_REWRITES_PER_PLAN, taken, witness\\.is_some\\(\\), expired\\)"
       }
     },
     {

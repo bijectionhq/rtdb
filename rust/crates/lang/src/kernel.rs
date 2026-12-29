@@ -18,7 +18,15 @@ pub(crate) type ColumnFn = Signature;
 #[cfg(not(feature = "eval"))]
 pub(crate) type TextTransform = Signature;
 #[cfg(feature = "eval")]
-pub(crate) type TextTransform = crate::text_kernel::TextFn;
+#[derive(Clone, Copy)]
+pub enum TextFn {
+    /// Gives a text of at most three characters for each character of its input.
+    Text(fn(&str) -> String),
+    Count(fn(&str) -> usize),
+}
+
+#[cfg(feature = "eval")]
+pub(crate) type TextTransform = TextFn;
 
 /// Each overload carries the implementation selected by the kernel dispatch rules.
 pub type Kernel = crate::kernel_step::Source<RowFn, TypedFn, ColumnFn, TextTransform>;

@@ -16,7 +16,7 @@ use bijection_effects::Tick;
 use rtdb_storage_encoding::object::ObjectName;
 use uuid::Uuid;
 
-use super::standing_step::measured_rate;
+use crate::standing_step::measured_rate;
 use crate::{failure::RemovalState, unit_purge::UnitHits};
 
 /// A rate is measured over at least this many removed bytes, because a few small files measure only the pace of planning.

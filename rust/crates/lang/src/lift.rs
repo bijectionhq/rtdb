@@ -11,6 +11,13 @@ use crate::context::EvalContext;
 use crate::kernel::{ColumnFn, Operand};
 use crate::kernel_step;
 
+pub(crate) fn check_row(row: usize, ctx: &EvalContext<'_>) -> Result<()> {
+    if kernel_step::poll_due(row) {
+        ctx.check_cancelled()?;
+    }
+    Ok(())
+}
+
 /// Generically lifts an elementwise [`RowFn`](crate::kernel::RowFn) into a batch [`ChargedColumn`] over `len` rows.
 /// Checks cancellation periodically and charges the resulting Arrow array to `ctx.budget`.
 pub fn lift_elementwise_column(
@@ -25,7 +32,7 @@ pub fn lift_elementwise_column(
     let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(cells, size_of::<Value>())?)?;
     let values = kernel_step::lift_rows(
         args, len,
-        |row| crate::arrow_kernel::check_row(row, ctx),
+        |row| check_row(row, ctx),
         |arg, row| arg.read_row(row),
         |cells| func(cells, ctx),
     )?;

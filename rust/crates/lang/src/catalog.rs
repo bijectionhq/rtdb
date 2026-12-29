@@ -581,20 +581,6 @@ pub struct FunctionCatalog {
 }
 
 impl FunctionCatalog {
-    /// Builds the catalog containing all built-in RTDB callables (used directly in crate tests).
-    #[allow(clippy::expect_used, reason = "The built-in names are fixed in this crate, and a clash must stop the start.")]
-    pub fn builtins() -> Self {
-        FunctionCatalogBuilder::with_builtins()
-            .build()
-            .expect("built-in RTDB function catalog has no name clashes")
-    }
-
-    /// Returns a process-wide immutable reference to the built-in RTDB function catalog.
-    pub fn shared_builtins() -> &'static Self {
-        static BUILTINS: std::sync::OnceLock<FunctionCatalog> = std::sync::OnceLock::new();
-        BUILTINS.get_or_init(Self::builtins)
-    }
-
     /// Surface-free name lookup (expects already-canonical lowercase snake_case spelling).
     pub fn resolve(&self, name: &str) -> Option<Resolved> {
         self.by_name.get(name).copied()
@@ -941,15 +927,17 @@ impl FunctionCatalogBuilder {
         Self::default()
     }
 
-    pub fn with_builtins() -> Self {
+    pub(crate) fn from_builtins(
+        scalars: Vec<FunctionDef>, aggregates: Vec<AggregateDef>, windows: Vec<WindowDef>, tables: Vec<TableFnDef>,
+    ) -> Self {
         Self {
-            scalars: crate::functions::builtin_scalars(),
+            scalars,
             defer_bind_fold: BTreeSet::from([
                 ScalarId::LikeRegex, ScalarId::RegexpReplace,
             ]),
-            aggregates: crate::aggregate::builtin_aggregates(),
-            windows: crate::functions::builtin_windows(),
-            tables: crate::functions::builtin_table_fns(),
+            aggregates,
+            windows,
+            tables,
         }
     }
 

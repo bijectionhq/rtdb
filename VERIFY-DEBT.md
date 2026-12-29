@@ -14014,3 +14014,13 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Check served, auth with and without oidc, embedded with and without test-support, adapter-server and grpc.
     Exercise the embedded reference model, OIDC form bodies and rejected login metadata.
   - [ ] Replay w20_c16_steps and w22_c19_steps, the affected host and query in-place proofs and mutation controls, then refresh the proof census.
+
+- [ ] Wave 34B log cutover and module moves (unverified).
+  - [ ] Check the language catalog with and without eval and exercise text kernels, nulls and row cancellation.
+    Exercise maintenance row diagnostics, compaction sizing, job serialization, retry horizons and removal standing.
+    Check join overflow and expression and morsel cancellation in query-operators and its query callers.
+  - [ ] Replay the language kernel, w14_c07_steps and removal_standing proofs, including in-place checks and mutation controls.
+    Run the authz-receipt-birth shell controls and confirm the verification census after the moves.
+  - [ ] Re-establish the retired R88 restart scenario against the scoped Logkeeper backend with logkeeper-testkit.
+    A returning quorum must not serve above a recorded loss after restart.
+    Served-ledger replay alone does not exercise that backend history.

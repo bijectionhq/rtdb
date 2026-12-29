@@ -1544,6 +1544,14 @@ rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensi
 rust/crates/adapter-server/src/lib.rs	register	shell	Registers the admitted RTDB, peer directory and admin services on the shared router.
 rust/crates/adapter-services/src/admin/cell_operator.rs	not_applied	shell	words the status of an anomaly whose effect was not applied
 rust/crates/adapter-services/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
+rust/crates/lang/src/functions/mod.rs	builtins	shell	Builds the catalog from the fixed built-in definitions.
+rust/crates/lang/src/functions/mod.rs	shared_builtins	shell	Shares the immutable catalog through OnceLock.
+rust/crates/lang/src/functions/mod.rs	with_builtins	shell	Collects scalar, aggregate, window and table definitions for the catalog builder.
+rust/crates/lang/src/lift.rs	check_row	shell	Calls the context cancellation port when kernel_step::poll_due selects the row.
+rust/crates/maintenance/src/compact/step.rs	row_bytes	shell	row_size decides
+rust/crates/maintenance/src/job.rs	file_horizon	shell	projects the retry horizon from the file summary
+rust/crates/maintenance/src/job.rs	table	shell	borrows the table of the job variant
+rust/crates/maintenance/src/unjudged_row.rs	fmt	shell	Formats the row id, column and location of an unreadable cell.
 rust/crates/operator-client/src/commands.rs	account	shell	Copies account name, revision and state into the wire record.
 rust/crates/operator-client/src/commands.rs	cell_account	shell	Reads the nonzero revision and explicit state bit into a domain account.
 rust/crates/operator-client/src/commands.rs	db	shell	Wraps the validated UUID as a database.
@@ -19399,6 +19407,8 @@ rust/crates/host/src/read_only_reclaim.rs	owe_root	shell	a read follower refuses
 rust/crates/host/src/read_only_reclaim.rs	page_kept_suspension	shell	a read follower holds no suspension
 rust/crates/host/src/read_only_reclaim.rs	run_erasures	shell	a read follower refuses it
 rust/crates/host/src/read_only_reclaim.rs	successors_through	shell	passes the call to the reach
+rust/crates/query-operators/src/errors.rs	cancelled	shell	Constructs the cancellation anomaly for expression and morsel execution.
+rust/crates/query-operators/src/errors.rs	join_size_error	shell	Constructs the join size anomaly with JOIN_SIZE.
 rust/crates/storage-encoding/src/merkle.rs	collect	shell	Writes the side chosen by opening::subtree or visits the children in split order.
 rust/crates/storage-encoding/src/merkle.rs	default	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/storage-encoding/src/merkle.rs	empty	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
@@ -21337,7 +21347,6 @@ rust/crates/lang/src/aggregate.rs	spatial_output	shell	checks every input leg ag
 rust/crates/lang/src/aggregate.rs	string_agg_output	shell	constructs the fixed UTF-8 output type
 rust/crates/lang/src/aggregate.rs	sum_output	shell	returns null or the common leg and formats a promotion error
 rust/crates/lang/src/aggregate.rs	unsupported	shell	formats the unsupported type with available EDN context
-rust/crates/lang/src/arrow_kernel.rs	check_row	shell	Calls the context cancellation port when kernel_step::poll_due selects the row.
 rust/crates/lang/src/arrow_kernel.rs	filled_column	shell	Checks cancellation, lends credit to the supplied builder, flushes unused credit and charges the funded output
 rust/crates/lang/src/arrow_kernel.rs	get	shell	Reads the selected Arrow cell and widens signed values through the corresponding typed step.
 rust/crates/lang/src/arrow_kernel.rs	new	shell	Dispatches constants, downcasts and numeric readers through the kernel and Arrow input steps.
@@ -21370,7 +21379,6 @@ rust/crates/lang/src/catalog.rs	build_aggregates	shell	thin function catalog wra
 rust/crates/lang/src/catalog.rs	build_scalars	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	build_tables	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	build_windows	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
-rust/crates/lang/src/catalog.rs	builtins	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	canonical	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	canonical_name	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	checked_overload_index	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
@@ -21417,11 +21425,9 @@ rust/crates/lang/src/catalog.rs	scalar_operand_access	shell	thin function catalo
 rust/crates/lang/src/catalog.rs	select_compute_scalar	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	select_effect_scalar	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	select_scalar	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
-rust/crates/lang/src/catalog.rs	shared_builtins	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	union_combinations	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	volatility	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	window	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
-rust/crates/lang/src/catalog.rs	with_builtins	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/context.rs	check	shell	Reads the cancellation port once and renders the code returned by check_observation as an anomaly.
 rust/crates/lang/src/context.rs	check_cancelled	shell	Delegates directly to the evaluation context's cancellation port.
 rust/crates/lang/src/context.rs	entropy	shell	Projects the entropy port or returns the typed NO_ENTROPY anomaly
@@ -21953,7 +21959,6 @@ rust/crates/maintenance/src/jobs.rs	check_scope	shell	checks the planning root, 
 rust/crates/maintenance/src/jobs.rs	check_successor	shell	checks the cold operation, manifest and planning coordinates through successor_matches
 rust/crates/maintenance/src/jobs.rs	compaction	shell	allocates a planning turn or packages a compaction request
 rust/crates/maintenance/src/jobs.rs	derived	shell	packages a derived job request
-rust/crates/maintenance/src/jobs.rs	file_horizon	shell	projects the retry horizon from the file summary
 rust/crates/maintenance/src/jobs.rs	from_files	shell	passes file summaries to receipt planning
 rust/crates/maintenance/src/jobs.rs	held_files	shell	parses held keys into file sets
 rust/crates/maintenance/src/jobs.rs	lost	shell	constructs the connection loss anomaly
@@ -21965,7 +21970,6 @@ rust/crates/maintenance/src/jobs.rs	offload	shell	allocates an offload planning 
 rust/crates/maintenance/src/jobs.rs	read_frame	shell	reads the length and bounded payload through Stated
 rust/crates/maintenance/src/jobs.rs	refused	shell	returns named refusals or the inputs selected by refuse_inputs
 rust/crates/maintenance/src/jobs.rs	sections	shell	allocates a planning turn or packages a section request
-rust/crates/maintenance/src/jobs.rs	table	shell	borrows the table of the job variant
 rust/crates/maintenance/src/jobs.rs	unusable	shell	constructs the unusable reply anomaly
 rust/crates/maintenance/src/jobs.rs	write_frame	shell	writes the checked frame length and payload then flushes
 rust/crates/maintenance/src/jobs/dispatch.rs	build_for	shell	holds renewals during the build and returns the held request
@@ -22204,7 +22208,6 @@ rust/crates/maintenance/src/merge.rs	preserved_recency	shell	kept_date::kept dec
 rust/crates/maintenance/src/merge.rs	read_pages	shell	reads the pages of a task off the executor; job_path_leads decides the path
 rust/crates/maintenance/src/merge.rs	read_rows	shell	reads the rows of one page; tells_outside_bounds decides what is told
 rust/crates/maintenance/src/merge.rs	record_leaf	shell	adds up the bytes of the rows and records their recency bounds
-rust/crates/maintenance/src/merge.rs	row_bytes	shell	row_size decides
 rust/crates/maintenance/src/merge.rs	row_stays	shell	judge decides
 rust/crates/maintenance/src/merge.rs	rows_outside	shell	reads what an archive holds of the rows; keep_rows_held_outside sorts it
 rust/crates/maintenance/src/merge.rs	rows_under_cap	shell	judge decides on each row; clips it to the cap
@@ -24072,7 +24075,6 @@ rust/crates/query-operators/src/batch_join.rs	residual_key_fallback	shell	Reserv
 rust/crates/query-operators/src/batch_join.rs	residual_keys	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	residual_pass	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	residual_passes	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	size_error	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	spill_arrow	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	step_probe	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	table	shell	Reserves descriptor_bytes for batch starts, accumulates offsets with sum_of and tries a flat index only when can_use_flat_index allows it.
@@ -24147,7 +24149,6 @@ rust/crates/query-operators/src/effect.rs	wait_for_sleep	shell	Waits on both can
 rust/crates/query-operators/src/expression_execution.rs	append_numeric_list_items	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	arrow_backing	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	arrow_cell	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
-rust/crates/query-operators/src/expression_execution.rs	cancelled	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	constants_have_values	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	correlated_value	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	empty	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step

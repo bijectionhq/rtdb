@@ -18,7 +18,7 @@ use execution::{
     eval_regexp_replace, eval_string_to_array,
 };
 #[cfg(feature = "eval")]
-use crate::text_kernel::TextFn;
+use crate::kernel::TextFn;
 use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::Kernel;

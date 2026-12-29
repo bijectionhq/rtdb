@@ -6,7 +6,8 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     value::Value,
 }};
 
-use crate::arrow_kernel::{ArrowInput, check_row, filled_column, primitive_column};
+use crate::lift::check_row;
+use crate::arrow_kernel::{ArrowInput, filled_column, primitive_column};
 use crate::context::EvalContext;
 use crate::kernel::Operand;
 use crate::places;
