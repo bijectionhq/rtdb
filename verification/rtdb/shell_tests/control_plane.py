@@ -2779,11 +2779,11 @@ class ControlPlaneShellTests(ShellCase):
         )
 
     def test_drop_paging_covers_every_unfinished_disposal_outcome(self):
-        condition = "if !matches!(step, Ok(None)) {\n            self.page_unfinished_drop(ended.db()).await;\n            return step;\n        }"
+        condition = "if !cleanup_step::storage_complete(&step) {\n            self.page_unfinished_drop(ending).await;\n            return step;\n        }"
         self.check_rejected_replacements(
             "drop-deadline", "the disposal pass judges every unfinished result and returns the same result",
-            condition, (condition.replace("!matches!(step, Ok(None))", "matches!(step, Ok(Some(_)))"),
-                        condition.replace("!matches!(step, Ok(None))", "matches!(step, Ok(None))")),
+            condition, (condition.replace("!cleanup_step::storage_complete(&step)", "matches!(step, Ok(Some(_)))"),
+                        condition.replace("!cleanup_step::storage_complete(&step)", "matches!(step, Ok(None))")),
         )
 
     def test_drop_paging_uses_the_keeper_margin(self):
@@ -3842,7 +3842,7 @@ class ControlPlaneShellTests(ShellCase):
         shell = "remote-port"
         for law, original, replacement in (
             ("a follower or an analytical reader is refused every one-shot cell act",
-             "PoolRole::Ingress | PoolRole::Keeper => false,\n    };\n    may_ask(", "PoolRole::Ingress | PoolRole::Keeper => true,\n    };\n    may_ask("),
+             "PoolRole::AnalyticalReader | PoolRole::Ingress => false,\n    };\n    may_ask(", "PoolRole::AnalyticalReader | PoolRole::Ingress => true,\n    };\n    may_ask("),
             ("a follower or an analytical reader is refused every one-shot cell act",
              "peer.scope.same_pool(own), sender, asks(request, peer))", "peer.scope.same_pool(own), true, asks(request, peer))"),
             ("the shard ALPN is offered on the node peer listener",
@@ -4895,10 +4895,11 @@ class ControlPlaneShellTests(ShellCase):
              "NamedWriter::Live | NamedWriter::Unknown => WakeBasis::Ordinary,",
              "NamedWriter::Live => WakeBasis::Ordinary,\n            NamedWriter::Unknown => WakeBasis::Reevaluate,"),
             ("the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)",
-             "Some(AwakeAct::Wake(WakeBasis::Absent(absence)))", "Some(AwakeAct::Wake(WakeBasis::Reevaluate))"),
+             "Awake::Wake(absence) => AwakeAct::Wake(WakeBasis::Absent(absence)),",
+             "Awake::Wake(absence) => AwakeAct::Wake(WakeBasis::Reevaluate),"),
             ("the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)",
-             "NamedWriter::Unknown => WriterRead::Unknown,",
-             "NamedWriter::Unknown => WriterRead::Live,"),
+             "NamedWriter::Unknown => WriterEvidence::Unknown,",
+             "NamedWriter::Unknown => WriterEvidence::Live,"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 

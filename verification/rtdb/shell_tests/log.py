@@ -1004,14 +1004,15 @@ class LogShellTests(ShellCase):
         )
 
     def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):
-        result = ('            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, '
-                  '"The fork cut is below the sealed parent\'s restorable floor"));\n'
-                  '        }\n'
-                  '        Ok(true)')
         self.check_rejected_replacements(
             "terminal-disposal", "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched",
-            result, (result.replace("        Ok(true)",
-                                    "        self.renew_terminal_hold(parent, until).await?;\n        Ok(true)"),),
+            "Retention::Retained => Ok(true),",
+            ("Retention::Retained => { self.renew_terminal_hold(parent, until).await?; Ok(true) },",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "reserved forks use the retained terminal cut gate",
+            "if self.retains_cut(observed, version).await? { return Ok(()); }",
+            ("return Ok(());",),
         )
 
     def test_terminal_disposal_cannot_unlink_a_childs_reachable_pages(self):
