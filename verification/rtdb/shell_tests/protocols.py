@@ -1079,6 +1079,8 @@ class ProtocolsShellTests(ShellCase):
             ("the writer installs the accepted group before keeping its packet",
              "self.install_group(&claim, frames, &anchors, packet, &now).await?", "unreachable!()"),
             ("the writer installs the accepted group before keeping its packet",
+             "self.database.install_committed(state);", ""),
+            ("the writer installs the accepted group before keeping its packet",
              "self.database.kept_packets.keep(packet, &self.database.options.memory);", ""),
             ("an acknowledged packet must end at the verified cursor of its database",
              "packet.last.0, cursor.through().0, packet.database == cursor.database()", "packet.last.0, packet.last.0, true"),
