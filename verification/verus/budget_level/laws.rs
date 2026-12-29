@@ -157,6 +157,7 @@ proof fn a_new_budget_stands<C, T, E, L>(child: Level<C, T, E, L>, parent: Level
 
 /// Two disjoint contributions to the same counters.
 /// A prepayment or another holder's bytes must be apportioned once, just like bytes held directly.
+#[verifier::opaque]
 pub open spec fn contributions<C, T, E, L>(
     level: Level<C, T, E, L>, one: Sheet, two: Sheet, total: Sheet,
 ) -> bool
@@ -172,6 +173,7 @@ pub open spec fn contributions<C, T, E, L>(
     }
 }
 
+#[verifier::opaque]
 pub open spec fn fit_together<C, T, E, L>(level: Level<C, T, E, L>, one: Sheet, two: Sheet) -> bool
     decreases level.depth,
 {
@@ -197,6 +199,8 @@ proof fn concurrent_snapshots<C, T, E, L>(
         stands(level, one) && stands(level, two) ==> (stands(level, total) <==> fit_together(level, one, two)),
     decreases level.depth,
 {
+    reveal_with_fuel(contributions, 1);
+    reveal_with_fuel(fit_together, 1);
     if let Some(parent) = above(level) {
         concurrent_snapshots(parent, one, two, total);
         let at = parent.depth as int;
@@ -209,6 +213,7 @@ proof fn concurrent_snapshots<C, T, E, L>(
 }
 
 /// Add the two contributions at every depth, including counters that a refusal will unwind.
+#[verifier::opaque]
 spec fn combined(one: Sheet, two: Sheet, depth: int) -> Sheet
     decreases depth,
 {
@@ -235,6 +240,7 @@ proof fn combined_at(one: Sheet, two: Sheet, depth: int, at: int)
         combined(one, two, depth).others[at] == one.others[at] + two.others[at],
     decreases depth,
 {
+    reveal_with_fuel(combined, 1);
     if at < depth { combined_at(one, two, depth - 1, at); }
 }
 
@@ -243,6 +249,7 @@ proof fn combined_path<C, T, E, L>(level: Level<C, T, E, L>, one: Sheet, two: Sh
     ensures contributions(level, one, two, combined(one, two, depth)),
     decreases level.depth,
 {
+    reveal_with_fuel(contributions, 1);
     combined_at(one, two, depth, level.depth as int);
     if let Some(parent) = above(level) { combined_path(parent, one, two, depth); }
 }
@@ -382,6 +389,7 @@ fn charge_and_return<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
 }
 
 /// The same live bytes are present in every counter and tenant share on the path.
+#[verifier::opaque]
 pub open spec fn retains<C, T, E, L>(
     level: Level<C, T, E, L>, before: Sheet, now: Sheet, change: int,
 ) -> bool
@@ -396,6 +404,7 @@ pub open spec fn retains<C, T, E, L>(
     }
 }
 
+#[verifier::opaque]
 pub open spec fn fits_everywhere<C, T, E, L>(
     level: Level<C, T, E, L>, before: Sheet, amount: int,
 ) -> bool
@@ -420,6 +429,8 @@ proof fn retained_along_path<C, T, E, L>(
     ensures retains(level, before, now, change), fits_everywhere(level, before, change),
     decreases level.depth,
 {
+    reveal_with_fuel(retains, 1);
+    reveal_with_fuel(fits_everywhere, 1);
     if let Some(parent) = above(level) {
         let at = parent.depth as int;
         assert(part(now, at) >= part(before, at) + change);
