@@ -11757,6 +11757,7 @@ rust/crates/log/src/adapter_step.rs	w21_c01_steps	verus	keep	r-w1-core	Admit a p
 rust/crates/log/src/frame.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	inferred	active
 rust/crates/log/src/lib.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	inferred	active
 rust/crates/log/src/packet.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	inferred	active
+rust/crates/log/src/packet.rs	log_refusal	verus	keep	r-w1-core	Packet opening distinguishes a missing frame from an integrity fault through certificate_result (log_refusal).	inferred	active
 rust/crates/log/src/proof.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	inferred	active
 rust/crates/log/src/writer.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits (log_adapter_steps)	inferred	active
 rust/crates/log/src/writer.rs	w21_c01_steps	verus	keep	r-w1-core	Check the requested root and end against the sealed phase before reporting a successful park (w21_c01_steps)	design	active
@@ -11788,6 +11789,7 @@ rust/crates/wire/src/fields.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: c
 rust/crates/wire/src/fields_rule.rs	analytical_admission	verus	keep	r-w11-adapter	The nested walk contributes both count and allocation to analytical page admission (analytical_admission)	design	active
 rust/crates/wire/src/fields_rule.rs	wire_rules	verus	keep	r-w11-adapter	Protobuf field memory, shared saturated occurrence bounds and M59 consecutive frame and callback byte preservation (Verus wire_rules, Link wire_evidence)	design	active
 rust/crates/wire/src/grpc.rs	wire_rules	verus	keep	r-w11-adapter	The written timeout is the count and the letter that the verified step gives (wire_rules)	design	active
+rust/crates/wire/src/grpc.rs	w38_c04_steps	verus	keep	r-w1-core	The gRPC status uses the number given by the plain code (w38_c04_steps).	inferred	active
 rust/crates/wire/src/grpc/database.rs	ingress_route	verus	keep	r-w11-adapter	The ingress accepts at most one database id selector before route resolution	design	active
 rust/crates/wire/src/grpc/database.rs	wire_rules	verus	keep	r-w11-adapter	The selector preserves the database id and optional route generation (wire_rules)	design	active
 rust/crates/wire/src/grpc/timeout_step.rs	wire_rules	verus	keep	r-w11-adapter	A gRPC timeout is told in the finest unit that fits eight digits, never longer than asked, and only a wait past the largest count of hours is cut (wire_rules)	design	active
@@ -20397,8 +20399,12 @@ verification/verus/w19_c09_steps/area.json	-	verus	keep	r-w1-core	W19-C09: Pure 
 verification/verus/w19_c09_steps/area.json	w19_c09_steps	verus	keep	r-w1-core	W19-C09: Pure decisions for custody dependencies, query encoding, join layouts, held session reads, due firings and parks. (w19_c09_steps)	design	active
 verification/verus/w19_c09_steps/laws.rs	-	verus	keep	r-w1-core	W19-C09: Pure decisions for custody dependencies, query encoding, join layouts, held session reads, due firings and parks. (w19_c09_steps)	design	active
 verification/verus/w19_c09_steps/laws.rs	w19_c09_steps	verus	keep	r-w1-core	W19-C09: Pure decisions for custody dependencies, query encoding, join layouts, held session reads, due firings and parks. (w19_c09_steps)	design	active
+verification/verus/w19_c09_steps/lifecycle.rs	-	verus	keep	r-w1-core	The lifecycle module exposes the seat scope that the parking decision requires.	design	active
+verification/verus/w19_c09_steps/lifecycle.rs	w19_c09_steps	verus	keep	r-w1-core	The lifecycle module exposes the seat scope that the parking decision requires.	design	active
 verification/verus/w19_c09_steps/proof.rs	-	verus	keep	r-w1-core	W19-C09: Pure decisions for custody dependencies, query encoding, join layouts, held session reads, due firings and parks. (w19_c09_steps)	design	active
 verification/verus/w19_c09_steps/proof.rs	w19_c09_steps	verus	keep	r-w1-core	W19-C09: Pure decisions for custody dependencies, query encoding, join layouts, held session reads, due firings and parks. (w19_c09_steps)	design	active
+verification/verus/w19_c09_steps/seats.rs	-	verus	keep	r-w1-core	The seat module mounts the shipped parking decision under its original visibility boundary.	design	active
+verification/verus/w19_c09_steps/seats.rs	w19_c09_steps	verus	keep	r-w1-core	The seat module mounts the shipped parking decision under its original visibility boundary.	design	active
 verification/verus/w19_c10_steps/area.json	-	verus	keep	r-w1-core	W19-C10: Pure decisions for partition snapshots, TZDB decoding, suspended seats, retry receipts, refusal ledgers and feed ranges. (w19_c10_steps)	design	active
 verification/verus/w19_c10_steps/area.json	w19_c10_steps	verus	keep	r-w1-core	W19-C10: Pure decisions for partition snapshots, TZDB decoding, suspended seats, retry receipts, refusal ledgers and feed ranges. (w19_c10_steps)	design	active
 verification/verus/w19_c10_steps/laws.rs	-	verus	keep	r-w1-core	W19-C10: Pure decisions for partition snapshots, TZDB decoding, suspended seats, retry receipts, refusal ledgers and feed ranges. (w19_c10_steps)	design	active
