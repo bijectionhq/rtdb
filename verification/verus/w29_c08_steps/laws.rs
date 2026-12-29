@@ -26,6 +26,7 @@ proof fn a_marker_inside_a_coefficient_is_refused(bytes: Seq<u8>, at: int)
     ensures fraction_of(read(bytes, bytes.len() as int)) is None,
 {
     assert(read(bytes, at + 1) is None) by {
+        reveal(read);
         if let Some(state) = read(bytes, at) { assert(stepped(state, bytes[at]) is None); }
     }
     a_refusal_stays(bytes, at + 1, bytes.len() as int);
@@ -36,6 +37,7 @@ proof fn an_empty_coefficient_is_refused(bytes: Seq<u8>)
     requires bytes.len() == 0,
     ensures fraction_of(read(bytes, 0)) is None,
 {
+    reveal(read);
 }
 
 /// A digit before the point leaves the fraction as it was.
@@ -47,7 +49,7 @@ proof fn a_whole_digit_leaves_the_fraction(bytes: Seq<u8>, count: int)
         read(bytes, count + 1) matches Some(state) && state.digits && !state.point
             && state.fraction == read(bytes, count)->0.fraction,
 {
-    assert(read(bytes, count + 1) == stepped(read(bytes, count)->0, bytes[count]));
+    assert(read(bytes, count + 1) == stepped(read(bytes, count)->0, bytes[count])) by { reveal(read); }
 }
 
 }

@@ -28,6 +28,7 @@ pub(crate) open spec fn stepped(state: Coefficient, byte: u8) -> Option<Coeffici
     } else { None }
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn read(bytes: Seq<u8>, count: int) -> Option<Coefficient>
     decreases count,
 {
@@ -54,6 +55,7 @@ pub(crate) proof fn a_refusal_stays(bytes: Seq<u8>, refused: int, count: int)
     ensures read(bytes, count) is None,
     decreases count - refused,
 {
+    reveal(read);
     if refused < count { a_refusal_stays(bytes, refused, count - 1); }
 }
 
@@ -158,6 +160,8 @@ pub(crate) fn significant_digits(digits: &[u8]) -> usize {
 pub(crate) fn fraction_digits(mantissa: &[u8]) -> Option<i64> {
     let mut state = Coefficient { point: false, digits: false, fraction: 0 };
     let mut at = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(read(mantissa@, 0) == Some(state)) by { reveal(read); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= mantissa@.len(),
@@ -165,18 +169,15 @@ pub(crate) fn fraction_digits(mantissa: &[u8]) -> Option<i64> {
         decreases mantissa@.len() - at,
     ))]
     while at < mantissa.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(read(mantissa@, at + 1) == stepped(state, mantissa@[at as int])) by { reveal(read); }
+        }
         match consume(state, mantissa[at]) {
-            Some(next) => {
-                #[cfg(verus_keep_ghost)]
-                proof! { assert(read(mantissa@, at + 1) == stepped(state, mantissa@[at as int])); }
-                state = next;
-            }
+            Some(next) => { state = next; }
             None => {
                 #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(read(mantissa@, at + 1) == stepped(state, mantissa@[at as int]));
-                    a_refusal_stays(mantissa@, at + 1, mantissa@.len() as int);
-                }
+                proof! { a_refusal_stays(mantissa@, at + 1, mantissa@.len() as int); }
                 return None;
             }
         }
