@@ -16,7 +16,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct WritePosition { pub(crate) events: usize, pub(crate) batches: usize }
+pub struct WritePosition { pub events: usize, pub batches: usize }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Default for WritePosition {

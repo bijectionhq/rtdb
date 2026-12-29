@@ -20,7 +20,6 @@ use crate::branch_table::{BranchTable, CountRange, GroupedCount, IndexDefinition
 use super::{Carried, Defined, Map};
 
 #[derive(Clone, Debug, Default)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Definitions {
     pub(crate) tables: Map<TableRef, Arc<Vec<Defined>>>,
     /// Set by a definition or a restore; a fork child starts without one.

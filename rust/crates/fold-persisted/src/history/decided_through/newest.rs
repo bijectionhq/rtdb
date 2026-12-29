@@ -16,7 +16,7 @@ use crate::sections::fields::{read_one, write_one};
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct DecidedThrough(pub(crate) Option<Version>);
+pub struct DecidedThrough(pub Option<Version>);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Default for DecidedThrough {

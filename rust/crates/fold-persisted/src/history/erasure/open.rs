@@ -9,13 +9,13 @@
 use vstd::prelude::*;
 
 /// The most entries. A further erase joins the newest one.
-pub(crate) const OPEN_ERASURES: usize = 1024;
+pub const OPEN_ERASURES: usize = 1024;
 
 /// What an entry remembers of its erases.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Observation {
+pub enum Observation {
     /// It is one erase, admitted at this time.
     Admitted(i64),
     /// It is every erase from its start through this position. Their own times are gone.
@@ -26,17 +26,17 @@ pub(crate) enum Observation {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct Entry {
-    pub(crate) start: u64,
+pub struct Entry {
+    pub start: u64,
     /// The earliest legal deadline among them.
-    pub(crate) deadline: i64,
-    pub(crate) observation: Observation,
+    pub deadline: i64,
+    pub observation: Observation,
 }
 
 /// The open entries in the order of the log, above a closed prefix.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct OpenErases {
+pub struct OpenErases {
     entries: Vec<Entry>,
     /// The last erase of the newest entry that closed.
     closed: Option<u64>,
@@ -45,12 +45,12 @@ pub(crate) struct OpenErases {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(crate) open spec fn floor(closed: Option<u64>) -> u64 {
+pub open spec fn floor(closed: Option<u64>) -> u64 {
     match closed { Some(closed) => closed, None => 0 }
 }
 
 /// The entries stand in order above the closed prefix and do not overlap. No erase stands at zero.
-pub(crate) open spec fn well(line: Seq<Entry>, closed: Option<u64>) -> bool {
+pub open spec fn well(line: Seq<Entry>, closed: Option<u64>) -> bool {
     &&& closed != Some(0u64)
     &&& forall|i: int| 0 <= i < line.len() ==>
         floor(closed) < (#[trigger] line[i]).start && line[i].start <= line[i].last()
@@ -89,7 +89,7 @@ pub(crate) open spec fn is_last_effect(shared: Option<u64>, through: u64, reflec
 }
 
 impl Entry {
-    pub(crate) open spec fn last(self) -> u64 {
+    pub open spec fn last(self) -> u64 {
         match self.observation { Observation::Admitted(_) => self.start, Observation::CompactedThrough(end) => end }
     }
 
@@ -102,11 +102,11 @@ impl Entry {
 }
 
 impl OpenErases {
-    pub(crate) closed spec fn line(self) -> Seq<Entry> { self.entries@ }
+    pub closed spec fn line(self) -> Seq<Entry> { self.entries@ }
 
-    pub(crate) closed spec fn closed_at(self) -> Option<u64> { self.closed }
+    pub closed spec fn closed_at(self) -> Option<u64> { self.closed }
 
-    pub(crate) open spec fn wf(self) -> bool {
+    pub open spec fn wf(self) -> bool {
         well(self.line(), self.closed_at()) && self.line().len() <= OPEN_ERASURES
     }
 
@@ -119,7 +119,7 @@ impl OpenErases {
         self.has_closed(erase) || exists|i: int| 0 <= i < self.line().len() && (#[trigger] self.line()[i]).holds(erase)
     }
 
-    pub(crate) open spec fn newest_erase(self) -> u64 {
+    pub open spec fn newest_erase(self) -> u64 {
         if self.line().len() > 0 { self.line().last().last() } else { floor(self.closed_at()) }
     }
 

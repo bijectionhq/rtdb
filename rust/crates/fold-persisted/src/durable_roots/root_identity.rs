@@ -160,7 +160,7 @@ pub(super) open spec fn belongs(held: Held, birth_key: bool, at_position: bool) 
     out is None <==> belongs(held, birth_key, at_position),
     out == Some(Misfiled::Position) <==> !at_position,
     out == Some(Misfiled::Name) <==> at_position && (held matches Held::Own { named, .. } && !named),
-    out == Some(Misfiled::Owner) <==> at_position && held == Held::Own { named: true, owned: false },
+    out == Some(Misfiled::Owner) <==> at_position && held == (Held::Own { named: true, owned: false }),
     out == Some(Misfiled::Birth) <==> at_position && held is Birth && !birth_key,
 ))]
 pub(super) fn misfiled(held: Held, birth_key: bool, at_position: bool) -> Option<Misfiled> {

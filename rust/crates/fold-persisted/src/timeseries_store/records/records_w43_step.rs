@@ -251,8 +251,8 @@ pub(super) fn merge_time<T>(pending: Option<T>, current: Option<T>) -> Option<T>
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match kind {
-        Address::Header => 0, Address::Table => 1, Address::Block => 2,
-        Address::Event => 3, Address::Time => 4, Address::Marks => 5,
+        Address::Header => 0u8, Address::Table => 1u8, Address::Block => 2u8,
+        Address::Event => 3u8, Address::Time => 4u8, Address::Marks => 5u8,
     },
 ))]
 pub(super) fn address_tag(kind: Address) -> u8 {

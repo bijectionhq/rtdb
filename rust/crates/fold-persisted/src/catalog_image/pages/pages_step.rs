@@ -184,10 +184,10 @@ pub fn directory_is_valid(sorted: bool, all_nested: bool) -> bool {
 /// The positional tail of a top page. Both retired slots must stay absent.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub(super) struct TopTail {
-    pub(super) frontier: Option<u64>,
-    pub(super) retired_places: Option<()>,
-    pub(super) retired_roots: Option<()>,
+pub struct TopTail {
+    pub frontier: Option<u64>,
+    pub retired_places: Option<()>,
+    pub retired_roots: Option<()>,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

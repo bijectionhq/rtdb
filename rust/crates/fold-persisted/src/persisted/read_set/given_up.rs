@@ -11,14 +11,14 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct GivenUp {
+pub struct GivenUp {
     /// How many versions the read let go.
-    pub(super) count: usize,
+    pub count: usize,
     /// One of them lists no unit.
-    pub(super) emptied: bool,
+    pub emptied: bool,
     /// An erase of the row came after one was let go. What it hides should not have taken room, so one that counts may be
     /// missing, and the row has to be read again.
-    pub(super) short: bool,
+    pub short: bool,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

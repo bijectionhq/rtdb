@@ -218,9 +218,10 @@ pub(in crate::persisted::read_set) fn cells(start: u64, end: u128) -> (Iid, Iid)
 
 /// The ids that start with the four bytes of a place, and no other id.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    forall|id: Seq<u8>| id.len() == 16 ==> #[trigger] within(out, id) == (id.take(4) == place@),
+    forall|id: Seq<u8>| id.len() == 16 ==> #[trigger] within(out, id) == (id.take(4) == prefix@),
 ))]
-pub(super) fn place(place: [u8; 4]) -> (Iid, Iid) {
+pub(super) fn place(prefix: [u8; 4]) -> (Iid, Iid) {
+    let place = prefix;
     let first = Iid::placed(place, &Iid(step::place_extreme(0)));
     let last = Iid::placed(place, &Iid(step::place_extreme(255)));
     let out = (first, last);

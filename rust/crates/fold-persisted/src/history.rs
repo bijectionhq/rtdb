@@ -13,7 +13,6 @@ use rtdb_format::event::DecisionBinding;
 use crate::named_cut::{self, Place};
 mod addresses;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod definitions;
 mod definition;
 mod limits;

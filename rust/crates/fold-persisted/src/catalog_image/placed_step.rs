@@ -18,7 +18,7 @@ pub(super) open spec fn format_of(name: Seq<char>) -> Carry {
     else { Carry::Other }
 }
 
-pub(super) open spec fn carries(name: Seq<char>) -> bool {
+pub open spec fn carries(name: Seq<char>) -> bool {
     name == "rtdb.fold.CarriesFolded"@ || name == "rtdb.fold.VersionedCarries"@
 }
 }

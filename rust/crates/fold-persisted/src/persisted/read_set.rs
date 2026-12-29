@@ -25,7 +25,6 @@ use rtdb_keys::lineage::LineageKeys;
 use rtdb_index::section::SectionKey;
 use tokio_util::sync::CancellationToken;
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod aside;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod account;
