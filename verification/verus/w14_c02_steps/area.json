@@ -100,6 +100,96 @@
     "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
   },
   "controls": {
+    "accept_foreign_patch": {
+      "defect": "An anonymous patch counts as the issuer's own replacement.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "content_step::own_patch(issuer, author)", "replace": "content_step::own_patch(issuer, Some(issuer))"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "data_replacement_names_the_exact_prior", "category": "assertion failed"}]
+    },
+    "whole_search_has_bound": {
+      "defect": "A whole-history search qualifies as bounded.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "requires content_step::bounded(attached, unnamed)", "replace": "requires content_step::by_unit(attached, unnamed)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "bounded_search_is_by_unit", "category": "postcondition not satisfied"}]
+    },
+    "unread_outranks_holds": {
+      "defect": "An unread result ranks at least as high as a positive finding.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "<= content_step::rank(content_step::Read::Holds)", "replace": "<= content_step::rank(content_step::Read::Unread)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "a_reading_that_holds_outranks_all", "category": "postcondition not satisfied"}]
+    },
+    "shrink_admission": {
+      "defect": "Reducing the byte budget preserves the larger admission.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "requires small <= large", "replace": "requires small >= large"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "admission_is_monotone", "category": "postcondition not satisfied"}]
+    },
+    "repeat_fork_check": {
+      "defect": "The second fork check reuses the first record and misses a conflicting fork.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "record_step::agrees(asked, other)", "replace": "record_step::agrees(asked, kept)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "a_kept_fork_answers_the_request", "category": "postcondition not satisfied"}]
+    },
+    "lose_reported_bytes": {
+      "defect": "The reader admits zero bytes regardless of the reported size.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "read_files_step::admitted_bytes(reported)", "replace": "read_files_step::admitted_bytes(0)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "admission_round_trip", "category": "assertion failed"}]
+    },
+    "observe_restricted_reads": {
+      "defect": "A restricted reader can observe enabled storage reads.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "read_files_step::observes(unrestricted, enabled)", "replace": "read_files_step::observes(true, enabled)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "restricted_reader_learns_nothing", "category": "assertion failed"}]
+    },
+    "retain_lost_writer_refusal": {
+      "defect": "A seat that replays the log also retains the writer refusal.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "handle_step::kept_refusal(error, no_writer)", "replace": "handle_step::kept_refusal(error, false)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "lost_writer_is_told_once", "category": "assertion failed"}]
+    },
+    "cache_unjudged_as_clean": {
+      "defect": "A deferred search caches a clean result when it found nothing.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "content_step::remembered(!open && !found, open, !open && found)", "replace": "content_step::remembered(!found, open, !open && found)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "a_partial_search_never_caches_a_clean_answer", "category": "assertion failed"}]
+    },
+    "skip_late_unnamed_rows": {
+      "defect": "A whole-history search applies the local erase bound to unnamed rows.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "content_step::owes_reading(true, before, false)", "replace": "content_step::owes_reading(false, before, false)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "whole_search_cannot_clear_an_unread_unnamed_row", "category": "assertion failed"}]
+    },
+    "omit_unread_candidates": {
+      "defect": "Ledger selection ignores unread candidates.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "content_step::needs_ledger(versions, unread)", "replace": "content_step::needs_ledger(versions, 0)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "unread_candidates_require_the_ledger", "category": "assertion failed"}]
+    },
+    "clear_unread_object": {
+      "defect": "The erase audit joins an unread object as clean.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "content_step::joined(read, content_step::Read::Unread)", "replace": "content_step::joined(read, content_step::Read::Clean)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "an_unread_object_keeps_the_erase_open", "category": "assertion failed"}]
+    },
+    "bound_attached_search": {
+      "defect": "An attachment search stops at the local unit bound.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "content_step::unit_bound(attached, unnamed)", "replace": "content_step::unit_bound(false, unnamed)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "only_a_bounded_search_stops_early", "category": "assertion failed"}]
+    },
+    "omit_own_write": {
+      "defect": "The captured read ignores a later write by the same reader.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "sql_step::read_cut(basis, own)", "replace": "sql_step::read_cut(basis, None)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "own_write_is_read", "category": "assertion failed"}]
+    },
+    "drop_spatial_section": {
+      "defect": "A spatial-only declaration loses its maintained section.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "sql_step::maintained(ordered, search, vector, spatial)", "replace": "sql_step::maintained(ordered, search, vector, false)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "a_kept_kind_is_known", "category": "assertion failed"}]
+    },
+    "discard_open_refusal": {
+      "defect": "Placement treats every refusal as a closed claim.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "operations_step::held_placement(reply, closed)", "replace": "operations_step::held_placement(reply, true)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "a_closed_placement_holds_no_pool", "category": "assertion failed"}]
+    },
+    "ignore_current_floor": {
+      "defect": "The restore ends answers without considering the current floor.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "record_step::first_kept(near, current)", "replace": "record_step::first_kept(near, raised)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "answers_end_below_every_floor", "category": "assertion failed"}]
+    },
+    "cap_at_origin": {
+      "defect": "The restore records a cut time even at the beginning of history.",
+      "mutate": [{"file": "verification/verus/w14_c02_steps/laws.rs", "find": "record_step::expected_cap(position, recorded)", "replace": "record_step::expected_cap(1, recorded)"}],
+      "expect": [{"file": "verification/verus/w14_c02_steps/laws.rs", "function": "a_cap_is_recorded_only_past_the_beginning", "category": "assertion failed"}]
+    },
     "reopen_held_object": {
       "defect": "The audit opens a puncturable object even when it is already held.",
       "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs", "find": "    puncturable && !held\n}", "replace": "    puncturable\n}"}],
