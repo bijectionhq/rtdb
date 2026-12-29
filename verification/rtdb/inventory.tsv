@@ -1739,6 +1739,8 @@ rust/crates/cell/src/seat.rs	w26_c19_steps	verus	keep	r-w1-core	W26-C19: Seat jo
 rust/crates/cell/src/seat/maintenance.rs	w27_c17_steps	verus	keep	r-w1-core	W27-C17: Retired admissions, text scorer bindings, local maintenance passes, credential refresh, untaken job counters and inclusive IID ranges. (w27_c17_steps)	inferred	active
 rust/crates/cell/src/seat/maintenance_step.rs	w27_c17_steps	verus	keep	r-w1-core	W27-C17: Retired admissions, text scorer bindings, local maintenance passes, credential refresh, untaken job counters and inclusive IID ranges. (w27_c17_steps)	design	active
 rust/crates/cell/src/seat_step.rs	w26_c19_steps	verus	keep	r-w1-core	W26-C19: Seat job lifetime, float list layout, CloudWatch batches, secondary metrics, read admission and page refusals. (w26_c19_steps)	design	active
+rust/crates/cell/src/standings.rs	log_refusal	verus	keep	r-w1-core	Standing reads distinguish absence from retirement and edits preserve uncertainty, revision and retention coordinates. (log_refusal)	inferred	active
+rust/crates/cell/src/standings_step.rs	log_refusal	verus	keep	r-w1-core	Standing reads distinguish absence from retirement and edits preserve uncertainty, revision and retention coordinates. (log_refusal)	design	active
 rust/crates/cell/src/store_admission.rs	w24_c09_steps	verus	keep	r-w1-core	W24-C09: Pure decisions for dispatch budgets, submit refusals, store admission, column backfills and the bounds of read pages. (w24_c09_steps)	inferred	active
 rust/crates/cell/src/store_admission_step.rs	w24_c09_steps	verus	keep	r-w1-core	W24-C09: Pure decisions for dispatch budgets, submit refusals, store admission, column backfills and the bounds of read pages. (w24_c09_steps)	design	active
 rust/crates/cell/src/zone_peers.rs	w26_c20_steps	verus	keep	r-w1-core	W26-C20: Cache lifetimes and peer admission, stored columns, incident and wall metrics, declared keys and dated expiry. (w26_c20_steps)	inferred	active
@@ -8137,6 +8139,7 @@ rust/crates/value/src/database/identity.rs	lawful_keys	verus	keep	r-w1-core	Data
 rust/crates/value/src/database/identity.rs	ledger_marks	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	left_entries	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	live_cut	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
+rust/crates/value/src/database/identity.rs	log_refusal	verus	keep	r-w1-core	Standing reads distinguish absence from retirement and edits preserve uncertainty, revision and retention coordinates. (log_refusal)	design	active
 rust/crates/value/src/database/identity.rs	mark_register	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	mask_join	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	missed_erases	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
@@ -8222,6 +8225,7 @@ rust/crates/value/src/record_field.rs	lawful_keys	verus	keep	r-w1-core	Database 
 rust/crates/value/src/record_field.rs	ledger_marks	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	left_entries	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	live_cut	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
+rust/crates/value/src/record_field.rs	log_refusal	verus	keep	r-w1-core	Standing reads distinguish absence from retirement and edits preserve uncertainty, revision and retention coordinates. (log_refusal)	design	active
 rust/crates/value/src/record_field.rs	mark_register	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	mask_join	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	missed_erases	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
@@ -10614,6 +10618,7 @@ rust/crates/value/src/error/names.rs	error_codes	verus	keep	r-w1-core	Refusal id
 rust/crates/value/src/error/names.rs	receipt_visibility	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
 rust/crates/value/src/error/names.rs	temporal_fields	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
 rust/crates/value/src/error/names.rs	written_valid_time	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
+rust/crates/value/src/error/policy.rs	log_refusal	verus	keep	r-w1-core	Standing reads distinguish absence from retirement and edits preserve uncertainty, revision and retention coordinates. (log_refusal)	design	active
 rust/crates/value/src/error/policy.rs	error_codes	verus	keep	r-w1-core	Refusal identity and caller policy follow the declared code, diagnostics and prior use of the write key.	design	active
 rust/crates/value/src/error/public.rs	analytical_admission	verus	keep	r-w11-adapter	Public refusal codes (analytical_admission)	design	active
 rust/crates/value/src/error/public.rs	error_codes	verus	keep	r-w1-core	Public refusal codes (error_codes)	design	active

@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as logkeeper;
+extern crate self as rtdb_log;
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as serde_json;
@@ -27,6 +28,8 @@ mod key;
 mod diagnostics;
 #[path = "../../../rust/crates/value/src/error/anomaly.rs"]
 mod anomaly;
+#[path = "../../../rust/crates/value/src/error/policy.rs"]
+mod policy;
 #[path = "../../../rust/crates/value/src/ending.rs"]
 pub mod ending;
 #[path = "../../../rust/crates/value/src/error/reading.rs"]
@@ -40,6 +43,7 @@ pub mod error {
     pub(crate) use crate::same_kind;
 }
 
+use anomaly::Anomaly;
 use code::Code;
 use diagnostics::Diagnostics;
 use key::Key;
@@ -48,9 +52,13 @@ use kind::Overload;
 use names::ROW_PAGE_UNBOUNDED;
 use outcome::OutcomeEffect;
 
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+mod identity;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-pub mod coord { pub use crate::line::Lsn; }
+pub mod coord { pub use crate::{identity::Version, line::Lsn}; }
 mod backend;
 pub use backend::{Precondition, Refusal, WriteError};
 
@@ -58,6 +66,10 @@ pub use backend::{Precondition, Refusal, WriteError};
 mod errors;
 #[path = "../../../rust/crates/log/src/refusal_step.rs"]
 mod refusal_step;
+pub use refusal_step::{MutationError, StorageRefusal};
+
+#[path = "../../../rust/crates/cell/src/standings_step.rs"]
+mod standings_step;
 
 /// The crate derives this in an ordinary build. The message alone prints it.
 #[verifier::external]

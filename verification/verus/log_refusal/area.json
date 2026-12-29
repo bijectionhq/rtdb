@@ -1,7 +1,8 @@
 {
-  "summary": "What a refusal of the log backend means for a log of RTDB, and the code, kind and detail that each raises. A write without a confirmed outcome reads as no refusal.",
+  "summary": "What a refusal of the log backend means for a log of RTDB, and the code, kind and detail that each raises. A write without a confirmed outcome reads as no refusal. Cell standing reads and retention edits preserve the refusal, revision and floor coordinates.",
   "caller_sources": [
-    "rust/crates/log/src/refusal.rs"
+    "rust/crates/log/src/refusal.rs",
+    "rust/crates/cell/src/standings.rs"
   ],
   "flags": [
     "--edition",
@@ -18,7 +19,23 @@
     "proof::refusal_step::MutationError::of": "rust/crates/log/src/refusal_step.rs",
     "proof::refusal_step::StorageRefusal::anomaly": "rust/crates/log/src/refusal_step.rs",
     "proof::refusal_step::StorageRefusal::code": "rust/crates/log/src/refusal_step.rs",
-    "proof::refusal_step::StorageRefusal::of": "rust/crates/log/src/refusal_step.rs"
+    "proof::refusal_step::StorageRefusal::of": "rust/crates/log/src/refusal_step.rs",
+    "proof::standings_step::cause": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::refusal": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::unwritten": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::read_refusal": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::edit_error": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::suspended_at": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::observed": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::read": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::replay": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::readback": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::loss": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::typed_floor": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::floor": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::raise_floor": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::source": "rust/crates/cell/src/standings_step.rs",
+    "proof::standings_step::moved_on": "rust/crates/cell/src/standings_step.rs"
   },
   "controls": {
     "log_refusal_fence_read_as_conflict": {
@@ -153,6 +170,278 @@
         {
           "file": "verification/verus/log_refusal/laws.rs",
           "function": "only_a_fence_reads_as_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_cause": {
+      "defect": "Treat an edit with an uncertain outcome as a definite integrity failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "if doubted { return Cause::Unknown; }",
+          "replace": "if doubted { return Cause::Damaged; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_refusal": {
+      "defect": "Turn a temporary read failure into an absent record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Cause::Unknown | Cause::Passing => StorageRefusal::Transient,",
+          "replace": "Cause::Unknown | Cause::Passing => StorageRefusal::NotFound,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_unwritten": {
+      "defect": "Claim a conflict for a mutation that might have applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Cause::Unknown => MutationError::Unknown,",
+          "replace": "Cause::Unknown => MutationError::Refused(StorageRefusal::Changed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "unwritten",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_read_refusal": {
+      "defect": "Flatten every definite standing read error to a transient refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "refusal(cause(refused.prior_use_unknown(), refused.category()))",
+          "replace": "refusal(cause(refused.prior_use_unknown(), AnomalyCategory::Busy))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "read_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_edit_error": {
+      "defect": "Report every definite standing edit refusal as unauthorized.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "unwritten(cause(refused.prior_use_unknown(), refused.category()))",
+          "replace": "unwritten(cause(refused.prior_use_unknown(), AnomalyCategory::Forbidden))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "edit_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_suspended_at": {
+      "defect": "Discard the fence after suspension completes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "ServiceState::Suspended(fence) => Some(fence),",
+          "replace": "ServiceState::Suspended(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "suspended_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_observed": {
+      "defect": "Report a transient outage for a missing standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "None => Err(StorageRefusal::NotFound),",
+          "replace": "None => Err(StorageRefusal::Transient),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "observed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_read": {
+      "defect": "Suppress temporary read failures as absent standings.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Err(StorageRefusal::NotFound) => Ok(None),",
+          "replace": "Err(StorageRefusal::Transient) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_replay": {
+      "defect": "Acknowledge a stale edit when its effect cannot be determined.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Ok(true) => Ok(()),\n        Ok(false) | Err(_) => Err(MutationError::Refused(StorageRefusal::Changed)),",
+          "replace": "Ok(true) | Err(_) => Ok(()),\n        Ok(false) => Err(MutationError::Refused(StorageRefusal::Changed)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_readback": {
+      "defect": "Treat a failed read after a successful write as a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Err(_) => Err(MutationError::Unknown),",
+          "replace": "Err(_) => Err(MutationError::Refused(StorageRefusal::Transient)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_loss": {
+      "defect": "Report no successor even though the loss is witnessed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "        Some(p) => Some((successor, p)),",
+          "replace": "        Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_typed_floor": {
+      "defect": "Use the logical position for the physical frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Some((version, time, at)) => Some((Version(version), time, Lsn(at))),",
+          "replace": "Some((version, time, _)) => Some((Version(version), time, Lsn(version))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "typed_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_floor": {
+      "defect": "Discard the time of a retained floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "        Some(at) => Some((position, time, at)),",
+          "replace": "        Some(at) => Some((position, None, at)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_raise_floor": {
+      "defect": "Store the frame as the logical position of a raised floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "    (position, time, Some(frame))",
+          "replace": "    (frame, time, Some(frame))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "raise_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_source": {
+      "defect": "Return the held standing as success after a compare conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Write::Conflict => Err(MutationError::Refused(StorageRefusal::Changed)),",
+          "replace": "Write::Conflict => Ok(Source::Held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_moved_on": {
+      "defect": "Ignore a newer revision while applying an edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "    held != decided_on",
+          "replace": "    held < decided_on"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "function": "moved_on",
           "category": "postcondition not satisfied"
         }
       ]

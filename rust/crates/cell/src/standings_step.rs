@@ -8,6 +8,8 @@ use vstd::prelude::*;
 
 use rtdb_log::{MutationError, StorageRefusal};
 use rtdb_storage_encoding::coord::{Lsn, Version};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::error::Kind;
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 
 #[derive(Clone, Copy)]
@@ -67,6 +69,18 @@ pub(super) open spec fn read_error(reason: Cause) -> StorageRefusal {
         Cause::Passing | Cause::Unknown => StorageRefusal::Transient,
     }
 }
+
+/// A retired database or a departed route is gone. Only a missing record can yield NotFound.
+pub(super) open spec fn standing_refusal(kind: Kind) -> StorageRefusal {
+    match kind {
+        Kind::Fault(_) => StorageRefusal::IntegrityFault,
+        Kind::NotFound(_) => StorageRefusal::Gone,
+        Kind::Route(_) => if kind.left() { StorageRefusal::Gone } else { StorageRefusal::Transient },
+        Kind::Forbidden(_) => StorageRefusal::Unauthorized,
+        Kind::Incorrect(_) | Kind::Conflict(_) | Kind::Unsupported(_) => StorageRefusal::Invalid,
+        Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_) => StorageRefusal::Transient,
+    }
+}
 }
 
 /// A read changes nothing even when an earlier use of the store is in doubt.
@@ -96,6 +110,7 @@ pub(super) fn unwritten(reason: Cause) -> MutationError {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         refused.is_doubted() ==> out == StorageRefusal::Transient,
+        !refused.is_doubted() ==> out == standing_refusal(refused.kind),
         !(out is NotFound),
 ))]
 pub(super) fn read_refusal(refused: Anomaly) -> StorageRefusal {
@@ -105,7 +120,7 @@ pub(super) fn read_refusal(refused: Anomaly) -> StorageRefusal {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Unknown <==> refused.is_doubted(),
-        !refused.is_doubted() ==> out is Refused,
+        !refused.is_doubted() ==> out == MutationError::Refused(standing_refusal(refused.kind)),
 ))]
 pub(super) fn edit_error(refused: Anomaly) -> MutationError {
     unwritten(cause(refused.prior_use_unknown(), refused.category()))
