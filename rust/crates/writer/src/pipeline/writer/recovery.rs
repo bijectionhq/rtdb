@@ -709,6 +709,17 @@ mod tests {
     }
 
     #[test]
+    fn an_unsent_batch_needs_seat_and_prefix_evidence_to_reset_locally() {
+        let ctx = LocalResetContext::default();
+        assert!(!ctx.has_prefix && !ctx.has_seat && !ctx.serving_at_prefix);
+        assert!(!ctx.closed && !ctx.in_doubt);
+        let unsent = AttemptFailureKind::Unsent;
+        assert_eq!(unsent.disposition(RefusalKind::Other, ctx).kind, RecoveryDispositionKind::Recover);
+        let serving = LocalResetContext { has_prefix: true, has_seat: true, serving_at_prefix: true, ..ctx };
+        assert!(unsent.resets_locally(serving));
+    }
+
+    #[test]
     fn failure_disposition_exhaustive_matrix_matches_contract() {
         let failures = [
             AttemptFailureKind::Unsent,

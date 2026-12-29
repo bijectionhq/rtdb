@@ -23,7 +23,7 @@ pub(super) enum AttemptFailureKind {
 
 /// Snapshot of seat and phase flags consulted when classifying a write failure.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct LocalResetContext {
     pub(super) has_prefix: bool,
@@ -33,6 +33,17 @@ pub(super) struct LocalResetContext {
     /// The log may hold a batch that the writer was told nothing of.
     pub(super) in_doubt: bool,
     pub(super) serving_at_prefix: bool,
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the initial seat and prefix observations.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for LocalResetContext {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        !out.has_prefix, !out.has_seat, !out.closed, !out.in_doubt, !out.serving_at_prefix,
+    ))]
+    fn default() -> Self {
+        Self { has_prefix: false, has_seat: false, closed: false, in_doubt: false, serving_at_prefix: false }
+    }
 }
 
 /// Whether the refusal says that the log is short of room.

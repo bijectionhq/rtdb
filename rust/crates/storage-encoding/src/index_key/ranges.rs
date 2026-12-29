@@ -65,10 +65,20 @@ mod tests {
     }
 
     #[test]
+    fn default_ranges_select_no_keys_even_when_an_empty_upper_bound_is_unbounded() {
+        let empty = KeyRanges::default();
+        assert!(empty.is_empty());
+        assert_eq!(empty.only(), None);
+        assert_eq!(empty.iter().next(), None);
+        let all = (Vec::new(), Vec::new());
+        assert_eq!(KeyRanges::from(&all).only(), Some(&all));
+    }
+
+    #[test]
     fn only_a_single_range_is_the_only_one() {
         let (first, second) = ((b"a".to_vec(), b"b".to_vec()), (b"c".to_vec(), Vec::new()));
         assert_eq!(KeyRanges::from(&first).only(), Some(&first));
         assert_eq!(KeyRanges::of([&second, &first]).only(), None);
-        assert!(KeyRanges::from(&(b"b".to_vec(), b"b".to_vec())).is_empty() && KeyRanges::default().only().is_none());
+        assert!(KeyRanges::from(&(b"b".to_vec(), b"b".to_vec())).is_empty());
     }
 }

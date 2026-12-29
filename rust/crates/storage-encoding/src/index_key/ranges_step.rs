@@ -72,7 +72,7 @@ pub type KeyRange = (Vec<u8>, Vec<u8>);
 
 /// Ranges in ascending order, each open, with a gap between any two.
 /// A read that asks for them holds no key in a gap.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub struct KeyRanges(pub(super) Vec<KeyRange>);
 
@@ -81,6 +81,13 @@ verus! {
 impl KeyRanges {
     pub closed spec fn ranges(self) -> Seq<KeyRange> { self.0@ }
 }
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the empty union contract in both builds.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for KeyRanges {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.ranges().len() == 0))]
+    fn default() -> Self { Self(Vec::new()) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

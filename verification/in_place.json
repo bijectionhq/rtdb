@@ -147124,6 +147124,7 @@
         "rtdb_storage_encoding::index_key::ordered::ordered_bytes": "rust/crates/storage-encoding/src/index_key/ordered.rs",
         "rtdb_storage_encoding::index_key::ordered::ordered_component": "rust/crates/storage-encoding/src/index_key/ordered.rs",
         "rtdb_storage_encoding::index_key::ranges::ranges_step::KeyRanges::is_empty": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
+        "rtdb_storage_encoding::index_key::ranges::ranges_step::KeyRanges::default": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
         "rtdb_storage_encoding::index_key::ranges::ranges_step::KeyRanges::only": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
         "rtdb_storage_encoding::index_key::ranges::ranges_step::ends_later": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
         "rtdb_storage_encoding::index_key::ranges::ranges_step::holds_none": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
@@ -155716,6 +155717,13 @@
           "find": "hash_step::initial(seed)",
           "replace": "hash_step::initial(0)",
           "defect": "Discards the incoming catalog hash when hashing the next name."
+        },
+        "default_union_selects_all_keys": {
+          "function": "rtdb_storage_encoding::index_key::ranges::ranges_step::KeyRanges::default",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
+          "find": "fn default() -> Self { Self(Vec::new()) }",
+          "replace": "fn default() -> Self { let mut ranges = Vec::new(); ranges.push((Vec::new(), Vec::new())); Self(ranges) }",
+          "defect": "An empty union selects every key through a single unbounded range."
         },
         "union_loses_singleton": {
           "function": "rtdb_storage_encoding::index_key::ranges::ranges_step::KeyRanges::only",
@@ -181137,6 +181145,7 @@
         "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::disposition": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
         "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::is_definite": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
         "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::resets_locally": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+        "rtdb_writer::pipeline::writer::recovery::failure::LocalResetContext::default": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
         "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
         "rtdb_writer::pipeline::writer::recovery::lasting::after": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
         "rtdb_writer::pipeline::writer::recovery::lasting::has_settled": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
@@ -182142,6 +182151,13 @@
           "find": "self.covers(read_at) && self.any <= read_at && match written",
           "replace": "self.covers(read_at) && match written",
           "defect": "Reuse a receipt across a later write that may have changed any receipt."
+        },
+        "default_context_allows_local_reset": {
+          "function": "rtdb_writer::pipeline::writer::recovery::failure::LocalResetContext::default",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "has_prefix: false, has_seat: false, closed: false, in_doubt: false, serving_at_prefix: false",
+          "replace": "has_prefix: true, has_seat: true, closed: false, in_doubt: false, serving_at_prefix: true",
+          "defect": "A fresh context permits local reset before the writer observes a serving seat at the prefix."
         },
         "writer_attempt_failure_write_state": {
           "function": "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::write_state",

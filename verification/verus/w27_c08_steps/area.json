@@ -14,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::ranges_step::KeyRanges::default": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
     "proof::ranges_step::KeyRanges::only": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
     "proof::ranges_step::KeyRanges::is_empty": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
     "proof::ranges_step::is_unbounded": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
@@ -39,6 +40,15 @@
     "proof::laws::a_smaller_document_costs_no_more": "verification/verus/w27_c08_steps/laws.rs"
   },
   "controls": {
+    "default_union_selects_all_keys": {
+      "defect": "An empty union selects every key through a single unbounded range.",
+      "mutate": [{
+        "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
+        "find": "fn default() -> Self { Self(Vec::new()) }",
+        "replace": "fn default() -> Self { let mut ranges = Vec::new(); ranges.push((Vec::new(), Vec::new())); Self(ranges) }"
+      }],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "union_loses_singleton": {
       "defect": "Loses the only span in a nonempty singleton union.",
       "mutate": [

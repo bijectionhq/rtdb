@@ -9,6 +9,7 @@
   "required_functions": {
     "proof::failure::AttemptFailureKind::is_definite": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::resets_locally": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::failure::LocalResetContext::default": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::disposition": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::attempt_error::AttemptError::unresolved": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
@@ -26,6 +27,15 @@
     "proof::recovery_step::next_judgement": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs"
   },
   "controls": {
+    "default_context_allows_local_reset": {
+      "defect": "A fresh context permits local reset before the writer observes a serving seat at the prefix.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+        "find": "has_prefix: false, has_seat: false, closed: false, in_doubt: false, serving_at_prefix: false",
+        "replace": "has_prefix: true, has_seat: true, closed: false, in_doubt: false, serving_at_prefix: true"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "recover_despite_an_eligible_reset": {
       "defect": "The writer starts recovery even when the unsent batch can be dropped locally.",
       "mutate": [{

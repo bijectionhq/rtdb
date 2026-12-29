@@ -123,6 +123,7 @@
     "proof::stored_receipts_are_this_historys": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failed_append_answers": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failure::AttemptFailureKind::is_definite": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::failure::LocalResetContext::default": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::resets_locally": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::disposition": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
@@ -281,6 +282,15 @@
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
+    "default_context_allows_local_reset": {
+      "defect": "A fresh context permits local reset before the writer observes a serving seat at the prefix.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+        "find": "has_prefix: false, has_seat: false, closed: false, in_doubt: false, serving_at_prefix: false",
+        "replace": "has_prefix: true, has_seat: true, closed: false, in_doubt: false, serving_at_prefix: true"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "install_every_row_at_the_group_end": {
       "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "&&& row.at == record.0", "replace": "&&& row.at == observed"}],
       "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "installed_is_acknowledged", "category": "assertion failed"}]
