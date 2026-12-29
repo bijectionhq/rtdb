@@ -1234,8 +1234,13 @@ class ProtocolsShellTests(ShellCase):
              "let version = |at| line.version(at).map_err(|_| Invalid::Malformed);\n        Ok((version(HomeLsn(seal.last.0))?, version(HomeLsn(seal.last.0))?))"),
             ("a fork authenticates both terminal batches when their commit claims differ",
              "&& (exact == asked || VerifiedSeal::verify(genesis, &exact).is_ok())", ""),
-            ("the restore beacon and saved singleton marker stay authenticated",
-             "|| sealed_restore.sealed != seal", ""),
+            ("the restore opening follows the admitted acknowledgement and its published packet",
+             "seat.admits_answer(&verified).await", "true"),
+            ("the restore opening follows the admitted acknowledgement and its published packet",
+             "CommittedPacket::acknowledged(&verified, records.into_iter().map(|record| record.frame).collect())",
+             "CommittedPacket::acknowledged(&verified, Vec::new())"),
+            ("the restore opening follows the admitted acknowledgement and its published packet",
+             "Ok((published, restore_opening))", "Ok((published, None))"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 

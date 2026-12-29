@@ -657,11 +657,55 @@ class LogShellTests(ShellCase):
             ("base replay carries the authenticated prefix and exact stop position to its caller",
              "Err(WarmStop::Extension(at, kind)) => return Err(ReplayError::extension(state, at, end, kind)),",
              ("Err(WarmStop::Extension(_, _)) => return Ok(state),",)),
-            ("a private cold rewind verifies and archives the exact source and its singleton marker",
-             "log.restored_end(&segment, parked.through, placed.at, keeper_chain).await",
-             ("log.restored_end(&segment, claimed, placed.at, keeper_chain).await",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_scoped_restore_authenticates_the_applied_packet_before_answering(self):
+        for law, original, mutants in (
+            ("the writer settles the applied marker before registering roots and recovers on failure",
+             "self.settle_restore(writer_epoch, opening).await?;", ("",)),
+            ("the writer settles the applied marker before registering roots and recovers on failure",
+             "self.database.writes().recover_unsettled();", ("",)),
+            ("the scoped rewind takes the source end from the reserved slot and settles the appended opening",
+             "step::source_end(at_lsn.0)", ("step::source_end(at_version.0)",)),
+            ("the scoped rewind takes the source end from the reserved slot and settles the appended opening",
+             "self.settle_awake_restore(writer_epoch, opening).await?;", ("self.settle_awake_restore(writer_epoch, None).await?;",)),
+            ("the writer retains the applied packet and opening before publishing the scoped receipt",
+             "self.write_view().applied_packet(at)", ("self.write_view().applied_packet(BIRTH)",)),
+            ("the writer retains the applied packet and opening before publishing the scoped receipt",
+             "open_restore_opening(at, packet.frame(at)", ("open_restore_opening(at, packet.frame(BIRTH)",)),
+            ("the writer retains the applied packet and opening before publishing the scoped receipt",
+             "publication.keys.publish().await?;", ("",)),
+            ("the scoped rewind rereads the stored receipt with its own retry and log",
+             "Rewound::Recorded(_) => self.database.fork_history().recorded_restore(retry).await", ("Rewound::Recorded(_) => self.database.fork_history().recorded_restore([0; 32]).await",)),
+            ("the restore submits one beacon with the requested sections and returns its opening",
+             "self.land(writer_epoch, vec![write]).await.map(|(_, restore_opening)| restore_opening)", ("self.land(writer_epoch, vec![]).await.map(|(_, restore_opening)| restore_opening)",)),
+            ("the retained opening matches the authenticated packet at its physical slot and logical version",
+             "self.packet.verify(log).map_err(StorageRefusal::anomaly)?;", ("",)),
+            ("the retained opening matches the authenticated packet at its physical slot and logical version",
+             "!self.opening.verifies_digest(digest)?", ("false",)),
+            ("the retained index publishes only the verified opening and accepts only an identical competing opening",
+             "!address::at_position(true, at, &restore.opening.fields)", ("false",)),
+            ("the retained index publishes only the verified opening and accepts only an identical competing opening",
+             "kept.opening == restore.opening", ("true",)),
+            ("the log verifies the exact payloads and the end and database of the packet",
+             "log.verify_payloads(&batch, &self.proof)?", ("log.cursor()?",)),
+            ("the log verifies the exact payloads and the end and database of the packet",
+             "self.last.0, cursor.through().0, self.database == cursor.database()", ("self.last.0, self.last.0, true",)),
+            ("the parked restore rechecks admission on its own writer and returns the recorded position after parking",
+             "admitted.covers(database, ends, last_commit.0)", ("true",)),
+            ("the parked restore rechecks admission on its own writer and returns the recorded position after parking",
+             "recorded.marker_position()", ("Ok(Lsn(recorded.restore.at))",)),
+            ("the parked restore rechecks admission on its own writer and returns the recorded position after parking",
+             "let parked = parked?;", ("let parked = before;",)),
+            ("the restore receipt authenticates the source proof and binds the retained marker to its predecessor",
+             "kept.verify(log, database)?;", ("",)),
+            ("the restore receipt authenticates the source proof and binds the retained marker to its predecessor",
+             "proof, scope.database, Version(recorded.restore.position), scope.cut_time_micros, log,", ("proof, scope.database, Version(recorded.restore.at), scope.cut_time_micros, log,",)),
+            ("the restore receipt authenticates the source proof and binds the retained marker to its predecessor",
+             "Self::of(recorded.restore.clone(), &kept)?.marker == recorded.marker", ("true",)),
+        ):
+            self.check_rejected_replacements("frame-extension", law, original, mutants)
 
     def test_collection_requires_the_settled_physical_prefix(self):
         for original, mutant in (

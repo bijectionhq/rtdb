@@ -148,7 +148,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`founder-database-create`](shells/founder-database-create.json) | 5 | 0 | - | `adapter-services`, `cell` |
 | [`frame-address`](shells/frame-address.json) | 18 | 1 | - | `fold-persisted`, `frame-evidence`, `record-payload`, `tx`, `writer` |
 | [`frame-commitment`](shells/frame-commitment.json) | 60 | 1 | - | `adapter-api`, `adapter-services`, `file-rewrite`, `format`, `frame-evidence`, `history`, `keys`, `reclaim-ledger`, `record-payload`, `tx`, `writer` |
-| [`frame-extension`](shells/frame-extension.json) | 2 | 0 | - | `tx`, `writer` |
+| [`frame-extension`](shells/frame-extension.json) | 11 | 0 | - | `cell`, `log`, `reclaim-ledger`, `tx`, `writer` |
 | [`frame-facts`](shells/frame-facts.json) | 7 | 4 | - | `**`, `adapter-api`, `adapter-services`, `frame-evidence`, `pool-feed`, every crate |
 | [`frame-overhead`](shells/frame-overhead.json) | 5 | 0 | - | `frame-evidence`, `history` |
 | [`funded-clock-range`](shells/funded-clock-range.json) | 51 | 1 | - | `database`, `fold-persisted`, `native-api`, `resolve`, `session`, `tx`, `writer` |
@@ -790,6 +790,12 @@ The loss path compares the imported image with the birth packet’s placement, p
 An exact cut uses the frame at the target’s log position and seals its opening with that same packet.
 The scoped marker check follows the recorded time and proof from the exact cut into the restore section encoded beside the census.
 Its controls include discarding the scope during encoding and writing the census in place of the restore.
+
+`inherited-restore` and `seal-evidence` require `frame-extension` for the writer that opens a parked database to restore it.
+The writer submits one beacon, retains the applied packet with its opening, and rereads the receipt under the order's retry digest.
+The log verifies the packet payloads and cursor.
+The receipt binds the source proof to the surviving cut and the physical predecessor to the authenticated marker.
+The cell parks the writer before returning the marker position and carries the original evidence into the public receipt.
 
 `suspension` follows the admitted version through parking and seat acquisition.
 The seated writer must recheck the standing and last commit before submitting the ordered cut.
