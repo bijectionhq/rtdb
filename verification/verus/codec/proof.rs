@@ -33,6 +33,9 @@ mod codec_step;
 #[path = "../../../rust/crates/tx/src/record_codec/fixture_step.rs"]
 mod fixture_step;
 
+#[path = "../../../rust/crates/tx/src/record_codec/record_frame.rs"]
+mod record_frame;
+
 #[path = "../../../rust/crates/tx/src/replay/birth.rs"]
 mod birth;
 

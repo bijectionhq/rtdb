@@ -80,7 +80,15 @@
     "proof::codec_step::remaining_bytes": "rust/crates/tx/src/record_codec/codec_step.rs",
     "proof::codec_step::try_compression": "rust/crates/tx/src/record_codec/codec_step.rs",
     "proof::codec_step::released": "rust/crates/tx/src/record_codec/codec_step.rs",
-    "proof::codec_step::retained_charge": "rust/crates/tx/src/record_codec/codec_step.rs"
+    "proof::codec_step::retained_charge": "rust/crates/tx/src/record_codec/codec_step.rs",
+    "proof::record_frame::length": "rust/crates/tx/src/record_codec/record_frame.rs",
+    "proof::record_frame::split_length": "rust/crates/tx/src/record_codec/record_frame.rs",
+    "proof::record_frame::encode": "rust/crates/tx/src/record_codec/record_frame.rs",
+    "proof::record_frame::select_frame": "rust/crates/tx/src/record_codec/record_frame.rs",
+    "proof::record_frame::split": "rust/crates/tx/src/record_codec/record_frame.rs",
+    "proof::record_frame::unpack": "rust/crates/tx/src/record_codec/record_frame.rs",
+    "proof::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs",
+    "proof::laws::entry_round_trip": "verification/verus/codec/laws.rs"
   },
   "controls": {
     "opened_sections_are_none": {
@@ -1237,6 +1245,159 @@
           "file": "rust/crates/tx/src/record_codec/codec_step.rs",
           "function": "retained_charge",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_the_length_word": {
+      "defect": "Writes the length in little-endian order.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "    bytes\n}",
+          "replace": "    [bytes[3], bytes[2], bytes[1], bytes[0]]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "function": "length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "require_a_body_after_the_length": {
+      "defect": "Rejects a complete length word followed by an empty slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "if data.len() < 4 { return None; }",
+          "replace": "if data.len() <= 4 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "function": "split_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refuse_the_maximum_decoded_record": {
+      "defect": "Refuses records exactly at the decoded size limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "raw.len() > MAX_DECODED_RECORD_BYTES { return None; }",
+          "replace": "raw.len() >= MAX_DECODED_RECORD_BYTES { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_zero_length_compression": {
+      "defect": "Accepts a compressed payload that declares zero decoded bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "if length == 0 || length > MAX_DECODED_RECORD_BYTES",
+          "replace": "if length > MAX_DECODED_RECORD_BYTES"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "function": "select_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "treat_a_short_header_as_bad_compression": {
+      "defect": "Blames compression when the entry header is truncated.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "if data.len() < 17 { return Err(Issue::Entry); }",
+          "replace": "if data.len() < 17 { return Err(Issue::Compression); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_short_inflated_records": {
+      "defect": "Accepts an inflated body shorter than the declared length.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "if body.len() != length { return None; }",
+          "replace": "if body.len() > length { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "function": "unpack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_the_masking_bit": {
+      "defect": "Reports a masking entry as unmasked.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "    Ok((masking, epoch, items, bytes))\n}",
+          "replace": "    Ok((false, epoch, items, bytes))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_recovered_record": {
+      "defect": "Discards the recovered record after a successful decode.",
+      "mutate": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "find": "    recovered\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "entry_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_tag": {
+      "defect": "Changes the raw wire version independently of the round-trip fixture.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "&[b'R', b'T', b'E', 5]",
+          "replace": "&[b'R', b'T', b'E', 4]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "entry_round_trip",
+          "category": "assertion failed"
         }
       ]
     }

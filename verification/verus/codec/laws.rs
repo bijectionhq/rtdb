@@ -21,6 +21,84 @@ pub fn future_codec_refuses(current: u64, observed: u64)
 
 }
 
+use crate::record_frame::{self as entry, Witness, RAW, PACKED, MAX_DECODED_RECORD_BYTES};
+use crate::{big_endian, codec_step};
+
+verus! {
+
+/// Every raw byte string is admissible, even if it equals a complete compressed frame.
+/// Only the selected compressed candidate needs to be a correct representation.
+#[verifier::spinoff_prover]
+pub(crate) fn entry_round_trip<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(
+    masking: bool,
+    epoch: u64,
+    witnesses: &[Witness],
+    raw: &[u8],
+    candidate: Option<&[u8]>,
+    inflate: F,
+    Ghost(expand): Ghost<entry::Inflate>,
+) -> (out: Vec<u8>)
+    requires
+        raw@.len() <= MAX_DECODED_RECORD_BYTES,
+        witnesses@.len() <= u32::MAX,
+        17 + 24 * witnesses@.len() + raw@.len() <= isize::MAX,
+        entry::can_store::<Witness>(witnesses@.len() as int),
+        forall |i: int| 0 <= i < witnesses@.len() ==> (#[trigger] witnesses@[i]).1 <= witnesses@[i].2,
+        forall |bytes: &[u8], n: usize| #[trigger] inflate.requires((bytes, n)),
+        forall |bytes: &[u8], n: usize, v: Option<Vec<u8>>|
+            #[trigger] inflate.ensures((bytes, n), v) ==> v == expand(bytes@, n),
+        candidate matches Some(body) ==> (body@.len() + 4 < raw@.len() ==>
+            (expand(body@, raw@.len() as usize) matches Some(decoded) && decoded@ == raw@)),
+    ensures out@ == raw@,
+{
+    let encoded = entry::encode(masking, epoch, witnesses, raw, candidate);
+    assert(encoded is Some);
+    let Some(bytes) = encoded else { return Vec::new() };
+    let ghost start = (17 + 24 * witnesses@.len()) as int;
+    let ghost body = bytes@.skip(start);
+    let ghost n = witnesses@.len();
+    assert(RAW@ =~= seq![82u8, 84u8, 69u8, 5u8]);
+    assert(PACKED@ =~= seq![82u8, 84u8, 90u8, 5u8]);
+    let ghost packed = candidate matches Some(offered) && offered@.len() + 4 < raw@.len();
+    assert(bytes@.take(4) == if packed { PACKED@ } else { RAW@ });
+    assert(bytes@.len() == start + if packed { 4 + (candidate->Some_0)@.len() } else { raw@.len() });
+    assert(bytes@.len() <= start + raw@.len());
+    assert(entry::count(bytes@) == n);
+    assert(bytes@[4] == if masking { 1u8 } else { 0u8 });
+    assert(big_endian::value(bytes@.subrange(5, 13)) == epoch);
+    let ghost restore = |w: Witness| if w.1 <= w.2 { Some(w) } else { None };
+    let project = |w: Witness| -> (v: Option<Witness>)
+        ensures v == (if w.1 <= w.2 { Some(w) } else { None })
+    { if codec_step::ordered_window(w.1, w.2) { Some(w) } else { None } };
+    assert forall |i: int| 0 <= i < n implies #[trigger] restore(entry::row(bytes@, i)) is Some by {
+        assert(entry::row(bytes@, i) == witnesses@[i]);
+    }
+    proof {
+        if entry::smaller(raw@, candidate) {
+            assert(body.take(4) =~= big_endian::bytes32(raw@.len() as u32));
+            assert(body.skip(4) =~= (candidate->Some_0)@);
+            big_endian::value_bytes32(raw@.len() as u32);
+            big_endian::bytes_value32(body);
+            big_endian::value_bytes32(big_endian::value32(body));
+            assert(big_endian::value32(body) == raw@.len());
+        }
+    }
+    assert(entry::restores_as(project, restore));
+    assert(entry::inflates_as(inflate, expand));
+    let decoded = entry::decode(bytes.as_slice(), project, inflate);
+    assert(entry::readable(bytes@, restore));
+    assert(entry::record(bytes@, expand) == Some(raw@));
+    assert(decoded is Ok);
+    let Ok((marked, seen, restored, recovered)) = decoded else { return Vec::new() };
+    assert(marked == masking);
+    assert(seen == epoch);
+    assert(restored@ =~= witnesses@);
+    assert(recovered@ == raw@);
+    recovered
+}
+
+}
+
 use crate::birth::{self, Image, Refusal};
 use crate::imported::{self, Imported};
 

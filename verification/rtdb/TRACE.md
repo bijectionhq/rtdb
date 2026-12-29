@@ -897,7 +897,7 @@ The table says what is registered. A run record says what passed.
 | [`closed_mark_gate`](../verus/closed_mark_gate/area.json) | 20 | 18 | `rust/crates/erase-ledger/src/masking_mark/register_step.rs`, `rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs` |
 | [`closed_units`](../verus/closed_units/area.json) | 59 | 50 | `rust/crates/erase-ledger/src/closed_units/kept.rs`, `rust/crates/erase-ledger/src/closed_units/own.rs`, `rust/crates/erase-ledger/src/closed_units/pages.rs`, `rust/crates/erase-ledger/src/closed_units/relied.rs`, `rust/crates/erase-ledger/src/closed_units/runs.rs`, `rust/crates/fold-core/src/erasure/closes_step.rs` |
 | [`closing_step`](../verus/closing_step/area.json) | 1 | 2 | `rust/crates/tx/src/transact/adapter_resolve/closing_step.rs` |
-| [`codec`](../verus/codec/area.json) | 55 | 66 | `rust/crates/domain/src/birth_terms/statement.rs`, `rust/crates/frame-evidence/src/frame_header/placement.rs`, `rust/crates/frame-evidence/src/frame_header/version_line.rs`, `rust/crates/history/src/identity/imported.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/tx/src/record_codec/codec_step.rs`, `rust/crates/tx/src/record_codec/fixture_step.rs`, `rust/crates/tx/src/replay/birth.rs`, `rust/crates/value/src/canonical.rs` |
+| [`codec`](../verus/codec/area.json) | 63 | 75 | `rust/crates/domain/src/birth_terms/statement.rs`, `rust/crates/frame-evidence/src/frame_header/placement.rs`, `rust/crates/frame-evidence/src/frame_header/version_line.rs`, `rust/crates/history/src/identity/imported.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/tx/src/record_codec/codec_step.rs`, `rust/crates/tx/src/record_codec/fixture_step.rs`, `rust/crates/tx/src/record_codec/record_frame.rs`, `rust/crates/tx/src/replay/birth.rs`, `rust/crates/value/src/canonical.rs` |
 | [`coercion`](../verus/coercion/area.json) | 7 | 7 | `rust/crates/storage-encoding/src/coercion.rs` |
 | [`cold_line`](../verus/cold_line/area.json) | 5 | 7 | `rust/crates/erasure/src/asked_step.rs` |
 | [`cold_offload`](../verus/cold_offload/area.json) | 5 | 15 | `rust/crates/maintenance/src/compact/offload_step.rs` |
@@ -2511,7 +2511,7 @@ The relation is defined over a view of the record (`judged::Said`): a row for ea
 What the views `said`, `shown` and `stamped` return for a Rust value is the content of that contract.
 Area `root_cover` (`written.rs`) derives the rest: two stagings of one record agree in every table, installing them is the step `applied_at`, and the tail that a flush froze held each row that a replaying node still has live through the cut (`froze`).
 `encode_one_captured` seals the entry it is given.
-For an application record `encode_continuing` is the entry's own encoding, which `entry::reopen` reads back section by section, and `PreparedPlain::new` frames it with `record_frame::encode`, which `codec::laws::entry_round_trip` reads back.
+For an application record `encode_continuing` is the entry's own encoding, which `entry::reopen` reads back section by section, and `frame_payload` frames it with `record_frame::encode`, which `codec::laws::entry_round_trip` reads back.
 `DurableOutcome.record_roundtrip` and `recover_record` give the receipt that the decoded record stores.
 [a_record_is_read_back](../verus/codec/read_back.rs) joins these steps in the order of an append and then of a replay: a replay opens the fingerprint, the receipt field and the remaining fields that the writer encoded, whatever sections stand before and after the batch, as the edit that ends a reservation does, and whatever witnesses.
 It rests on the generated protobuf codec of `TxBatch` for the one record that the writer encoded, which refuses bytes that are no message, on zstd, and on the plaintext commitment for the bytes under the seal.
@@ -3821,15 +3821,16 @@ The [composition laws](../verus/varint/proof.rs) also exercise two consecutive f
 The catalog unit sets, inverse segment index, segment bitmaps and cold manifests use these functions.
 Their enclosing formats, memory budgets and allocation success remain separate obligations.
 
-Verus `codec` checks the [plaintext entry codec](../../rust/crates/log/src/segment_log/record_frame.rs).
+Verus `codec` checks the [plaintext entry codec](../../rust/crates/tx/src/record_codec/record_frame.rs).
 The restored epoch, each signed interval at its original position and all record bytes follow from [entry_round_trip](../verus/codec/laws.rs).
 `select_frame` receives the tag decision once the witness loop has succeeded.
 It preserves the entire raw suffix and reads the declared length only for a compressed record.
 Raw bytes can start with any prefix, including the former compression marker.
-The fixed overhead is 16 bytes plus 24 per folded witness.
+The fixed overhead is 17 bytes plus 24 per folded witness.
 Only a shorter compressed candidate including its four-byte expanded length can replace the record.
 The inverse assumes a selected compressed candidate inflates correctly, allocation succeeds and the projected witness pairs are ordered.
-The production conversions between those pairs and `FoldedWitness`, Zstd and the decision to request compression require separate correspondence.
+The [codec steps](../../rust/crates/tx/src/record_codec/codec_step.rs) specify the witness field order, interval check and compression threshold.
+The typed clock conversions and Zstd implementation remain outside the round-trip law.
 The version-window model in this Verus area concerns checkpoint images only.
 A fork's filter is staged at the first frame of its root's line, and its birth record is sealed there, also where the versions of the parent run ahead of its log.
 For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.
