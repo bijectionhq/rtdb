@@ -73,6 +73,16 @@ mod tests {
     }
 
     #[test]
+    fn every_known_right_is_serialized_once_in_ordinal_order() {
+        let all = RightSet::ALL.with(Right::Erase).with(Right::Export);
+        assert_eq!(RightSet::from_distinct(&Right::ALL), Some(all));
+        assert_eq!(
+            serde_json::to_string(&all).unwrap(),
+            r#"["read","write","handoff-writer","read-footprint","retire-pool","erase","export"]"#
+        );
+    }
+
+    #[test]
     fn writer_handoff_and_database_write_are_independent_rights() {
         let handoff = RightSet::only(Right::Read).with(Right::HandoffWriter);
         let write: RightSet = [Right::Read, Right::Write].into_iter().collect();

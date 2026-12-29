@@ -75,8 +75,19 @@ pub enum Right {
     Export = 10,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Right {
+    /// The order in which a grant lists its rights on the wire.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        Right::ALL@.len() == 7,
+        Right::ALL@[0] == Right::Read,
+        Right::ALL@[1] == Right::Write,
+        Right::ALL@[2] == Right::HandoffWriter,
+        Right::ALL@[3] == Right::ReadFootprint,
+        Right::ALL@[4] == Right::RetirePool,
+        Right::ALL@[5] == Right::Erase,
+        Right::ALL@[6] == Right::Export,
+    ))]
     pub const ALL: [Self; 7] = [
         Self::Read,
         Self::Write,
@@ -106,16 +117,19 @@ impl RightSet {
 /// The bits of all rights that there are: ordinals 0 to 3, 6, 9 and 10.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 const KNOWN_BITS: u16 = 0x64f;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures ALL_WITH_EXPLICIT_RIGHTS_IS_COMPLETE))]
+const ALL_WITH_EXPLICIT_RIGHTS_IS_COMPLETE: bool =
+    KNOWN_BITS == RightSet::ALL.with(Right::Erase).with(Right::Export).bits();
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures DATABASE_ALL_IS_EXACT))]
+const DATABASE_ALL_IS_EXACT: bool = RightSet::DATABASE_ALL.bits()
+    == RightSet::only(Right::Read).with(Right::Write).with(Right::ReadFootprint).bits();
+
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 const _: () = {
-    assert!(KNOWN_BITS == RightSet::ALL.with(Right::Erase).with(Right::Export).bits());
-    assert!(
-        RightSet::DATABASE_ALL.bits()
-            == RightSet::only(Right::Read)
-                .with(Right::Write)
-                .with(Right::ReadFootprint)
-                .bits()
-    );
+    assert!(ALL_WITH_EXPLICIT_RIGHTS_IS_COMPLETE);
+    assert!(DATABASE_ALL_IS_EXACT);
 };
 
 #[cfg(verus_keep_ghost)]
