@@ -157,7 +157,7 @@ pub(super) fn ends(at: u64, through: u64) -> Ends {
         None => out == Ok(None),
         Some(frame) => out == Ok(Some((frame, Ends {
             first: if 0 < at < through { Some(at) } else { None },
-            last: if through > 0 { Some(through) } else { None },
+            last: if through == 0 { None } else { Some(through) },
         }))),
     },
 ))]
