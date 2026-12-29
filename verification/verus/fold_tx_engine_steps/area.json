@@ -107,6 +107,7 @@
     "proof::writer_step::census_table_applies": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::writer_step::erased_after_metadata_hit": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::laws::cut_basis_pairing_is_exclusive": "verification/verus/fold_tx_engine_steps/laws.rs",
+    "proof::laws::immutable_never_succeeds_loss": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::format_probe_rejects_short_files": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::erase_marker_is_never_held": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::restore_marker_order_partitions": "verification/verus/fold_tx_engine_steps/laws.rs",
@@ -123,6 +124,67 @@
     "proof::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs"
   },
   "controls": {
+    "owned_cut_with_birth_basis": {
+      "defect": "The decision and contract accept any basis for an owned root.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs", "find": "out is OwnedCut <==> root_kind is Own && basis_kind is Own,", "replace": "out is OwnedCut <==> root_kind is Own,"},
+        {"file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs", "find": "out is OwnedNeedsCut <==> root_kind is Own && !(basis_kind is Own),", "replace": "!(out is OwnedNeedsCut),"},
+        {"file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs", "find": "(RootKindTag::Own, _) => CutBasisDecision::OwnedNeedsCut,", "replace": "(RootKindTag::Own, _) => CutBasisDecision::OwnedCut,"}
+      ],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "cut_basis_pairing_is_exclusive", "category": "assertion failed"}]
+    },
+    "immutable_birth_ignores_loss": {
+      "defect": "The decision and contract admit an immutable birth even with a loss predecessor.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs", "find": "out is Immutable <==> !has_lost && is_immutable,", "replace": "out is Immutable <==> is_immutable,"},
+        {"file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs", "find": "out is InvalidImmutableSuccessor <==> has_lost && is_immutable,", "replace": "!(out is InvalidImmutableSuccessor),"},
+        {"file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs", "find": "if is_immutable && has_lost {\n        EmptyBirthKind::InvalidImmutableSuccessor\n    } else if is_immutable {", "replace": "if is_immutable {"}
+      ],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "immutable_never_succeeds_loss", "category": "assertion failed"}]
+    },
+    "probe_three_byte_magic": {
+      "defect": "The probe and contract allow a four-byte magic read from three bytes.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs", "find": "!has_known && file_size < 4,", "replace": "!has_known && file_size < 3,"},
+        {"file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs", "find": "!has_known && file_size >= 4,", "replace": "!has_known && file_size >= 3,"},
+        {"file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs", "find": "} else if file_size < 4 {", "replace": "} else if file_size < 3 {"}
+      ],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "format_probe_rejects_short_files", "category": "assertion failed"}]
+    },
+    "count_erase_marker_as_held": {
+      "defect": "The reader and contract count every row in an erased slot as held data, including the marker itself.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs", "find": "slot_kind is Erased ==> (out <==> !op_is_erase),", "replace": "slot_kind is Erased ==> out,"},
+        {"file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs", "find": "EraseSlotKind::Erased => !op_is_erase,", "replace": "EraseSlotKind::Erased => true,"}
+      ],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "erase_marker_is_never_held", "category": "assertion failed"}]
+    },
+    "restore_rejects_census_equality": {
+      "defect": "Replay and its contract reject a restore exactly at the census moment even when it advances the head.",
+      "mutate": [
+        {"file": "rust/crates/tx/src/replay/replay_step.rs", "find": "marker_micros < census_moment_micros,", "replace": "marker_micros <= census_moment_micros,"},
+        {"file": "rust/crates/tx/src/replay/replay_step.rs", "find": "marker_micros >= census_moment_micros,", "replace": "marker_micros > census_moment_micros,"},
+        {"file": "rust/crates/tx/src/replay/replay_step.rs", "find": "} else if marker_micros < census_moment_micros {", "replace": "} else if marker_micros <= census_moment_micros {"}
+      ],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "restore_marker_order_partitions", "category": "assertion failed"}]
+    },
+    "restore_shadows_lineage_mask": {
+      "defect": "Replay and its contract classify a mixed restore and lineage mask as a restore.",
+      "mutate": [
+        {"file": "rust/crates/tx/src/replay/replay_step.rs", "find": "out is Restore <==> has_restore && !has_mask,", "replace": "out is Restore <==> has_restore,"},
+        {"file": "rust/crates/tx/src/replay/replay_step.rs", "find": "&& !(has_restore && !has_mask)", "replace": "&& !has_restore"},
+        {"file": "rust/crates/tx/src/replay/replay_step.rs", "find": "} else if has_restore && !has_mask {", "replace": "} else if has_restore {"}
+      ],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "census_transition_is_exclusive", "category": "assertion failed"}]
+    },
+    "accept_missing_table_generation": {
+      "defect": "The writer and contract authenticate a kept event when its table generation is absent.",
+      "mutate": [
+        {"file": "rust/crates/tx/src/transact/db_writer/writer_step.rs", "find": "Some(g) => g == event_generation,\n            None => false,", "replace": "Some(g) => g == event_generation,\n            None => true,"},
+        {"file": "rust/crates/tx/src/transact/db_writer/writer_step.rs", "find": "Some(g) => g == event_generation,\n        None => false,", "replace": "Some(g) => g == event_generation,\n        None => true,"}
+      ],
+      "expect": [{"file": "verification/verus/fold_tx_engine_steps/laws.rs", "function": "kept_event_requires_generation", "category": "assertion failed"}]
+    },
     "parked_contract_accepts_an_earlier_publication": {
       "defect": "The parked check and its contract accept a publication behind the image, so they can disagree on which masks fit.",
       "mutate": [
