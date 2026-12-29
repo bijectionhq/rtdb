@@ -13,10 +13,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::register::{CoveredRoot, ImageConstraint, RegisteredEntry, RegisteredRoot, RootRegister};
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_value::big_endian as word;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::scalar::big_endian as word;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

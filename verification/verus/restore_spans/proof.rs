@@ -56,7 +56,7 @@ pub mod replay {
 mod cursor;
 
 pub mod basis {
-    pub use super::interval::{RestoreLink, UndoneSpan};
+    pub use super::interval::{RestoreLink, UndoneSpan, clear, covers, wins};
     pub(crate) use super::marker_bytes;
 }
 

@@ -7,17 +7,13 @@
 
 use rtdb_history::basis::RestoreLink;
 #[cfg(verus_keep_ghost)]
-use rtdb_history::basis::UndoneSpan;
+use rtdb_history::basis::{UndoneSpan, clear, covers};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use super::{chain::Named, lookup::{Asked, newest}};
 #[cfg(verus_keep_ghost)]
 use super::{chain::{accepts, legal, links, named_seq, projects, total_named, total_named_projects}, lookup::{chosen, spans, unpicked}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::interval::{clear, covers};
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-use rtdb_history::basis::{clear, covers};
 
 /// A page of a cursor that no restore undid.
 #[derive(Clone, Copy)]

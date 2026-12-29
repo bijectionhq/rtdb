@@ -6,9 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_history::basis::{RestoreLink, UndoneSpan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::interval::{clear, covers, wins};
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 use rtdb_history::basis::{clear, covers, wins};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
