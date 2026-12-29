@@ -726,6 +726,15 @@ The seated writer must recheck the standing and last commit before submitting th
 `hold-undone-everywhere` checks that the time and exact paths each hold the lineage party throughout the rewind.
 `restore-order` follows both requests into the same writer and checks the selected version, retained root and marker position.
 For an exact request at the head the writer first appends a beacon so the marker can point back to the requested cut.
+The flush selects a registered publication covering the folded head's basis version.
+The marker takes its root digest from that publication.
+For a scoped restore the source ends immediately before the marker, while an as-of restore keeps the publication's physical position.
+`restore-order`, `inherited-restore` and `durable-writes` check this choice before the writer persists the masked census.
+
+`restore-scales` checks the observed generation, rejects loss and reads the applied frontier from a matching writer tenure or the reader for that observation.
+A fork requires its inherited birth version.
+`registered-retained-roots` checks that the cell binds a parked catalog to the durable root's image when judging the frontier and resolving time.
+The writer binds a published image before installing it and refuses an ordinary catalog through the birth path.
 
 ## Writer takeover and replay
 

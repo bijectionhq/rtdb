@@ -142,6 +142,7 @@ class HistoryShellTests(ShellCase):
              "through: end, version, time_micros:", "through: opened, version, time_micros:"),
             ("the parked position comes from the same head as the root and its chain",
              "cut_root(writer_epoch, end, chain,", "cut_root(writer_epoch, opened, chain,"),
+            (restore, "at: at_version.0, through, root, scope_change,", "at: at_version.0, through: at_lsn.0, root, scope_change,"),
             (restore, "self.database.erasure().masked(&point.head)?", "point.head"),
             (restore, "self.database.persist_census_snapshot(writer_epoch, at_lsn, &census)",
              "self.database.persist_census_snapshot(writer_epoch, Lsn(0), &census)"),
@@ -1868,7 +1869,16 @@ class HistoryShellTests(ShellCase):
              "for (owner, through, digest) in retained.cut.live",
              "for (owner, through, digest) in retained.fork_pins"),
             ("cold restore prepares its frontier and resolves time through the registry check",
-             "        self.checked_restore_root(db, head).await?;\n", ""),
+             "            self.checked_restore_root(&observed).await?;\n", ""),
+            ("cold restore prepares its frontier and resolves time through the registry check",
+             "RegisteredRetainedRoot::parked(buffers.object_store().as_ref(), db, &image)",
+             "RegisteredRetainedRoot::newest_published(buffers.object_store().as_ref(), db)"),
+            ("cold restore prepares its frontier and resolves time through the registry check",
+             "return Ok(Some(ColdRoot::Root(registered.bind(&image)?)));", "return Ok(Some(cold));"),
+            ("awake restore gets its capability from the flushed fork point",
+             "self.forks.local_retained_root_covering(frontier)", "self.forks.local_retained_root(None)"),
+            ("awake restore gets its capability from the flushed fork point",
+             "let frontier = state.transactions.head().cut().basis.version();", "let frontier = state.stream.version(state.head)?;"),
             ("a fork adoption binds both root bytes and the basis",
              "birth.image.object() == expected.object()",
              "birth.image.object().through == expected.object().through"),
@@ -3555,13 +3565,17 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "registered-retained-roots", "cold restore binds the checked head to a registered catalog before installation",
-            "RegisteredRetainedRoot::parked(self.database.store.as_ref(), log.database(), &image)",
-            ("RegisteredRetainedRoot::newest_published(self.database.store.as_ref(), log.database())",),
+            "let root = registered.bind(image)?;",
+            ("let root = image.decode()?;",),
+        )
+        self.check_rejected_replacements(
+            "registered-retained-roots", "cold restore binds the checked head to a registered catalog before installation",
+            "if matches!(birth.root(), ColdRoot::Root(_)) {", ("if false {",),
         )
         self.check_forbidden_replacements(
             "restore-scales", "awake restore does not compare the head version with the catalog LSN",
-            'if !head.live().last_writes().is_empty() {\n                    return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,',
-            ('if head.cut().basis.position() > at.0 || !head.live().last_writes().is_empty() {\n                    return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,',),
+            'if !head.live().last_writes().is_empty() {',
+            ('if head.cut().basis.version() > through.0 || !head.live().last_writes().is_empty() {',),
         )
 
     def test_ordered_cow_page_verifies_length_and_digest_before_decoding(self):
