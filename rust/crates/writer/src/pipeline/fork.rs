@@ -233,7 +233,7 @@ impl Forks<'_> {
         let state = self.database.require_prefix()?;
         let publish = state.newest_root().filter(|record| record.at == at)
             .map(|record| record.root_publish.clone())
-            .filter(|publish| publish.covers_version(frontier) && state.root_history.covers((publish.through.0, publish.root)))
+            .filter(|publish| step::retained_frontier(publish.covers_version(frontier), state.root_history.covers((publish.through.0, publish.root))))
             .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The registered root does not cover the observed frontier"))?;
         let registered = self.registered_root(publish.through, publish.root).await?;
         Ok((registered, publish))
@@ -366,7 +366,7 @@ impl Forks<'_> {
             let state = self.database.require_prefix()?;
             let frontier = state.stream.version(state.head)?;
             let reaching = state.newest_root().map(|record| &record.root_publish)
-                .filter(|publish| publish.covers_version(frontier) && state.root_history.covers((publish.through.0, publish.root)));
+                .filter(|publish| step::retained_frontier(publish.covers_version(frontier), state.root_history.covers((publish.through.0, publish.root))));
             let registered = match (admitted, reaching) {
                 (Some(admitted), _) => admitted,
                 (None, Some(publish)) => self.registered_root(publish.through, publish.root).await?,

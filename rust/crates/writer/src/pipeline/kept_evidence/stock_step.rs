@@ -99,3 +99,10 @@ mod tests {
         assert!(owes_measure(true, current, false));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (finished != Some(false)),
+))]
+pub(super) fn can_measure(finished: Option<bool>) -> bool {
+    match finished { None => true, Some(done) => done }
+}

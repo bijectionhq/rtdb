@@ -516,7 +516,7 @@ class WriterShellTests(ShellCase):
             ("restorable-floor", "a way of births names each child and each source from the signed record",
              "child: u128::from_be_bytes(fork.child().0)", ("child: ask.of",)),
             ("restorable-floor", "a source that no record names is told as unknown",
-             "if birth.is_none() && !replaced_regions(&self.database.store, oldest).await?.is_empty() { behind = Behind::Unknown; }", ("",)),
+             "let behind = if evidence_step::unknown_predecessor(birth.is_some(), replaced) { Behind::Unknown } else { Behind::Nobody };", ("",)),
             ("hold-private-rewind", "the word that a restore was given up stands before its keys and is refused only by a receipt",
              "found.is_some_and(|word| !word.starts_with(GIVEN_UP_FORMAT))", ("found.is_some()",)),
             ("terminal-successor", "a parked head is shown behind its stored root and its place in the register",
@@ -1436,7 +1436,7 @@ class WriterShellTests(ShellCase):
     def test_a_timed_fork_and_awake_restore_check_the_registered_root_version(self):
         for law, original, mutant in (
             ("timed fork and awake restore check the registered publication frontier",
-             ".filter(|publish| publish.covers_version(frontier) && state.root_history.covers((publish.through.0, publish.root)));", ".filter(|publish| publish.through.0 >= frontier.0 && state.root_history.covers((publish.through.0, publish.root)));"),
+             ".filter(|publish| step::retained_frontier(publish.covers_version(frontier), state.root_history.covers((publish.through.0, publish.root))));", ".filter(|publish| publish.through.0 >= frontier.0 && state.root_history.covers((publish.through.0, publish.root)));"),
             ("timed fork and awake restore check the registered publication frontier",
              "self.open_pinned_fork(registered, child, from, Some(frontier)).await?",
              "self.open_pinned_fork(registered, child, from, None).await?"),

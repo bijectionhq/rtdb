@@ -171,3 +171,17 @@ pub(crate) fn asks_keepers(stores_one: bool, seated: bool) -> bool {
 pub(super) fn current_conflict(named: u64, predecessor: u64, current: u64) -> bool {
     named == current && predecessor == current
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (count > 0 && leaves),
+))]
+pub(super) fn report_lapses(count: usize, leaves: bool) -> bool {
+    leaves && count != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out > 0, out == (if capacity == 0 { 1usize } else { capacity }),
+))]
+pub(super) fn lapse_group(capacity: usize) -> usize {
+    if capacity == 0 { 1 } else { capacity }
+}

@@ -147,9 +147,11 @@ impl super::WriterCore {
     /// Records that an append was refused for want of log space. Answers whether that is news.
     pub(super) fn note_log_pressure(&mut self) -> bool {
         let Some(state) = self.seat.phase.prefix() else { return false };
-        if self.seat.log_pressure.noted.is_some() { return false; }
-        self.seat.log_pressure.noted = Some(Noted { head: state.head, retained: state.retained_bytes() });
-        true
+        let (noted, fresh) = relief_step::first_pressure(
+            self.seat.log_pressure.noted, Noted { head: state.head, retained: state.retained_bytes() },
+        );
+        self.seat.log_pressure.noted = Some(noted);
+        fresh
     }
 
     /// The log's load at the applied head. It notes crowded keepers and forgets pressure that was relieved: bytes were
@@ -208,7 +210,9 @@ impl super::WriterCore {
         if age.is_zero() { return None; }
         self.settled_prefix().ok()?;
         let stand = self.db_log.seat()?.stand();
-        let releasable = !stand.tail.is_empty() || self.seat.phase.prefix()?.holds_work_from(stand.segment.genesis.base);
+        let sealed = !stand.tail.is_empty();
+        let active_work = !sealed && self.seat.phase.prefix()?.holds_work_from(stand.segment.genesis.base);
+        let releasable = relief_step::quiet_work(sealed, active_work);
         if !releasable { return None; }
         self.seat.phase.writer()?.answered.checked_add(age)
     }

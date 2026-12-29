@@ -242,3 +242,20 @@ pub fn pressure_flushed(noted: Option<u64>, published: Option<u64>) -> bool {
         (Some(_), None) => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (sealed || active_work),
+))]
+pub(super) fn quiet_work(sealed: bool, active_work: bool) -> bool {
+    sealed || active_work
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match previous { Some(first) => (first, false), None => (observed, true) }),
+))]
+pub(super) fn first_pressure<T>(previous: Option<T>, observed: T) -> (T, bool) {
+    match previous {
+        Some(first) => (first, false),
+        None => (observed, true),
+    }
+}

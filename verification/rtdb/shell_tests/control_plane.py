@@ -850,7 +850,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a failed park says from the writer whether its segment may be closed",
              'behind_what_stands(closed, parked)', 'parked'),
             ("a writer without a seat or with a seen fence may be fenced",
-             'is_none_or(|seat| seat.stand().fence_seen())', 'is_some_and(|seat| seat.stand().fence_seen())'),
+             'desk_step::possibly_fenced(self.seat.as_ref().map(|seat| seat.stand().fence_seen()))', 'self.seat.as_ref().is_some_and(|seat| seat.stand().fence_seen())'),
             ("only the owner of an edit can say that it was not applied",
              'Fate::Unknown { .. } => RefusalEffect::MayHaveApplied', 'Fate::Unknown { .. } => RefusalEffect::NotApplied'),
             ("only the owner of an edit can say that it was not applied",

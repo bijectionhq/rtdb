@@ -209,11 +209,11 @@ impl super::WriterCore {
         self.ask_for_turn_time().await;
         let head = self.applied_head()?;
         let turns: Vec<_> = head.meta.reservation_register().lapsed_turns(self.reservation_now(), head.incarnation()).collect();
-        if !turns.is_empty() && self.leaves_lapses() {
+        if turns_step::report_lapses(turns.len(), self.leaves_lapses()) {
             self.report_lapse_left();
             return Ok(());
         }
-        let group = self.write_view().burst_capacity().max(1);
+        let group = turns_step::lapse_group(self.write_view().burst_capacity());
         for turns in turns.chunks(group) {
             self.writes().append_group(writer, turns.iter().copied().map(lapsed).collect()).await?;
         }

@@ -37427,6 +37427,8 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	try_restore_party	shell	Attempts
 rust/crates/writer/src/pipeline/erasure/hold.rs	unit_erased	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	wake_hold_issuer	shell	Attempts to settle an ended issuer before asking the due reporter to wake it and logs failures.
 rust/crates/writer/src/pipeline/errors.rs	not_seat	shell	builds one fixed refusal, the NotSeat route
+rust/crates/writer/src/pipeline/errors.rs	order_error	shell	Attaches the supplied message to TRANSACTION_ORDER.
+rust/crates/writer/src/pipeline/errors.rs	records_kept	shell	Renders each TrimRefusal variant with PARK_TAIL_RETAINED.
 rust/crates/writer/src/pipeline/expiry.rs	expiry_indexes	shell	holds_rows decides; walks the tables of the head
 rust/crates/writer/src/pipeline/expiry.rs	holds_rows	shell	holds_rows of expiry_w35_step decides; asks memory and the catalog
 rust/crates/writer/src/pipeline/expiry/invitation.rs	answered	shell	Consumes the guard and releases its pending invitation without writing over a concurrent fire.
@@ -37730,7 +37732,9 @@ rust/crates/writer/src/pipeline/kept_evidence.rs	evidence_has_room	shell	packs::
 rust/crates/writer/src/pipeline/kept_evidence.rs	evidence_unmeasured	shell	stock_step::owes_measure decides; reads whether the log has a quota, the stock and its room
 rust/crates/writer/src/pipeline/kept_evidence.rs	floor_raised	shell	Forwards only a successfully decoded floor to raised under the stock lock. A missing or unreadable floor leaves the measurement unchanged
 rust/crates/writer/src/pipeline/kept_evidence.rs	get	shell	Reads the shared erasure reserve count with a relaxed atomic load
+rust/crates/writer/src/pipeline/kept_evidence.rs	measure_evidence	shell	Uses can_measure to start a single archive scan and installs successful measurements through measured under the stock lock.
 rust/crates/writer/src/pipeline/kept_evidence.rs	set	shell	Stores the append authority’s erasure reserve count with a relaxed atomic store
+rust/crates/writer/src/pipeline/kept_evidence.rs	stock	shell	Copies the stock under its mutex, recovering the inner guard on poison.
 rust/crates/writer/src/pipeline/lineage_masks.rs	apply_lineage_mask_part	shell	Opens one family reading after closure, uses resolved_mark to select the prefix and forwards only the unchanged prefix from after_models to record_lineage_mask.
 rust/crates/writer/src/pipeline/lineage_masks.rs	apply_lineage_masks	shell	makes mask records until there is none to make
 rust/crates/writer/src/pipeline/lineage_masks.rs	confirm_recorded_masks	shell	refreshes the ledgers between begin_refresh and confirms on the captured mark

@@ -415,9 +415,10 @@ impl Work {
     }
 
     fn can_prepare_time(&self, durable: &ReadSet) -> bool {
-        self.request.retry_horizon().is_none()
-            && rtdb_tx::time_window::TimeWindow::of(&self.request) == rtdb_tx::time_window::TimeWindow::OPEN
-            && self.can_prepare_open_time(durable)
+        witness_time::open_for_preparation(
+            self.request.retry_horizon().is_some(),
+            rtdb_tx::time_window::TimeWindow::of(&self.request) == rtdb_tx::time_window::TimeWindow::OPEN,
+        ) && self.can_prepare_open_time(durable)
     }
 
     async fn prepare(
@@ -618,7 +619,7 @@ pub struct WriterStatus {
 
 impl WriterStatus {
     /// Whether the segment of this writer may be closed: a fence of it was sent or seen, or the writer holds no seat.
-    pub fn may_be_fenced(&self) -> bool { self.seat.as_ref().is_none_or(|seat| seat.stand().fence_seen()) }
+    pub fn may_be_fenced(&self) -> bool { desk_step::possibly_fenced(self.seat.as_ref().map(|seat| seat.stand().fence_seen())) }
 
     fn of(database: &WriterCore) -> Self {
         let seat = database.seat_status();
@@ -732,7 +733,8 @@ impl Observations {
         let snapshot = (|| {
             let writer = database.seat.phase.serving()?;
             // A head whose masks lack an erase it folded would show the erased rows.
-            if database.require_locally_clear().is_err() || database.unmasked_erase().is_some() { return None; }
+            let clear = database.require_locally_clear().is_ok();
+            if !desk_step::snapshot_safe(clear, if clear { database.unmasked_erase() } else { None }) { return None; }
             let decision = writer.pipeline.decision_snapshot().ok()?;
             Some(Arc::new(PublishedSnapshot {
                 committed: confirmed::CommittedPrefix::capture(database),
@@ -981,9 +983,10 @@ impl WriterHandle {
     async fn reorder(&self, reordering: &mut Reordering, applied: &mut rtdb_log::AppliedWatch, refusal: Anomaly) -> Result<()> {
         let now = self.monotonic.now();
         let wall = self.wall.now().as_micros();
-        let (wake, expired) = if refusal.code == rtdb_tx_contract::errors::RESERVATION_DEFERRED
-            && let Some(until) = refusal.context.get("until-micros").and_then(|until| until.as_i64())
-        {
+        let (wake, expired) = if let Some(until) = park_step::deferred_until(
+            refusal.code == rtdb_tx_contract::errors::RESERVATION_DEFERRED,
+            refusal.context.get("until-micros").and_then(|until| until.as_i64()),
+        ) {
             let lapse = std::time::Duration::from_micros(park_step::reservation_wait_micros(until, wall));
             (now.saturating_add(lapse), refusal)
         } else {
@@ -2246,7 +2249,10 @@ impl WriterDesk {
                     &request, origin.transaction(), origin.premises(),
                 )).await;
                 // Only a flush makes room for the rows of an erase. It runs in this turn, so no later write takes that room.
-                if request.uses_erasure() && resolved.as_ref().is_err_and(|error| error.overload() == Some(rtdb_value::error::Overload::UnpublishedBytes)) {
+                if desk_step::flush_for_erase(
+                    request.uses_erasure(),
+                    resolved.as_ref().is_err_and(|error| error.overload() == Some(rtdb_value::error::Overload::UnpublishedBytes)),
+                ) {
                     cuts.drain(database, status).await;
                     if Box::pin(async { database.flush_writer().flush().await }).await.is_ok() {
                         resolved = Box::pin(database.apply_serial_transaction(
@@ -2497,7 +2503,8 @@ impl WriterDesk {
             let outcome = async {
                 let database = rtdb_log::log_address::database_id(segment.log_ref().log);
                 // The copies of a segment that is given up are being deleted, so none is made.
-                if end <= CollectionRecords::new(store.as_ref()).log_retirement(database).await?.through() { return Ok(()); }
+                let retired = CollectionRecords::new(store.as_ref()).log_retirement(database).await?.through();
+                if desk_step::shipment_retired(end.0, retired.0) { return Ok(()); }
                 shipper.ship_predecessor(&segment, &successor, verifier.as_ref()).await
             }.await;
             (id, outcome)
@@ -3080,7 +3087,9 @@ fn deadline_or_now(erase: rtdb_storage_encoding::coord::Version, deadline: Resul
 }
 
 /// Where the history that a cursor pin holds was enrolled first, which is `version` for a new one.
-fn enrolled_at(pin: &rtdb_fold_persisted::sections::HistoryPin, version: Version) -> Version { pin.original_at.unwrap_or(version) }
+fn enrolled_at(pin: &rtdb_fold_persisted::sections::HistoryPin, version: Version) -> Version {
+    Version(desk_step::pin_enrollment(pin.original_at.map(|at| at.0), version.0))
+}
 
 impl DerivedClass {
     /// `rewrite` is what [`rtdb_maintenance::cap_rewrite`] answered for `record`.
@@ -3639,7 +3648,7 @@ impl Writes<'_> {
 
     async fn base_anchored_receipt(&mut self, query: AnchoredReceipt<'_>) -> Result<Receipt> {
         let AnchoredReceipt { key, namespace, anchor, wanted } = query;
-        if anchor.is_home() && matches!(wanted, rtdb_tx_contract::receipt::ReceiptMatch::Key) {
+        if desk_step::home_key_lookup(anchor.is_home(), matches!(wanted, rtdb_tx_contract::receipt::ReceiptMatch::Key)) {
             return self.tx_status_in(key, namespace.map(WriteAuthority::new)).await;
         }
         let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;

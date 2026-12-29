@@ -145,3 +145,45 @@ pub(super) fn puncture_page_matches(segment: bool, start: bool, contiguous: bool
 pub(super) fn below_certificate_cut(version: u64, cut: u64, floor: u64) -> bool {
     version < cut || version < floor
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (genesis == (birth && first == base)),
+))]
+pub(super) fn pack_birth_matches(first: u64, base: u64, birth: bool, genesis: bool) -> bool {
+    (first == base && birth) == genesis
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (cursor == database),
+))]
+pub(super) fn trim_owner(cursor: u128, database: u128) -> bool {
+    cursor == database
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == !(seated || parked),
+))]
+pub(super) fn segment_unlooked(seated: bool, parked: bool) -> bool {
+    !seated && !parked
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (names_log && answers),
+))]
+pub(super) fn recent_seal_usable(names_log: bool, answers: bool) -> bool {
+    names_log && answers
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (unavailable || peer_io || log_unavailable),
+))]
+pub(super) fn unavailable_link_source(unavailable: bool, peer_io: bool, log_unavailable: bool) -> bool {
+    unavailable || peer_io || log_unavailable
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!has_birth && replaced),
+))]
+pub(super) fn unknown_predecessor(has_birth: bool, replaced: bool) -> bool {
+    !has_birth && replaced
+}

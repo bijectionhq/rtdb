@@ -151207,7 +151207,27 @@
         "rtdb_writer::submitted::Append::promotion_entry": "rust/crates/writer/src/submitted.rs",
         "rtdb_writer::submitted::Append::stamp": "rust/crates/writer/src/submitted.rs",
         "rtdb_writer::submitted::bind_settled": "rust/crates/writer/src/submitted.rs",
-        "rtdb_writer::submitted::on_line": "rust/crates/writer/src/submitted.rs"
+        "rtdb_writer::submitted::on_line": "rust/crates/writer/src/submitted.rs",
+        "rtdb_writer::pipeline::cut_evidence::evidence_step::pack_birth_matches": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::evidence_step::recent_seal_usable": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::evidence_step::segment_unlooked": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::evidence_step::trim_owner": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::evidence_step::unavailable_link_source": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+        "rtdb_writer::pipeline::fork::fork_step::retained_frontier": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+        "rtdb_writer::pipeline::kept_evidence::stock_step::can_measure": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::first_pressure": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::quiet_work": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+        "rtdb_writer::pipeline::turns::turns_step::lapse_group": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+        "rtdb_writer::pipeline::turns::turns_step::report_lapses": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+        "rtdb_writer::pipeline::writer::desk_step::flush_for_erase": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+        "rtdb_writer::pipeline::writer::desk_step::home_key_lookup": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+        "rtdb_writer::pipeline::writer::desk_step::pin_enrollment": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+        "rtdb_writer::pipeline::writer::desk_step::possibly_fenced": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+        "rtdb_writer::pipeline::writer::desk_step::shipment_retired": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+        "rtdb_writer::pipeline::writer::desk_step::snapshot_safe": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+        "rtdb_writer::pipeline::writer::park_step::deferred_until": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+        "rtdb_writer::pipeline::writer::witness_time::open_for_preparation": "rust/crates/writer/src/pipeline/writer/witness_time.rs"
       },
       "controls": {
         "a_burst_resolves_nothing_owed": {
@@ -156046,6 +156066,146 @@
           "file": "rust/crates/writer/src/recovery/replay_step.rs",
           "find": "    same_database && held <= version && through < tip",
           "replace": "    held <= version && through < tip"
+        },
+        "writer_can_measure": {
+          "function": "rtdb_writer::pipeline::kept_evidence::stock_step::can_measure",
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "    match finished { None => true, Some(done) => done }",
+          "replace": "    match finished { None => false, Some(done) => done }",
+          "defect": "Suppresses the first evidence measurement."
+        },
+        "writer_deferred_until": {
+          "function": "rtdb_writer::pipeline::writer::park_step::deferred_until",
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "    if deferred { until } else { None }",
+          "replace": "    if deferred { None } else { until }",
+          "defect": "Retries unrelated refusals with a timestamp."
+        },
+        "writer_first_pressure": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::first_pressure",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "    match previous {\n        Some(first) => (first, false),\n        None => (observed, true),\n    }",
+          "replace": "    match previous {\n        Some(first) => (first, true),\n        None => (observed, true),\n    }",
+          "defect": "Reports an existing pressure event as new."
+        },
+        "writer_flush_for_erase": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::flush_for_erase",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "    erases && unpublished_overload",
+          "replace": "    erases || unpublished_overload",
+          "defect": "Retries a non-erasure after draining the cuts."
+        },
+        "writer_home_key_lookup": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::home_key_lookup",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "    home && by_key",
+          "replace": "    home || by_key",
+          "defect": "Routes a non-home anchor through the home lookup."
+        },
+        "writer_lapse_group": {
+          "function": "rtdb_writer::pipeline::turns::turns_step::lapse_group",
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "find": "    if capacity == 0 { 1 } else { capacity }",
+          "replace": "    if capacity == 0 { 2 } else { capacity }",
+          "defect": "Exceeds the single-record fallback."
+        },
+        "writer_open_for_preparation": {
+          "function": "rtdb_writer::pipeline::writer::witness_time::open_for_preparation",
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "find": "    open_window && !has_horizon",
+          "replace": "    open_window || !has_horizon",
+          "defect": "Allows early preparation despite a retry horizon."
+        },
+        "writer_pack_birth_matches": {
+          "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::pack_birth_matches",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    (first == base && birth) == genesis",
+          "replace": "    birth == genesis",
+          "defect": "Requires a genesis opening even for later packs of the birth segment."
+        },
+        "writer_pin_enrollment": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::pin_enrollment",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "    match original { Some(at) => at, None => current }",
+          "replace": "    match original { Some(_) => current, None => current }",
+          "defect": "Resets a renewed pin to the current version."
+        },
+        "writer_possibly_fenced": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::possibly_fenced",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "    match observation { Some(fenced) => fenced, None => true }",
+          "replace": "    match observation { Some(fenced) => fenced, None => false }",
+          "defect": "Treats a missing seat as proof that no fence was seen."
+        },
+        "writer_quiet_work": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::quiet_work",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "    sealed || active_work",
+          "replace": "    sealed && active_work",
+          "defect": "Skips the probe for a sealed segment alone."
+        },
+        "writer_recent_seal_usable": {
+          "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::recent_seal_usable",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    names_log && answers",
+          "replace": "    names_log || answers",
+          "defect": "Accepts a seal from another log."
+        },
+        "writer_report_lapses": {
+          "function": "rtdb_writer::pipeline::turns::turns_step::report_lapses",
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "find": "    leaves && count != 0",
+          "replace": "    leaves && count > 1",
+          "defect": "Appends a single lapse instead of reporting it."
+        },
+        "writer_retained_frontier": {
+          "function": "rtdb_writer::pipeline::fork::fork_step::retained_frontier",
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "find": "    covers_frontier && in_history",
+          "replace": "    covers_frontier || in_history",
+          "defect": "Accepts a covering root absent from history."
+        },
+        "writer_segment_unlooked": {
+          "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::segment_unlooked",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    !seated && !parked",
+          "replace": "    !seated || !parked",
+          "defect": "Skips the parked log when no seat exists."
+        },
+        "writer_shipment_retired": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::shipment_retired",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "    end <= retired",
+          "replace": "    end < retired",
+          "defect": "Ships a segment ending at the retirement boundary."
+        },
+        "writer_snapshot_safe": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::snapshot_safe",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "    clear && unmasked.is_none()",
+          "replace": "    clear || unmasked.is_none()",
+          "defect": "Publishes a clear head even when a folded erase lacks a mask."
+        },
+        "writer_trim_owner": {
+          "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::trim_owner",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    cursor == database",
+          "replace": "    (cursor as u64) == (database as u64)",
+          "defect": "Accepts a foreign trim cursor with the same low bits."
+        },
+        "writer_unavailable_link_source": {
+          "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::unavailable_link_source",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    unavailable || peer_io || log_unavailable",
+          "replace": "    unavailable || log_unavailable",
+          "defect": "Treats a peer I/O failure as definitive."
+        },
+        "writer_unknown_predecessor": {
+          "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::unknown_predecessor",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    !has_birth && replaced",
+          "replace": "    !has_birth || replaced",
+          "defect": "Treats a missing birth alone as evidence of replacement."
         }
       }
     },

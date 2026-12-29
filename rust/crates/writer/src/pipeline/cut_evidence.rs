@@ -93,7 +93,11 @@ enum VoteLinks {
 fn links_unavailable(error: &Anomaly) -> bool {
     use rtdb_value::error::{BusyKind, Kind, UnavailableKind};
     step::is_unread(
-        error.is(&Kind::Unavailable(UnavailableKind::Unavailable)) || matches!(error.kind, Kind::Unavailable(UnavailableKind::PeerIo)) || error.has_detail(public::LOG_UNAVAILABLE),
+        evidence_step::unavailable_link_source(
+            error.is(&Kind::Unavailable(UnavailableKind::Unavailable)),
+            matches!(error.kind, Kind::Unavailable(UnavailableKind::PeerIo)),
+            error.has_detail(public::LOG_UNAVAILABLE),
+        ),
         matches!(error.kind, Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted)),
         matches!(error.code.detail, Some(public::INCOMPLETE_HISTORY | public::MISSING_OBJECT)),
     )
@@ -197,9 +201,9 @@ impl WriteView<'_> {
 
     /// The birth record of the most distant ancestor that this cell lists, and what its absence says of whoever stands behind.
     async fn oldest_birth(&self, oldest: Uuid) -> Result<(Option<SealedBirth>, Behind)> {
-        let mut behind = Behind::Nobody;
         let birth = self.ancestor_birth(oldest).await?;
-        if birth.is_none() && !replaced_regions(&self.database.store, oldest).await?.is_empty() { behind = Behind::Unknown; }
+        let replaced = birth.is_none() && !replaced_regions(&self.database.store, oldest).await?.is_empty();
+        let behind = if evidence_step::unknown_predecessor(birth.is_some(), replaced) { Behind::Unknown } else { Behind::Nobody };
         Ok((birth, behind))
     }
 
@@ -531,7 +535,10 @@ impl WriteView<'_> {
         let Some(seal) = Self::resolve_recent_seal(recent, seat, at).await else { return Ok(None) };
         let stand = seat.stand();
         let Some((segment, end)) = stand.segment_holding(at) else { return Ok(None) };
-        if !rtdb_log::log_address::names(&segment.genesis.log_ref, &seat.log.db) || !own_birth::answers(seal.commit.0, seal.last.0, end.map(|end| end.0)) {
+        if !evidence_step::recent_seal_usable(
+            rtdb_log::log_address::names(&segment.genesis.log_ref, &seat.log.db),
+            own_birth::answers(seal.commit.0, seal.last.0, end.map(|end| end.0)),
+        ) {
             return Ok(None);
         }
         recent.frame(&segment.genesis, seal, at, self.database.db_log.replication())
@@ -726,7 +733,7 @@ impl WriteView<'_> {
     }
 
     pub async fn drop_parked_history(&self, log: &dyn RtdbLog, seal: &rtdb_log::DurableRoot) -> Result<()> {
-        if seal.cursor().database().uuid() != self.database.options.database { return Err(invalid_evidence()); }
+        if !evidence_step::trim_owner(seal.cursor().database().uuid().as_u128(), self.database.options.database.as_u128()) { return Err(invalid_evidence()); }
         let basis = self.trim_basis(log, TrimEvidence::Parked(seal.clone())).await?;
         self.trim_history(log, &basis).await.map(drop)
     }
@@ -734,7 +741,7 @@ impl WriteView<'_> {
     pub(super) async fn trim_history(&self, log: &dyn RtdbLog, basis: &TrimBasis) -> Result<LogRetirement> {
         let options = &self.database.options;
         let through = basis.cursor().through();
-        if basis.cursor().database().uuid() != options.database { return Err(invalid_evidence()); }
+        if !evidence_step::trim_owner(basis.cursor().database().uuid().as_u128(), options.database.as_u128()) { return Err(invalid_evidence()); }
         let store = self.database.store.as_ref();
         let accounted = AccountedHistory::read(store, &options.domain, options.database, through).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED, "The archive does not cover the trim position"))?;
@@ -849,7 +856,7 @@ impl EvidencePort<'_> {
             None => None,
         };
         let parked = if let HomeFrameLookup::Parked(log) = self.lookup { Some(log) } else { None };
-        if self.seat.is_none() && parked.is_none() { return Ok(Told::Unlooked); }
+        if evidence_step::segment_unlooked(self.seat.is_some(), parked.is_some()) { return Ok(Told::Unlooked); }
         let asked = port_step::asks_parked_log(self.holding.is_some(), parked.is_some());
         let Some(log) = parked.filter(|_| asked) else { return Ok(Told::Holds(self.holding.is_some())); };
         self.holding = log.segment_holding(self.at).await.map_err(log_error)?.into_segment_or_loss()?
@@ -1264,8 +1271,8 @@ async fn sealed_pack(
     let seals = pack_seals(log, segment, First(first.0), target, Through(through.0)).await?;
     let last = seals.last().ok_or_else(invalid_evidence)?.last;
     let openings = pack_openings(log, segment, first, last).await?;
-    let born = first == segment.genesis.base && birth;
-    if born != openings.first().is_some_and(|frame| frame.header.is_genesis()) { return Err(invalid_evidence()); }
+    let genesis = openings.first().is_some_and(|frame| frame.header.is_genesis());
+    if !evidence_step::pack_birth_matches(first.0, segment.genesis.base.0, birth, genesis) { return Err(invalid_evidence()); }
     Ok((last, seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.now().replication())?))
 }
 

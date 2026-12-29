@@ -67,3 +67,10 @@ mod tests {
         assert!(!receipt_absent::<u64, u8>(Err(0)));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!has_horizon && open_window),
+))]
+pub(super) fn open_for_preparation(has_horizon: bool, open_window: bool) -> bool {
+    open_window && !has_horizon
+}

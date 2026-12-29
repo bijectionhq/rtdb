@@ -75,7 +75,7 @@ impl super::WriterCore {
 
     /// Measures the stock beside the writer. A failed read leaves the last measure in force and is tried again.
     pub(super) fn measure_evidence(&mut self) {
-        if self.kept_evidence.measuring.as_ref().is_some_and(|task| !task.is_finished()) { return; }
+        if !stock_step::can_measure(self.kept_evidence.measuring.as_ref().map(|task| task.is_finished())) { return; }
         let Some(log) = self.db_log.seat().map(|seat| seat.log.clone()) else { return };
         let (store, domain) = (Arc::clone(&self.store), self.options.domain.clone());
         let (database, replication) = (self.options.database, self.db_log.replication());

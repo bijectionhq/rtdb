@@ -1185,7 +1185,7 @@ class ReclamationShellTests(ShellCase):
             ('the log is given up only through a position that its archive accounts for',
              'AccountedHistory::read(store, &options.domain, options.database, through).await?', 'AccountedHistory::read(store, &options.domain, options.database, Lsn(0)).await?'),
             ('the log is given up only through a position that its archive accounts for',
-             'if basis.cursor().database().uuid() != options.database { return Err(invalid_evidence()); }\n'
+             'if !evidence_step::trim_owner(basis.cursor().database().uuid().as_u128(), options.database.as_u128()) { return Err(invalid_evidence()); }\n'
              '        let store', 'let store'),
             ("archive retirement applies to birth packs", retired,
              "manifest.packs[..manifest.seek(floor)].iter().filter(|pack| !pack.birth).map(|pack| self.key(pack.range))"),

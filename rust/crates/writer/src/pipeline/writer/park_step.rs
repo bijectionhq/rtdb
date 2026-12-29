@@ -85,3 +85,10 @@ fn reservation_wait_has_a_minimum_and_saturates_across_clock_extremes() {
     assert_eq!(reservation_wait_micros(1_000, -1), 1_001);
     assert_eq!(reservation_wait_micros(i64::MAX, i64::MIN), i64::MAX as u64);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if deferred { until } else { None }),
+))]
+pub(super) fn deferred_until(deferred: bool, until: Option<i64>) -> Option<i64> {
+    if deferred { until } else { None }
+}

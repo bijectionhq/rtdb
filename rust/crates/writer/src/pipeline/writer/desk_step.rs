@@ -106,3 +106,82 @@ pub(super) fn earliest_step(held: Option<i64>, next: Option<i64>) -> Option<i64>
         (None, added) => added,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (clear && unmasked is None),
+))]
+pub(super) fn snapshot_safe(clear: bool, unmasked: Option<u64>) -> bool {
+    clear && unmasked.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (erases && unpublished_overload),
+))]
+pub(super) fn flush_for_erase(erases: bool, unpublished_overload: bool) -> bool {
+    erases && unpublished_overload
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (end <= retired),
+))]
+pub(super) fn shipment_retired(end: u64, retired: u64) -> bool {
+    end <= retired
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (home && by_key),
+))]
+pub(super) fn home_key_lookup(home: bool, by_key: bool) -> bool {
+    home && by_key
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match original { Some(at) => at, None => current }),
+))]
+pub(super) fn pin_enrollment(original: Option<u64>, current: u64) -> u64 {
+    match original { Some(at) => at, None => current }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (observation != Some(false)),
+))]
+pub(super) fn possibly_fenced(observation: Option<bool>) -> bool {
+    match observation { Some(fenced) => fenced, None => true }
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+
+    #[test]
+    fn a_snapshot_requires_clear_reads_and_complete_masks() {
+        assert!(snapshot_safe(true, None));
+        assert!(!snapshot_safe(false, None));
+        assert!(!snapshot_safe(true, Some(0)));
+        assert!(possibly_fenced(None));
+        assert!(possibly_fenced(Some(true)));
+        assert!(!possibly_fenced(Some(false)));
+    }
+
+    #[test]
+    fn only_a_blocked_erase_drains_and_retries() {
+        assert!(flush_for_erase(true, true));
+        assert!(!flush_for_erase(true, false));
+        assert!(!flush_for_erase(false, true));
+    }
+
+    #[test]
+    fn retirement_includes_the_last_segment_and_renewal_keeps_the_first_pin() {
+        assert!(shipment_retired(8, 8));
+        assert!(!shipment_retired(9, 8));
+        assert_eq!(pin_enrollment(Some(0), 8), 0);
+        assert_eq!(pin_enrollment(None, 8), 8);
+    }
+
+    #[test]
+    fn only_a_home_key_uses_the_direct_status_lookup() {
+        assert!(home_key_lookup(true, true));
+        assert!(!home_key_lookup(false, true));
+        assert!(!home_key_lookup(true, false));
+    }
+}

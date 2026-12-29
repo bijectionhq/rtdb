@@ -185,7 +185,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "a writer without a seat or with a seen fence may be fenced": "pub fn may_be_fenced\\(&self\\) -> bool \\{ self\\.seat\\.as_ref\\(\\)\\.is_none_or\\(\\|seat\\| seat\\.stand\\(\\)\\.fence_seen\\(\\)\\) \\}"
+        "a writer without a seat or with a seen fence may be fenced": "pub fn may_be_fenced\\(&self\\) -> bool \\{ desk_step::possibly_fenced\\(self\\.seat\\.as_ref\\(\\)\\.map\\(\\|seat\\| seat\\.stand\\(\\)\\.fence_seen\\(\\)\\)\\) \\}"
       }
     },
     {

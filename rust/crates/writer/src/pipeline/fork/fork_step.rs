@@ -113,3 +113,10 @@ pub(crate) fn same_digest(left: &[u8; 32], right: &[u8; 32]) -> bool {
 pub(crate) fn is_publication_of(through: u64, root: &[u8; 32], held_through: u64, held_root: &[u8; 32]) -> bool {
     through == held_through && same_digest(root, held_root)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (covers_frontier && in_history),
+))]
+pub(super) fn retained_frontier(covers_frontier: bool, in_history: bool) -> bool {
+    covers_frontier && in_history
+}

@@ -2761,7 +2761,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "a trim verifies the covering root, takes this database's cut from it, and waits until the archive accounts for that history",
-            'if basis.cursor().database().uuid() != options.database {',
+            'if !evidence_step::trim_owner(basis.cursor().database().uuid().as_u128(), options.database.as_u128()) {',
             ('if false {',),
         )
         self.check_rejected_replacements(
