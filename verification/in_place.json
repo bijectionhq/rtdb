@@ -6450,6 +6450,62 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "writer_needs_assumes_write": {
+          "function": "rtdb_adapter_services::data::writer_step::needs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
+          "find": "returns needs(call)",
+          "replace": "returns needs(WriterVerb::Submit { writes: true })",
+          "defect": "Require the grant for a writing submit even on an erase status call."
+        },
+        "writer_verb_assumes_query": {
+          "function": "rtdb_adapter_services::data::writer_step::verb_of",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
+          "find": "returns verb_of(call)",
+          "replace": "returns Verb::Query",
+          "defect": "Classify writer submissions as queries."
+        },
+        "refusal_reports_success_code": {
+          "function": "rtdb_adapter_services::protocol::status::class::number",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
+          "find": "returns number(code)",
+          "replace": "returns 0i32",
+          "defect": "Assign the success code to a refusal."
+        },
+        "lost_outcome_treated_as_known": {
+          "function": "rtdb_adapter_services::protocol::status::class::outcome_unknown",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
+          "find": "returns outcome_unknown(class)",
+          "replace": "returns false",
+          "defect": "Treat even a lost reply as a known outcome."
+        },
+        "closed_key_still_retryable": {
+          "function": "rtdb_adapter_services::protocol::status::class::retry_is_final",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
+          "find": "returns retry_is_final(class)",
+          "replace": "returns false",
+          "defect": "Allow another attempt to apply under a closed key."
+        },
+        "expired_epoch_keeps_binding": {
+          "function": "rtdb_adapter_services::protocol::status::class::unbinds",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
+          "find": "returns unbinds(class)",
+          "replace": "returns false",
+          "defect": "Keep the session bound when the writer epoch ends."
+        },
+        "query_skips_keeper_witness": {
+          "function": "rtdb_adapter_services::protocol::verb::ingress_step::needs_witness",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+          "find": "returns needs_witness(verb)",
+          "replace": "returns false",
+          "defect": "Release a query answer without its keeper witness."
+        },
+        "transact_loses_key_policy": {
+          "function": "rtdb_adapter_services::protocol::verb::table::work",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+          "find": "returns work(verb)",
+          "replace": "returns Work::Changes",
+          "defect": "Classify a transaction as a change without key protection."
+        },
         "version_candidate_drift": {
           "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::version_candidate",
           "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -152542,6 +152598,209 @@
         "rtdb_storage_encoding::algebra::page_hits::turn_away": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
       },
       "controls": {
+        "boundary_includes_first_failure": {
+          "function": "rtdb_storage_encoding::algebra::cut::boundary_cuts",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "ensures cut(items, passes, from, at, to),",
+          "replace": "ensures cut(items, passes, from, at + 1, to),",
+          "defect": "Move the cut past the first failing item."
+        },
+        "superseded_discards_last_pass": {
+          "function": "rtdb_storage_encoding::algebra::cut::superseded",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "    if at == 0 { 0 } else { at - 1 }\n}",
+          "replace": "    at\n}",
+          "defect": "Discard the last passing version along with its predecessors."
+        },
+        "parts_join_reverses_inputs": {
+          "function": "rtdb_storage_encoding::algebra::fold::parts_join",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures total(left + right) == combined(by, total(left), total(right)),",
+          "replace": "ensures total(left + right) == combined(by, total(right), total(left)),",
+          "defect": "Reverse the parts of a fold whose operation need not commute."
+        },
+        "heap_chain_reverses_endpoints": {
+          "function": "rtdb_storage_encoding::algebra::heap::chained",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "ensures no_later(order, a, c),",
+          "replace": "ensures no_later(order, c, a),",
+          "defect": "Place the last key before the first in a transitive chain."
+        },
+        "sift_promotes_later_child": {
+          "function": "rtdb_storage_encoding::algebra::heap::sift",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "if precedes(right_key, child_key) {",
+          "replace": "if precedes(child_key, right_key) {",
+          "defect": "Select the later child when both children are present."
+        },
+        "join_bounded_by_left": {
+          "function": "rtdb_storage_encoding::algebra::join::join_covers",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, join(on, a, b), a), covers(on, join(on, a, b), b),",
+          "replace": "ensures covers(on, a, join(on, a, b)), covers(on, join(on, a, b), b),",
+          "defect": "Require the left operand to cover the join even when the right operand raises it."
+        },
+        "raised_lowers_existing_mark": {
+          "function": "rtdb_storage_encoding::algebra::join::raised",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "if reaches(held, to) { held } else { to }",
+          "replace": "to",
+          "defect": "Lower an existing mark when the requested mark is earlier."
+        },
+        "reaches_rejects_equal_marks": {
+          "function": "rtdb_storage_encoding::algebra::join::reaches",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "(Some(have), Some(need)) => need <= have,",
+          "replace": "(Some(have), Some(need)) => need < have,",
+          "defect": "Reject a mark exactly at the requested position."
+        },
+        "taken_requires_prior_membership": {
+          "function": "rtdb_storage_encoding::algebra::members::taken_grows",
+          "file": "rust/crates/storage-encoding/src/algebra/members.rs",
+          "find": "ensures forall|x: A| #[trigger] ids.take(read + 1).contains(x) == (x == ids[read] || ids.take(read).contains(x)),",
+          "replace": "ensures forall|x: A| #[trigger] ids.take(read + 1).contains(x) == ids.take(read).contains(x),",
+          "defect": "Claim that reading a new identifier leaves prefix membership unchanged."
+        },
+        "civil_excludes_new_year": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::a_date_is_a_day_of_its_year",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "ensures 0 <= day_number(year, month, day) - day_number(year, 1, 1) < year_days(year),",
+          "replace": "ensures 0 < day_number(year, month, day) - day_number(year, 1, 1) < year_days(year),",
+          "defect": "Exclude January 1 from the days of its year."
+        },
+        "civil_drops_first_day": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::day_in_calendar",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "ensures in_calendar(day_number(year, month, day)),",
+          "replace": "ensures in_calendar(day_number(year, month, day) - 1),",
+          "defect": "Require the predecessor of the first supported day to be in range."
+        },
+        "civil_month_excludes_start": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::month_of",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "0 <= months <= 11, month_start(months) <= day_of_year,",
+          "replace": "0 <= months <= 11, month_start(months) < day_of_year,",
+          "defect": "Exclude a day that falls exactly on the month boundary."
+        },
+        "civil_march_has_thirty_days": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::month_starts",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "month_start(0) == 0, month_start(1) == 31,",
+          "replace": "month_start(0) == 0, month_start(1) == 30,",
+          "defect": "Start April after only thirty days of March."
+        },
+        "civil_skips_leap_day": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::next_year_start",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "ensures year_start(a + 1) == year_start(a) + year_days(a + 1),",
+          "replace": "ensures year_start(a + 1) == year_start(a) + 365,",
+          "defect": "Advance every March year by exactly 365 days."
+        },
+        "civil_equal_dates_one_day_apart": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::one_date_a_day",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "ensures y1 == y2, m1 == m2, d1 == d2,",
+          "replace": "ensures y1 == y2, m1 == m2, d1 == d2 + 1,",
+          "defect": "Assign consecutive day fields to dates with the same day number."
+        },
+        "civil_excludes_day_after_lower_edge": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::outside_the_calendar",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "ensures !in_calendar(day_number(year, month, day)),",
+          "replace": "ensures !in_calendar(day_number(year, month, day) + 1),",
+          "defect": "Claim the day after the last date below the calendar is also outside."
+        },
+        "civil_century_extra_day": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::start_in_century",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "year_start(year) == 146_097 * era + 36_524 * century + 1_461 * cycle + 365 * in_cycle",
+          "replace": "year_start(year) == 146_097 * era + 36_525 * century + 1_461 * cycle + 365 * in_cycle",
+          "defect": "Count a leap day at every century boundary."
+        },
+        "civil_cycle_short_by_one": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::start_in_cycle",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "ensures year_start(400 * era + of_era) == 146_097 * era",
+          "replace": "ensures year_start(400 * era + of_era) == 146_096 * era",
+          "defect": "Lose one day per four hundred years."
+        },
+        "civil_omits_february": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::within_its_year",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "0 <= march_month(month) <= 11,",
+          "replace": "0 <= march_month(month) < 11,",
+          "defect": "Exclude February from the March-based year."
+        },
+        "civil_requires_gap_between_years": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::year_starts_rise",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "ensures year_start(a) + 365 + (if leap(a + 1) { 1int } else { 0 }) <= year_start(b),",
+          "replace": "ensures year_start(a) + 365 + (if leap(a + 1) { 1int } else { 0 }) < year_start(b),",
+          "defect": "Require a gap after a full year even for consecutive years."
+        },
+        "unsigned_refusal_inverts_cast": {
+          "function": "rtdb_storage_encoding::coercion::a_cell_is_refused_where_its_cast_is",
+          "file": "rust/crates/storage-encoding/src/coercion.rs",
+          "find": "<==> refused(Entering::Integer { value: value as i128, width }) is Some,",
+          "replace": "<==> refused(Entering::Integer { value: value as i128, width }) is None,",
+          "defect": "Pair unsigned rejection with acceptance of the equivalent signed value."
+        },
+        "widening_rejects_fitting_value": {
+          "function": "rtdb_storage_encoding::coercion::a_wider_type_admits_more",
+          "file": "rust/crates/storage-encoding/src/coercion.rs",
+          "find": "ensures refused(Entering::Integer { value, width: wide }) is None,",
+          "replace": "ensures refused(Entering::Integer { value, width: wide }) is Some,",
+          "defect": "Reject a value that already fits the narrower width."
+        },
+        "local_time_reuses_unscaled_ticks": {
+          "function": "rtdb_storage_encoding::coercion::one_time_is_refused_in_every_unit",
+          "file": "rust/crates/storage-encoding/src/coercion.rs",
+          "find": "refused(Entering::LocalTime { ticks: left, unit }) == refused(Entering::LocalTime { ticks: right, unit: other }),",
+          "replace": "refused(Entering::LocalTime { ticks: left, unit }) == refused(Entering::LocalTime { ticks: left, unit: other }),",
+          "defect": "Change time units without rescaling the tick count."
+        },
+        "flat_null_becomes_false": {
+          "function": "rtdb_storage_encoding::flat_truth::a_null_is_unknown",
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "compares(relation, None, cell) == None::<bool>,",
+          "replace": "compares(relation, None, cell) == Some(false),",
+          "defect": "Give a comparison with a null left operand a definite false result."
+        },
+        "flat_swap_keeps_order": {
+          "function": "rtdb_storage_encoding::flat_truth::cells_have_one_order",
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "placed(b, a) == reverse_order(placed(a, b)),",
+          "replace": "placed(b, a) == placed(a, b),",
+          "defect": "Preserve the comparison direction when swapping unequal cells."
+        },
+        "ordered_duplicates_nonzero_byte": {
+          "function": "rtdb_storage_encoding::index_key::ordered::lemma_nonzero_step",
+          "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
+          "find": "== bytes.subrange(start, i + 1) + ordered_spec(bytes.subrange(i + 1, bytes.len() as int)),",
+          "replace": "== bytes.subrange(start, i + 1) + ordered_spec(bytes.subrange(i, bytes.len() as int)),",
+          "defect": "Encode the copied nonzero byte again at the head of the suffix."
+        },
+        "instant_counts_seconds_as_micros": {
+          "function": "rtdb_storage_encoding::instant_text::instant::Instant::counts_its_nanoseconds",
+          "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+          "find": "ensures self.since_epoch() == self.second() * 1_000_000_000 + self.nano(),",
+          "replace": "ensures self.since_epoch() == self.second() * 1_000_000 + self.nano(),",
+          "defect": "Use the microsecond multiplier for the whole seconds of a nanosecond instant."
+        },
+        "merge_compares_heads_backwards": {
+          "function": "rtdb_storage_encoding::page_merge::Part::merge",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "let is_right = comes_first(&before, &b.0, &a.0);",
+          "replace": "let is_right = comes_first(&before, &a.0, &b.0);",
+          "defect": "Take the right row when the left key comes first."
+        },
+        "visit_skips_callback": {
+          "function": "rtdb_storage_encoding::walks::visit",
+          "file": "rust/crates/storage-encoding/src/walks.rs",
+          "find": "        one(state, item);",
+          "replace": "        let _ = item;",
+          "defect": "Consume each item without applying its state transition."
+        },
         "keyword_hides_borrowed_text": {
           "function": "rtdb_storage_encoding::id::entity::Keyword::as_str",
           "file": "rust/crates/storage-encoding/src/id/entity.rs",
@@ -185844,6 +186103,34 @@
         "rtdb_wire::grpc::header_step::refuses_header": "rust/crates/wire/src/grpc/header_step.rs"
       },
       "controls": {
+        "wire_limit_uses_refusal_numbers": {
+          "function": "rtdb_wire::error_codec::table::limit_of",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns limit_of(number)",
+          "replace": "returns refused_limit_of(number)",
+          "defect": "Decode a limit using the refusal number table."
+        },
+        "wire_refusal_uses_limit_numbers": {
+          "function": "rtdb_wire::error_codec::table::refused_limit_of",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns refused_limit_of(number)",
+          "replace": "returns limit_of(number)",
+          "defect": "Interpret refusal code 8 as a key size limit instead of a batch size limit."
+        },
+        "wire_overload_defaults_to_connections": {
+          "function": "rtdb_wire::error_codec::table::overload_of",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns overload_of(number)",
+          "replace": "returns Some(Overload::Connections)",
+          "defect": "Decode every overload as connection pressure."
+        },
+        "wire_remedy_assumes_settled_pin": {
+          "function": "rtdb_wire::error_codec::table::remedy_told",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns remedy_told(told)",
+          "replace": "returns Some(Remedy::PinSettled)",
+          "defect": "Report a settled pin even for an expired page token."
+        },
         "wire_named_cut_ambiguous": {
           "function": "rtdb_wire::told::cut::one_cut",
           "file": "rust/crates/wire/src/told/cut.rs",
