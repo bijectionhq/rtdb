@@ -76809,6 +76809,216 @@
         "rtdb_geometry::pattern_step::takes": "rust/crates/geometry/src/pattern_step.rs"
       },
       "controls": {
+        "spatial_tree_seed_frontier": {
+          "function": "rtdb_geometry::spatial_tree::frontier::Frontier::new",
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "Frontier { heap: Vec::new() }",
+          "replace": "{ let mut heap: Vec<Waiting> = Vec::new(); heap.push((0.0, 0, 0)); Frontier { heap } }",
+          "defect": "Start the frontier with a phantom node pair."
+        },
+        "spatial_tree_mirror_waiting_pair": {
+          "function": "rtdb_geometry::spatial_tree::frontier::Frontier::add",
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "self.heap.push(pair);",
+          "replace": "self.heap.push((pair.0, pair.2, pair.1));",
+          "defect": "Exchange the two tree IDs when queuing a pair."
+        },
+        "spatial_tree_lose_singleton": {
+          "function": "rtdb_geometry::spatial_tree::frontier::Frontier::take",
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "return Some(last);",
+          "replace": "return None;",
+          "defect": "Report an empty frontier when taking its only pair."
+        },
+        "spatial_tree_prune_nearer": {
+          "function": "rtdb_geometry::spatial_tree::nearest::nearest",
+          "file": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+          "find": "let nearer = may_be_nearer(lower, found.best);",
+          "replace": "let nearer = !may_be_nearer(lower, found.best);",
+          "defect": "Discard candidate pairs whose bound could improve the best distance."
+        },
+        "spatial_tree_hide_root": {
+          "function": "rtdb_geometry::spatial_tree::nodes::packed",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "Ok((nodes, Some(root)))",
+          "replace": "Ok((nodes, None))",
+          "defect": "Return no root after packing a nonempty level."
+        },
+        "spatial_tree_empty_count": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::len",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "fn len(&self) -> usize { self.list.len() }",
+          "replace": "fn len(&self) -> usize { 0 }",
+          "defect": "Report zero nodes even for a populated tree."
+        },
+        "spatial_tree_first_box": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::bbox",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "{ &self.list[id].bbox }",
+          "replace": "{ &self.list[0].bbox }",
+          "defect": "Use the first box for every node lookup."
+        },
+        "spatial_tree_hide_leaf": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::item_of",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "{ self.list[id].item }",
+          "replace": "{ None }",
+          "defect": "Report every leaf as having no item."
+        },
+        "spatial_tree_first_children": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::children_of",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "self.list[id].children.as_slice()",
+          "replace": "self.list[0].children.as_slice()",
+          "defect": "Return the first node's children even when another node has descendants."
+        },
+        "spatial_tree_truncate_hull": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::hulls",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "let to = if other[1] > hull[1]",
+          "replace": "let to = if other[1] < hull[1]",
+          "defect": "End a parent time span at the earlier child endpoint."
+        },
+        "spatial_tree_repeat_first_parent": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::add_level",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "parents.push(parent);",
+          "replace": "parents.push(level[0]);",
+          "defect": "Emit the first input node in place of each new parent."
+        },
+        "spatial_tree_parent_has_item": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::add_parent",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "self.list.push(Node { bbox, item: None, children });",
+          "replace": "self.list.push(Node { bbox, item: Some(first), children });",
+          "defect": "Give an internal node an item despite its children."
+        },
+        "spatial_tree_skip_intersections": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::searched",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "let met = entered && boxes_meet(&self.list[id].bbox, sought);",
+          "replace": "let met = entered && !boxes_meet(&self.list[id].bbox, sought);",
+          "defect": "Skip entered nodes that intersect the search box."
+        },
+        "spatial_tree_repeat_child": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::await_children",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "pending.push(children[at]);",
+          "replace": "pending.push(children[0]);",
+          "defect": "Queue only the first child and lose its siblings."
+        },
+        "spatial_tree_skip_distinct": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::paired",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "if a != b {",
+          "replace": "if a < b {",
+          "defect": "Skip intersecting pairs encountered in descending item order."
+        },
+        "spatial_tree_diagonal_pairs": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::await_own_pairs",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "pending.push((children[first], children[second]));",
+          "replace": "pending.push((children[first], children[first]));",
+          "defect": "Queue only self-pairs and omit pairs across siblings."
+        },
+        "spatial_tree_wrong_partner": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::split",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "let pair = if left_opens { (children[at], right) }",
+          "replace": "let pair = if left_opens { (children[at], left) }",
+          "defect": "Pair each left child with the left parent in place of the right node."
+        },
+        "spatial_tree_double_small_tile": {
+          "function": "rtdb_geometry::spatial_tree::tiles::tile_of",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "return 16;",
+          "replace": "return 32;",
+          "defect": "Choose two groups when the entire level fits in one."
+        },
+        "spatial_tree_repeat_right_id": {
+          "function": "rtdb_geometry::spatial_tree::tiles::merge",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "out.push(ids[j]);",
+          "replace": "out.push(ids[mid]);",
+          "defect": "Repeat the first ID of the right run as its cursor advances."
+        },
+        "spatial_tree_empty_initial_run": {
+          "function": "rtdb_geometry::spatial_tree::tiles::in_order_of_middles",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "merge(nodes, ids, from, to, to, across, &mut run);",
+          "replace": "merge(nodes, ids, from, from, from, across, &mut run);",
+          "defect": "Seed the sort with an empty range even for a nonempty input."
+        },
+        "spatial_tree_repeat_tile_id": {
+          "function": "rtdb_geometry::spatial_tree::tiles::arrange_part",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "ids[from + at] = run[at];",
+          "replace": "ids[from + at] = run[0];",
+          "defect": "Overwrite the entire tile with the first sorted ID."
+        },
+        "spatial_tree_zero_tile": {
+          "function": "rtdb_geometry::spatial_tree::tiles::ByMiddles::tile",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "{ tile_of(length) }",
+          "replace": "{ 0 }",
+          "defect": "Return a zero tile width that prevents packing from advancing."
+        },
+        "spatial_tree_discard_arranged": {
+          "function": "rtdb_geometry::spatial_tree::tiles::ByMiddles::arrange",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "arrange_part(nodes, ids, from, to, across);",
+          "replace": "arrange_part(nodes, ids, from, to, across);\n        ids.clear();",
+          "defect": "Drop all level IDs after arranging a tile."
+        },
+        "spatial_tree_seed_search": {
+          "function": "rtdb_geometry::spatial_tree::walks::Search::new",
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "Search {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::empty())),",
+          "replace": "Search {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::empty().insert(0usize))),",
+          "defect": "Mark an item as seen before the search begins."
+        },
+        "spatial_tree_seed_pairs": {
+          "function": "rtdb_geometry::spatial_tree::walks::Pairs::new",
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "Pairs {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::empty())),",
+          "replace": "Pairs {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::empty().insert((0usize, 1usize)))),",
+          "defect": "Mark a pair as seen before the walk begins."
+        },
+        "spatial_tree_reverse_entry": {
+          "function": "rtdb_geometry::spatial_tree::walks::Search::enter",
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "Ok(allowed)",
+          "replace": "Ok(!allowed)",
+          "defect": "Report an allowed node as refused without recording a refusal."
+        },
+        "spatial_tree_forget_item": {
+          "function": "rtdb_geometry::spatial_tree::walks::Search::visit",
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "self.given@ = self.given@.insert(item);",
+          "replace": "self.given@ = self.given@.remove(item);",
+          "defect": "Remove the visited item from the set of seen items."
+        },
+        "spatial_tree_reverse_refusal": {
+          "function": "rtdb_geometry::spatial_tree::walks::Pairs::allow",
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "self.passed@ = self.passed@.insert((left, right));",
+          "replace": "self.passed@ = self.passed@.insert((right, left));",
+          "defect": "Record a refused pair in the opposite order."
+        },
+        "spatial_tree_reset_visits": {
+          "function": "rtdb_geometry::spatial_tree::walks::Pairs::charge",
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "{ self.steer.charge() }",
+          "replace": "{ #[cfg(verus_keep_ghost)] proof! { self.given@ = Set::empty(); } self.steer.charge() }",
+          "defect": "Forget previously visited pairs when charging for another pair."
+        },
+        "spatial_tree_reverse_visit": {
+          "function": "rtdb_geometry::spatial_tree::walks::Pairs::visit",
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "self.given@ = self.given@.insert((a, b));",
+          "replace": "self.given@ = self.given@.insert((b, a));",
+          "defect": "Record the reverse of the ordered item pair delivered to the visitor."
+        },
         "edge_polar_half_turn": {
           "function": "rtdb_geometry::predicates::box_relation::box_relation_w33_step::edge_route_step",
           "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
