@@ -51,10 +51,9 @@ pub(super) fn left_pool(ended: bool, absent: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is End <==> ended,
-    out is Cold <==> !ended && parked,
-    out is Hot <==> !ended && !parked,
+    out == if ended { Stage::End } else if parked { Stage::Cold } else { Stage::Hot },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.headStage
 pub(super) fn head_stage(ended: bool, parked: bool) -> Stage {
     if ended { Stage::End } else if parked { Stage::Cold } else { Stage::Hot }
 }

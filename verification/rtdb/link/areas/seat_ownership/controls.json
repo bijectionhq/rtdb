@@ -117,5 +117,12 @@
     "find": "                    (if proved && age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm }),\n",
     "replace": "                    (if age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm }),\n",
     "theorem": "link_key_act"
+  },
+  {
+    "name": "park_hides_end",
+    "file": "rust/crates/cell/src/observed/observation_step.rs",
+    "find": "out == if ended { Stage::End } else if parked { Stage::Cold } else { Stage::Hot },",
+    "replace": "out == if parked { Stage::Cold } else if ended { Stage::End } else { Stage::Hot },",
+    "theorem": "link_head_stage"
   }
 ]

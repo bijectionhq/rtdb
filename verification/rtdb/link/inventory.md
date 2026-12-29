@@ -547,7 +547,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`search_member`](areas/search_member/Equivalences.lean) | `link_begins_by` |
 | [`search_windows`](areas/search_windows/Equivalences.lean) | `link_scans_document` |
 | [`seat_machine`](areas/seat_machine/Equivalences.lean) | `link_seat_step`, `link_ack_step` |
-| [`seat_ownership`](areas/seat_ownership/Equivalences.lean) | `link_covers`, `link_stand`, `link_end_route`, `link_ends_unplaced`, `link_loss_can_land`, `link_loss_call`, `link_loss_wait_fits`, `link_loss_budget_fits`, `link_key_act`, `link_move_refusal`, `link_admits`, `link_serves`, `link_authorizes`, `link_succeeds` |
+| [`seat_ownership`](areas/seat_ownership/Equivalences.lean) | `link_head_stage` (terminal standing precedes the parked log in `cell/src/observed/observation_step.rs`), `link_covers`, `link_stand`, `link_end_route`, `link_ends_unplaced`, `link_loss_can_land`, `link_loss_call`, `link_loss_wait_fits`, `link_loss_budget_fits`, `link_key_act`, `link_move_refusal`, `link_admits`, `link_serves`, `link_authorizes`, `link_succeeds` |
 | [`section_activation`](areas/section_activation/Equivalences.lean) | `link_covered_spec`, `link_serves_spec`, `link_takes_over_spec`, `link_takes_model_spec`, `link_outlives_rows_spec`, `link_trains_again_spec` |
 | [`section_blocks`](areas/section_blocks/Equivalences.lean) | `link_weight`, `link_total` |
 | [`section_carry`](areas/section_carry/Equivalences.lean) | `link_carries_spec`, `link_keeps_entry_spec` |

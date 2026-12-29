@@ -7,7 +7,17 @@ mod tenure;
 mod absence;
 
 #[path = "../../../rust/crates/cell/src/lifecycle/succession.rs"]
-mod succession;
+pub mod succession;
+
+pub mod lifecycle {
+    pub use crate::succession;
+}
+
+#[path = "../../../rust/crates/cell/src/observed/observation_step.rs"]
+mod observation_step;
+
+#[path = "../../../rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs"]
+mod receipt_step;
 
 mod laws;
 

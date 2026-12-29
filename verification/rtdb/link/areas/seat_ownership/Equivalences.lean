@@ -43,6 +43,10 @@ def stageOf : Succession.Stage -> Stage
   | .cold => .Cold
   | .ended => .End
 
+theorem link_head_stage (ended parked : Bool) :
+    head_stage ended parked = stageOf (Succession.headStage ended parked) := by
+  cases ended <;> cases parked <;> rfl
+
 def standOf : Succession.Stand -> Stand
   | .elsewhere => .Elsewhere
   | .ended => .Ended

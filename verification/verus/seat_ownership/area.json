@@ -2,7 +2,9 @@
   "summary": "Seat ownership: a writer opens a tenure only above the retired floor, and is installed only at the epoch at which it opened, while the standing names it at that epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is refused only over an End or its own mark, never over a quarantine alone; a fenced head is taken back only by the write that marks the move, and an adopted one never; an act runs here only on this node's hot head in its pool; a loss acts only with its recorded plan; a node whose own key works keeps its database.",
   "caller_sources": [
     "rust/crates/cell-membership/src/membership.rs",
-    "rust/crates/cell/src/decide/quiet_window.rs"
+    "rust/crates/cell/src/decide/quiet_window.rs",
+    "rust/crates/cell/src/observed.rs",
+    "rust/crates/cell/src/lifecycle/seats/evidence.rs"
   ],
   "flags": [
     "--cfg",
@@ -17,7 +19,11 @@
     "--verify-module",
     "succession",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "observation_step",
+    "--verify-module",
+    "receipt_step"
   ],
   "required_functions": {
     "proof::tenure::floor": "rust/crates/cell/src/tenure.rs",
@@ -75,7 +81,14 @@
     "proof::laws::a_changed_standing_refuses_the_park": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_replaced_writer_is_never_installed": "verification/verus/seat_ownership/laws.rs",
     "proof::tenure::Named::read": "rust/crates/cell/src/tenure.rs",
-    "proof::tenure::Named::epoch": "rust/crates/cell/src/tenure.rs"
+    "proof::tenure::Named::epoch": "rust/crates/cell/src/tenure.rs",
+    "proof::observation_step::locate_log": "rust/crates/cell/src/observed/observation_step.rs",
+    "proof::observation_step::standing_bound": "rust/crates/cell/src/observed/observation_step.rs",
+    "proof::observation_step::ends_suspension": "rust/crates/cell/src/observed/observation_step.rs",
+    "proof::observation_step::left_pool": "rust/crates/cell/src/observed/observation_step.rs",
+    "proof::observation_step::head_stage": "rust/crates/cell/src/observed/observation_step.rs",
+    "proof::receipt_step::has_record": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
+    "proof::receipt_step::cut_proven": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs"
   },
   "controls": {
     "due_retry_waits_an_extra_tick": {
@@ -1266,6 +1279,125 @@
         {
           "file": "rust/crates/cell/src/tenure.rs",
           "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_locate_log": {
+      "defect": "Loses a log held by a late destination after the move ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "    match (home, state) {\n        (Some(false), _) | (None, None) => Location::Elsewhere,\n        (Some(true), None) => Location::Returning,\n        (Some(true), Some(local)) | (None, Some(local)) => Location::Local(local),\n    }\n",
+          "replace": "    match (home, state) {\n        (Some(false), _) | (None, None) => Location::Elsewhere,\n        (Some(true), None) => Location::Elsewhere,\n        (Some(true), Some(local)) | (None, Some(local)) => Location::Local(local),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "function": "locate_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_standing_bound": {
+      "defect": "Bounds an open log at genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "    match cut { Some(at) => at, None => u64::MAX }\n",
+          "replace": "    match cut { Some(at) => at, None => 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "function": "standing_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_ends_suspension": {
+      "defect": "Ends a suspension at its own cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "    match frame { Some(at) => at > cut, None => false }\n",
+          "replace": "    match frame { Some(at) => at >= cut, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "function": "ends_suspension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_left_pool": {
+      "defect": "Redirects an ended database after disposal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "    absent && !ended\n",
+          "replace": "    absent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "function": "left_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_head_stage": {
+      "defect": "Lets a parked log override a terminal standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "    if ended { Stage::End } else if parked { Stage::Cold } else { Stage::Hot }\n",
+          "replace": "    if parked { Stage::Cold } else if ended { Stage::End } else { Stage::Hot }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "function": "head_stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_has_record": {
+      "defect": "Skips the birth record when finding a receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
+          "find": "    at > 0\n",
+          "replace": "    at > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
+          "function": "has_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_cut_proven": {
+      "defect": "Accepts an unproved inherited version at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
+          "find": "    sealed || (at == 0 && version == 0)\n",
+          "replace": "    sealed || at == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
+          "function": "cut_proven",
           "category": "postcondition not satisfied"
         }
       ]

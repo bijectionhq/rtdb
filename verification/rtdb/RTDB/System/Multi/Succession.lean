@@ -22,6 +22,9 @@ inductive Stage where
   | hot | cold | ended
   deriving DecidableEq
 
+def headStage (ended parked : Bool) : Stage :=
+  if ended then .ended else if parked then .cold else .hot
+
 inductive Stand where
   | elsewhere | ended | other | here | parked
   deriving DecidableEq
@@ -33,6 +36,10 @@ def stand (inPool : Bool) (stage : Stage) (mine : Bool) : Stand :=
     | .cold => .parked
     | .hot => if mine then .here else .other
   else .elsewhere
+
+theorem ended_overrides_log (parked mine : Bool) :
+    stand true (headStage true parked) mine = .ended := by
+  rfl
 
 inductive EndRoute where
   | parked | disputed | lastHot | refused
