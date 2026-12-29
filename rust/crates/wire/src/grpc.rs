@@ -29,7 +29,7 @@ pub fn refuse_unknown_rtdb_headers<'a>(
             tonic::metadata::KeyRef::Ascii(key) => key.as_str(),
             tonic::metadata::KeyRef::Binary(key) => key.as_str(),
         };
-        if header_step::refuses_header(name.starts_with("x-rtdb-"), known.contains(&name)) {
+        if header_step::refuses_header(header_step::has_rtdb_prefix(name.as_bytes()), known.contains(&name)) {
             return Err(name);
         }
     }
@@ -109,6 +109,16 @@ mod tests {
     use super::*;
     use rtdb_value::error::{BusyKind, Code as ErrorCode, ConflictKind, InterruptedKind};
     use crate::error::v1::OutcomeEffect as WireEffect;
+
+    #[test]
+    fn reserved_namespace_requires_the_complete_prefix() {
+        let mut metadata = tonic::metadata::MetadataMap::new();
+        metadata.insert("x-rtdb", "short".parse().unwrap());
+        metadata.insert("x-rtdbx", "other".parse().unwrap());
+        assert_eq!(refuse_unknown_rtdb_headers(&metadata, &[]), Ok(()));
+        metadata.insert("x-rtdb-", "bare".parse().unwrap());
+        assert_eq!(refuse_unknown_rtdb_headers(&metadata, &[]), Err("x-rtdb-"));
+    }
 
     #[test]
     fn reserved_headers_are_checked_by_name_for_both_encodings() {

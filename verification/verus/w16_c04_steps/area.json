@@ -72,6 +72,7 @@
     "proof::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
     "proof::timing_step::covers_rate": "rust/crates/cell-registers/src/timing_step.rs",
     "proof::timing_step::widened": "rust/crates/cell-registers/src/timing_step.rs",
+    "proof::header_step::has_rtdb_prefix": "rust/crates/wire/src/grpc/header_step.rs",
     "proof::header_step::refuses_header": "rust/crates/wire/src/grpc/header_step.rs"
   },
   "controls": {
@@ -887,6 +888,23 @@
         {
           "file": "rust/crates/cell-registers/src/timing_step.rs",
           "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserved_header_delimiter": {
+      "defect": "Treats an underscore as the reserved namespace delimiter.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/grpc/header_step.rs",
+          "find": "name[6] == b'-'",
+          "replace": "name[6] == b'_'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/grpc/header_step.rs",
+          "function": "has_rtdb_prefix",
           "category": "postcondition not satisfied"
         }
       ]

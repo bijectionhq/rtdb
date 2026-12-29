@@ -181885,6 +181885,7 @@
         "rtdb_wire::whole_stream::step::answer_opens": "rust/crates/wire/src/whole_stream/step.rs",
         "rtdb_wire::whole_stream::step::answer_step": "rust/crates/wire/src/whole_stream/step.rs",
         "rtdb_wire::whole_stream::step::request_step": "rust/crates/wire/src/whole_stream/step.rs",
+        "rtdb_wire::grpc::header_step::has_rtdb_prefix": "rust/crates/wire/src/grpc/header_step.rs",
         "rtdb_wire::grpc::header_step::refuses_header": "rust/crates/wire/src/grpc/header_step.rs"
       },
       "controls": {
@@ -182437,6 +182438,13 @@
           "find": "memory.saturating_add(each)",
           "replace": "memory.wrapping_add(each)",
           "defect": "Starts the charged memory again from zero past the greatest number."
+        },
+        "bare_rtdb_prefix_escapes": {
+          "function": "rtdb_wire::grpc::header_step::has_rtdb_prefix",
+          "file": "rust/crates/wire/src/grpc/header_step.rs",
+          "find": "    name.len() >= 7",
+          "replace": "    name.len() > 7",
+          "defect": "Lets the bare x-rtdb- prefix escape reserved header checks."
         },
         "native_foreign_header_is_refused": {
           "function": "rtdb_wire::grpc::header_step::refuses_header",
