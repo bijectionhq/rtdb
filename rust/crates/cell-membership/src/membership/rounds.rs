@@ -17,7 +17,8 @@ use rtdb_effects::actor::contract::{ActorCore, Law};
 #[cfg(verus_keep_ghost)]
 use vstd::{multiset::Multiset, prelude::*};
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Round {
     /// Read which pools the cell has, and follow those that are new or not completely known.
@@ -26,7 +27,8 @@ pub(super) enum Round {
     Follow,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Rounds {
     Resting,
@@ -34,7 +36,8 @@ pub(super) enum Rounds {
     Running { round: Round, discover: bool, follow: bool },
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RoundNews {
     Due(Round),
@@ -99,8 +102,7 @@ impl Rounds {
     ))]
     fn turn(self, news: RoundNews) -> (Self, Option<Round>) {
         match (self, news) {
-            (Self::Resting, RoundNews::Due(Round::Discover)) => Self::starting(Round::Discover, false, false),
-            (Self::Resting, RoundNews::Due(Round::Follow)) => Self::starting(Round::Follow, false, false),
+            (Self::Resting, RoundNews::Due(round)) => Self::starting(round, false, false),
             (Self::Resting, RoundNews::Ended) => (Self::Resting, None),
             (Self::Running { round, discover: _, follow }, RoundNews::Due(Round::Discover)) => {
                 (Self::Running { round, discover: true, follow }, None)
@@ -128,10 +130,7 @@ impl Rounds {
         ensures out.0 == (Rounds::Running { round, discover, follow }), out.1 == Some(round),
     ))]
     fn starting(round: Round, discover: bool, follow: bool) -> (Self, Option<Round>) {
-        match round {
-            Round::Discover => (Self::Running { round: Round::Discover, discover, follow }, Some(Round::Discover)),
-            Round::Follow => (Self::Running { round: Round::Follow, discover, follow }, Some(Round::Follow)),
-        }
+        (Self::Running { round, discover, follow }, Some(round))
     }
 }
 

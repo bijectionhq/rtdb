@@ -12,6 +12,20 @@ fn started(news: &[RoundNews]) -> Vec<Round> {
 }
 
 #[test]
+fn a_due_round_starts_at_rest_and_waits_during_a_round() {
+    let resting = Rounds::Resting;
+    for round in [Round::Discover, Round::Follow] {
+        let due = RoundNews::Due(round);
+        let (running, effect) = resting.turn(due);
+        assert_eq!(running, Rounds::Running { round, discover: false, follow: false });
+        assert_eq!(effect, Some(round));
+        let (queued, effect) = running.turn(due);
+        assert_eq!(effect, None);
+        assert_eq!(queued.turn(RoundNews::Ended), (running, Some(round)));
+    }
+}
+
+#[test]
 fn what_falls_due_during_a_round_runs_once_after_it() {
     use Round::Follow;
     use RoundNews::{Due, Ended};

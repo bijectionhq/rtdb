@@ -27629,8 +27629,8 @@
         "rounds_starting_confuses_round_discover": {
           "function": "rtdb_cell_membership::membership::rounds::Rounds::starting",
           "file": "rust/crates/cell-membership/src/membership/rounds.rs",
-          "find": "Round::Discover => (Self::Running { round: Round::Discover, discover, follow }, Some(Round::Discover)),",
-          "replace": "Round::Discover => (Self::Running { round: Round::Follow, discover, follow }, Some(Round::Follow)),"
+          "find": "(Self::Running { round, discover, follow }, Some(round))",
+          "replace": "(Self::Running { round: Round::Follow, discover, follow }, Some(Round::Follow))"
         },
         "summary_log_ignores_checkpoint_order": {
           "function": "rtdb_cell_membership::membership::membership_step::summary_log_consistent",
