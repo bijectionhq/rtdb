@@ -1,4 +1,4 @@
-//! Independent list oracle and workload schedules for the keyed collection tests.
+//! Independent list oracle, workload schedules and adapter checks for keyed collections.
 
 #![allow(unexpected_cfgs)]
 
@@ -417,4 +417,128 @@ pub(super) fn accepts_value(value: u32, odd: bool) -> bool {
 ))]
 pub(super) fn meets_threshold(value: &i32, minimum: i32) -> bool {
     *value >= minimum
+}
+
+// Exercise the adapters through their public laws, independently of the list model.
+use super::{Edited, EmptyGroup, Members, Rows, Tables};
+#[cfg(verus_keep_ghost)]
+use super::{Contained, Shown, only};
+
+pub(super) enum Edit {
+    Replace,
+    Insert,
+    Increment,
+    KeepEven,
+    Remove,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 168,
+    ensures ({
+        let op = (step + step / 24) % 6;
+        out == if op == 1 { Edit::Insert }
+            else if op == 3 { Edit::Increment }
+            else if op == 4 { Edit::KeepEven }
+            else if op == 5 { Edit::Remove }
+            else { Edit::Replace }
+    }),
+))]
+pub(super) fn edit(step: u32) -> Edit {
+    match map_operation(step) {
+        0 | 2 => Edit::Replace,
+        1 => Edit::Insert,
+        3 => Edit::Increment,
+        4 => Edit::KeepEven,
+        _ => Edit::Remove,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == map.held(key),
+))]
+pub(super) fn read_value<M: Tables<u32, u32>>(map: &M, key: u32) -> Option<u32> {
+    match map.get(&key) { Some(value) => Some(*value), None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == Some(value), only(*old(map), *final(map), key, Some(value)),
+))]
+pub(super) fn write_and_read<M: Edited<u32, u32>>(map: &mut M, key: u32, value: u32) -> Option<u32> {
+    map.set(key, value);
+    read_value(map, key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(map).held(key), None::<u32>), only(*old(map), *final(map), key, None::<u32>),
+))]
+pub(super) fn take_and_read<M: Rows<u32, u32>>(map: &mut M, key: u32) -> (Option<u32>, Option<u32>) {
+    let taken = map.take(&key);
+    (taken, read_value(map, key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if removing { old(set).has(item) } else { !old(set).has(item) }),
+        forall|other: u32| #[trigger] final(set).has(other)
+            == (if other == item { !removing } else { old(set).has(other) }),
+))]
+pub(super) fn apply_membership<S: Members<u32>>(set: &mut S, item: u32, removing: bool) -> bool {
+    if removing { set.leave(&item) } else { set.enter(item) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(item), false),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) || other == item),
+))]
+pub(super) fn enter_twice<T: Copy, S: Members<T>>(set: &mut S, item: T) -> (bool, bool) {
+    let first = set.enter(item);
+    (first, set.enter(item))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(*item), false),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) && other != *item),
+))]
+pub(super) fn leave_twice<T, S: Members<T>>(set: &mut S, item: &T) -> (bool, bool) {
+    let first = set.leave(item);
+    (first, set.leave(item))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(item), false),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) || other == item),
+))]
+pub(super) fn enter_and_check_empty<T, S: Members<T> + EmptyGroup<T>>(set: &mut S, item: T) -> (bool, bool) {
+    let inserted = set.enter(item);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(set.has(item)); }
+    (inserted, set.is_none())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if held is Some { Err(refusal) } else { Ok(1u32) }),
+))]
+pub(super) fn insert_one<E>(held: Option<&u32>, refusal: E) -> Result<u32, E> {
+    match held { Some(_) => Err(refusal), None => Ok(1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires held is Some ==> held->Some_0 < u32::MAX,
+    ensures (out is Some) == (held is Some), held is Some ==> out->Some_0 == held->Some_0 + 1,
+))]
+pub(super) fn bump_present(held: Option<u32>) -> Option<u32> {
+    match held { Some(value) => Some(value + 1), None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some((k, v)) => Some((*k, *v)), None => None }),
+))]
+pub(super) fn copy_hit(hit: Option<(&u32, &u32)>) -> Option<(u32, u32)> {
+    match hit { Some((key, value)) => Some((*key, *value)), None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some((time, _)) => Some(*time), None => None }),
+))]
+pub(super) fn hit_time(hit: Option<(&i64, &i32)>) -> Option<i64> {
+    match hit { Some((time, _)) => Some(*time), None => None }
 }
