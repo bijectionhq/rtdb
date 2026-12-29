@@ -104,6 +104,51 @@
     "proof::laws::a_plain_zero_stays_plain": "verification/verus/w25_c08_steps/laws.rs"
   },
   "controls": {
+    "cross_axis_rotates_twice": {
+      "defect": "Treat two forward rotations as a full cycle.",
+      "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "vector::successor(vector::predecessor(i)) == i,", "replace": "vector::successor(vector::successor(i)) == i,"}],
+      "expect": [{"file": "verification/verus/w25_c08_steps/laws.rs", "function": "cross_axes_are_distinct_and_cyclic", "category": "postcondition not satisfied"}]
+    },
+    "fragment_counts_join_twice": {
+      "defect": "Count the shared boundary as an extra row.",
+      "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "gather::reach(middle, end) == gather::reach(start, end),", "replace": "gather::reach(middle, end) + 1 == gather::reach(start, end),"}],
+      "expect": [{"file": "verification/verus/w25_c08_steps/laws.rs", "function": "fragments_add_up", "category": "postcondition not satisfied"}]
+    },
+    "projection_loses_last_column": {
+      "defect": "Reserve the last column even when the widths are equal.",
+      "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "ensures picks::within(positions, wider),", "replace": "ensures picks::within(positions, wider - 1),"}],
+      "expect": [{"file": "verification/verus/w25_c08_steps/laws.rs", "function": "a_wider_source_has_every_position", "category": "postcondition not satisfied"}]
+    },
+    "narrowing_preserves_projection": {
+      "defect": "Assume that every projection valid on the wider source also fits the narrower source.",
+      "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "if before {\n        proof { a_wider_source_has_every_position(positions@, width as int, wider as int); }\n        assert(after);", "replace": "if after {\n        assert(before);"}],
+      "expect": [{"file": "verification/verus/w25_c08_steps/laws.rs", "function": "widening_preserves_the_projection", "category": "assertion failed"}]
+    },
+    "detached_rows_omit_right": {
+      "defect": "Account for only the left fragment when reconstructing the row count.",
+      "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "assert(left + right == whole);", "replace": "assert(left == whole);"}],
+      "expect": [{"file": "verification/verus/w25_c08_steps/laws.rs", "function": "a_detached_fragment_keeps_its_rows", "category": "assertion failed"}]
+    },
+    "charge_requires_spare_byte": {
+      "defect": "Require a spare byte even when the second part is empty.",
+      "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "one <= bytes && other <= bytes,", "replace": "one < bytes && other <= bytes,"}],
+      "expect": [{"file": "verification/verus/w25_c08_steps/laws.rs", "function": "a_charge_covers_its_parts", "category": "postcondition not satisfied"}]
+    },
+    "measured_minimum_two": {
+      "defect": "Raise the minimum recorded duration to two milliseconds.",
+      "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "ensures limits::kept_ms(millis) > 0,", "replace": "ensures limits::kept_ms(millis) > 1,"}],
+      "expect": [{"file": "verification/verus/w25_c08_steps/laws.rs", "function": "a_measured_step_is_seen", "category": "postcondition not satisfied"}]
+    },
+    "duration_ignores_saturation": {
+      "defect": "Require strictly increasing measurements even when both saturate.",
+      "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "ensures limits::kept_ms(millis) <= limits::kept_ms(longer),", "replace": "ensures millis < longer ==> limits::kept_ms(millis) < limits::kept_ms(longer),"}],
+      "expect": [{"file": "verification/verus/w25_c08_steps/laws.rs", "function": "a_longer_step_counts_for_no_less", "category": "postcondition not satisfied"}]
+    },
+    "known_slot_grows_list": {
+      "defect": "Require the list to grow when reusing an existing slot.",
+      "mutate": [{"file": "verification/verus/w25_c08_steps/laws.rs", "find": "held <= view::listed(slot, held),", "replace": "held < view::listed(slot, held),"}],
+      "expect": [{"file": "verification/verus/w25_c08_steps/laws.rs", "function": "a_taken_slot_is_listed", "category": "postcondition not satisfied"}]
+    },
     "view_scratch_undercharged": {
       "defect": "A view is funded with one byte too few.",
       "mutate": [{"file":"rust/crates/columnar/src/gather_step.rs","find":"width.checked_mul(256)","replace":"width.checked_mul(255)"}],

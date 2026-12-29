@@ -78,6 +78,56 @@
     "proof::admission_rule::identifier_bytes": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
+    "reissue_uses_original_identifier": {
+      "defect": "Retry the rejected identifier instead of the redirect target.",
+      "mutate": [{"file": "verification/verus/w25_c13_steps/laws.rs", "find": "let second = route_identifier(encoded, bound);", "replace": "let second = route_identifier(requested, bound);"}],
+      "expect": [{"file": "verification/verus/w25_c13_steps/laws.rs", "function": "a_redirected_request_is_admitted_when_reissued", "category": "assertion failed"}]
+    },
+    "unobserved_range_releases_hold": {
+      "defect": "Release the hold when reader coverage is unknown and unaccounted for.",
+      "mutate": [{"file": "verification/verus/w25_c13_steps/laws.rs", "find": "ensures kernel_step::unread_of(facts) is Keep,", "replace": "ensures !(kernel_step::unread_of(facts) is Keep),"}],
+      "expect": [{"file": "verification/verus/w25_c13_steps/laws.rs", "function": "an_unobserved_range_cannot_excuse_a_drop", "category": "postcondition not satisfied"}]
+    },
+    "inherit_local_ledger": {
+      "defect": "Include the bound database in its own ancestor search.",
+      "mutate": [{"file": "verification/verus/w25_c13_steps/laws.rs", "find": "ensures !ledger_loss_step::inherited(database, disposal_step::scoped(database, value).0),", "replace": "ensures ledger_loss_step::inherited(database, disposal_step::scoped(database, value).0),"}],
+      "expect": [{"file": "verification/verus/w25_c13_steps/laws.rs", "function": "the_bound_ledger_is_excluded_from_the_inherited_search", "category": "postcondition not satisfied"}]
+    },
+    "parent_spends_two_forks": {
+      "defect": "Debit two levels for one parent lookup.",
+      "mutate": [{"file": "verification/verus/w25_c13_steps/laws.rs", "find": "remaining < depth, remaining + 1 == depth,", "replace": "remaining < depth, remaining + 2 == depth,"}],
+      "expect": [{"file": "verification/verus/w25_c13_steps/laws.rs", "function": "a_parent_read_consumes_exactly_one_fork", "category": "postcondition not satisfied"}]
+    },
+    "refusals_exceed_sent_count": {
+      "defect": "Use the uncapped refusal count when reconciling sent spans.",
+      "mutate": [{"file": "verification/verus/w25_c13_steps/laws.rs", "find": "tracing_step::delivered(sent, reported) + tracing_step::refused(sent, reported) == sent,", "replace": "tracing_step::delivered(sent, reported) + reported == sent,"}],
+      "expect": [{"file": "verification/verus/w25_c13_steps/laws.rs", "function": "a_report_never_double_counts_a_span", "category": "postcondition not satisfied"}]
+    },
+    "compact_shared_child": {
+      "defect": "Require compaction for a shareable child with no nulls.",
+      "mutate": [{"file": "verification/verus/w25_c13_steps/laws.rs", "find": "ensures !list_collection_step::compact(scalar, nulls),", "replace": "ensures list_collection_step::compact(scalar, nulls),"}],
+      "expect": [{"file": "verification/verus/w25_c13_steps/laws.rs", "function": "a_shareable_child_never_needs_compaction", "category": "postcondition not satisfied"}]
+    },
+    "double_view_field_bytes": {
+      "defect": "Assume that funding eight bytes per field covers a sixteen-byte view.",
+      "mutate": [{"file": "verification/verus/w25_c13_steps/laws.rs", "find": "ensures list_collection_step::charge(8 * field + 512) is Some,", "replace": "ensures list_collection_step::charge(16 * field + 512) is Some,"}],
+      "expect": [{"file": "verification/verus/w25_c13_steps/laws.rs", "function": "a_list_charge_covers_its_view", "category": "postcondition not satisfied"}]
+    },
+    "unresolved_damage_blocks": {
+      "defect": "Treat every unresolved read as pending even when damage releases writes.",
+      "mutate": [{"file": "verification/verus/w25_c13_steps/laws.rs", "find": "(unit::blocks(answer) && !unit::resolution(answer)) <==> answer is None,", "replace": "!unit::resolution(answer) <==> answer is None,"}],
+      "expect": [{"file": "verification/verus/w25_c13_steps/laws.rs", "function": "only_a_pending_read_both_blocks_and_fails_to_settle", "category": "postcondition not satisfied"}]
+    },
+    "damage_retries_finished_read": {
+      "defect": "Request another read after confirming damage.",
+      "mutate": [{"file": "verification/verus/w25_c13_steps/laws.rs", "find": "!(unit::finished(damaged) is Again),", "replace": "damaged ==> unit::finished(damaged) is Again,"}],
+      "expect": [{"file": "verification/verus/w25_c13_steps/laws.rs", "function": "completed_damage_never_requests_another_read", "category": "postcondition not satisfied"}]
+    },
+    "damage_settles_evidence": {
+      "defect": "Count a damaged reply as settled evidence.",
+      "mutate": [{"file": "verification/verus/w25_c13_steps/laws.rs", "find": "assert(settled == (met is Units));", "replace": "assert(settled == !(met is NoAnswer));"}],
+      "expect": [{"file": "verification/verus/w25_c13_steps/laws.rs", "function": "only_an_unanswered_read_blocks_writes_without_settling", "category": "assertion failed"}]
+    },
     "w25_c13_ledger_loss_search_ancestors": {
       "defect": "Reads birth records despite a local refusal.",
       "mutate": [

@@ -53,6 +53,46 @@
     "proof::laws::a_large_part_implies_a_memory_notice_without_room": "verification/verus/w25_c18_steps/laws.rs"
   },
   "controls": {
+    "retry_reclaims_exit": {
+      "defect": "Require the current owner to claim the exit again on retry.",
+      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "assert(again is Won && !(again is Claim));", "replace": "assert(again is Claim);"}],
+      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "winning_again_keeps_the_exit_time", "category": "assertion failed"}]
+    },
+    "unsettled_claim_wins": {
+      "defect": "Report success when settlement has no answer.",
+      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "assert(answer <==> settled == Some(true));", "replace": "assert(answer <==> settled != Some(false));"}],
+      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "a_new_stamp_wins", "category": "assertion failed"}]
+    },
+    "lease_holds_at_expiry": {
+      "defect": "Extend the lease through the expiry instant.",
+      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "trimmed > 0 && original <= budget && expiry <= now", "replace": "trimmed > 0 && original <= budget && expiry < now"}],
+      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "a_live_members_logs_cannot_be_given_up", "category": "assertion failed"}]
+    },
+    "suppression_hides_silence": {
+      "defect": "Hide the silent erase mark when suppressing a duplicate.",
+      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "lost_mark_step::visible(undecided, Some(erase)) == Some(erase),", "replace": "lost_mark_step::visible(undecided, Some(erase)) == None,"}],
+      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "suppressing_a_repeat_does_not_hide_silence", "category": "postcondition not satisfied"}]
+    },
+    "peak_keeps_first_root": {
+      "defect": "Ignore the second root even when it is larger.",
+      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "root_sizes_step::peak(a, b) == root_sizes_step::peak(b, a),", "replace": "root_sizes_step::peak(a, b) == a,"}],
+      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "two_open_roots_contribute_in_either_order", "category": "postcondition not satisfied"}]
+    },
+    "saturated_peak_resets": {
+      "defect": "Replace a saturated peak with the latest sample.",
+      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "root_sizes_step::peak(usize::MAX, sample) == usize::MAX,", "replace": "root_sizes_step::peak(usize::MAX, sample) == sample,"}],
+      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "a_saturated_gauge_cannot_grow", "category": "postcondition not satisfied"}]
+    },
+    "total_exceeds_peak": {
+      "defect": "Require a total above the peak even when one root is empty.",
+      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "root_size_step::total(a, b) >= root_sizes_step::peak(a, b),", "replace": "root_size_step::total(a, b) > root_sizes_step::peak(a, b),"}],
+      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "the_total_covers_the_larger_part", "category": "postcondition not satisfied"}]
+    },
+    "notice_despite_room": {
+      "defect": "Report a shortage even when room is available.",
+      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "root_size_step::shortage(false, root_size_step::total(a, b), threshold),", "replace": "root_size_step::shortage(true, root_size_step::total(a, b), threshold),"}],
+      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "a_large_part_implies_a_memory_notice_without_room", "category": "postcondition not satisfied"}]
+    },
     "w25_c18_exit_retry_rewrites_stamp": {
       "defect": "A retry can postpone another node's next exit by replacing the original stamp.",
       "mutate": [
