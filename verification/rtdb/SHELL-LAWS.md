@@ -439,6 +439,18 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Receipts at the parked end
+
+The writer now parks the log on the stored image digest at the settled end.
+`seal-evidence` requires `seat-roll` for archiving through that end before the root cut and withdrawing on an uncertain park.
+It requires `checkpoint-made` for the chain and masking mark at that cut and for the log's comparison of both the sealed position and the root digest.
+
+The cell checks the observed tenure before asking the held seat to park.
+It keeps the receipt before recording the end against the standing it judged.
+When the writer appended nothing, the cell can use an earlier receipt or an archived packet ending at that same position.
+Certification reads the parked log again and pairs its digest and checked root with a verified packet ending there.
+When showing a parked head, the cell opens the receipt for the observed database and position only if the writer epoch matches.
+
 ## Planned writer handoff and uncertain outcomes
 
 A planned move hands the successor a standing revision and the previous writer's identity.

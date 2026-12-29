@@ -928,29 +928,43 @@ class ProtocolsShellTests(ShellCase):
         guard = ("let (writer, verified) = verified_exact_seal(sealed)?;\n"
                  "    if !verified.holds(Lsn(at)) {")
 
-    def test_cold_park_keeps_exact_evidence_before_fencing_and_refuses_a_moved_end(self):
-        law = "parking keeps the exact fenced segment before exposing the park"
-        keep = ("self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, "
-                "&seat.segment(), end).await?;")
-        fence = ("let segment = seat.segment();\n"
-                 "        let fence = seat.log.fence(&segment).await.map_err(write_anomaly)?;\n"
-                 "        let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &segment, fence.clone())?;")
-        mark = "seat.stand().mark_fenced();"
-        self.check_rejected_replacements(
-            "seal-evidence", law, f"{keep}\n        {mark}\n        {fence}",
-            (f"{mark}\n        {fence}\n        {keep}",),
-        )
-        self.check_rejected_replacements(
-            "seal-evidence", law, keep,
-            ("", keep.replace("end).await?;", "end).await.ok();"),
-             keep.replace("end).await?;", "Lsn(0)).await?;")),
-        )
-        self.check_rejected_replacements(
-            "seal-evidence", law, 'if !park_step::fenced_at_root(fenced.end().0, end.0) {\n'
-                                  '            return Err(tail_moving());\n'
-                                  '        }',
-            ("", 'if fenced.end().0 < end.0 {\n            return Err(tail_moving());\n        }'),
-        )
+    def test_park_checks_tenure_and_records_the_end_before_certification(self):
+        for original, replacement in (
+            ("ready.seat.park_cold().await", "other.park_cold().await"),
+            ("serving.holds(epoch)", "true"),
+            ("observed.record.value.require_not_moving()?;\n        let standing = observed.standing.clone();",
+             "let standing = observed.standing.clone();"),
+            ("decision_now(&observed)?", "standing_decision(*writer_epoch, standing)?"),
+            ("self.keep_receipt(db, epoch, through, parked.last.as_ref()).await?",
+             "self.keep_receipt(db, epoch, Lsn(0), parked.last.as_ref()).await?"),
+            ("self.commit_park(db, &judged, epoch, end, &change)", "self.commit_park(db, &judged, epoch, end, &ParkChange::Idle)"),
+            ("self.certify_parked(db).await;", ""),
+            ("self.packet_of_end(db, through).await?", "self.packet_of_end(db, Lsn(0)).await?"),
+            ("root: &root, digest, packet: &packet", "root: &root, digest: [0; 32], packet: &packet"),
+        ):
+            self.check_rejected_replacements(
+                "seal-evidence", "the observed tenure parks its own seat and records and certifies the parked end",
+                original, (replacement,),
+            )
+
+    def test_park_keeps_the_exact_receipt_and_checks_archived_and_rebuilt_packets(self):
+        for original, replacement in (
+            ("is_of_end(last.cursor().through().0, at.0)", "true"),
+            ("is_of_end(cursor.through().0, at.0)", "true"),
+            ("archived.filter(|packet| is_of_end(packet.last().0, at.0))", "archived"),
+            ("&ParkedSeal { writer_epoch, sealed }", "&ParkedSeal { writer_epoch: 0, sealed }"),
+            ("self.kept_packet(db, Some(seal.digest()), at)", "self.kept_packet(db, None, at)"),
+            ("&& is_of_end(packet.last().0, at.0)", ""),
+            ("seal.opened(self.own.log.as_ref(), db, at)?;", ""),
+            ("seal.first(), frames, seal.proof().clone()", "at, frames, seal.proof().clone()"),
+            ("packet.verify(self.own.log.as_ref()).map_err(StorageRefusal::anomaly)?;\n        Ok(packet)", "Ok(packet)"),
+            ("packet.verify(self.own.log.as_ref()).map_err(StorageRefusal::anomaly)?;\n            return Ok(Some(packet));",
+             "return Ok(Some(packet));"),
+        ):
+            self.check_rejected_replacements(
+                "seal-evidence", "a park keeps only a receipt ending at the parked position and verifies the packet for certification",
+                original, (replacement,),
+            )
 
     def test_terminal_recovery_checks_exact_kept_evidence(self):
         checks = (
@@ -1201,8 +1215,14 @@ class ProtocolsShellTests(ShellCase):
              'through = at;', 'through = tip;'),
             ('recovery checks each record against its predecessor before it replays it above the root',
              'intact(through == tip)?;', ''),
-            ("parked evidence authenticates the exact checkpoint before returning it",
-             "&& kept.opens_checkpoint(checkpoint, *through)", ""),
+            ("a parked head shows only a receipt opened for its database position and writer epoch",
+             "cut_check_step::seal_applies(parked.writer_epoch, observed.writer_epoch())", "true"),
+            ("a parked head shows only a receipt opened for its database position and writer epoch",
+             "parked.sealed.opened(log.log.as_ref(), observed.db, through)", "parked.sealed.opened(log.log.as_ref(), observed.db, Lsn(0))"),
+            ("a parked head shows only a receipt opened for its database position and writer epoch",
+             "Err(error) if error.code == rtdb_log::errors::CUT_EVIDENCE => Ok(None),", "Err(_) => Ok(None),"),
+            ("a parked head shows only a receipt opened for its database position and writer epoch",
+             "root: *digest, sealed: kept_seal(records, cell, log, observed, *through).await?", "root: *digest, sealed: None"),
             ("a sealed cut opens through the retained view and the database's own log",
              "read_parked_cut_opening(position, &self.log)", "read_cut_opening(position)"),
             ("a signed tip reaches a version only by the line its own batch's frame states",
