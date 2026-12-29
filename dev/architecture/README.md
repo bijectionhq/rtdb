@@ -1029,7 +1029,8 @@ Only `rtdb-keys` depends directly on `keyhome`, through a normal dependency.
 The restriction covers every workspace member, including tests and build scripts.
 The crates below have no normal or build edge to `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
 Band 1 keeps the specific dev edges that build evidence for tests.
-The collection tests in `rtdb-erasure` use `logkeeper` and `logkeeper-testkit` to run a cluster and `logkeeper-contract` and `logkeeper-proto` to sign store destruction statements for loss evidence.
+The collection tests in `rtdb-erasure` and the recovery tests in `rtdb-writer` use `logkeeper` and `logkeeper-testkit` to run a cluster.
+Their loss fixtures use `logkeeper-proto` to read the open segment's members and `logkeeper-contract` and `logkeeper-proto` to sign destruction statements for those exact stores.
 Across the workspace, `LOGKEEPER_BAND_ONE` in `tools/crate-graph/ideal.py` lists each remaining edge outside the designated ports by dependency kind, source and destination.
 Remove its entry when an edge disappears.
 No build script may depend on the engine, and a dev edge grants no production access.

@@ -738,6 +738,15 @@ class Architecture(unittest.TestCase):
         packages['rtdb-query'] = {'dependencies': [dict(name='rtdb-store', kind=None), dict(name='tokio', kind=None)]}
         self.assertEqual(ideal.forbidden_edges(packages), set())
 
+    def test_loss_evidence_dependencies_are_confined_to_writer_and_erasure_tests_in_the_write_path(self):
+        for dst in ('logkeeper-contract', 'logkeeper-proto'):
+            for crate in ideal.BANDS['Write path'].split():
+                src = f'rtdb-{crate}'
+                with self.subTest(src=src, dst=dst):
+                    self.assertTrue(ideal.quarantined(src, dst, 'normal'))
+                    self.assertTrue(ideal.quarantined(src, dst, 'build'))
+                    self.assertEqual(ideal.quarantined(src, dst, 'dev'), crate not in {'writer', 'erasure'})
+
     def test_engine_edges_are_limited_to_designated_ports_and_existing_band_one_edges(self):
         workspace = ideal.workspace(metadata(ideal.REPO))
         self.assertEqual(ideal.stale_logkeeper_edges(workspace), [])

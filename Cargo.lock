@@ -7091,6 +7091,8 @@ dependencies = [
  "ciborium",
  "futures",
  "logkeeper",
+ "logkeeper-contract",
+ "logkeeper-proto",
  "logkeeper-testkit",
  "lz4_flex 0.13.1",
  "rtdb-blob",

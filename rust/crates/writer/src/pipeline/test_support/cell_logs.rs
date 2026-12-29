@@ -233,7 +233,7 @@ impl CellLogs {
         };
         let client = self.keepers.cluster().log(Node(usize::from(OBSERVER)));
         let name = client.log_ref_of(LogId(db.as_u128()));
-        let head = client.head(&name).await.map_err(|e| StorageRefusal::from(e).anomaly())?
+        let head = client.head(&name).await.map_err(|e| StorageRefusal::from(e.refusal(logkeeper::Lsn(0))).anomaly())?
             .ok_or_else(|| StorageRefusal::NotFound.anomaly())?;
         let segment = head.value.segment().expect("writing log has an open segment").clone();
         let operated = client.clone().with_operator(Arc::new(Operator(operator())))
@@ -244,7 +244,7 @@ impl CellLogs {
                 .find(|replica| self.keepers.cluster().keeper_id(*replica) == member.keeper).unwrap();
             self.keepers.cluster().crash(replica);
             operated.declare_store_destroyed(&name.owner.scope, member.keeper, member.store).await
-                .map_err(|e| StorageRefusal::from(e).anomaly())?;
+                .map_err(|e| rtdb_log::MutationError::from(e).anomaly())?;
         }
         let lost = self.observer.admin().declare_loss(database).await.map_err(rtdb_log::MutationError::anomaly)?;
         drop(_opened);

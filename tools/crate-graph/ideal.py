@@ -382,7 +382,7 @@ LOGKEEPER_BAND_ONE = {
     ('dev', 'rtdb-dr-recovery'): {'logkeeper-contract'},
     ('dev', 'rtdb-erasure'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto', 'logkeeper-testkit'},
     ('dev', 'rtdb-identity'): {'logkeeper-net'},
-    ('dev', 'rtdb-writer'): {'logkeeper', 'logkeeper-testkit'},
+    ('dev', 'rtdb-writer'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto', 'logkeeper-testkit'},
     ('normal', 'rtdb-deploy'): {'logkeeper', 'logkeeper-net'},
     ('normal', 'rtdb-frame-evidence'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
     ('normal', 'rtdb-identity'): {'logkeeper-contract', 'logkeeper-pki'},
