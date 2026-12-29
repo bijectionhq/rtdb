@@ -5169,9 +5169,17 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
     assert_eq!(reclamation.release_lost(witness).await.unwrap(), Collected::default());
     let mut lineage = listed(&cell, &format!("lineage/{}", DATABASE.simple())).await;
-    // The spent id and the custody pages are permanent.
+    // The spent id, custody pages, owed-erase, recovery and unconfirmed-holds records are permanent.
     let kept = format!("lineage/{}/", DATABASE.simple());
-    lineage.retain(|key| !key.to_string().strip_prefix(&kept).is_some_and(|rest| rest == "manifest" || rest.starts_with("history/")));
+    lineage.retain(|key| {
+        !key.to_string().strip_prefix(&kept).is_some_and(|rest| {
+            rest == "manifest"
+                || rest.starts_with("history/")
+                || rest.starts_with("owed-erase")
+                || rest.starts_with("recovery")
+                || rest.starts_with("unconfirmed-holds")
+        })
+    });
     assert!(lineage.is_empty(), "{lineage:?}");
 }
 

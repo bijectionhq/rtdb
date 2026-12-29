@@ -1983,7 +1983,12 @@ impl Reclamation<'_> {
         let db = seen.database;
         let Some(root) = seen.parked_root() else { return Ok(seen) };
         let Some(witnessed) = self.witnessed_lower(db).await else { return Ok(seen) };
-        let candidate = self.storage.parked_retention_floor(self.time.as_ref(), db, root, witnessed).await?;
+        let candidate = match self.storage.parked_retention_floor(self.time.as_ref(), db, root, witnessed).await {
+            Ok(candidate) => candidate,
+            Err(error) if error.code == rtdb_fold_persisted::errors::ROOT_MALFORMED
+                || error.code == crate::errors::ROOT_DAMAGED => return Ok(seen),
+            Err(error) => return Err(error),
+        };
         if !collection_step::raises_floor(candidate.position, seen.floor().position) { return Ok(seen); }
         let through = root.cursor().through();
         let position = rtdb_storage_encoding::coord::Version(candidate.position);

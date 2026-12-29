@@ -421,8 +421,14 @@ impl Forks<'_> {
     ) -> Result<rtdb_storage_encoding::coord::TimedCut> {
         self.database.refresh().await?;
         self.database.authority()?;
+        let witnessed_before = self.database.applied_head()?.meta.index().witnessed_lower();
+        let existing_before = self.database.applied_head()?.meta.pin(name);
+        let placement_until = match existing_before {
+            Some(held) if matches!(feed_renewal(name, held, after, until, class, terms, witnessed_before), Ok(None)) => held.expires,
+            _ => until,
+        };
         // A late placement contributes its own end even if its cursor has already retired.
-        self.placement_head(name, until, terms.settling).await?;
+        self.placement_head(name, placement_until, terms.settling).await?;
         let witnessed = self.database.applied_head()?.meta.index().witnessed_lower();
         let existing = self.database.applied_head()?.meta.pin(name);
         rtdb_history::history_pin::require_feed_owner(name, existing, terms)?;

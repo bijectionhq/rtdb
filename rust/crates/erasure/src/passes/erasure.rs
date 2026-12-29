@@ -1721,7 +1721,7 @@ impl Collector {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         for database in &window.retired {
             let member = Uuid::from_bytes(*database);
-            let admitted = records.disposal_admitted(member).await?;
+            let admitted = records.disposal_admitted(member).await? || records.has_final_retirement(member).await?;
             let settled = !admitted && records.disposal_settled(member).await?.is_some();
             if !erasure_step::can_retire(admitted, settled) {
                 return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS,

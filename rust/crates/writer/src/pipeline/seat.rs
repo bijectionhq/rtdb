@@ -111,6 +111,11 @@ impl WriterState {
         self.log_pressure = Default::default();
         self.phase.unseat();
     }
+
+    /// Whether this database is a read-only follower that has never served a writer epoch.
+    pub(super) fn is_pure_reader(&self) -> bool {
+        self.epochs.served.is_none() && matches!(self.phase, SeatPhase::Unseated { .. })
+    }
 }
 
 /// The prefix a phase without a writer holds of its log ([`phase::Health`]).

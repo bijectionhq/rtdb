@@ -2523,7 +2523,7 @@ async fn a_damaged_file_holds_an_erase_past_its_deadline_until_the_file_is_repai
     let collector = || Collector::over(&passes, cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     writer.park_cold().await.unwrap();
-    let whole = cell.store.read_object(&file, ObjectRead::Fresh).await.unwrap();
+    let whole = cell.raw(&file).await.unwrap();
     let mut damaged = whole.to_vec();
     *damaged.last_mut().unwrap() ^= 1;
     cell.plant(&file, damaged.into()).await;
