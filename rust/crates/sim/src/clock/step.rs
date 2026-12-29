@@ -46,7 +46,9 @@ pub(super) fn wake_boundary(now: Duration, target: Duration) -> (Duration, u64) 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[derive(Eq, PartialEq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub(super) enum Wait {
     Ready,
     Pending(u64),
@@ -121,6 +123,17 @@ mod tests {
         assert_eq!(registration(9, 9, Some(last), &mut next), Wait::Ready);
         assert_eq!(registration(8, 9, None, &mut next), Wait::Exhausted);
         assert_eq!(next, u64::MAX);
+    }
+
+    #[test]
+    fn equal_deadlines_distinguish_new_seats_and_preserve_replacements() {
+        let mut next = 0;
+        let first = registration(8, 9, None, &mut next);
+        let second = registration(8, 9, None, &mut next);
+        assert_ne!(first, second);
+        assert_eq!(first, registration(8, 9, Some(0), &mut next));
+        assert_eq!(second, registration(8, 9, Some(1), &mut next));
+        assert_eq!(next, 2);
     }
 
     #[test]

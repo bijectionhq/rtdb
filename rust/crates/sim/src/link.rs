@@ -86,8 +86,9 @@ pub(crate) fn delay_micros(bound: u128, draw: Option<u64>) -> u64 {
 
 /// Why a caller has no answer.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
-#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[derive(Clone, Copy, Eq, PartialEq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub(crate) enum Lost {
     /// Nothing was carried out.
     Unreachable,
@@ -117,8 +118,9 @@ pub(crate) fn connected<T>(cut: bool, session: Option<T>) -> Result<T, Lost> {
 
 /// Both outcomes require executing the request.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
-#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[derive(Clone, Copy, Eq, PartialEq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub(crate) enum Reply { Deliver, Discard }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -268,6 +270,17 @@ mod tests {
         assert_eq!(route(false, true), Ok(Reply::Discard));
         assert_eq!(route(false, false), Ok(Reply::Deliver));
         assert!(prior_use_unknown(Lost::Unanswered));
+    }
+
+    #[test]
+    fn a_lost_request_and_a_lost_answer_leave_the_same_uncertainty_but_different_traces() {
+        let call = Call::Submit;
+        let lost = route(true, false).unwrap_err();
+        let reply = route(false, true).unwrap();
+        assert_ne!(lost, Lost::Unreachable);
+        assert_ne!(reply, Reply::Deliver);
+        assert_eq!(deliver(reply, Some(7)), Err(lost));
+        assert_ne!(missed(call, lost), observed(call, reply, None));
     }
 
     #[test]
