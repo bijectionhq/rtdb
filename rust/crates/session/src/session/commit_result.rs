@@ -5,11 +5,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
+use rtdb_tx_contract::{diagnostic::RetainedAnomaly, transaction_result::{SubmittedTx, TransactionResult}};
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum CommitResult { NoTransaction, Submitted(SubmittedTx), Executed(TransactionResult) }
+pub enum CommitResult<E = RetainedAnomaly> { NoTransaction, Submitted(SubmittedTx<E>), Executed(TransactionResult<E>) }
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -20,7 +20,7 @@ pub(super) open spec fn commit_accepted(decided: Option<bool>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl CommitResult {
+impl<E> CommitResult<E> {
     /// Whether the writer committed a transaction.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
         CommitResult::NoTransaction => !out,
@@ -49,7 +49,7 @@ impl CommitResult {
             CommitResult::Submitted(sent) => tx == sent.result,
         }),
     ))]
-    pub(super) fn check_outcome(self) -> Result<Self, TransactionResult> {
+    pub(super) fn check_outcome(self) -> Result<Self, TransactionResult<E>> {
         if self.committed() { return Ok(self); }
         match self {
             Self::NoTransaction => Ok(Self::NoTransaction),

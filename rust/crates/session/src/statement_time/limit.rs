@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use super::{Duration, Tick};
@@ -11,7 +11,7 @@ use super::{Duration, Tick};
 #[derive(Clone, Copy)]
 pub(super) struct Limit(Option<Tick>);
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 impl Limit {
@@ -20,10 +20,10 @@ impl Limit {
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Limit {
     /// `None` is no limit, and so is one that ends after every instant this host can name.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures 
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures 
         limit is None ==> out.ends() is None,
         limit matches Some(limit) ==> out.ends() == now.after(limit),
     ))]
@@ -34,11 +34,11 @@ impl Limit {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ends()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.ends()))]
     pub(super) fn end(self) -> Option<Tick> { self.0 }
 
     /// Whether the time has run out at `now`. At its last instant it has.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures 
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures 
         out == (self.ends() matches Some(end) && end.0 <= now.0),
     ))]
     pub(super) fn lapsed(self, now: Tick) -> bool {
@@ -50,7 +50,7 @@ impl Limit {
 }
 
 /// Elapsed time explains a cancellation only when the outcome of an earlier write is settled.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out <==> cancelled && !prior_use_unknown,
 ))]
 pub(super) fn report_timeout(prior_use_unknown: bool, cancelled: bool) -> bool {

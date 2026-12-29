@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use std::sync::Arc;
@@ -14,13 +14,13 @@ pub enum QueryCapture<A> {
     Transaction(Arc<TransactionCapture<A>>),
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<A> QueryCapture<A> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Log)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (*self is Log)))]
     pub fn is_log(&self) -> bool { matches!(self, Self::Log(_)) }
 
     /// The claim recorder of an open read-write transaction's reads.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures match *self {
         QueryCapture::Log(_) => out is None,
         QueryCapture::Transaction(tx) => out == Some(&tx.claim_reads),
     }))]

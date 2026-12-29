@@ -24,6 +24,7 @@ use crate::settings::SessionSettings;
 pub(crate) mod floor_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod portable_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 use stored::SealedHeader;
 

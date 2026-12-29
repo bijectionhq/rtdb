@@ -40,9 +40,9 @@ pub enum Snapshot {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct Restarted {
-    pub(super) missing: u32,
-    pub(super) unreadable: bool,
+pub struct Restarted {
+    pub missing: u32,
+    pub unreadable: bool,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -87,7 +87,7 @@ pub(super) open spec fn examines_file_spec(loss: Loss) -> bool {
 }
 
 // lean-link: read_restarts = RTDB.Query.ExplicitSession.readSnapshot
-pub(super) open spec fn snapshot_for_spec(held: bool) -> Snapshot {
+pub(crate) open spec fn snapshot_for_spec(held: bool) -> Snapshot {
     if !held { Snapshot::Renewed } else { Snapshot::Kept }
 }
 

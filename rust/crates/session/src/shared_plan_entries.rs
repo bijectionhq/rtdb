@@ -1,10 +1,10 @@
 #![allow(unexpected_cfgs)]
 
 use crate::shared_plan_key::SharedPlanKey;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub open spec fn distinct_keys<V>(entries: Seq<(SharedPlanKey, V)>) -> bool {
@@ -13,14 +13,14 @@ pub open spec fn distinct_keys<V>(entries: Seq<(SharedPlanKey, V)>) -> bool {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Some(index) ==> index < entries@.len() && entries@[index as int].0 == *key,
         out is None ==> forall|i: int| 0 <= i < entries@.len() ==> entries@[i].0 != *key,
 ))]
 pub(crate) fn find<V>(entries: &Vec<(SharedPlanKey, V)>, key: &SharedPlanKey) -> Option<usize> {
     let mut index = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(invariant
         index <= entries@.len(),
         forall|i: int| 0 <= i < index ==> entries@[i].0 != *key,
         decreases entries@.len() - index,
@@ -32,7 +32,7 @@ pub(crate) fn find<V>(entries: &Vec<(SharedPlanKey, V)>, key: &SharedPlanKey) ->
     None
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     requires index < old(entries)@.len(),
     ensures final(entries)@ == old(entries)@.remove(index as int).push(old(entries)@[index as int]),
 ))]
@@ -41,7 +41,7 @@ pub(crate) fn touch<V>(entries: &mut Vec<(SharedPlanKey, V)>, index: usize) {
     entries.push(entry);
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         old(entries)@.len() == 0 ==> out is None && final(entries)@ == old(entries)@,
         old(entries)@.len() > 0 ==> out == Some(old(entries)@[0]) && final(entries)@ == old(entries)@.remove(0),
@@ -50,7 +50,7 @@ pub(crate) fn evict_oldest<V>(entries: &mut Vec<(SharedPlanKey, V)>) -> Option<(
     if entries.len() == 0 { None } else { Some(entries.remove(0)) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     requires
         0 < capacity,
         old(entries)@.len() <= capacity,

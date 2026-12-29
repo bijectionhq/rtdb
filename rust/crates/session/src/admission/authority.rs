@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use rtdb_trust::authorization::{Authorized, DatabaseTarget};
@@ -15,9 +15,9 @@ pub(crate) enum DatabaseAdmission {
     Capability(Authorized<DatabaseTarget>),
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl DatabaseAdmission {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             *self matches Self::Configured(scope) ==> *out == scope,
             *self matches Self::Capability(permit) ==> *out == permit.scope(),
@@ -31,7 +31,7 @@ impl DatabaseAdmission {
 
     /// This admission as it stands now. A configured scope is asked again where a page is released; the permit of a chain
     /// stands only as `advance` gives it again, and a chain that is refused is not read as an account.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires *self matches Self::Capability(permit) ==> call_requires(advance, (&permit,)),
         ensures
             *self matches Self::Configured(scope) ==> out == Ok::<Self, E>(Self::Configured(scope)),

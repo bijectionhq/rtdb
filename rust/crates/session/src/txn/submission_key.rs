@@ -11,18 +11,18 @@ use super::ClientKey;
 /// commit for a keyless write, which lives only in that commit call.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum SubmissionKey {
-    Client(ClientKey),
-    Session(ClientKey),
+pub enum SubmissionKey<K = ClientKey> {
+    Client(K),
+    Session(K),
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl SubmissionKey {
+impl<K> SubmissionKey<K> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
         SubmissionKey::Client(key) => *out == key,
         SubmissionKey::Session(key) => *out == key,
     }))]
-    pub(super) fn identity(&self) -> &ClientKey {
+    pub(super) fn identity(&self) -> &K {
         match self {
             Self::Client(key) => key,
             Self::Session(key) => key,

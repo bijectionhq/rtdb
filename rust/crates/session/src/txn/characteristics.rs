@@ -10,25 +10,25 @@ use super::ClientKey;
 /// Sealed transaction access mode: only the read-write arm carries a [`ClientKey`].
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum TxnCharacteristics {
+pub enum TxnCharacteristics<K = ClientKey> {
     ReadOnly,
-    ReadWrite { key: Option<ClientKey> },
+    ReadWrite { key: Option<K> },
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl TxnCharacteristics {
+impl<K> TxnCharacteristics<K> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is ReadOnly))]
     pub fn read_only() -> Self { Self::ReadOnly }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (TxnCharacteristics::ReadWrite { key })))]
-    pub fn read_write(key: Option<ClientKey>) -> Self { Self::ReadWrite { key } }
+    pub fn read_write(key: Option<K>) -> Self { Self::ReadWrite { key } }
 
     /// The retry key it was declared with. Only a read-write transaction has one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
         TxnCharacteristics::ReadWrite { key: Some(key) } => out == Some(&key),
         _ => out is None,
     }))]
-    pub fn key(&self) -> Option<&ClientKey> {
+    pub fn key(&self) -> Option<&K> {
         match self {
             Self::ReadOnly => None,
             Self::ReadWrite { key } => key.as_ref(),

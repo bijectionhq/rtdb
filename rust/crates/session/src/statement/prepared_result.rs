@@ -8,13 +8,13 @@ use vstd::prelude::*;
 
 use super::{RowUse, Schema};
 
-pub(super) enum PreparedResult {
-    Query { schema: Schema, parameter_projection: bool, iid_scan_confinable: bool },
-    Dml { returning: Option<Schema>, used: RowUse },
+pub(super) enum PreparedResult<S = Schema, U = RowUse> {
+    Query { schema: S, parameter_projection: bool, iid_scan_confinable: bool },
+    Dml { returning: Option<S>, used: U },
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl PreparedResult {
+impl<S, U> PreparedResult<S, U> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Dml)))]
     pub(super) fn is_dml(&self) -> bool { matches!(self, Self::Dml { .. }) }
 
@@ -23,7 +23,7 @@ impl PreparedResult {
         PreparedResult::Query { schema, .. } => out == Some(&schema),
         PreparedResult::Dml { returning, .. } => match returning { Some(schema) => out == Some(&schema), None => out is None },
     }))]
-    pub(super) fn schema(&self) -> Option<&Schema> {
+    pub(super) fn schema(&self) -> Option<&S> {
         match self {
             Self::Query { schema, .. } => Some(schema),
             Self::Dml { returning: Some(schema), .. } => Some(schema),
@@ -57,7 +57,7 @@ impl PreparedResult {
         PreparedResult::Query { .. } => out is None,
         PreparedResult::Dml { used, .. } => out == Some(&used),
     }))]
-    pub(super) fn row_use(&self) -> Option<&RowUse> {
+    pub(super) fn row_use(&self) -> Option<&U> {
         match self {
             Self::Query { .. } => None,
             Self::Dml { used, .. } => Some(used),
